@@ -30,19 +30,6 @@ class CustomerLinkController
         }
     }
 
-    public function act(Request $request, int $delivery, string $token, string $action): Response
-    {
-        $signed = URL::hasCorrectSignature($request);
-        $expired = ! URL::signatureHasNotExpired($request);
-        try {
-            return app(DeliveryDesk::class)->act($delivery, $token, $action, $request, $signed, $expired);
-        } catch (ModelNotFoundException) {
-            throw $this->notFound();
-        } catch (HttpExceptionInterface $error) {
-            throw $error->getStatusCode() === 404 ? $this->notFound() : $error;
-        }
-    }
-
     private function notFound(): NotFoundHttpException
     {
         return new NotFoundHttpException('', null, 0, ['Cache-Control' => 'no-store, private', 'X-Robots-Tag' => 'noindex, nofollow', 'Referrer-Policy' => 'no-referrer']);
