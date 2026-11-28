@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: deliver (customer actions, a new guest route); pins unchanged. No ViewModel changes shape.
+
+### Added
+
+- **Customer actions on a delivered link** (docs/deliver.md, "Customer actions"). `Delivery::customerAction('accept', fn (Model $subject, $delivery, Request $request): Response, perMinute: 10)` lets the customer act on the link: accept or decline a quote, say. The page posts to `DeliveryDesk::actionUrl('accept')`, a one-hour signed `POST d/{delivery}/{token}/{action}` (`kit.deliver.act`), outside the CSRF check. It refuses as a view does (404 for a bad signature, delivery, token or undeclared action; 410 expired or revoked), throttles per delivery and address (429), runs the handler in a transaction inside the delivery's workspace with the subject locked, and dispatches `CustomerActed` after commit. `DeliveryDesk::act()` lets an app's own short link post through the same checks. The kit stores nothing of the decision; the handler does.
+
 ## v0.51.10
 
 Features affected: settings (provisioning), session-ui (the welcome step); pins unchanged. No ViewModel changes shape.

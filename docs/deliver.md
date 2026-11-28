@@ -120,6 +120,35 @@ DB::table('kit_deliveries') // Kit::table('delivery') once adopted
 
 Build the ref exactly as `finalizationRef()` does, or a backfilled row reads as no longer final.
 
+## Customer actions
+
+A definition can let the customer act on the link: accept a quote, decline it. Each action is a name and a handler:
+
+```php
+use Tey\Kit\Features\Deliver\Operations\DeliveryDesk;
+
+Delivery::define('quote.deliver')
+    // …
+    ->customerPage(fn (Quote $quote, $delivery): Response => response()->view('quotes.customer', [
+        'quote' => $quote,
+        'accept' => DeliveryDesk::actionUrl('accept'),
+        'decline' => DeliveryDesk::actionUrl('decline'),
+    ]))
+    ->customerAction('accept', fn (Quote $quote, $delivery, Request $request): Response => app(AcceptQuote::class)($quote, $request), perMinute: 10)
+    ->customerAction('decline', fn (Quote $quote, $delivery, Request $request): Response => app(DeclineQuote::class)($quote, $request));
+```
+
+The page posts a form to `DeliveryDesk::actionUrl('accept')`: `POST d/{delivery}/{token}/{action}` (`kit.deliver.act`), signed for one hour for the link the page was opened from. The kit then:
+
+- refuses as a view does: a bad or missing signature, an unknown delivery, a wrong token, or an action the definition does not declare is the same bare 404; an expired or revoked link (or an action URL past its hour) is a 410;
+- throttles per delivery and address, `perMinute` a minute (10 by default), with a 429;
+- runs the handler in one transaction inside the delivery's workspace, with the subject found with `lock: true`; a handler that throws rolls back;
+- dispatches `CustomerActed` after commit, and answers `no-store, private`.
+
+The route is outside the CSRF check, because the customer has no session: the signed action URL and the link's token are the credential, and the URL's one-hour expiry stops a stale page from replaying. The kit records nothing of its own: the handler writes the decision (a typed name, the chosen options, and an address or user agent only if you want them). Anything slow or optional, such as e-signing, listens on `CustomerActed` or the app's own event, so the decision never depends on it.
+
+An app's own short link calls `app(DeliveryDesk::class)->act($id, $token, $action, $request, signed: true)` once it has checked its own signature.
+
 ## Events
 
 Deliver dispatches these Laravel events from `Tey\Kit\Features\Deliver\Events`, for an app to tell people or mirror delivery activity into its own feed. Each carries `definition` (the definition's name) and `delivery`, the delivery model (`Tey\Kit\Features\Deliver\Contracts\Delivery`: the kit's `DeliveryRecord`, or the app's own once it adopted deliver, docs/domain-tables.md), whose `subject_key` is the subject's key.
@@ -130,6 +159,7 @@ Deliver dispatches these Laravel events from `Tey\Kit\Features\Deliver\Events`, 
 | `DeliveryCancelled` | A scheduled delivery was cancelled, by a person or by the kit. | `reason`, and `automatic` (true when the kit did it) |
 | `DeliveryBounced` | The provider reported a bounce or complaint for one address. | `recipient` |
 | `DeliveryDelivered` | The first `delivered` the provider reported for one address. | `recipient` |
+| `CustomerActed` | A customer action's handler returned and its transaction committed. | `action` |
 | `DeliveryOpened` | The customer link's first open. | `recipient`, null: the link is per delivery, so an open names no address |
 | `DeliveryLinkRevoked` | The customer link was revoked, by Revoke link or by a resend that revokes the original (then `delivery` is the original). | `actorId` (null for a revoke by the kit), and `resent` (true when a resend revoked it) |
 

@@ -5,8 +5,10 @@ namespace Tey\Kit\Features\Deliver\Operations;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
@@ -25,6 +27,7 @@ use Tey\Kit\Features\Deliver\Delivery;
 use Tey\Kit\Features\Deliver\DeliveryAttachment;
 use Tey\Kit\Features\Deliver\DeliveryMail;
 use Tey\Kit\Features\Deliver\DeliveryNotification;
+use Tey\Kit\Features\Deliver\Events\CustomerActed;
 use Tey\Kit\Features\Deliver\Events\DeliveryBounced;
 use Tey\Kit\Features\Deliver\Events\DeliveryCancelled;
 use Tey\Kit\Features\Deliver\Events\DeliveryDelivered;
@@ -341,6 +344,64 @@ final class DeliveryDesk
 
             return $response;
         });
+    }
+
+    /**
+     * A customer action on the link (Delivery::customerAction()): the same checks as open(), in the same order, so a bad signature, an unknown delivery,
+     * a wrong token or an action the definition doesn't declare is the same 404, and an expired or revoked link is a 410. Throttled per delivery and
+     * address. The handler runs in one transaction inside the delivery's workspace with the subject locked; CustomerActed follows the commit. An app's
+     * own short link posts through here too, passing `signed: true` once it has checked its own signature.
+     */
+    public function act(int $deliveryId, string $token, string $action, Request $request, bool $signed = false, bool $signatureExpired = false): Response
+    {
+        $row = DB::table(Kit::table('delivery'))->where('id', $deliveryId)->first(['workspace_id', 'definition', 'token_hash', 'token_expires_at', 'token_revoked_at']);
+        $matches = hash_equals(is_string($row?->token_hash) ? $row->token_hash : str_repeat('0', 64), hash('sha256', $token));
+        $declared = $row === null ? null : ($this->deliveries->all()[(string) $row->definition] ?? null)?->customerActionFor($action);
+        if (! $signed || $row === null || $row->token_hash === null || $token === '' || ! $matches || $declared === null) {
+            abort(404);
+        }
+        if ($row->token_revoked_at !== null || $signatureExpired || $row->token_expires_at === null || CarbonImmutable::parse($row->token_expires_at)->isPast()) {
+            abort(410);
+        }
+        $limit = 'kit-deliver-act:'.$deliveryId.':'.$request->ip();
+        if (RateLimiter::tooManyAttempts($limit, $declared['perMinute'])) {
+            abort(429);
+        }
+        RateLimiter::hit($limit, 60);
+
+        return Workspaces::run((int) $row->workspace_id, function () use ($deliveryId, $action, $declared, $request): Response {
+            $response = DB::connection(Rls::connection())->transaction(function () use ($deliveryId, $action, $declared, $request): Response {
+                $record = Kit::model('delivery')::query()->findOrFail($deliveryId);
+                $subject = $this->deliveries->get($record->definition)->find($record->subject_key, true) ?? abort(404);
+                $response = ($declared['handler'])($subject, $record, $request);
+                if (! $response instanceof Response) {
+                    throw new \RuntimeException("Delivery [{$record->definition}]'s customer action [{$action}] returns a Response.");
+                }
+                DB::connection(Rls::connection())->afterCommit(fn () => event(new CustomerActed($record->definition, $action, $record)));
+
+                return $response;
+            });
+            $response->headers->set('Cache-Control', 'no-store, private');
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+            $response->headers->set('Referrer-Policy', 'no-referrer');
+
+            return $response;
+        });
+    }
+
+    /**
+     * The URL a customer page posts an action to: signed, for the link the current request opened, for one hour (a page left open longer re-opens the link).
+     * Null outside a customer link request.
+     */
+    public static function actionUrl(string $action): ?string
+    {
+        $delivery = request()->route('delivery');
+        $token = request()->route('token');
+        if (! is_numeric($delivery) || ! is_string($token) || $token === '') {
+            return null;
+        }
+
+        return URL::temporarySignedRoute('kit.deliver.act', now()->addHour(), ['delivery' => (int) $delivery, 'token' => $token, 'action' => $action]);
     }
 
     /** A signed-in member who may read the subject (the workspace permission, then the definition's check) goes to its page. Anything else, or any error: null. */
