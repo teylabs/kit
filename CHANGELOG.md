@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.52.0
 
 Features affected: deliver (customer actions, a new guest route); pins unchanged. No ViewModel changes shape.
 
