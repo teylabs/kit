@@ -34,6 +34,9 @@ use Tey\Kit\Features\Finalize\Operations\FinalizeGate;
  *   been revoked (`$why` is 'expired' or 'revoked'). The default is a plain 410 that names neither the subject nor the recipient.
  * - `previewAttachment(fn (Model): ?DeliveryAttachment)`: the document the panel's Preview shows instead of `attachment()` (a draft rendering, say).
  *   Called only for a preview, never on page load and never for a send.
+ * - `customerAction('accept', fn (Model $subject, Contracts\Delivery $record, Request $request): Response, perMinute: 10)`: something the customer does on
+ *   the link (accept, decline). The page posts to `DeliveryDesk::actionUrl('accept')`; the kit checks the link as it does for a view (404, 410), locks the
+ *   subject in a transaction inside the delivery's workspace, runs the handler, and dispatches `CustomerActed` after commit. The kit writes nothing else.
  * - `copySends(CopiesSends)`: opt-in addresses Bcc'd on every real send, resend and scheduled send (never a test send or a preview), recorded with the
  *   role `copy`.
  */
@@ -76,6 +79,9 @@ final class Delivery
     private ?Closure $expiredPage = null;
 
     private int $linkDays = 30;
+
+    /** @var array<string, array{handler: Closure, perMinute: int}> */
+    private array $customerActions = [];
 
     private int $maxAttachmentBytes = 10 * 1024 * 1024;
 
@@ -210,6 +216,25 @@ final class Delivery
         $this->customerPage = Closure::fromCallable($page);
 
         return $this;
+    }
+
+    public function customerAction(string $action, callable $handler, int $perMinute = 10): self
+    {
+        if (! preg_match('/\A[a-z][a-z-]*\z/', $action)) {
+            throw new \InvalidArgumentException("Delivery [{$this->name}]: a customer action is lower-case letters and hyphens, not [{$action}].");
+        }
+        if (isset($this->customerActions[$action])) {
+            throw new \InvalidArgumentException("Delivery [{$this->name}] already has the customer action [{$action}].");
+        }
+        $this->customerActions[$action] = ['handler' => Closure::fromCallable($handler), 'perMinute' => max(1, $perMinute)];
+
+        return $this;
+    }
+
+    /** @internal @return array{handler: Closure, perMinute: int}|null */
+    public function customerActionFor(string $action): ?array
+    {
+        return $this->customerActions[$action] ?? null;
     }
 
     public function expiredPage(callable $page): self

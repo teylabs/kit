@@ -356,6 +356,15 @@ try {
             return new DeliveryAttachment('report-'.$r->id.'.pdf', 'application/pdf', '%PDF report for '.$name.($big ? str_repeat('x', 2048) : ''));
         })
         ->maxAttachmentBytes(1024)
+        // A customer action: it writes a mark on the report (rolled back if the handler throws) and answers with the URL the page would post to next.
+        ->customerAction('accept', function (Report $r, $record, Request $request): \Symfony\Component\HttpFoundation\Response {
+            DB::table('reports')->where('id', $r->id)->update(['title' => 'Accepted: '.$request->input('name')]);
+            if ($request->input('name') === 'boom') {
+                throw new RuntimeException('handler failed');
+            }
+
+            return response('accepted '.$record->id);
+        }, perMinute: 2)
         ->recipients(fn (Report $r): array => DB::table('contacts')->where('report_id', $r->id)->where('active', true)->get()->map(fn ($c): array => ['address' => $c->email, 'name' => $c->name, 'role' => $c->role])->all())
         ->internalCopies(fn (): array => ['office@example.test'])
         ->defaults(fn (Report $r): array => ['subject' => 'Your report: '.$r->title, 'message' => 'Here is your report.'])
@@ -635,6 +644,43 @@ try {
     check($unsignedCall === 404, 'open() called without saying the link is signed refuses, even with the right token');
     check(! str_contains($notFound['wrong token'][2], 'expired') && ! str_contains($notFound['unknown delivery'][2], 'Main St'), 'the 404 gives no reason');
     $leaks = fn (string $body): bool => str_contains($body, 'Main St') || str_contains(strtolower($body), 'pat@elsewhere') || str_contains($body, 'Robin') || str_contains($body, '/reports/');
+    // Customer actions: POST to a signed URL for the same link; the same refusals as a view; the handler runs once, locked, and CustomerActed follows.
+    $acted = [];
+    Event::listen(\Tey\Kit\Features\Deliver\Events\CustomerActed::class, function ($e) use (&$acted): void { $acted[] = [$e->definition, $e->action, $e->delivery->id]; });
+    $post = function (string $url, array $input = []) use ($app): array {
+        Auth::guard('web')->forgetUser();
+        $request = Request::create($url, 'POST', $input, server: ['HTTP_ACCEPT' => 'application/json']);
+        $request->setLaravelSession($app['session']->driver());
+        $app->instance('request', $request);
+        try {
+            $response = $app['router']->dispatch($request);
+        } catch (Throwable $error) {
+            $response = $app->make(ExceptionHandler::class)->render($request, $error);
+        }
+
+        return [$response->getStatusCode(), $response, (string) $response->getContent()];
+    };
+    $actUrl = fn (string $action = 'accept', ?string $token = null, $at = null, ?int $id = null): string => URL::temporarySignedRoute('kit.deliver.act', $at ?? now()->addHour(), ['delivery' => $id ?? $liveId, 'token' => $token ?? $liveToken, 'action' => $action]);
+    $title = fn (): string => (string) DB::table('reports')->where('id', $report->id)->value('title');
+    $before = $title();
+    $refusals = [
+        'unsigned' => $post(preg_replace('/\?.*/', '', $actUrl()), ['name' => 'x']),
+        'wrong token' => $post($actUrl(token: str_repeat('b', 64)), ['name' => 'x']),
+        'unknown delivery' => $post($actUrl(id: 999999), ['name' => 'x']),
+        'undeclared action' => $post($actUrl('decline'), ['name' => 'x']),
+    ];
+    check(collect($refusals)->every(fn (array $r): bool => $r[0] === 404) && $title() === $before && $acted === [], 'a customer action on an unsigned URL, a wrong token, an unknown delivery or an action the definition does not declare is a bare 404 and runs nothing');
+    [$st, $resp, $body] = $post($actUrl(at: now()->subMinute()), ['name' => 'x']);
+    check($st === 410 && $title() === $before, 'a customer action on an expired signed URL is a 410 and runs nothing');
+    [$st] = $post($actUrl(), ['name' => 'boom']);
+    check($st === 500 && $title() === $before && $acted === [], 'a handler that throws is rolled back and dispatches nothing');
+    [$st, $resp, $body] = $post($actUrl(), ['name' => 'Pat']);
+    check($st === 200 && $body === 'accepted '.$liveId && $title() === 'Accepted: Pat' && $noStore($resp), 'a customer action with no CSRF token or session runs its handler in the delivery\'s workspace, never cached');
+    check($acted === [['report.deliver', 'accept', $liveId]], 'CustomerActed is dispatched once after commit');
+    [$st] = $post($actUrl(), ['name' => 'Pat']);
+    check($st === 429, 'customer actions are throttled per delivery and address (the definition\'s perMinute)');
+    \Illuminate\Support\Facades\RateLimiter::clear('kit-deliver-act:'.$liveId.':127.0.0.1');
+    DB::table('reports')->where('id', $report->id)->update(['title' => $before]);
     // Expired by the signature's own `expires`: the right token, correctly signed, in the past.
     [$st, $resp, $body] = $visit(URL::temporarySignedRoute('kit.deliver.view', now()->subMinute(), ['delivery' => $liveId, 'token' => $liveToken]));
     check($st === 410 && str_contains($body, 'This link has expired. Ask the sender for a new one.') && ! $leaks($body) && $noStore($resp), 'a link past its signed expiry is a 410 that says so, names neither subject nor recipient, never cached');
