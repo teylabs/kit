@@ -148,7 +148,7 @@ $this->get('/dashboard')->assertNoToasts();
    bridgeInertiaUIToasts({ Toaster, toast });
    ```
 
-4. Drop any `KIT_TOASTS_DRIVER=kit` from `.env` (`inertiaui` is the default). Until steps 2–3 are done, an app keeps `KIT_TOASTS_DRIVER=kit`: on `inertiaui` without the bridge, the shell's Toaster refuses with an error. Don't mount the package's `<Toaster />` yourself: the shell's is the one Toaster. A second gives two stacks, and every toast shows twice.
+4. Drop any `KIT_TOASTS_DRIVER=kit` from `.env` (`inertiaui` is the default). Until steps 2–3 are done, the shell's Toaster falls back: it warns once in the console and renders kit toasts with the kit's own Toaster (toasts the package makes itself don't show). Set `KIT_TOASTS_DRIVER=kit` to silence it until the setup is done. Don't mount the package's `<Toaster />` yourself: the shell's is the one Toaster. A second gives two stacks, and every toast shows twice.
 5. Tests that read `session(...)['toast']` move to `assertToast()` / `assertNoToasts()` ([Testing](#testing)) first, while the app is still on `KIT_TOASTS_DRIVER=kit`. The same assertions then pass after the switch.
 
 ### What the shim can't keep

@@ -22,10 +22,15 @@ export function bridgeInertiaUIToasts(parts: InertiaUIToasts): void {
     bridged = parts;
 }
 
-export function inertiaUIToasts(): InertiaUIToasts {
-    if (!bridged)
-        throw new Error(
-            "kit.toasts.driver is inertiaui, but the app has not called bridgeInertiaUIToasts({ Toaster, toast }) from '@inertiaui/notifications-vue' in app.ts.",
+// Unbridged, the shell's Toaster falls back to the kit's own rendering (kit toasts still show; the package's own don't) and warns once, so an app that
+// upgraded before its client setup keeps working.
+let warned = false;
+export function inertiaUIToasts(): InertiaUIToasts | null {
+    if (!bridged && !warned) {
+        warned = true;
+        console.warn(
+            "kit.toasts.driver is inertiaui, but the app has not called bridgeInertiaUIToasts({ Toaster, toast }) from '@inertiaui/notifications-vue' in app.ts: rendering kit toasts with the kit's Toaster (docs/toasts.md#moving-an-app).",
         );
+    }
     return bridged;
 }

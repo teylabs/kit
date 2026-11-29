@@ -35,7 +35,7 @@ class CasesStubController
 function controllerRedirectChecks(): void
 {
     $app = new Application(dirname(__DIR__));
-    $app->instance('config', new Repository(['app' => ['url' => 'https://kit.test', 'locale' => 'en'], 'view' => ['paths' => []], 'kit' => ['models' => ['user' => User::class]]]));
+    $app->instance('config', new Repository(['app' => ['url' => 'https://kit.test', 'locale' => 'en'], 'view' => ['paths' => []], 'kit' => ['models' => ['user' => User::class], 'toasts' => ['driver' => 'kit']]]));
     $app->instance('request', Request::create('https://kit.test'));
     Facade::clearResolvedInstances();
     Facade::setFacadeApplication($app);

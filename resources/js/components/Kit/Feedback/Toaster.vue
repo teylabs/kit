@@ -45,10 +45,11 @@ import {
  * With `kitToasts.driver` `inertiaui` (kit.toasts.driver), inertiaui/notifications delivers and renders the corner toasts: this mounts the package's Toaster
  * (handed over with bridgeInertiaUIToasts) at the same resolved position and offsets, and still meets each kit toast's trigger, finding the rendered toast by
  * its `data-toast-id`. Anchored toasts stay on the kit's `toast` key and render here as the bubble. The package times its own toasts while the tab is away.
+ * Before the app calls bridgeInertiaUIToasts, it warns once and renders the kit toasts from the package's list with Sonner.
  */
 const page = usePage<{ kitToasts?: { position?: string; driver?: string } }>();
-const iui =
-    page.props.kitToasts?.driver === 'inertiaui' ? inertiaUIToasts() : null;
+const inertiaUI = page.props.kitToasts?.driver === 'inertiaui';
+const iui = inertiaUI ? inertiaUIToasts() : null;
 const bars = useStickyBars();
 const small = ref(false);
 const headerActions = ref(false);
@@ -238,7 +239,8 @@ onMounted(() => {
     const flashed = (flash: Record<string, unknown> | undefined) => {
         show(flash?.toast);
         // The package's list (its default flash key): its own Toaster adds them; here each kit toast meets its trigger and reaches `kit:toast`.
-        if (iui)
+        // Unbridged (iui null), show() renders each kit toast from the list with Sonner instead.
+        if (inertiaUI)
             for (const toast of (flash?.inertiaui as { toasts?: unknown[] })
                 ?.toasts ?? [])
                 show(toast, true);
