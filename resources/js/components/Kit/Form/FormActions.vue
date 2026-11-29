@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
 import { useOptionalFormContext } from '@/components/Kit/Form/formContext';
+import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import {
     computed,
     onBeforeUnmount,
@@ -127,6 +128,8 @@ function reset() {
 const bar = ref<HTMLElement>();
 const sentinel = ref<HTMLElement>();
 const pinned = ref(false);
+// While pinned, the bar registers its inset so the shell's Toaster lifts bottom toasts clear of Save.
+useStickyBars().track(bar, () => props.sticky && pinned.value);
 let observer: IntersectionObserver | undefined;
 let frame = 0;
 function revealFocus() {
