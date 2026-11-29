@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
 import { useOptionalFormContext } from '@/components/Kit/Form/formContext';
+import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import {
     computed,
     onBeforeUnmount,
@@ -127,6 +128,15 @@ function reset() {
 const bar = ref<HTMLElement>();
 const sentinel = ref<HTMLElement>();
 const pinned = ref(false);
+// While pinned at the viewport's foot, the bar registers its inset so the shell's Toaster lifts bottom toasts clear of Save. Only at the foot: a bar still
+// marked pinned while the form reflows (a save that shrinks it) sits mid-page, and its inset would lift the toasts off-screen.
+const atFoot = () => {
+    const rect = bar.value?.getBoundingClientRect();
+    return (
+        rect !== undefined && Math.abs(window.innerHeight - rect.bottom) <= 12
+    );
+};
+useStickyBars().track(bar, () => props.sticky && pinned.value && atFoot());
 let observer: IntersectionObserver | undefined;
 let frame = 0;
 function revealFocus() {

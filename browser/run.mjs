@@ -2284,6 +2284,26 @@ test('in a filling Workbench, a toast does not cover the actions bar, and Save i
     }
 });
 
+test('on a long FormCard, a toast does not cover the pinned Save bar', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?sticky-toast&form-card`);
+        await tab.waitForSelector('[data-form-actions][data-pinned="true"]');
+        await tab.evaluate(() => window.kitToast('Settings saved'));
+        await tab.waitForSelector('[data-sonner-toast][data-mounted="true"]');
+        await tab.waitForTimeout(500);
+        const toastBottom = await tab.$eval('[data-sonner-toast]', el => el.getBoundingClientRect().bottom);
+        const barTop = await tab.$eval('[data-form-actions]', el => el.getBoundingClientRect().top);
+        assert.ok(toastBottom <= barTop + 1, `the toast (bottom ${toastBottom}) sits above the Save bar (top ${barTop})`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 test('a scroll-pinned StickyBar reveals a control that takes focus under it, without moving focus', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 600 } });
     try {

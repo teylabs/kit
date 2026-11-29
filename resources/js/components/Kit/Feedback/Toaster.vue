@@ -135,7 +135,10 @@ async function show(value: unknown, added = false): Promise<void> {
     }
     const action = flashed.action;
     const timing = toastTiming(flashed.duration, isAway(document));
+    // The toast keeps the position it was shown at: a sticky bar that registers or leaves right after (a form that reflows on save) flips `auto`, and an
+    // unpositioned toast would move with the Toaster mid-show.
     const id = toast[flashed.type](flashed.message, {
+        position: placement.value.position,
         description: flashed.description,
         duration: timing.duration,
         action: action
