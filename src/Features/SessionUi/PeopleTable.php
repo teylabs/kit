@@ -68,6 +68,8 @@ final class PeopleTable
             'status' => $row->status,
             'invitedBy' => $row->invitedBy,
             'sent' => $row->lastSentAt,
+            // concierge 0.14+ says whether the last send failed; before it, only whether one went out.
+            'delivery' => property_exists($row, 'deliveryState') ? $row->deliveryState : ($row->lastSentAt !== null ? 'sent' : 'not_sent'),
             'expires' => $row->expiresAt,
             'actions' => array_map(self::action(...), $row->actions),
         ];

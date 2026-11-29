@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: workspace-ui (People page stub), re-pinned sha256:a7c5d817aa7cc32de45b90a0aa187751f15e307cdfeae624af2d342f5598d603 → sha256:69736abfe35122f3bbca8dd79e9506074faae68715faee67a40850e610eeca6a. No ViewModel changes shape.
+
+### Added
+
+- **People shows whether an invitation went out.** The Invitations tab's Sent column reads "Sent 3 days ago", "Not sent yet", or "Couldn't send" when its last delivery failed (Resend stays in the row's actions). Each invitation row carries `delivery` (`not_sent`, `sent`, `failed`), from concierge 0.14's `deliveryState`; on an older concierge it is `sent` or `not_sent` from the send time. A host that published the People page republishes it to get the column.
+
 ## v0.53.1
 
 Features affected: none re-pinned. No ViewModel changes shape.

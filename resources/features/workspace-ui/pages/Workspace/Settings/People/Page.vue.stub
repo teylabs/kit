@@ -46,6 +46,8 @@ const onlyOwner = computed(() => members.value && !props.table.search && props.t
                 </template>
                 <!-- The server's role labels, as sent: the page shows them and checks nothing. -->
                 <template #cell-roles="{ value }">{{ ((value ?? []) as RoleLabel[]).map((granted) => granted.label).join(', ') }}</template>
+                <!-- Delivery as concierge records it: a failed send says so (Resend is in the row's actions), an unsent one says not yet. -->
+                <template #cell-sent="{ row }"><span v-if="row.delivery === 'failed'" class="text-destructive-text" data-delivery="failed">Couldn't send</span><span v-else-if="row.sent" data-delivery="sent">Sent <DateTime :value="row.sent" format="relative" /></span><span v-else class="text-muted-foreground" data-delivery="not_sent">Not sent yet</span></template>
                                                 <template #cell-expires="{ row }"><span :class="row.status === 'expired' ? 'text-destructive-text' : ''">{{ row.status === 'expired' ? 'Expired ' : '' }}<DateTime v-if="row.expires" :value="row.expires" format="date" /></span></template>
                 <template #empty-first-use>
                     <EmptyState compact align="start" icon="mail" title="No invitations yet" body="Invite someone and they show up here until they join." class="p-0" />
