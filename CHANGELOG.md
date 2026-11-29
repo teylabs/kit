@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.54.0
 
 Features affected: workspace-ui (People page stub), re-pinned sha256:a7c5d817aa7cc32de45b90a0aa187751f15e307cdfeae624af2d342f5598d603 → sha256:69736abfe35122f3bbca8dd79e9506074faae68715faee67a40850e610eeca6a. No ViewModel changes shape.
 
