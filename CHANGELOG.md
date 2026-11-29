@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned; core's toast driver default changes. No ViewModel changes shape.
+
+### Changed
+
+- **inertiaui/notifications is the default toasts driver.** `kit.toasts.driver` (`KIT_TOASTS_DRIVER`) now defaults to `inertiaui`, and inertiaui/notifications moves from require-dev to require. Call sites don't change. An app that hasn't done the client setup (docs/toasts.md, "Moving an app", steps 2–3: the package's CSS, `initNotifications()` and `bridgeInertiaUIToasts()`) sets `KIT_TOASTS_DRIVER=kit` before upgrading, or the shell's Toaster refuses with an error. `kit` stays supported.
+
 ## v0.52.0
 
 Features affected: deliver (customer actions, a new guest route); pins unchanged. No ViewModel changes shape.

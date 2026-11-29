@@ -9,6 +9,7 @@
         "glhd/gretel": "^1.10",
         "illuminate/support": "^13.0",
         "inertiaui/modal": "^3.1",
+        "inertiaui/notifications": "^1.0",
         "lorisleiva/laravel-actions": "^2.12",
         "spatie/image": "^3.9",
         "spatie/laravel-data": "^4.23",
@@ -19,7 +20,6 @@
     },
     "require-dev": {
         "inertiajs/inertia-laravel": "^3.0",
-        "inertiaui/notifications": "^1.0",
         "laravel/fortify": "^1.41",
         "laravel/framework": "^13.0",
         "laravel/mcp": "^1.0.2",

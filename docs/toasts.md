@@ -129,14 +129,14 @@ $this->get('/dashboard')->assertNoToasts();
 
 ## Inertia Notifications
 
-`kit.toasts.driver` (`KIT_TOASTS_DRIVER`) picks who delivers and renders toasts: `kit` (the default, the Toaster above) or `inertiaui` ([inertiaui/notifications](https://inertiaui.com/inertia-notifications)). Under `inertiaui`, nothing at a call site changes. `Toast::success(...)`, `$this->toast(...)->from('save')`, `->style()`, `kit:toast:show` and the shell's `<Toaster />` stay as they are, and every rule (types, one non-destructive action, durations) is still checked in `Toast`. Only the delivery moves:
+`kit.toasts.driver` (`KIT_TOASTS_DRIVER`) picks who delivers and renders toasts: `inertiaui` (the default, [inertiaui/notifications](https://inertiaui.com/inertia-notifications)) or `kit` (the Toaster above, kept for apps that haven't moved). Under `inertiaui`, nothing at a call site changes. `Toast::success(...)`, `$this->toast(...)->from('save')`, `->style()`, `kit:toast:show` and the shell's `<Toaster />` stay as they are, and every rule (types, one non-destructive action, durations) is still checked in `Toast`. Only the delivery moves:
 
 - **Server.** A kit toast flashes into the package's list (`flash.inertiaui.toasts`), so it shows beside toasts the package makes itself and passes its `Toast::fake()` / response assertions. Its `uuid` and `id` are the kit's id, so a re-flash replaces its own entry. Its duration is the kit's (null stays until dismissed). Its trigger and style travel as `data.kit`. An `anchored` toast stays on the kit's own `toast` key, because it is no corner toast.
 - **Client.** The shell's `<Toaster />` mounts the package's Toaster at the kit's resolved position (`kit.toasts.position`, `auto` included), moved under the shell's pinned top and above the sticky bars and the safe area. It still meets each kit toast's trigger: pulse and fly-out find the rendered toast by `data-toast-id`, and anchored shows the kit's bubble. It also dispatches `kit:toast` for each kit toast, renders `kit:toast:show` through the package's `toast()`, and shows the new-version notice there.
 
 ### Moving an app
 
-1. `composer require inertiaui/notifications` and `npm install @inertiaui/notifications-vue`. The package needs `inertiajs/inertia-laravel` 3.8+, `@inertiajs/vue3` 3.11+ and Tailwind 4.3+.
+1. The kit requires inertiaui/notifications, so Composer already has it. `npm install @inertiaui/notifications-vue`. The package needs `inertiajs/inertia-laravel` 3.8+, `@inertiajs/vue3` 3.11+ and Tailwind 4.3+.
 2. In `resources/css/app.css`: `@import '@inertiaui/notifications-vue/theme.css';`, then `@import '@inertiaui/notifications-vue/shadcn.css';` (the toasts take the app's shadcn tokens), and `@source '../../node_modules/@inertiaui/notifications-vue/dist';`.
 3. In `resources/js/app.ts`, before `createInertiaApp()`: `initNotifications()`, then hand the Toaster over (the kit never imports the package itself, so an app on the `kit` driver builds without it):
 
@@ -148,8 +148,8 @@ $this->get('/dashboard')->assertNoToasts();
    bridgeInertiaUIToasts({ Toaster, toast });
    ```
 
-4. Set `KIT_TOASTS_DRIVER=inertiaui`. Don't mount the package's `<Toaster />` yourself: the shell's is the one Toaster. A second gives two stacks, and every toast shows twice.
-5. Tests that read `session(...)['toast']` move to `assertToast()` / `assertNoToasts()` ([Testing](#testing)) first, while the app is still on the `kit` driver. The same assertions then pass after the switch.
+4. Drop any `KIT_TOASTS_DRIVER=kit` from `.env` (`inertiaui` is the default). Until steps 2–3 are done, an app keeps `KIT_TOASTS_DRIVER=kit`: on `inertiaui` without the bridge, the shell's Toaster refuses with an error. Don't mount the package's `<Toaster />` yourself: the shell's is the one Toaster. A second gives two stacks, and every toast shows twice.
+5. Tests that read `session(...)['toast']` move to `assertToast()` / `assertNoToasts()` ([Testing](#testing)) first, while the app is still on `KIT_TOASTS_DRIVER=kit`. The same assertions then pass after the switch.
 
 ### What the shim can't keep
 
