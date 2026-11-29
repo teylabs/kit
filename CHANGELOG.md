@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.53.0
 
 Features affected: none re-pinned; core's toast driver default changes. No ViewModel changes shape.
 
