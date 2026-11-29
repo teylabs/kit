@@ -11027,7 +11027,7 @@ function peopleProps(store, tab) {
     const badge = (role) => [{ value: role, label: roleLabel(role), variant: null }];
     const rows = members
         ? store.members.map((m) => ({ id: String(m.id), member: { name: m.name, email: m.email, initials: m.name.split(' ').map((w) => w[0]).join(''), avatar: null, is_you: m.id === 1, invited_as: null }, roles: badge(m.role), role: m.role, status: m.status, joined: '2026-10-01T09:00:00+00:00', actions: memberActions(store, m) }))
-        : store.invitations.map((i) => ({ id: i.id, email: i.email, roles: badge(i.role), role: i.role, status: 'pending', invitedBy: 'Robin Park', sent: i.sent, expires: i.expires, actions: [
+        : store.invitations.map((i) => ({ id: i.id, email: i.email, roles: badge(i.role), role: i.role, status: 'pending', invitedBy: 'Robin Park', sent: i.sent, delivery: i.delivery ?? (i.sent ? 'sent' : 'not_sent'), expires: i.expires, actions: [
             { key: 'resend', label: 'Resend', url: peopleAt(`/invitations/${i.id}`), method: 'put', destructive: false, confirm: null },
             { key: 'revoke', label: 'Revoke', url: peopleAt(`/invitations/${i.id}`), method: 'delete', destructive: true, confirm: { title: `Revoke the invitation to ${i.email}?`, description: 'The link stops working. You can invite them again later.', label: 'Revoke invitation' } },
         ] }));
@@ -11467,6 +11467,20 @@ test('surface tokens on a tinted theme: Modal (People, Invite member) sits on --
     });
 });
 
+test('People, Invitations: the Sent column says Sent with a relative time, Not sent yet, or Couldn\'t send for a failed delivery', async () => {
+    const store = peopleStore();
+    store.invitations.push(
+        { id: '01JC0000000000000000000002', email: 'lee@example.com', role: 'member', sent: null, expires: '2026-11-16T09:00:00+00:00' },
+        { id: '01JC0000000000000000000003', email: 'max@example.com', role: 'member', sent: '2026-11-02T09:00:00+00:00', delivery: 'failed', expires: '2026-11-16T09:00:00+00:00' },
+    );
+    await peoplePage(store, peopleAt('?tab=invitations'), async ({ tab }) => {
+        const cell = async (email) => (await tab.locator('tr', { hasText: email }).locator('[data-delivery]').first().textContent()).trim();
+        assert.match(await cell('sam@example.com'), /^Sent \S/, 'a sent invitation says Sent and when');
+        assert.equal(await cell('lee@example.com'), 'Not sent yet');
+        assert.equal(await cell('max@example.com'), "Couldn't send");
+    });
+});
+
 test('People, Invite member: a person opens Invite member, fills the address, role and message and presses Send invitation; the modal closes, the link shows once, and the invitation is listed, also after a reload', async () => {
     const store = peopleStore();
     await peoplePage(store, peopleAt(), async ({ tab, posts, reload }) => {
@@ -11568,7 +11582,7 @@ test('People, Resend: on the Invitations tab a person presses Resend; the fresh 
     const store = peopleStore();
     await peoplePage(store, peopleAt('?tab=invitations'), async ({ tab, posts, reload }) => {
         const sent = async () => (await peopleRow(tab, 'sam@example.com').locator('[data-cell="sent"]').innerText()).trim();
-        assert.equal(await sent(), 'Nov 2, 2026');
+        assert.equal(await sent(), 'Sent Nov 2, 2026, 9:00 AM');
         await rowAction(tab, 'sam@example.com', 'Resend');
         await tab.waitForSelector('[data-invite-link]');
         assert.deepEqual(posts.map(({ url, method }) => [url, method]), [[peopleAt('/invitations/01JC0000000000000000000001'), 'PUT']]);
@@ -11576,7 +11590,7 @@ test('People, Resend: on the Invitations tab a person presses Resend; the fresh 
         assert.match(await tab.textContent('[data-invite-link]'), /resent-link-1/);
         for (const when of ['after the redirect', 'after a reload']) {
             assert.equal(new URL(tab.url()).search, '?tab=invitations', `${when}: still on Invitations`);
-            assert.equal(await sent(), 'Nov 9, 2026', when);
+            assert.equal(await sent(), 'Sent Nov 9, 2026, 10:00 AM', when);
             if (when === 'after the redirect') await reload();
         }
     });
