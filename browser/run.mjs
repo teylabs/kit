@@ -181,6 +181,7 @@ test('Escape closes the confirmation first, and the modal stays open; Escape aga
 async function openFocusModal(query, { cpu, beforeTrap } = {}) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const tab = await context.newPage();
+    if (cpu) await (await context.newCDPSession(tab)).send('Emulation.setCPUThrottlingRate', { rate: cpu });
     await tab.goto(`${url}?${query}`);
     await tab.click('[data-open]');
     if (beforeTrap) await beforeTrap(tab);
@@ -9467,9 +9468,7 @@ async function formsPage({ form, component, save, page: render, accept, check },
         await tab.waitForSelector('[data-form-card]');
         const toast = async (message) => {
             const shown = tab.locator('[data-sonner-toast]', { hasText: message });
-            try { await shown.first().waitFor({ timeout: 5000 }); } catch (e) {
-                console.log('DBG', JSON.stringify(await tab.evaluate(() => ({ vh: innerHeight, toasts: [...document.querySelectorAll('[data-sonner-toast]')].map(t => t.textContent.slice(0,40)), ol: [...document.querySelectorAll('[data-sonner-toaster]')].map(o => o.dataset.yPosition + o.dataset.xPosition), pinned: document.querySelector('[data-form-actions]')?.dataset.pinned, bar: JSON.stringify(document.querySelector('[data-form-actions]')?.getBoundingClientRect()), sy: scrollY, html: (document.querySelector('[data-sonner-toaster]')?.outerHTML ?? 'NO TOASTER').slice(0, 600), all: document.querySelectorAll('[data-kit-toaster]').length }))));
-                throw e; }
+            await shown.first().waitFor({ timeout: 5000 });
             return shown.count();
         };
         await run({ tab, posts, toast, reload: async () => { await tab.reload(); await tab.waitForSelector('[data-form-card]'); } });
@@ -10230,6 +10229,7 @@ test('Account sections in the shell under load: ten rounds of click, Back and Fo
     const fixture = { start: 'Password', query: '&shell&lazy', routes: [], pages: { Profile: framed('Profile', profile.pages.Profile), Password: framed('Password', password.pages.Password) } };
     await accountPage(fixture, async ({ tab }) => {
         const cdp = await tab.context().newCDPSession(tab);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
         try {
             await tab.waitForSelector('[data-settings-sidebar] [aria-current=page]');
             await tab.evaluate(() => {
@@ -10262,6 +10262,7 @@ test('Account sections in the shell under load: ten rounds of click, Back and Fo
             }
             assert.deepEqual(stale, [], 'every move names the shown section, first and last');
         } finally {
+            await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
         }
     });
 });
