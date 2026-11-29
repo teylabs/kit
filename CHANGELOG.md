@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.53.1
 
 Features affected: none re-pinned. No ViewModel changes shape.
 
 ### Fixed
 
-- **A toast no longer covers a form's pinned Save bar.** FormActions (FormCard's footer) now registers with `useStickyBars()` while it is pinned, so the shell's Toaster lifts bottom toasts above Save, as it already did for StickyBar and the Workbench's actions bar. The browser job checks a long FormCard at 390px.
+- **A toast no longer covers a form's pinned Save bar.** FormActions (FormCard's footer) now registers with `useStickyBars()` while it is pinned, so the shell's Toaster lifts bottom toasts above Save, as it already did for StickyBar and the Workbench's actions bar. The bar registers only while it sits at the viewport's foot. The browser job checks a long FormCard at 390px.
+- **A kit toast keeps the position it was shown at.** On a wide screen, a sticky bar that registers or leaves while a toast is arriving (a form that reflows on save) flips `auto` between bottom-right and top-right. The toast could be lost in that switch; it now stays where it appeared.
 
 ## v0.53.0
 
