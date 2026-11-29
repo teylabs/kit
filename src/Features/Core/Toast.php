@@ -131,7 +131,7 @@ final class Toast
     /** `kit.toasts.driver`; an unknown value is refused, not guessed. */
     public static function driver(): string
     {
-        $driver = config('kit.toasts.driver', 'kit');
+        $driver = config('kit.toasts.driver', 'inertiaui');
         if (! in_array($driver, self::DRIVERS, true)) {
             throw new InvalidArgumentException('kit.toasts.driver is one of: '.implode(', ', self::DRIVERS).'.');
         }

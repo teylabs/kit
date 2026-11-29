@@ -37,7 +37,7 @@ function withoutId(array $toast): array
 
 $app = new Illuminate\Foundation\Application(dirname(__DIR__));
 Illuminate\Container\Container::setInstance($app);
-$app->instance('config', new Illuminate\Config\Repository(['kit' => []]));
+$app->instance('config', new Illuminate\Config\Repository(['kit' => ['toasts' => ['driver' => 'kit']]]));
 Facade::setFacadeApplication($app);
 $flashed = [];
 Inertia::swap(new class($flashed)
@@ -90,9 +90,10 @@ config(['kit.toasts.position' => 'top-left']);
 toastCheck(Toast::shared() === ['position' => 'auto', 'driver' => 'kit'], 'an unknown position falls back to auto');
 $shipped = require dirname(__DIR__).'/config/kit.php';
 toastCheck($shipped['toasts']['position'] === 'auto', 'the shipped config is auto');
+toastCheck($shipped['toasts']['driver'] === 'inertiaui', 'the shipped driver is inertiaui');
 
 // Durations per type, from kit.toasts.durations at flash time; null stays until dismissed.
-config(['kit.toasts' => ['position' => 'auto']]);
+config(['kit.toasts' => ['position' => 'auto', 'driver' => 'kit']]);
 toastCheck(Toast::success('Saved')->toArray()['duration'] === 4000 && Toast::info('Note')->toArray()['duration'] === 4000, 'without durations config: success and info stay 4000 ms');
 toastCheck(array_key_exists('duration', Toast::warning('Careful')->toArray()) && Toast::warning('Careful')->toArray()['duration'] === null && Toast::error('Failed')->toArray()['duration'] === null, 'without durations config: warning and error are persistent (null)');
 $action = ['label' => 'Open', 'href' => '/imports/1'];

@@ -144,3 +144,23 @@ test('inertiaui: a kit:toast:show toast becomes the package\'s toast() call with
     assert.deepEqual(toInertiaUI({ id: 't1', type: 'warning', message: 'Order kept', description: 'Refused', duration: null }), { title: 'Order kept', options: { id: 't1', type: 'warning', description: 'Refused', duration: null } });
     assert.deepEqual(toInertiaUI({ id: 't2', type: 'info', message: 'x', action: { label: 'Open', href: '/a' }, duration: 4000 }).options.actions, [{ label: 'Open', href: '/a', method: 'get' }]);
 });
+
+// kit.toasts.driver inertiaui before the app bridges: no throw, null (the shell renders with Sonner), one console warning, then the bridged parts.
+test('inertiaUIToasts falls back unbridged, warning once', async () => {
+    copyFileSync(new URL('Feedback/inertiaui.ts', kit), join(dir, 'inertiaui.ts'));
+    const { inertiaUIToasts, bridgeInertiaUIToasts } = await import(pathToFileURL(join(dir, 'inertiaui.ts')).href);
+    const warn = console.warn;
+    const warnings = [];
+    console.warn = (message) => warnings.push(message);
+    try {
+        assert.equal(inertiaUIToasts(), null);
+        assert.equal(inertiaUIToasts(), null);
+    } finally {
+        console.warn = warn;
+    }
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /bridgeInertiaUIToasts/);
+    const parts = { Toaster: {}, toast: Object.assign(() => 'id', { dismiss() {} }) };
+    bridgeInertiaUIToasts(parts);
+    assert.equal(inertiaUIToasts(), parts);
+});
