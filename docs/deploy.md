@@ -28,3 +28,7 @@ Settings → Setup reads the queue's configuration and shows one row for each ru
 - **Pruning.** `queue:prune-failed` must be scheduled, or it fails: `Schedule::command('queue:prune-failed --hours=168')->daily();` in `routes/console.php`.
 
 On a local or iterating app (`APP_ENV=local`, or `APP_PROFILE=iterating`) the production-only rules (the Flex limit, Cloud's store and pruning) show as not applicable.
+
+## Health probes and trusted hosts
+
+Laravel Cloud's startup and readiness probes request `/up` with the pod's IP as the `Host`. An app that pins `trustHosts()` to `APP_URL`'s host answers that request 400, so Cloud restarts the app before it goes live. The kit doesn't set trusted hosts itself; the app's `bootstrap/app.php` does. Use TCP probes on the app's port (8080 on Cloud) for both, which check that the server is listening without sending a `Host`. An HTTP probe on `/up` works only while the host check is off.

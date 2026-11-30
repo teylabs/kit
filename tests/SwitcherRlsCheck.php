@@ -313,6 +313,15 @@ try {
         Rls::protect($table);
     }
     Rls::grantRuntimeRole($runtimeRole, $password, $admin);
+    // A re-run on a role already in shape issues no ALTER ROLE: on Neon or Laravel Cloud the owner is not a superuser and may not run `alter role ... nosuperuser`.
+    $altered = [];
+    $admin->listen(function ($query) use (&$altered): void {
+        if (stripos($query->sql, 'alter role') === 0) {
+            $altered[] = $query->sql;
+        }
+    });
+    Rls::grantRuntimeRole($runtimeRole, null, $admin);
+    switcherCheck($altered === [], 'kit:rls:role re-run on a role already in shape issues no ALTER ROLE ('.json_encode($altered).')');
 
     // Fixtures, as the migrator (the way seeders and operators would).
     $config->set('concierge.roles', ['owner' => ['label' => 'Owner', 'grantable_by' => []], 'admin' => ['label' => 'Admin', 'grantable_by' => ['owner']], 'member' => ['label' => 'Member', 'grantable_by' => ['owner', 'admin']]]);

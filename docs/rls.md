@@ -89,6 +89,7 @@ Laravel Cloud's Serverless Postgres is Neon. From the documentation (not verifie
 - Cloud injects only that one set of credentials. Create the runtime role with `kit:rls:role` (or the migration above) on the injected user, then add `DB_RUNTIME_USERNAME` and `DB_RUNTIME_PASSWORD` as environment variables by hand, and point the default connection at them.
 - The default `DB_HOST` is the direct endpoint. The `-pooler` hostname is PgBouncer in transaction mode, which you opt into by changing the host. Both work with the kit's `SET LOCAL` pattern. See the advisory lock and LISTEN caveats above before you switch.
 - Before you rely on it, run on a non-production database: `select rolname, rolsuper, rolbypassrls, rolcreaterole from pg_roles where rolname = current_user;`, a trial `kit:rls:role`, and `kit:preflight` with the runtime credentials.
+- `kit:rls:role` is safe to re-run here: on an existing role it alters only the attributes that differ from the runtime shape. Neon's owner may not run `ALTER ROLE ... NOSUPERUSER` even when the role already is not a superuser, so a re-run that changed nothing used to fail with "permission denied to alter role". A role that really is a superuser or bypasses RLS still gets the ALTER and fails loudly if the owner can't make it.
 - If `CREATE ROLE` is refused, RLS cannot be enforced there: the only role has `BYPASSRLS`, and `FORCE` doesn't override that. `kit:preflight` fails in that setup, so leave RLS off and rely on app scoping.
 
 ## Coverage

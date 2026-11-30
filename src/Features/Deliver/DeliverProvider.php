@@ -74,6 +74,13 @@ final class DeliverProvider extends ServiceProvider implements Contributes
         if ($this->app->runningInConsole()) {
             $this->commands([SweepDeliveriesCommand::class]);
         }
-        $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('kit:deliver-sweep')->everyMinute()->withoutOverlapping()->onOneServer());
+        // kit.deliver.sweep: a cron expression (every minute by default), or false to leave the sweep off the schedule, so an app that scales to zero
+        // can sleep and run `kit:deliver-sweep` from its own trigger.
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            $cron = config('kit.deliver.sweep', '* * * * *');
+            if ($cron !== false && $cron !== null && $cron !== '' && $cron !== 'false') {
+                $schedule->command('kit:deliver-sweep')->cron((string) $cron)->withoutOverlapping()->onOneServer();
+            }
+        });
     }
 }
