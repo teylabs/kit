@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.57.0
 
 Features affected: session-ui (Auth/Register page stub), re-pinned sha256:079257818cd8f457a4ae630208bc0dfdc042e85fc2a112b1ee3aa7455218675c → sha256:2c035f0571e5f2bd81f848b0dbd998c6a1925fec6149d7619a0a0365d3c7c371. RegisterViewModel gains `legal`.
 
