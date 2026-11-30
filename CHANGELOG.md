@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **The app schedules `kit:deliver-sweep`, not the kit.** The kit no longer adds it to the scheduler, and `kit.deliver.sweep` (0.60.0) is gone. An app that schedules sends adds `Schedule::command('kit:deliver-sweep')` at its own frequency in `routes/console.php`; an app that doesn't needs nothing. A new Setup row (`deliver.sweep`) fails while scheduled sends wait and nothing schedules it (docs/deliver.md, "The sweep's schedule").
+
 ## v0.60.1
 
 Features affected: none re-pinned. No ViewModel changes shape.

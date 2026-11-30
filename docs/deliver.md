@@ -151,7 +151,13 @@ An app's own short link calls `app(DeliveryDesk::class)->act($id, $token, $actio
 
 ## The sweep's schedule
 
-The kit schedules `kit:deliver-sweep` every minute: it sends scheduled deliveries that are due and marks rows stuck mid-send as unknown. `kit.deliver.sweep` (`KIT_DELIVER_SWEEP`) sets its cron expression, such as `*/15 * * * *`. Set it to `false` to leave it off the schedule. An app that scales to zero (Laravel Cloud Flex) needs that, or the scheduler wakes it every minute; it then runs `kit:deliver-sweep` from its own trigger, or accepts that scheduled sends wait until the app is awake. Sends that aren't scheduled don't need the sweep.
+`kit:deliver-sweep` sends scheduled deliveries that are due and marks rows stuck mid-send for over 10 minutes as unknown. It never resends. The app owns its schedule: the kit provides the command and adds nothing to the scheduler. An app that schedules sends adds it in `routes/console.php`, at the frequency it wants:
+
+```php
+Schedule::command('kit:deliver-sweep')->everyMinute()->withoutOverlapping()->onOneServer();
+```
+
+A scheduled send goes out at the next run after its time, so hourly means up to an hour late; an app that scales to zero (Laravel Cloud Flex) picks the slowest frequency it can accept. Sends made right away don't use the sweep. Settings › Setup (`deliver.sweep`) shows whether it is scheduled: info while nothing waits, failing while scheduled sends wait and nothing schedules it.
 
 ## Events
 
