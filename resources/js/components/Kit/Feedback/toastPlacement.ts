@@ -35,9 +35,7 @@ export function resolvePosition(
     if (shell.small) return 'bottom-center';
     if (POSITIONS.includes(position as ResolvedPosition))
         return position as ResolvedPosition;
-    if (shell.bars.count > 0)
-        return shell.headerActions ? 'top-center' : 'top-right';
-    return 'bottom-right';
+    return 'top-center';
 }
 
 export function toastPlacement(

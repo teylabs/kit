@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **Toasts default to top-centre on desktop.** `kit.toasts.position` `auto` now resolves to `top-center` (below the shell's header) at every desktop width, instead of bottom-right, top-right or top-centre depending on the page's pinned bars and header actions. Phones stay at bottom-centre, above the pinned bars. An app that set `KIT_TOASTS_POSITION` keeps its position.
+
 ## v0.57.5
 
 Features affected: none re-pinned. No ViewModel changes shape.
