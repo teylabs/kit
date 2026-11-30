@@ -68,9 +68,7 @@ The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout a
 `auto` resolves in this order:
 
 1. Under `sm`: `bottom-center`, above the registered sticky bars and the safe-area inset. This applies to every position, not only `auto`.
-2. With sticky bottom bars registered and right-aligned actions in the shell header (search, bell, avatar): `top-center`.
-3. With sticky bottom bars only: `top-right`.
-4. Otherwise: `bottom-right`.
+2. Otherwise: `top-center`, just below the shell's header, clear of form footers and Save buttons.
 
 `resolvePosition()` and `toastPlacement()` in Kit/Feedback/toastPlacement.ts return the resolved position, and tests/js/toast.test.mjs checks each branch.
 
