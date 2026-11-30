@@ -349,6 +349,7 @@ try {
     Illuminate\Support\Facades\DB::listen(function ($query) use (&$accountReads): void {
         $accountReads += str_contains($query->sql, 'account_statuses') ? 1 : 0;
     });
+    $app->forgetScopedInstances();
     $probe = Request::create('https://kit.test/mcp', 'POST');
     $app->instance('request', $probe);
     $probe->setUserResolver(fn () => $people['owner']);
