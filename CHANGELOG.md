@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.57.2
 
 Features affected: session-ui re-pinned (`sha256:2c035f05…` → `sha256:3fd2fcbd…`). No ViewModel changes shape.
 
