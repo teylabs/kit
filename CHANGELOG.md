@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **`kit.brand.bar_marker`: the ink header's current-page marker colour.** A #rrggbb sets the marker on an ink header alone, so an app can mark the current page in a colour other than its accent; the bar's focus ring stays the bar accent. Unset (the default), nothing changes: the marker is the first of accent, accent_dark and accent_strong with 3:1 on the ink. `Brand::contrastProblems()` reports a `bar_marker` below 3:1 on the ink.
+
 ## v0.55.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

@@ -52,6 +52,16 @@ $bar = substr(Brand::css($hiVis), strpos(Brand::css($hiVis), '[data-shell-bar]{'
 variantCheck(Brand::barAccent($hiVis) === '#fb923c' && str_contains($bar, '--ring:#fb923c;--brand-marker:#fb923c}') && ! str_contains($bar, '#9a3412'), 'a Hi-vis accent below 3:1 on the ink bar falls back to accent_dark there (got '.$bar.')');
 variantCheck(! in_array(true, array_map(fn (string $p): bool => str_contains($p, 'header highlight'), Brand::contrastProblems($hiVis)), true), 'and contrastProblems no longer flags the header highlight ('.json_encode(Brand::contrastProblems($hiVis)).')');
 variantCheck(Brand::barAccent(Brand::tokens('mono-one')) === Brand::tokens('mono-one')['accent'], 'an accent that holds 3:1 on the ink keeps it');
+// `bar_marker` (Bluecone: a cone-orange marker on a denim brand): the ink bar's marker alone, the ring stays the bar accent; checked at 3:1 on the ink.
+config(['kit.brand.presets.cone' => ['header' => 'ink', 'ink' => '#1c1917', 'accent' => '#9a3412', 'accent_dark' => '#fb923c', 'bar_marker' => '#f97316']]);
+$cone = Brand::tokens('cone');
+$coneBar = substr(Brand::css($cone), strpos(Brand::css($cone), '[data-shell-bar]{'));
+variantCheck(str_contains($coneBar, '--ring:#fb923c;--brand-marker:#f97316}') && substr_count($coneBar, '--brand-marker') === 1, 'bar_marker sets the ink bar\'s marker and leaves its ring on the bar accent (got '.$coneBar.')');
+variantCheck(! in_array(true, array_map(fn (string $p): bool => str_contains($p, 'bar_marker'), Brand::contrastProblems($cone)), true), 'a bar_marker with 3:1 on the ink is not flagged');
+config(['kit.brand.presets.cone-dim' => ['header' => 'ink', 'ink' => '#1c1917', 'accent' => '#9a3412', 'accent_dark' => '#fb923c', 'bar_marker' => '#7c2d12']]);
+variantCheck(in_array(true, array_map(fn (string $p): bool => str_starts_with($p, 'bar_marker on ink'), Brand::contrastProblems(Brand::tokens('cone-dim'))), true), 'a bar_marker below 3:1 on the ink is reported');
+config(['kit.brand.presets.cone-neutral' => ['header' => 'ink', 'bar_marker' => '#f97316']]);
+variantCheck(str_contains(Brand::css(Brand::tokens('cone-neutral')), '--ring:#d4d4d8;--brand-marker:#f97316}'), 'on the neutral accent, bar_marker still sets the ink bar\'s marker');
 // Mono on the neutral accent: in dark the theme's ring stays, not #52525b at 2.32:1 on the dark card.
 config(['kit.brand.presets.mono-neutral' => ['style' => 'mono']]);
 $monoNeutral = Brand::css(Brand::tokens('mono-neutral'));
