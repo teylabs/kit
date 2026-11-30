@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: settings re-pinned (`sha256:ea5e22e0…` → `sha256:85d9a3c0…`). No ViewModel changes shape.
+
+### Fixed
+
+- **Settings › Setup passes a host's lint and standards gates as scaffolded.** The page's region is the kit's `PageSection` (title and description), not a hand-rolled section with its own h2, which `standards:check` flagged as `ui.primitive-pointers`. Its grouping loop is an if/else instead of a ternary statement (`@typescript-eslint/no-unused-expressions`), with a blank line before it. On a tinted page ground the section's header now sits above its card, as on the other settings pages, and its groups stack at the section's rhythm.
+
 ## v0.57.2
 
 Features affected: session-ui re-pinned (`sha256:2c035f05…` → `sha256:3fd2fcbd…`). No ViewModel changes shape.
