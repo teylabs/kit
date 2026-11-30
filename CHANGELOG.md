@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **kit-imagick strips metadata on the pipelines it hands on.** A pipeline the driver doesn't encode itself, such as `cover()`, `contain()` or a WebP or AVIF output, went to the framework's Imagick driver, whose Intervention manager is built with `strip` off. Those outputs kept the source's EXIF, GPS included, even with `kit.images.strip_metadata` on. The hand-off now builds the manager with `strip` set from `strip_metadata`. Images stored before this release keep whatever metadata they were written with; regenerate their conversions to clean them.
+
+### Changed
+
+- `intervention/image` `^4.2` is a dev dependency, so the kit's image check runs the hand-off path.
+
 ## v0.57.3
 
 Features affected: settings re-pinned (`sha256:ea5e22e0…` → `sha256:85d9a3c0…`). No ViewModel changes shape.
