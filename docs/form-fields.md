@@ -56,6 +56,12 @@ A plain `Select` is right for a short, fixed list the code owns (a handful of en
 
 A short fixed list is never typeable. `searchable` left unset is off for up to 8 local options (`SEARCH_THRESHOLD` in `inputSelect.ts`) and on above that and for `filter="remote"`; pass it to override. A select that is not searchable is a select-only combobox that reads as a button: a pointer cursor, no text caret or selection, and no on-screen keyboard (`inputmode="none"`, `data-select-only`). Only a searchable select shows a text cursor. For a choice that changes what a page shows (a sort order, a view), use `InlineDropdown` (docs/inline-dropdown.md) rather than a bordered field. The browser job (`?inline-dropdown`) reads both kinds: the select-only field's cursor, caret and `inputmode`, typing into it changing nothing, and the searchable one's text cursor.
 
+## InputSelect: its own value
+
+`InputSelect` keeps its own value (`defineModel`, as `InputCheckbox`). With `v-model` it follows the parent both ways. Bound one way (`:model-value` with no listener), or not at all, a choice still shows and posts under `name`, and a new value from the parent still replaces it. Bind `v-model` whenever the page reads the choice back; the browser job (`?select-state`) covers the one-way case.
+
+The empty choice is the `placeholder`, not an option. A model of `''` counts as no value: the placeholder shows and `clearable` offers no Clear. An option whose value is `''` is left out of the list (Reka refuses it), and in development the console names the field and the option; use `placeholder` and `clearable` instead.
+
 ## Coverage
 
 - **Node:** `tests/js/number.test.mjs` covers `fieldError`: bracket, mixed and dot names against dot-keyed and bracket-keyed errors, another field of the same row, an index that is a prefix of another (`2` and `20`) and an exact key winning.

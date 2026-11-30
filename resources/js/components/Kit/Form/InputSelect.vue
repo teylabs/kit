@@ -27,6 +27,7 @@ import {
     chipKey,
     chosenFirst as orderChosenFirst,
     customProperties,
+    emptyValued,
     filterGroups,
     flatOptions,
     fold,
@@ -60,7 +61,6 @@ import { useLocked } from './useLocked';
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<{
-        modelValue?: InputSelectValue | InputSelectValue[] | null;
         options?: InputSelectOptions;
         multiple?: boolean;
         name?: string;
@@ -83,7 +83,6 @@ const props = withDefaults(
         popoverClass?: string;
     }>(),
     {
-        modelValue: undefined,
         options: () => [],
         name: undefined,
         placeholder: undefined,
@@ -97,7 +96,6 @@ const props = withDefaults(
     },
 );
 const emit = defineEmits<{
-    'update:modelValue': [value: InputSelectValue | InputSelectValue[] | null];
     search: [query: string];
     open: [];
     close: [];
@@ -117,6 +115,9 @@ defineSlots<{
     empty?: (props: { query: string }) => unknown;
     loading?: () => unknown;
 }>();
+// The value is the component's own (defineModel, as InputCheckbox): bound with v-model it follows the parent both ways; bound one way, or not at all, a choice still
+// shows and posts under `name`, and a new value from the parent still replaces it.
+const model = defineModel<InputSelectValue | InputSelectValue[] | null>();
 const attrs = useAttrs();
 // Inside a Field: described only by what it renders, and invalid while it has an error (the field's red border follows it too).
 const aria = useFieldAria(attrs, () => props.invalid);
@@ -139,8 +140,20 @@ const shared = computed(() => {
 });
 const text = computed(() => selectMessages(shared.value, props.messages));
 
-const values = computed(() => valuesOf(props.modelValue));
+const values = computed(() => valuesOf(model.value));
 const all = computed(() => flatOptions(props.options));
+// An option with an empty value is left out of the list (Reka refuses it); in dev, say so: the empty choice is the placeholder, and `clearable` to go back to it.
+if (import.meta.env?.DEV)
+    watch(
+        () => emptyValued(props.options),
+        (labels) => {
+            if (labels.length)
+                console.warn(
+                    `<InputSelect${props.name ? ` name="${props.name}"` : ''}> left out the option(s) with value '' (${labels.map((label) => `"${label}"`).join(', ')}): use \`placeholder\` for the empty choice and \`clearable\` to return to it.`,
+                );
+        },
+        { immediate: true },
+    );
 const byValue = computed(
     () => new Map(all.value.map((option) => [option.value, option])),
 );
@@ -284,8 +297,9 @@ function resetText() {
     clearTimeout(searchTimer);
 }
 
-const update = (value: InputSelectValue | InputSelectValue[] | null) =>
-    emit('update:modelValue', value);
+const update = (value: InputSelectValue | InputSelectValue[] | null) => {
+    model.value = value;
+};
 function choose(option: InputSelectOption) {
     if (option.disabled || !interactive.value) return;
     if (!props.multiple) {

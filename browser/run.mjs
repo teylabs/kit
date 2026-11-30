@@ -807,6 +807,34 @@ test('InputSelect: Clear is opt-in: a clearable select has a Clear button in the
     });
 });
 
+test('InputSelect keeps its own value: bound one way it still shows and posts a choice and takes a new value from the parent; a \'\' model is empty with no Clear; an option valued \'\' is left out (its dev warning is not in this production build)', async () => {
+    const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    try {
+        await tab.goto(`${url}?select-state`);
+        await tab.waitForSelector('#oneway');
+        const posted = async () => { await tab.click('[data-read]'); return JSON.parse(await tab.locator('[data-posted]').innerText()); };
+        const oneway = tab.locator('#oneway');
+        assert.equal(await oneway.inputValue(), 'North');
+        await oneway.click();
+        await tab.getByRole('option', { name: 'East' }).click();
+        assert.equal(await oneway.inputValue(), 'East', 'a one-way bound select shows the choice');
+        assert.equal((await posted()).oneway, 'east', 'and posts it');
+        await tab.click('[data-parent]');
+        assert.equal(await oneway.inputValue(), 'West', 'a new value from the parent replaces it');
+        const blank = tab.locator('#blank');
+        assert.equal(await blank.inputValue(), '');
+        assert.equal(await blank.getAttribute('placeholder'), 'Any room', 'a \'\' model shows the placeholder');
+        assert.equal(await blank.evaluate(el => el.closest('[popover]').querySelector('[data-select-clear]') !== null), false, 'and no Clear');
+        const withEmpty = tab.locator('#with-empty');
+        await withEmpty.click();
+        assert.deepEqual(await tab.getByRole('option').allInnerTexts(), ['North', 'South', 'East', 'West'], 'the option valued \'\' is left out of the list');
+        await tab.getByRole('option', { name: 'South' }).click();
+        assert.equal(await withEmpty.inputValue(), 'South', 'and the list still works');
+    } finally {
+        await tab.close();
+    }
+});
+
 test('InputSelect: a choice, choosing the current option again and focus leaving each drop the typed text; the next keystroke starts fresh', async () => {
     await selectQuery(async (tab, { input, list, model }) => {
         await input.click();

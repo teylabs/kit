@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **InputSelect keeps its own value.** It now uses `defineModel`, as `InputCheckbox` does. A select bound one way (`:model-value` without `@update:model-value`) used to drop every choice: the field kept showing the old value and posted it. It now shows and posts the choice, and still takes a new value from the parent. `v-model` behaves as before.
+- **InputSelect leaves out an option whose value is `''`.** Such an option threw inside the list. It is now left out, and in development a console warning names the field and the option, pointing to `placeholder` and `clearable` (docs/form-fields.md).
+- **A clearable InputSelect on a `''` model shows no Clear.** `''` counts as no value, so the placeholder shows and there is nothing to clear.
+
 ## v0.57.4
 
 Features affected: none re-pinned. No ViewModel changes shape.
