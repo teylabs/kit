@@ -58,7 +58,7 @@ A short fixed list is never typeable. `searchable` left unset is off for up to 8
 
 ## InputSelect: its own value
 
-`InputSelect` keeps its own value (`defineModel`, as `InputCheckbox`). With `v-model` it follows the parent both ways. Bound one way (`:model-value` with no listener), or not at all, a choice still shows and posts under `name`, and a new value from the parent still replaces it. Bind `v-model` whenever the page reads the choice back; the browser job (`?select-state`) covers the one-way case.
+`InputSelect` keeps its own value (`defineModel`, as `InputCheckbox`). With `v-model` it follows the parent both ways. Bound one way (`:model-value` with no listener), or not at all, a choice still shows and posts under `name`, and a new value from the parent still replaces it. A form's reset (Cancel on a kit form, or a native `reset`) returns it to the value its parent last gave it, not to a person's choice, as `InputNumber` returns to its `defaultValue`. Bind `v-model` whenever the page reads the choice back; the browser job (`?select-state`) covers the one-way case.
 
 The empty choice is the `placeholder`, not an option. A model of `''` counts as no value: the placeholder shows and `clearable` offers no Clear. An option whose value is `''` is left out of the list (Reka refuses it), and in development the console names the field and the option; use `placeholder` and `clearable` instead.
 

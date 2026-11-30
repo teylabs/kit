@@ -835,6 +835,35 @@ test('InputSelect keeps its own value: bound one way it still shows and posts a 
     }
 });
 
+test('InputSelect follows its form\'s reset: back to the value its parent last gave it, not to a person\'s choice, shown and posted', async () => {
+    const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    try {
+        await tab.goto(`${url}?select-state`);
+        await tab.waitForSelector('#oneway');
+        const oneway = tab.locator('#oneway');
+        const posted = async () => { await tab.click('[data-read]'); return JSON.parse(await tab.locator('[data-posted]').innerText()); };
+        await oneway.click();
+        await tab.getByRole('option', { name: 'East' }).click();
+        assert.equal(await oneway.inputValue(), 'East');
+        await tab.click('[data-reset]');
+        await tab.waitForFunction(() => document.querySelector('#oneway').value === 'North');
+        assert.equal((await posted()).oneway, 'north', 'reset shows and posts the parent value');
+        await tab.click('[data-parent]');
+        await oneway.click();
+        await tab.getByRole('option', { name: 'South' }).click();
+        await tab.click('[data-reset]');
+        await tab.waitForFunction(() => document.querySelector('#oneway').value === 'West');
+        assert.equal((await posted()).oneway, 'west', 'a value the parent set later is the new reset target');
+        const blank = tab.locator('#blank');
+        await blank.click();
+        await tab.getByRole('option', { name: 'East' }).click();
+        await tab.click('[data-reset]');
+        await tab.waitForFunction(() => document.querySelector('#blank').value === '');
+    } finally {
+        await tab.close();
+    }
+});
+
 test('InputSelect: a choice, choosing the current option again and focus leaving each drop the typed text; the next keystroke starts fresh', async () => {
     await selectQuery(async (tab, { input, list, model }) => {
         await input.click();
