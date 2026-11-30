@@ -39,6 +39,8 @@ final class Toast
 
     private ?string $style = null;
 
+    private ?string $position = null;
+
     /** Unique per toast and kept across its own re-flashes: the Toaster shows each id once, while two identical saves still toast twice. */
     private string $id;
 
@@ -101,6 +103,17 @@ final class Toast
         return $this->flash();
     }
 
+    /** Where this one toast shows on desktop (top-center, top-right, bottom-right or bottom-center), over the app's `kit.toasts.position`. Phones always stack bottom-center. */
+    public function position(string $position): self
+    {
+        if ($position === 'auto' || ! in_array($position, self::POSITIONS, true)) {
+            throw new InvalidArgumentException('A toast position is one of: '.implode(', ', array_diff(self::POSITIONS, ['auto'])).'.');
+        }
+        $this->position = $position;
+
+        return $this->flash();
+    }
+
     /** The flashed payload. */
     public function toArray(): array
     {
@@ -116,6 +129,9 @@ final class Toast
         }
         $toast['style'] = $this->style ?? ($this->type === 'success' ? 'pulse' : 'plain');
         $toast['duration'] = $this->duration();
+        if ($this->position !== null) {
+            $toast['position'] = $this->position;
+        }
 
         return $toast;
     }

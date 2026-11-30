@@ -80,6 +80,11 @@ toastCheck(refuses(fn () => Toast::success('Saved', null, ['label' => 'Undo', 'h
 toastCheck(refuses(fn () => Toast::success(' ')), 'a toast needs a message');
 toastCheck(refuses(fn () => Toast::success('Saved')->style('confetti')), 'an unknown style is refused');
 toastCheck(refuses(fn () => Toast::success('Saved')->from(' ')), 'a blank trigger is refused');
+toastCheck(Toast::success('Saved')->position('bottom-right')->toArray()['position'] === 'bottom-right', 'position() puts the toast\'s own position in the payload');
+toastCheck(! array_key_exists('position', Toast::success('Saved')->toArray()), 'without it the payload has no position (the app\'s applies)');
+toastCheck(refuses(fn () => Toast::success('Saved')->position('top-left')), 'an unknown toast position is refused');
+toastCheck(refuses(fn () => Toast::success('Saved')->position('auto')), 'auto is the app\'s, not a toast\'s');
+toastCheck(Tey\Kit\Features\Core\InertiaUIToasts::payload(Toast::success('Saved')->position('top-right')->toArray())['position'] === 'top-right', 'the inertiaui payload carries the position to the package');
 
 toastCheck(Toast::shared() === ['position' => 'auto', 'driver' => 'kit'], 'the position defaults to auto');
 foreach (['top-center', 'top-right', 'bottom-right', 'bottom-center'] as $position) {

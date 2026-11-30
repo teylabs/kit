@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **`Toast::position()` places one toast.** `top-center`, `top-right`, `bottom-right` or `bottom-center` on desktop, over the app's `kit.toasts.position`; anything else is refused. Toasts with different positions show as separate stacks at once, each offset below the shell's header or above the sticky bars. On phones every toast stays in one bottom-center stack. The `inertiaui` driver passes it to the package's per-toast position (docs/toasts.md, "One toast elsewhere").
+
+### Fixed
+
+- **Bottom toasts clear an open Modal's footer** when it sits at the viewport's foot (a full-screen modal on a phone). ModalPanel's footer carries `data-modal-footer`.
+
 ## v0.58.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

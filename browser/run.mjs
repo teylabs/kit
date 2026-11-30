@@ -2322,6 +2322,32 @@ test('in a filling Workbench, a toast does not cover the actions bar, and Save i
     }
 });
 
+test('per-toast position: a toast that names its position shows there beside one at the app\'s position (two stacks); on a phone both are one bottom-center stack', async () => {
+    for (const [viewport, expected] of [[{ width: 1280, height: 800 }, { a: 'top-center', b: 'bottom-right' }], [{ width: 390, height: 700 }, { a: 'bottom-center', b: 'bottom-center' }]]) {
+        const context = await browser.newContext({ viewport });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.message));
+            await tab.goto(`${url}?sticky-toast&position=auto`);
+            await tab.locator('[data-workbench-actions]').waitFor();
+            await tab.evaluate(() => {
+                const show = (detail) => window.dispatchEvent(new CustomEvent('kit:toast:show', { detail }));
+                show({ id: 'a', type: 'info', message: 'At the app position', duration: null });
+                show({ id: 'b', type: 'success', message: 'Down in the corner', duration: null, position: 'bottom-right' });
+            });
+            await tab.waitForFunction(() => document.querySelectorAll('[data-sonner-toast][data-mounted="true"]').length === 2);
+            const where = await tab.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-sonner-toast]')].map((el) => [el.textContent.includes('corner') ? 'b' : 'a', `${el.dataset.yPosition}-${el.dataset.xPosition}`])));
+            assert.deepEqual(where, expected, `${viewport.width}px: where each toast shows`);
+            const lists = await tab.evaluate(() => document.querySelectorAll('[data-sonner-toaster]').length);
+            assert.equal(lists, viewport.width > 600 ? 2 : 1, `${viewport.width}px: stacks`);
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 test('on a long FormCard, a toast does not cover the pinned Save bar', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
     try {

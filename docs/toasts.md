@@ -70,6 +70,12 @@ The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout a
 1. Under `sm`: `bottom-center`, above the registered sticky bars and the safe-area inset. This applies to every position, not only `auto`.
 2. Otherwise: `top-center`, just below the shell's header, clear of form footers and Save buttons.
 
+### One toast elsewhere
+
+`Toast::position()` sends one toast to another place on desktop: `Toast::success('Exported')->position('bottom-right')`. It takes `top-center`, `top-right`, `bottom-right` or `bottom-center` and refuses anything else, `auto` included (that is the app's). Toasts with different positions show as separate stacks at once, each with the same offsets: the top one below the shell's pinned stack, the bottom one above the sticky bars. On phones every toast is one bottom-center stack, whatever it asked for. Under the `inertiaui` driver the position is passed to the package's own per-toast position.
+
+While a Modal is open with its footer at the viewport's foot (a full-screen modal on a phone), bottom toasts also clear that footer. Its footer carries `data-modal-footer`. `toastPosition()` and `toastOffsets()` in Kit/Feedback/toastPlacement.ts implement this.
+
 `resolvePosition()` and `toastPlacement()` in Kit/Feedback/toastPlacement.ts return the resolved position, and tests/js/toast.test.mjs checks each branch.
 
 Products differ here. Sonner, Linear and Vercel use bottom-right; Stripe and Notion use top-right; mobile apps use bottom-center. The setting is per app, never per page.
@@ -153,7 +159,7 @@ $this->get('/dashboard')->assertNoToasts();
 
 - **The look.** Toasts render with the package's markup and theme (through its shadcn token map), not vue-sonner's rich colours. That's a visible change.
 - **The guardrails, outside kit calls.** The kit refuses destructive actions, unknown types and more than one action only in `Toast`. A toast made with the package's own `Toast` or the browser `toast()` (`ToastAction::make('Delete')->delete()`, say) isn't checked.
-- **One app-wide position.** The package also accepts `->position()` and named Toasters per toast. Kit calls never set them.
+- **Named Toasters.** The package also accepts named Toasters per toast. Kit calls never set them; `Toast::position()` is the kit's way to place one toast.
 - **Timing while away.** The package's own pause (hover, focus, hidden tab, blurred window, at least one more second on resume) replaces the kit's "start the timer when they're back".
 - **`kit:toast` history** covers kit toasts only. A toast the package makes itself, or an inbox arrival, isn't dispatched.
 - **One toast per request** is gone: under `inertiaui`, two toasts in a request both show, in order.

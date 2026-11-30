@@ -52,6 +52,9 @@ final class InertiaUIToasts
             $payload['actions'] = [array_filter(['label' => $action['label'], 'href' => $action['href'], 'method' => $action['method'] === 'get' ? null : $action['method']])];
         }
         $payload['duration'] = $toast['duration'];
+        if (isset($toast['position'])) {
+            $payload['position'] = $toast['position'];
+        }
         $payload['data'] = ['kit' => array_filter(['from' => $toast['from'] ?? null, 'style' => $toast['style']])];
 
         return $payload;

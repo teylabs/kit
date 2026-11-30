@@ -2,8 +2,8 @@
  * Where the shell's Toaster sits and how a flashed toast meets its trigger. INTERNAL to Toaster; pure, so it is tested without a browser.
  *
  * Position: the shell's `kit.toasts.position` (shared as `kitToasts`): auto, top-center, top-right, bottom-right or bottom-center; an unknown value is auto.
- * Below `sm` it is always bottom-center, lifted above the registered sticky bars (the safe-area inset is added in CSS). Otherwise `auto` is top-center when
- * sticky bottom bars are registered and the shell header has right-aligned actions, top-right with sticky bars only, else bottom-right. A top position's offset
+ * Below `sm` it is always bottom-center, lifted above the registered sticky bars (the safe-area inset is added in CSS). Otherwise `auto` is top-center.
+ * A toast may carry its own position (Toast::position()); it wins over the app's except on phones, where every toast is one bottom-center stack. A top position's offset
  * is the gap below the shell's pinned stack: the Toaster adds the shell's live `--shell-top` in CSS, so it never sits over the bar and follows it as it resizes.
  *
  * Trigger: the server names it by action-descriptor key (`from`), and rendered descriptor buttons carry that key as `data-action`. The last activated
@@ -38,6 +38,31 @@ export function resolvePosition(
     return 'top-center';
 }
 
+/** One toast's position: phones always bottom-center; else the position the server set on the toast (Toast::position()), else the app's. */
+export function toastPosition(
+    requested: string | null | undefined,
+    app: string | null | undefined,
+    shell: ShellState,
+): ResolvedPosition {
+    return resolvePosition(
+        POSITIONS.includes(requested as ResolvedPosition) ? requested : app,
+        shell,
+    );
+}
+
+/** The gap from each edge, for every stack at once: top is below the shell's pinned stack (`--shell-top` added in CSS); bottom clears the registered sticky
+ * bars and, while a Modal is open, its footer, whichever is taller. */
+export function toastOffsets(
+    shell: ShellState,
+    modalFooter = 0,
+): { top: number; bottom: number } {
+    const lift = Math.max(
+        shell.bars.count > 0 ? Math.max(0, shell.bars.height) : 0,
+        Math.max(0, modalFooter),
+    );
+    return { top: GAP, bottom: GAP + (lift > 0 ? lift + GAP / 2 : 0) };
+}
+
 export function toastPlacement(
     position: string | null | undefined,
     shell: ShellState,
@@ -66,6 +91,7 @@ export type FlashedToast = {
     };
     from?: string;
     style?: ToastStyle;
+    position?: ResolvedPosition;
     duration?: number | null;
 };
 
@@ -81,6 +107,14 @@ export function flashedToast(value: unknown): FlashedToast | null {
         toast.message === ''
     )
         return null;
+    // An unknown position is dropped, not guessed: the toast takes the app's.
+    if (
+        toast.position !== undefined &&
+        !POSITIONS.includes(toast.position as ResolvedPosition)
+    ) {
+        const { position: _dropped, ...rest } = toast;
+        return rest as FlashedToast;
+    }
     return toast as FlashedToast;
 }
 
@@ -277,6 +311,9 @@ export function fromInertiaUI(value: unknown): FlashedToast | null {
         ...(typeof kit.from === 'string' ? { from: kit.from } : {}),
         style: typeof kit.style === 'string' ? kit.style : 'plain',
         duration: toast.duration === undefined ? null : toast.duration,
+        ...(typeof toast.position === 'string'
+            ? { position: toast.position }
+            : {}),
     });
 }
 
@@ -293,6 +330,7 @@ export function toInertiaUI(toast: FlashedToast): {
             type: toast.type,
             ...(toast.description ? { description: toast.description } : {}),
             duration: toast.duration ?? null,
+            ...(toast.position ? { position: toast.position } : {}),
             ...(toast.action
                 ? {
                       actions: [
