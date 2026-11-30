@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **RLS leaves Concierge's support-session tables alone.** `support_grants` and `support_sessions` (Concierge 0.14's support sessions) join `kit.tenancy.rls.except`, beside the membership tables: an operator starts and ends a session from outside the workspace. Without them, an app with RLS on and support sessions on failed the preflight's unprotected-tables check. An app that published `config/kit.php` adds both to its own `except` (docs/rls.md, "Shared tables").
+
+### Changed
+
+- The kit's own checks run on Concierge 0.14 (dev dependency `^0.12` → `^0.14`). The request-memo check now starts each simulated request with fresh scoped bindings, as the HTTP kernel does, and expects the account to be read once with the kit's memo off too, since Concierge 0.13+ memoizes it itself.
+
 ## v0.57.0
 
 Features affected: session-ui (Auth/Register page stub), re-pinned sha256:079257818cd8f457a4ae630208bc0dfdc042e85fc2a112b1ee3aa7455218675c → sha256:2c035f0571e5f2bd81f848b0dbd998c6a1925fec6149d7619a0a0365d3c7c371. RegisterViewModel gains `legal`.

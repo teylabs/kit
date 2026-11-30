@@ -261,6 +261,8 @@ try {
         $request = Request::create('https://kit.test'.$path, 'GET', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', ...$headers]);
         $request->setUserResolver(fn () => $people[$who]);
         $app->instance('request', $request);
+        // A fresh request, as the HTTP kernel starts one: scoped bindings (Concierge's own RequestMemo) are dropped.
+        $app->forgetScopedInstances();
         $log = [];
         $logging = true;
         try {
@@ -320,7 +322,9 @@ try {
     echo 'Dashboard: '.count($off).' queries with once() off, '.count($on).' on; its people list '.count($offPeople).' → '.count($onPeople).'; General settings '.count($offSettings).' → '.count($onSettings)."\n";
     echo 'Dashboard lookups, off: '.json_encode($count($off)).' on: '.json_encode($count($on))."\n";
     $repeatedOff = array_filter($count($off), fn (int $n): bool => $n > 1);
-    memoCheck($offStatus === 200 && array_keys($repeatedOff) === ['user_state', 'settings', 'avatar', 'membership', 'ownership', 'account (kit)', 'permission set'], 'with once() off the dashboard repeats each covered lookup it makes: user_state, settings, avatar, membership, ownership, account and the permission set ('.json_encode($repeatedOff).')');
+    memoCheck($offStatus === 200 && array_keys($repeatedOff) === ['user_state', 'settings', 'avatar', 'membership', 'ownership', 'permission set'], 'with once() off the dashboard repeats each covered lookup it makes: user_state, settings, avatar, membership, ownership and the permission set ('.json_encode($repeatedOff).')');
+    // The account is read once either way: Concierge (0.13+) memoizes it per request itself.
+    memoCheck($count($off)['account (kit)'] === 1, 'with once() off the account is still read once, by Concierge\'s own memo ('.$count($off)['account (kit)'].')');
     memoCheck($count($offSettings)['workspace by id'] > 1, 'with once() off the General settings page reads its workspace by id more than once ('.$count($offSettings)['workspace by id'].')');
     memoCheck($status === 200 && ($dashboard['component'] ?? null) === 'Workspace/Dashboard/Page' && $count($on) === ['workspace by id' => 0, 'user_state' => 3, 'settings' => 1, 'avatar' => 1, 'membership' => 1, 'ownership' => 1, 'account (kit)' => 1, 'permission set' => 1]
         && count(array_filter($on, fn (array $query): bool => str_contains($query[0], 'from "user_state" where ("user_id" = ? and "workspace_id" = ?)'))) === 2, 'on the dashboard each lookup runs once: user_state once for Ada\'s own state, once for hers in Acme and once for Acme\'s confirmed timezone, and one settings, avatar, membership, ownership and permission-set read ('.json_encode($count($on)).')');
