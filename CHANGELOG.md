@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: session-ui re-pinned (`sha256:2c035f05…` → `sha256:3fd2fcbd…`). No ViewModel changes shape.
+
+### Fixed
+
+- **Register renders when its payload has no `legal` key.** The page checks `legal?.length`, so a host still on a bundle or view model from before 0.57.0 shows the form with no legal line instead of a blank page.
+
 ## v0.57.1
 
 Features affected: none re-pinned. No ViewModel changes shape.

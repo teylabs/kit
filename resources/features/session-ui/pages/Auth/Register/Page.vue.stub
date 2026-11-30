@@ -81,7 +81,7 @@ const formOptions = failureHandlers as FormOptions;
             <Field id="password" name="password" label="Password"><PasswordInput id="password" v-model="password" name="password" required autocomplete="new-password" :invalid="Boolean(errors.password)" rules /></Field>
             <Field id="password_confirmation" name="password_confirmation" label="Confirm password"><PasswordInput id="password_confirmation" v-model="confirmation" name="password_confirmation" required autocomplete="new-password" :invalid="Boolean(errors.password_confirmation)" /></Field>
             <Button type="submit" class="w-full" :disabled="processing" data-test="register-button">{{ processing ? 'Creating account…' : submitLabel }}</Button>
-            <p v-if="legal.length" class="text-sm text-muted-foreground" data-register-legal>
+            <p v-if="legal?.length" class="text-sm text-muted-foreground" data-register-legal>
                 Creating an account accepts the<template v-for="(doc, index) in legal" :key="doc.url">{{ index === 0 ? ' ' : index === legal.length - 1 ? ' and ' : ', ' }}<a :href="doc.url" class="underline underline-offset-4 hover:text-foreground">{{ doc.label }}</a></template>.
             </p>
             <p v-if="login" class="text-sm text-muted-foreground">Already have an account? <Link :href="login" class="underline underline-offset-4 hover:text-foreground" data-sign-in>Sign in</Link></p>
