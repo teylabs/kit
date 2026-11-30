@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.61.0
 
 Features affected: none re-pinned. No ViewModel changes shape.
 
