@@ -1783,6 +1783,16 @@ test('scaffolded pages use kit Fields, not bare <label>s (AppraisalBench #1931);
     assert.deepEqual(bare, ['notes/pages/Workspace/Notes/Index/Partials/NoteComposer.vue.stub']);
 });
 
+test('Register with `legal`: one line under the button links each document in order, joined as a sentence; without it there is no line', async () => {
+    for (const [n, sentence] of [[0, null], [1, 'Creating an account accepts the terms of service.'], [2, 'Creating an account accepts the terms of service and privacy policy.'], [3, 'Creating an account accepts the terms of service, privacy policy and acceptable use policy.']]) {
+        await authPage('Register', async ({ tab, count }) => {
+            if (sentence === null) return assert.equal(await count('[data-register-legal]'), 0, 'no legal line by default');
+            assert.equal((await tab.textContent('[data-register-legal]')).replace(/\s+/g, ' ').trim(), sentence);
+            assert.deepEqual(await tab.locator('[data-register-legal] a').evaluateAll(links => links.map(a => a.getAttribute('href'))), ['/terms', '/privacy', '/acceptable-use'].slice(0, n));
+        }, n ? `&legal=${n}` : '');
+    }
+});
+
 test('Register, an invited account (view model): the address is text with its hint, no email input, posted through `submit`; the heading and lead are the view model\'s; a name error refocuses name; an `email` or `invitation` error is one top alert', async () => {
     await authPage('Register', async ({ tab, submit, count, text, posted }) => {
         assert.deepEqual(await tab.locator('[data-register-email]').evaluate(el => [el.tagName, el.readOnly, el.disabled, el.type, el.autocomplete, el.name, el.value]), ['INPUT', true, false, 'email', 'username', '', 'ada@example.com'], 'a read-only username field for password managers, not posted by name');

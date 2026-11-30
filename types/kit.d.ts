@@ -898,6 +898,10 @@ readonly submit: Record<string, string>,
 readonly throttleMessage: string | null,
 readonly login: string | null,
 readonly status: string | null,
+readonly legal: {
+label: string,
+url: string,
+}[],
 };
 export type ResetPasswordViewModel = {
 readonly title: string,

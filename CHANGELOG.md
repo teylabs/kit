@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: session-ui (Auth/Register page stub), re-pinned sha256:079257818cd8f457a4ae630208bc0dfdc042e85fc2a112b1ee3aa7455218675c → sha256:2c035f0571e5f2bd81f848b0dbd998c6a1925fec6149d7619a0a0365d3c7c371. RegisterViewModel gains `legal`.
+
+### Added
+
+- **Create an account can link the terms a sign-up accepts.** `RegisterViewModel`'s new `legal` (a list of `{label, url}`, empty by default) shows one line under the button: "Creating an account accepts the terms of service and privacy policy.", each document linked. An app passes it from its own `Fortify::registerView`. Without it the page is unchanged. A host that published the Register page republishes it to get the line.
+
 ## v0.56.0
 
 Features affected: none re-pinned. No ViewModel changes shape.
