@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.60.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **InputSelect follows its form's reset.** A reset (Cancel on a kit form, or a native `reset`) returns it to the value its parent last gave it, at mount or set since, not to a person's choice, as `InputNumber` returns to its `defaultValue`. Since 0.57.5 the field kept showing the old pick while its hidden input was emptied.
+
 ## v0.60.0
 
 Features affected: none re-pinned. No ViewModel changes shape.
