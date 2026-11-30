@@ -5,6 +5,7 @@ import {
     computed,
     nextTick,
     onBeforeUnmount,
+    onMounted,
     ref,
     useAttrs,
     useId,
@@ -297,7 +298,16 @@ function resetText() {
     clearTimeout(searchTimer);
 }
 
+// A form's reset returns the select to the value its parent last gave it (at mount, or set since), as InputNumber returns to its defaultValue: a
+// person's own choices are not the reset target.
+let resetTo = model.value;
+let choosing = false;
+watch(model, (value) => {
+    if (!choosing) resetTo = value;
+    choosing = false;
+});
 const update = (value: InputSelectValue | InputSelectValue[] | null) => {
+    choosing = true;
     model.value = value;
 };
 function choose(option: InputSelectOption) {
@@ -623,6 +633,17 @@ onBeforeUnmount(() =>
 
 // The hidden native inputs tell a surrounding uncontrolled <Form> the value changed.
 const natives = ref<HTMLElement | null>(null);
+const onReset = () =>
+    nextTick(() => {
+        model.value = Array.isArray(resetTo) ? [...resetTo] : resetTo;
+        resetText();
+    });
+let resetForm: HTMLFormElement | null = null;
+onMounted(() => {
+    resetForm = natives.value?.closest('form') ?? null;
+    resetForm?.addEventListener('reset', onReset);
+});
+onBeforeUnmount(() => resetForm?.removeEventListener('reset', onReset));
 watch(values, async () => {
     await nextTick();
     natives.value?.dispatchEvent(new Event('input', { bubbles: true }));
