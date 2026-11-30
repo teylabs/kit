@@ -12,6 +12,8 @@ use Illuminate\Image\ImageManager;
 use Illuminate\Image\ImagePipeline;
 use Illuminate\Image\ImageServiceProvider;
 use Illuminate\Image\Transformations\Blur;
+use Illuminate\Image\Transformations\Contain;
+use Illuminate\Image\Transformations\Cover;
 use Illuminate\Image\Transformations\Scale;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\ServiceProvider;
@@ -209,6 +211,19 @@ if (! class_exists(Intervention\Image\ImageManager::class)) {
     check(str_contains($message, 'intervention/image'), 'an unsupported step without intervention/image is refused, naming the package');
 } else {
     check(read((new SizedImagickDriver)->process(jpeg(60, 40), pipeline('jpeg', new DecodeAtLeast(10, 10), new Blur(2))))->getImageWidth() === 60, 'an unsupported step goes to the framework driver with the markers removed');
+    // strip_metadata reaches the hand-off too: a camera photo's EXIF GPS (a synthetic APP1 segment) is gone after cover(), contain() and WebP (the
+    // framework driver's) and a quality-only JPEG re-encode (the kit's), and kept by each with strip_metadata false.
+    $gpsIfd = pack('v', 1).pack('vvVa4', 0x0001, 2, 2, "N\0\0\0").pack('V', 0);
+    $tiff = 'II'.pack('vV', 42, 8).pack('v', 1).pack('vvVV', 0x8825, 4, 1, 26).pack('V', 0).$gpsIfd;
+    $gpsPhoto = "\xFF\xD8\xFF\xE1".pack('n', strlen($tiff) + 8)."Exif\0\0".$tiff.substr(jpeg(120, 80), 2);
+    check(read($gpsPhoto)->getImageProperty('exif:GPSLatitudeRef') === 'N', 'the synthetic photo carries EXIF GPS');
+    $gps = fn (string $bytes): bool => str_contains($bytes, "Exif\0\0") || read($bytes)->getImageProperties('exif:GPS*') !== [];
+    foreach (['cover' => pipeline('jpeg', new Cover(60, 60)), 'contain' => pipeline('jpeg', new Contain(60, 60)), 'WebP' => pipeline('webp'), 'a quality-only JPEG re-encode (the kit encodes it itself)' => pipeline('jpeg')] as $name => $steps) {
+        $handed = clone $steps;
+        $handed->output->quality = 70;
+        check(! $gps((new SizedImagickDriver)->process($gpsPhoto, $handed)), "$name drops EXIF GPS");
+        check($gps((new SizedImagickDriver(stripMetadata: false))->process($gpsPhoto, $handed)), "$name keeps it with strip_metadata false");
+    }
 }
 
 // Registration: the kit's driver becomes images.default only while that is gd and kit.images.default is on.

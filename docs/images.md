@@ -49,7 +49,7 @@ Put `DecodeAtLeast` first and hint at least the size you scale to (twice it keep
 | --- | --- | --- |
 | `default` | `true` | Take `images.default` while it is `gd`. |
 | `memory_limit` | 256 MiB | Imagick pixel-cache bytes; beyond it Imagick pages to disk. ImageMagick's limit is process-wide, so it is set for each `process()` and `dominantColor()` call and the previous limit is restored after. Null leaves Imagick's own. |
-| `strip_metadata` | `true` | Drop EXIF, comments and profiles from the output. |
+| `strip_metadata` | `true` | Drop EXIF (GPS included), comments and profiles from the output, on the kit's own encodes and on those handed to the framework's driver. |
 | `progressive` | `null` | JPEG interlace: true progressive, false baseline, null keeps the source's. A `Progressive` step overrides it. |
 | `crop_to_ratio` | `true` | Honour `CropToRatio`; false refuses it. |
 

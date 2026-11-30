@@ -11,6 +11,7 @@ use Illuminate\Image\ImagePipeline;
 use Illuminate\Image\Transformations\Orient;
 use Illuminate\Image\Transformations\Scale;
 use Imagick;
+use Intervention\Image\Drivers\Imagick\Driver as InterventionImagickDriver;
 use Intervention\Image\ImageManager as InterventionManager;
 use Tey\Kit\Media\Images\Transformations\CropToRatio;
 use Tey\Kit\Media\Images\Transformations\DecodeAtLeast;
@@ -203,7 +204,22 @@ final class SizedImagickDriver implements Driver
         $plain = clone $pipeline;
         $plain->transformations = array_values(array_filter($pipeline->transformations, fn (Transformation $t): bool => ! $this->isMarker($t)));
 
-        return (new ImagickDriver)->process($contents, $plain);
+        // The framework's driver builds Intervention's manager with strip off; build it with the kit's strip_metadata, so a cover, a contain or a WebP or
+        // AVIF encode drops EXIF (GPS included) as the kit's own steps do.
+        $strip = $this->stripMetadata;
+
+        return (new class($strip) extends ImagickDriver
+        {
+            public function __construct(private readonly bool $strip)
+            {
+                parent::__construct();
+            }
+
+            protected function createManager(): InterventionManager
+            {
+                return InterventionManager::usingDriver(InterventionImagickDriver::class, strip: $this->strip);
+            }
+        })->process($contents, $plain);
     }
 
     private function apply(Imagick $image, Transformation $transformation): Imagick
