@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const kit = new URL('../../resources/js/components/Kit/', import.meta.url);
 const dir = mkdtempSync(join(tmpdir(), 'kit-toast-'));
 copyFileSync(new URL('Feedback/toastPlacement.ts', kit), join(dir, 'toastPlacement.ts'));
-const { resolvePosition, toastPlacement, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
+const { resolvePosition, toastPosition, toastOffsets, toastPlacement, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
 
 const shell = (over = {}) => ({ bars: { count: 0, height: 0 }, small: false, headerActions: false, ...over });
 const bar = { count: 1, height: 56 };
@@ -24,6 +24,22 @@ test('an explicit position is kept; an unknown one is auto', () => {
     for (const position of ['top-center', 'top-right', 'bottom-right', 'bottom-center']) assert.equal(resolvePosition(position, shell({ bars: bar, headerActions: true })), position);
     assert.equal(resolvePosition('top-left', shell()), 'top-center');
     assert.deepEqual(toastPlacement('bottom-right', shell({ bars: bar })), { position: 'bottom-right', offset: 80 });
+});
+test('a toast\'s own position wins over the app\'s on desktop, never on phones; an unknown one is the app\'s', () => {
+    assert.equal(toastPosition('bottom-right', 'top-center', shell()), 'bottom-right');
+    assert.equal(toastPosition(undefined, 'top-right', shell()), 'top-right');
+    assert.equal(toastPosition('top-left', 'top-right', shell()), 'top-right');
+    assert.equal(toastPosition('top-right', 'auto', shell({ small: true })), 'bottom-center');
+});
+test('offsets: the bottom edge clears the taller of the sticky bars and a modal footer at the foot', () => {
+    assert.deepEqual(toastOffsets(shell()), { top: 16, bottom: 16 });
+    assert.deepEqual(toastOffsets(shell({ bars: bar })), { top: 16, bottom: 16 + 56 + 8 });
+    assert.deepEqual(toastOffsets(shell({ bars: bar }), 72), { top: 16, bottom: 16 + 72 + 8 });
+    assert.deepEqual(toastOffsets(shell(), 40), { top: 16, bottom: 16 + 40 + 8 });
+});
+test('a flashed position is kept when known and dropped when not', () => {
+    assert.equal(flashedToast({ type: 'success', message: 'Saved', position: 'bottom-right' }).position, 'bottom-right');
+    assert.equal('position' in flashedToast({ type: 'success', message: 'Saved', position: 'middle' }), false);
 });
 test('the toaster renders only what the server flashed', () => {
     assert.equal(flashedToast(null), null);

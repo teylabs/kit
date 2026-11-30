@@ -23,8 +23,10 @@ import {
     isAway,
     resolveTrigger,
     toastGate,
+    toastOffsets,
     toastPlacement,
     toastPlan,
+    toastPosition,
     toastTiming,
     toInertiaUI,
     whenBack,
@@ -60,13 +62,19 @@ const placement = computed(() =>
         headerActions: headerActions.value,
     }),
 );
-const offset = computed(() =>
-    placement.value.position.startsWith('top-')
-        ? { top: `calc(var(--shell-top, 0px) + ${placement.value.offset}px)` }
-        : {
-              bottom: `calc(${placement.value.offset}px + env(safe-area-inset-bottom))`,
-          },
-);
+// A toast may carry its own position (Toast::position()), so several stacks can show at once: every edge gets its offset, the bottom one clearing the sticky
+// bars and an open Modal's footer when it sits at the viewport's foot (a phone's full-screen modal).
+const modalFooter = ref(0);
+const shellState = () => ({
+    bars: { count: bars.count.value, height: bars.height.value },
+    small: small.value,
+    headerActions: headerActions.value,
+});
+const edges = computed(() => toastOffsets(shellState(), modalFooter.value));
+const offset = computed(() => ({
+    top: `calc(var(--shell-top, 0px) + ${edges.value.top}px)`,
+    bottom: `calc(${edges.value.bottom}px + env(safe-area-inset-bottom))`,
+}));
 const bubble = ref<{
     message: string;
     top: number;
@@ -80,6 +88,16 @@ const timers = new Set<ReturnType<typeof setTimeout>>();
 
 function measureShell(): void {
     headerActions.value = !!document.querySelector('[data-shell-actions] > *');
+    const footer = [
+        ...document.querySelectorAll<HTMLElement>(
+            'dialog[open] [data-modal-footer]',
+        ),
+    ].at(-1);
+    const box = footer?.getBoundingClientRect();
+    modalFooter.value =
+        box && box.bottom >= window.innerHeight - 4
+            ? Math.max(0, window.innerHeight - box.top)
+            : 0;
 }
 
 function trigger(from: string | undefined): HTMLElement | null {
@@ -120,10 +138,15 @@ async function show(value: unknown, added = false): Promise<void> {
         bubbleTimer = setTimeout(() => (bubble.value = null), 2500);
         return;
     }
+    const position = toastPosition(
+        flashed.position,
+        page.props.kitToasts?.position,
+        shellState(),
+    );
     if (iui) {
         // A flashed toast is already in the package's list (`added`); one from `kit:toast:show` is added here.
         if (!added) {
-            const { title, options } = toInertiaUI(flashed);
+            const { title, options } = toInertiaUI({ ...flashed, position });
             iui.toast(title, options);
         }
         await nextTick();
@@ -138,7 +161,7 @@ async function show(value: unknown, added = false): Promise<void> {
     // The toast keeps the position it was shown at: a sticky bar that registers or leaves right after (a form that reflows on save) flips `auto`, and an
     // unpositioned toast would move with the Toaster mid-show.
     const id = toast[flashed.type](flashed.message, {
-        position: placement.value.position,
+        position,
         description: flashed.description,
         duration: timing.duration,
         action: action
@@ -189,11 +212,11 @@ watchEffect(() => {
     const root = document.documentElement.style;
     root.setProperty(
         '--kit-iui-toast-top',
-        `calc(var(--shell-top, 0px) + ${placement.value.offset}px)`,
+        `calc(var(--shell-top, 0px) + ${edges.value.top}px)`,
     );
     root.setProperty(
         '--kit-iui-toast-bottom',
-        `calc(${placement.value.offset}px + env(safe-area-inset-bottom))`,
+        `calc(${edges.value.bottom}px + env(safe-area-inset-bottom))`,
     );
 });
 

@@ -320,6 +320,7 @@ defineExpose({ requestClose, settle, titleId });
             :cancel="false"
             :warn-on-leave="false"
             class="border-border shrink-0 border-t"
+            data-modal-footer
         >
             <template #actions
                 ><Button
@@ -334,6 +335,7 @@ defineExpose({ requestClose, settle, titleId });
         <div
             v-else-if="$slots.footer"
             class="border-border flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-6 py-3"
+            data-modal-footer
         >
             <slot name="footer" :close="requestClose" />
         </div>
