@@ -13,7 +13,8 @@ use Tey\Kit\Features\Core\ViewModels\PageViewModel;
  * - `action`, `heading`, `lead` and `submitLabel`: where the form posts, and the card's copy;
  * - `email`: when set, the address is shown as text (with `emailHint` under it) and there is no email input;
  * - `submit`: values posted with the form that are not inputs (the shown `email`, say), added in <Form>'s transform;
- * - `throttleMessage`: the in-card copy for a 429, in place of the kit's `form.throttled` copy.
+ * - `throttleMessage`: the in-card copy for a 429, in place of the kit's `form.throttled` copy;
+ * - `legal`: the documents creating an account accepts (terms of service, privacy policy), linked in one line under the button.
  *
  * An error on a key the page has no input for (`invitation`, or `email` when it is shown as text) is shown once, as an alert at the top of the card.
  *
@@ -25,6 +26,7 @@ final class RegisterViewModel extends PageViewModel
     /**
      * @param  array<string, string>  $submit  values posted with the form that are not inputs
      * @param  ?string  $login  the "Sign in" link (null leaves it out)
+     * @param  list<array{label: string, url: string}>  $legal  the documents creating an account accepts, in order (empty: no line)
      */
     public function __construct(
         private string $title,
@@ -38,6 +40,7 @@ final class RegisterViewModel extends PageViewModel
         private ?string $throttleMessage = null,
         private ?string $login = '/login',
         private ?string $status = null,
+        private array $legal = [],
     ) {}
 
     public function title(): string
@@ -95,5 +98,11 @@ final class RegisterViewModel extends PageViewModel
     public function status(): ?string
     {
         return $this->status;
+    }
+
+    /** @return list<array{label: string, url: string}> */
+    public function legal(): array
+    {
+        return $this->legal;
     }
 }

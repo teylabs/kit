@@ -29,6 +29,8 @@ const register = {
     submit: flow === 'invited' ? { email: 'ada@example.com' } : [],
     throttleMessage: flow ? 'Too many attempts with this invitation. Wait a minute, then try again.' : null,
     login: '/login',
+    // `&legal=<n>`: the first n of the terms, the privacy policy and the acceptable use policy, linked under the button.
+    legal: [{ label: 'terms of service', url: '/terms' }, { label: 'privacy policy', url: '/privacy' }, { label: 'acceptable use policy', url: '/acceptable-use' }].slice(0, Number(query.get('legal') ?? 0)),
 };
 // ?auth=Mcp/Authorize: mcp's consent page with an invented assistant, two scopes, one workspace (`&two`: a second) and one opt-in grant; `&unchosen`: no
 // workspace chosen yet.
