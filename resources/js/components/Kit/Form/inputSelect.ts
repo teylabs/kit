@@ -52,9 +52,22 @@ export const isGrouped = (
 export const groupsOf = (
     options: InputSelectOptions,
 ): { label: string | null; options: InputSelectOption[] }[] =>
-    isGrouped(options)
+    (isGrouped(options)
         ? options
-        : [{ label: null, options: options as InputSelectOption[] }];
+        : [{ label: null, options: options as InputSelectOption[] }]
+    ).map((group) => ({
+        ...group,
+        options: group.options.filter((option) => option.value !== ''),
+    }));
+
+/** Options whose value is '': the empty choice is the placeholder and Clear, never an option, so they are left out of the list. */
+export const emptyValued = (options: InputSelectOptions): string[] =>
+    (isGrouped(options)
+        ? options.flatMap((group) => group.options)
+        : (options as InputSelectOption[])
+    )
+        .filter((option) => option.value === '')
+        .map((option) => option.label);
 
 export const flatOptions = (options: InputSelectOptions): InputSelectOption[] =>
     groupsOf(options).flatMap((group) => group.options);
@@ -109,13 +122,13 @@ export function chosenFirst(
     }));
 }
 
-/** The model as an array of values. */
+/** The model as an array of values. '' is no value (a cleared plain select), so it chooses nothing and offers no Clear. */
 export const valuesOf = (
     model: InputSelectValue | InputSelectValue[] | null | undefined,
 ): InputSelectValue[] =>
     Array.isArray(model)
-        ? model
-        : model === null || model === undefined
+        ? model.filter((value) => value !== '')
+        : model === null || model === undefined || model === ''
           ? []
           : [model];
 
