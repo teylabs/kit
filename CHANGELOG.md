@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.57.3
 
 Features affected: settings re-pinned (`sha256:ea5e22e0…` → `sha256:85d9a3c0…`). No ViewModel changes shape.
 
