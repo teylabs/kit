@@ -232,6 +232,7 @@ try {
 
     // Bounded: the People page's queries do not grow with its rows (members and invitations).
     $count = function (string $tab) use ($page): int {
+        app()->forgetScopedInstances();
         DB::flushQueryLog();
         DB::enableQueryLog();
         $page('owner', $tab);
