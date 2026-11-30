@@ -294,6 +294,39 @@ try {
     $open($people['owner'], $after, $live, fn () => app(Audit::class)->write((int) $people['owner']->id, $workspace->id, 'test.via', ['n' => 1]));
     $details = json_decode((string) DB::table('audit_events')->where('event', 'test.via')->value('details'), true);
     httpCheck(($details['via'] ?? null) === ['kind' => 'assistant', 'connection_id' => $live, 'client' => 'Assistant'] && $details['n'] === 1, 'an audit entry made through a connection records the person via their assistant');
+    // Via support: with a live Concierge support session (stood in for on a concierge without them), a write names the session and the operator; a caller's via wins.
+    if (! class_exists(Tey\Concierge\Support\SupportSessions::class)) {
+        eval('namespace Tey\\Concierge\\Support; final class SupportSessions { public static ?object $session = null; public static function current(): ?object { return self::$session; } }');
+    }
+    if (property_exists(Tey\Concierge\Support\SupportSessions::class, 'session')) {
+        request()->attributes->remove('mcp.principal');
+        $supportDetails = function (array $given): array {
+            DB::table('audit_events')->where('event', 'test.support')->delete();
+            app(Audit::class)->write(1, 1, 'test.support', $given);
+
+            return json_decode((string) DB::table('audit_events')->where('event', 'test.support')->value('details'), true);
+        };
+        $supportSession = fn (bool $isLive) => new class($isLive)
+        {
+            public int $id = 7;
+
+            public int $operator_id = 42;
+
+            public function __construct(private bool $live) {}
+
+            public function isLive(): bool
+            {
+                return $this->live;
+            }
+        };
+        Tey\Concierge\Support\SupportSessions::$session = $supportSession(true);
+        httpCheck(($supportDetails(['n' => 1])['via'] ?? null) === ['kind' => 'support', 'session_id' => 7, 'operator_id' => 42], 'an audit entry made during a live support session records it via support, with the session and the operator');
+        httpCheck($supportDetails(['via' => ['kind' => 'import']])['via'] === ['kind' => 'import'], "a caller's via is kept during a support session");
+        Tey\Concierge\Support\SupportSessions::$session = $supportSession(false);
+        httpCheck(! array_key_exists('via', $supportDetails(['n' => 1])), 'an ended support session marks nothing');
+        Tey\Concierge\Support\SupportSessions::$session = null;
+        httpCheck(! array_key_exists('via', $supportDetails(['n' => 1])), 'outside a support session nothing is marked');
+    }
     $open($people['owner'], $after, $live, fn () => app(Audit::class)->write((int) $people['owner']->id, $workspace->id, 'test.host-via', ['via' => 'assistant', 'n' => 2]));
     $details = json_decode((string) DB::table('audit_events')->where('event', 'test.host-via')->value('details'), true);
     httpCheck(($details['via'] ?? null) === 'assistant' && $details['n'] === 2, 'a via the host supplied is kept through a connection, not overwritten by the kit');

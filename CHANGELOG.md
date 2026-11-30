@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **Audit entries made during a support session say so.** With Concierge's support sessions (0.14+, off by default), `Audit::write` records a write made while support is signed in as the person with `details.via = {kind: 'support', session_id, operator_id}`. A caller's own `via` and the assistant marker still win; on a Concierge without support sessions nothing changes.
+
 ## v0.54.0
 
 Features affected: workspace-ui (People page stub), re-pinned sha256:a7c5d817aa7cc32de45b90a0aa187751f15e307cdfeae624af2d342f5598d603 → sha256:69736abfe35122f3bbca8dd79e9506074faae68715faee67a40850e610eeca6a. No ViewModel changes shape.
