@@ -202,15 +202,23 @@ final class Rls
             throw new RuntimeException('The runtime role is PostgreSQL only.');
         }
         $r = self::identifier($role);
-        $exists = $db->selectOne('select 1 as found from pg_roles where rolname = ?', [$role]) !== null;
-        if (! $exists && ($password === null || $password === '')) {
+        $current = $db->selectOne('select rolcanlogin, rolsuper, rolbypassrls, rolinherit, rolcreatedb, rolcreaterole from pg_roles where rolname = ?', [$role]);
+        if ($current === null && ($password === null || $password === '')) {
             throw new InvalidArgumentException('A new runtime role needs a password.');
         }
-        $options = 'login nosuperuser nobypassrls noinherit nocreatedb nocreaterole';
+        // An existing role is altered only where it differs from the runtime shape: on a host whose owner is not a superuser (Neon, Laravel Cloud),
+        // ALTER ROLE ... NOSUPERUSER is refused even when nothing would change, so a re-run must not issue it. A role that really is a superuser or
+        // bypasses RLS still gets the ALTER, and fails loudly if this connection may not make it.
+        $want = ['rolcanlogin' => 'login', 'rolsuper' => 'nosuperuser', 'rolbypassrls' => 'nobypassrls', 'rolinherit' => 'noinherit', 'rolcreatedb' => 'nocreatedb', 'rolcreaterole' => 'nocreaterole'];
+        $options = $current === null
+            ? array_values($want)
+            : array_values(array_filter($want, fn (string $option, string $column): bool => (bool) $current->{$column} !== ($column === 'rolcanlogin'), ARRAY_FILTER_USE_BOTH));
         if ($password !== null && $password !== '') {
-            $options .= ' password '.$db->getPdo()->quote($password);
+            $options[] = 'password '.$db->getPdo()->quote($password);
         }
-        $db->statement(($exists ? 'alter role ' : 'create role ').$r.' '.$options);
+        if ($current === null || $options !== []) {
+            $db->statement(($current === null ? 'create role ' : 'alter role ').$r.' '.implode(' ', $options));
+        }
         $schema = self::identifier((string) $db->selectOne('select current_schema() as name')->name);
         $db->statement('grant usage on schema '.$schema.' to '.$r);
         $db->statement('grant select, insert, update, delete on all tables in schema '.$schema.' to '.$r);

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **`kit.deliver.sweep` sets or turns off the deliver sweep's schedule.** A cron expression (every minute by default), or `false` (`KIT_DELIVER_SWEEP=false`) to leave `kit:deliver-sweep` off the schedule, so an app that scales to zero can sleep (docs/deliver.md).
+
+### Fixed
+
+- **`kit:rls:role` is re-runnable where the owner is not a superuser** (Neon, Laravel Cloud). On an existing role it alters only the attributes that differ from the runtime shape. A re-run used to issue `ALTER ROLE ... NOSUPERUSER NOBYPASSRLS` regardless, which such an owner may not run, and failed with "permission denied to alter role".
+- docs/deploy.md: Laravel Cloud's probes hit `/up` with the pod IP as `Host`, which an app pinning `trustHosts()` answers 400; use TCP probes.
+
 ## v0.59.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

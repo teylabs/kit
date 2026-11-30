@@ -538,6 +538,18 @@ try {
     $desk->sweep(CarbonImmutable::now()->addDay());
     check($in($workspace, fn () => DeliveryRecord::query()->find($boom->id)->state) === 'unknown' && count($sent()) === 4, 'the sweep never sends an unknown one again');
 
+    // The sweep's schedule: every minute by default, a cron of the app's choosing, or off (an app that scales to zero).
+    $sweeps = function (mixed $setting): array {
+        config(['kit.deliver.sweep' => $setting]);
+        app()->forgetInstance(Illuminate\Console\Scheduling\Schedule::class);
+
+        return array_values(array_map(fn ($event) => $event->expression, array_filter(app(Illuminate\Console\Scheduling\Schedule::class)->events(), fn ($event) => str_contains((string) $event->command, 'kit:deliver-sweep'))));
+    };
+    check($sweeps('* * * * *') === ['* * * * *'], 'the sweep is scheduled every minute by default');
+    check($sweeps('*/15 * * * *') === ['*/15 * * * *'], 'kit.deliver.sweep sets its cron');
+    check($sweeps(false) === [] && $sweeps('false') === [], 'false (or KIT_DELIVER_SWEEP=false) leaves it off the schedule');
+    config(['kit.deliver.sweep' => '* * * * *']);
+
     // Scheduled sends.
     $cancels = [];
     Event::listen(DeliveryCancelled::class, function (DeliveryCancelled $e) use (&$cancels): void {
