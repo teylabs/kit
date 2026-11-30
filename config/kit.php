@@ -108,6 +108,9 @@ return [
         'marker' => null,
         // A thin line under the header: `accent` (the accent, and `accent_dark` in dark mode) or a #rrggbb. Null for none.
         'header_rule' => null,
+        // The ink header's current-page marker as a #rrggbb, set alone (the bar's focus ring stays the bar accent). Null: the first of accent, accent_dark and
+        // accent_strong with 3:1 on the ink. Checked at 3:1 on the ink either way.
+        'bar_marker' => null,
         // Surfaces, each a #rrggbb, null leaves the theme's neutral (page `background`, `card`, `border`, `muted`, and `input` for a control's edge, 3:1 against the card; the `_dark` twin for dark mode). `link` and `link_dark` set `--brand-link`,
         // for links (`text-(--brand-link)`); null leaves links as plain text. `contrastProblems()` reads the accent and the links against these.
         'background' => null,

@@ -200,7 +200,7 @@ final class Brand
      * accent as the marker; `mono`: ink buttons and header, the accent as the marker), so a brand that sets none of them gets what it always got.
      * The optional colours (surfaces, links, the header rule) are null until set, and nothing is printed for a null.
      *
-     * @return array{accent: string, accent_foreground: string, accent_strong: string, accent_dark: string, accent_dark_foreground: string, style: string, ink: string, button: string, button_dark: string, header: string, marker: string, header_rule: ?string, background: ?string, card: ?string, border: ?string, muted: ?string, input: ?string, background_dark: ?string, card_dark: ?string, border_dark: ?string, muted_dark: ?string, input_dark: ?string, accent_surface: ?string, secondary: ?string, outline: ?string, accent_surface_dark: ?string, secondary_dark: ?string, outline_dark: ?string, link: ?string, link_dark: ?string}
+     * @return array{accent: string, accent_foreground: string, accent_strong: string, accent_dark: string, accent_dark_foreground: string, style: string, ink: string, button: string, button_dark: string, header: string, marker: string, header_rule: ?string, bar_marker: ?string, background: ?string, card: ?string, border: ?string, muted: ?string, input: ?string, background_dark: ?string, card_dark: ?string, border_dark: ?string, muted_dark: ?string, input_dark: ?string, accent_surface: ?string, secondary: ?string, outline: ?string, accent_surface_dark: ?string, secondary_dark: ?string, outline_dark: ?string, link: ?string, link_dark: ?string}
      */
     public static function tokens(?string $preset = null): array
     {
@@ -217,7 +217,7 @@ final class Brand
             'style' => $mono ? 'mono' : 'fill', 'ink' => $hex('ink', '#09090b'),
             'button' => $role('button', ['accent', 'ink'], $mono ? 'ink' : 'accent'), 'button_dark' => $role('button_dark', ['accent', 'theme'], $mono ? 'theme' : 'accent'),
             'header' => $role('header', ['theme', 'ink'], $mono ? 'ink' : 'theme'), 'marker' => $role('marker', ['strong', 'accent'], $mono ? 'accent' : 'strong'),
-            'header_rule' => $rule,
+            'header_rule' => $rule, 'bar_marker' => $optional('bar_marker'),
             'background' => $optional('background'), 'card' => $optional('card'), 'border' => $optional('border'), 'muted' => $optional('muted'), 'input' => $optional('input'),
             'accent_surface' => $optional('accent_surface'), 'secondary' => $optional('secondary'), 'outline' => $optional('outline') ?? $optional('border'),
             'accent_surface_dark' => $optional('accent_surface_dark'), 'secondary_dark' => $optional('secondary_dark'), 'outline_dark' => $optional('outline_dark') ?? $optional('border_dark'),
@@ -266,7 +266,9 @@ final class Brand
         if ($t['header'] === 'ink') {
             $bar = '[data-shell-bar]{--background:'.$t['ink'].';--foreground:#ffffff;--muted:#27272a;--muted-foreground:#a1a1aa;--accent:#27272a;--accent-foreground:#ffffff;--border:#27272a;--shell-bar-field:#27272a;--shell-bar-field-edge:#71717a;--kit-field:#27272a;--kit-field-edge:#71717a;--secondary:#27272a;--secondary-foreground:#ffffff;'
                 // The neutral accent (#52525b) is 2.57:1 on ink: the bar keeps a light ring and its foreground as the current-page marker.
-                .($t['accent'] === self::NEUTRAL_ACCENT ? '--ring:#d4d4d8' : '--ring:'.self::barAccent($t).';--brand-marker:'.self::barAccent($t)).'}';
+                .'--ring:'.($t['accent'] === self::NEUTRAL_ACCENT ? '#d4d4d8' : self::barAccent($t))
+                // `bar_marker` sets the current-page marker alone (the ring keeps the bar accent); contrastProblems() checks it at 3:1. Unset, the marker is the bar accent.
+                .(($marker = $t['bar_marker'] ?? ($t['accent'] === self::NEUTRAL_ACCENT ? null : self::barAccent($t))) !== null ? ';--brand-marker:'.$marker : '').'}';
         }
         $css = ($light === '' ? '' : ':root{'.$light.'}').($lightOnly === '' ? '' : ':root:not(.dark){'.$lightOnly.'}').($dark === '' ? '' : '.dark{'.$dark.'}').$bar;
         if ($t['header_rule'] !== null) {
@@ -377,6 +379,10 @@ final class Brand
         }
         if ($t['input_dark'] !== null) {
             $edges[$t['card_dark'] !== null ? 'input_dark on the dark card' : 'input_dark on the dark background'] = [$t['input_dark'], $t['card_dark'] ?? $darkPage];
+        }
+        // The ink bar's own marker colour is a graphic too: 3:1 on the ink.
+        if ($t['header'] === 'ink' && $t['bar_marker'] !== null) {
+            $edges['bar_marker on ink (the current-page marker)'] = [$t['bar_marker'], $t['ink']];
         }
         foreach ($edges as $label => [$foreground, $background]) {
             if (self::contrast($foreground, $background) < 3.0) {

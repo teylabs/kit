@@ -38,6 +38,7 @@ return [
     // 'header' => null,
     // 'marker' => null,
     // 'header_rule' => null,
+    // 'bar_marker' => null,
     // 'background' => null,
     // 'card' => null,
     // 'border' => null,
