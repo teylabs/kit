@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.62.3
 
 Features affected: workspace-ui re-pinned (`sha256:69736abf…` → `sha256:9475d817…`). No ViewModel changes shape.
 
