@@ -2377,6 +2377,36 @@ test('per-toast position: a toast that names its position shows there beside one
     }
 });
 
+test('a top toast clears a layout\'s own header bar (no --shell-top, as on a public layout) and the page\'s title row', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?sticky-toast&position=auto`);
+        await tab.locator('[data-workbench-actions]').waitFor();
+        const clear = await tab.evaluate(() => {
+            document.documentElement.style.removeProperty('--shell-top');
+            const bar = Object.assign(document.createElement('header'), { textContent: 'Public header' });
+            bar.style.cssText = 'position:fixed;top:0;left:0;right:0;height:64px;background:#111;z-index:10';
+            const title = Object.assign(document.createElement('div'), { textContent: 'Page not found, a long title that runs right across the row' });
+            title.dataset.slot = 'page-header';
+            title.style.cssText = 'position:fixed;top:88px;left:0;right:0;height:40px;font-size:30px';
+            document.body.append(bar, title);
+            window.dispatchEvent(new CustomEvent('kit:toast:show', { detail: { id: 'clear', type: 'info', message: 'Saved', duration: null } }));
+            return title.getBoundingClientRect().bottom;
+        });
+        await tab.waitForFunction(() => document.querySelector('[data-sonner-toast][data-mounted="true"]'));
+        // The list, not the toast: the toast is mid-way through its enter animation.
+        const top = await tab.evaluate(() => document.querySelector('[data-sonner-toaster]').getBoundingClientRect().top);
+        assert.ok(top >= clear, `the toast starts at ${top}px, below the title row's bottom at ${clear}px`);
+        assert.ok(top <= clear + 40, `the toast stays near the top (${top}px)`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 test('on a long FormCard, a toast does not cover the pinned Save bar', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
     try {
