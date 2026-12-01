@@ -30,8 +30,8 @@ const total = computed(() =>
             <span
                 v-for="s in segments.filter((s) => s.count > 0)"
                 :key="s.key"
-                :class="['h-full', TONE_DOT[toneOf(s.tone)]]"
-                :style="{ width: `${(s.count / total) * 100}%` }"
+                :class="['h-full w-(--share)', TONE_DOT[toneOf(s.tone)]]"
+                :style="{ '--share': `${(s.count / total) * 100}%` }"
                 data-status-bar-piece
             />
         </div>
