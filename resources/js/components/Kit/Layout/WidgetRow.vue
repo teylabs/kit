@@ -24,31 +24,97 @@ const props = withDefaults(
         action?: ActionDescriptor | null;
         menu?: ActionDescriptor[];
     }>(),
-    { url: null, meta: null, badges: () => [], maxBadges: 2, action: null, menu: () => [] },
+    {
+        url: null,
+        meta: null,
+        badges: () => [],
+        maxBadges: 2,
+        action: null,
+        menu: () => [],
+    },
 );
 const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
-const shown = computed(() => props.badges.slice(0, Math.max(0, props.maxBadges)));
+const shown = computed(() =>
+    props.badges.slice(0, Math.max(0, props.maxBadges)),
+);
 const hidden = computed(() => props.badges.slice(shown.value.length));
-const navigates = computed(() => props.action && (props.action.method ?? 'get').toLowerCase() === 'get');
+const navigates = computed(
+    () =>
+        props.action && (props.action.method ?? 'get').toLowerCase() === 'get',
+);
 </script>
 <template>
     <div class="flex min-w-0 items-center gap-3 py-2" data-widget-row>
         <div class="grid min-w-0 flex-1 gap-1">
             <p class="m-0 min-w-0 text-sm leading-6 font-medium">
-                <Link v-if="url" :href="url" :title="title" class="block min-h-6 truncate text-foreground focus-visible:outline-ring rounded-sm underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" data-widget-row-title>{{ title }}</Link>
-                <span v-else class="block truncate" data-widget-row-title>{{ title }}</span>
+                <Link
+                    v-if="url"
+                    :href="url"
+                    :title="title"
+                    class="text-foreground focus-visible:outline-ring block min-h-6 truncate rounded-sm underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    data-widget-row-title
+                    >{{ title }}</Link
+                >
+                <span v-else class="block truncate" data-widget-row-title>{{
+                    title
+                }}</span>
             </p>
-            <div v-if="meta || badges.length" class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs" data-widget-row-meta>
-                <Badge v-for="badge in shown" :key="badge.label" :tone="toneOf(badge.tone)" dot class="shrink-0">{{ badge.label }}</Badge>
-                <span v-if="hidden.length" class="shrink-0 tabular-nums" :title="hidden.map((b) => b.label).join(', ')" data-widget-row-more>+{{ hidden.length }}<span class="sr-only">: {{ hidden.map((b) => b.label).join(', ') }}</span></span>
+            <div
+                v-if="meta || badges.length"
+                class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs"
+                data-widget-row-meta
+            >
+                <Badge
+                    v-for="badge in shown"
+                    :key="badge.label"
+                    :tone="toneOf(badge.tone)"
+                    dot
+                    class="shrink-0"
+                    >{{ badge.label }}</Badge
+                >
+                <span
+                    v-if="hidden.length"
+                    class="shrink-0 tabular-nums"
+                    :title="hidden.map((b) => b.label).join(', ')"
+                    data-widget-row-more
+                    >+{{ hidden.length
+                    }}<span class="sr-only"
+                        >: {{ hidden.map((b) => b.label).join(', ') }}</span
+                    ></span
+                >
                 <span v-if="meta" class="min-w-0 truncate">{{ meta }}</span>
             </div>
         </div>
-        <div v-if="action || menu.length" class="flex shrink-0 items-center gap-1" data-widget-row-actions>
-            <Button v-if="action && navigates" variant="ghost" size="sm" :href="action.url">{{ action.label }}<span class="sr-only">: {{ title }}</span></Button>
-            <Button v-else-if="action" type="button" variant="ghost" size="sm" @click="emit('action', action)">{{ action.label }}<span class="sr-only">: {{ title }}</span></Button>
-            <Dropdown v-if="menu.length" :aria-label="`More actions for: ${title}`">
-                <ActionMenuItems :actions="menu" :on-action="(a: ActionDescriptor) => emit('action', a)" />
+        <div
+            v-if="action || menu.length"
+            class="flex shrink-0 items-center gap-1"
+            data-widget-row-actions
+        >
+            <Button
+                v-if="action && navigates"
+                variant="ghost"
+                size="sm"
+                :href="action.url"
+                >{{ action.label
+                }}<span class="sr-only">: {{ title }}</span></Button
+            >
+            <Button
+                v-else-if="action"
+                type="button"
+                variant="ghost"
+                size="sm"
+                @click="emit('action', action)"
+                >{{ action.label
+                }}<span class="sr-only">: {{ title }}</span></Button
+            >
+            <Dropdown
+                v-if="menu.length"
+                :aria-label="`More actions for: ${title}`"
+            >
+                <ActionMenuItems
+                    :actions="menu"
+                    :on-action="(a: ActionDescriptor) => emit('action', a)"
+                />
             </Dropdown>
         </div>
     </div>
