@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: workspace-ui re-pinned (`sha256:69736abf…` → `sha256:9475d817…`). No ViewModel changes shape.
+
+### Changed
+
+- **The dashboard You widget's Edit link is quiet.** It takes the muted tone, turning to the ink colour and underlining on hover, instead of `text-primary`, so it passes standards' `ui.quiet-links` and an app no longer edits the stub (and fails Kit parity) to fix it. The other kit stubs carry no primary-coloured text links.
+
 ## v0.62.2
 
 Features affected: none re-pinned. No ViewModel changes shape.
