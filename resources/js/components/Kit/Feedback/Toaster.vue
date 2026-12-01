@@ -24,6 +24,7 @@ import {
     resolveTrigger,
     toastGate,
     toastOffsets,
+    topClearance,
     toastPlacement,
     toastPlan,
     toastPosition,
@@ -65,6 +66,8 @@ const placement = computed(() =>
 // A toast may carry its own position (Toast::position()), so several stacks can show at once: every edge gets its offset, the bottom one clearing the sticky
 // bars and an open Modal's footer when it sits at the viewport's foot (a phone's full-screen modal).
 const modalFooter = ref(0);
+// The bottom of what sits at the top of the screen (shell top, a layout's header bar, the page's title row), measured as each toast shows.
+const topClear = ref(0);
 const shellState = () => ({
     bars: { count: bars.count.value, height: bars.height.value },
     small: small.value,
@@ -72,7 +75,7 @@ const shellState = () => ({
 });
 const edges = computed(() => toastOffsets(shellState(), modalFooter.value));
 const offset = computed(() => ({
-    top: `calc(var(--shell-top, 0px) + ${edges.value.top}px)`,
+    top: `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
     bottom: `calc(${edges.value.bottom}px + env(safe-area-inset-bottom))`,
 }));
 const bubble = ref<{
@@ -98,6 +101,30 @@ function measureShell(): void {
         box && box.bottom >= window.innerHeight - 4
             ? Math.max(0, window.innerHeight - box.top)
             : 0;
+    topClear.value = topClearance(
+        [
+            ...document.querySelectorAll<HTMLElement>(
+                '[data-shell-top], header, [role="banner"], [data-slot="page-header"]',
+            ),
+        ]
+            .filter(
+                (el) =>
+                    !el.closest(
+                        'dialog, [data-sonner-toaster], .iui-toast-list',
+                    ),
+            )
+            .map((el) => ({
+                el,
+                box: el.getBoundingClientRect(),
+            }))
+            // A bar counts only while it starts at the screen's top edge (a card's <header> lower down doesn't); the title row counts wherever it is.
+            .filter(
+                ({ el, box }) =>
+                    box.top <= 1 || el.dataset.slot === 'page-header',
+            )
+            .map(({ box }) => box),
+        window.innerHeight,
+    );
 }
 
 function trigger(from: string | undefined): HTMLElement | null {
@@ -212,7 +239,7 @@ watchEffect(() => {
     const root = document.documentElement.style;
     root.setProperty(
         '--kit-iui-toast-top',
-        `calc(var(--shell-top, 0px) + ${edges.value.top}px)`,
+        `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
     );
     root.setProperty(
         '--kit-iui-toast-bottom',

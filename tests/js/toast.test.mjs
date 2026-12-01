@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const kit = new URL('../../resources/js/components/Kit/', import.meta.url);
 const dir = mkdtempSync(join(tmpdir(), 'kit-toast-'));
 copyFileSync(new URL('Feedback/toastPlacement.ts', kit), join(dir, 'toastPlacement.ts'));
-const { resolvePosition, toastPosition, toastOffsets, toastPlacement, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
+const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
 
 const shell = (over = {}) => ({ bars: { count: 0, height: 0 }, small: false, headerActions: false, ...over });
 const bar = { count: 1, height: 56 };
@@ -36,6 +36,13 @@ test('offsets: the bottom edge clears the taller of the sticky bars and a modal 
     assert.deepEqual(toastOffsets(shell({ bars: bar })), { top: 16, bottom: 16 + 56 + 8 });
     assert.deepEqual(toastOffsets(shell({ bars: bar }), 72), { top: 16, bottom: 16 + 72 + 8 });
     assert.deepEqual(toastOffsets(shell(), 40), { top: 16, bottom: 16 + 40 + 8 });
+});
+test('top toasts clear what sits at the top of the screen: the bar and the title row, never a tall hero', () => {
+    assert.equal(topClearance([], 900), 0);
+    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: 96, bottom: 136 }], 900), 136, 'the title row under a public header bar');
+    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: -80, bottom: -20 }], 900), 64, 'a title scrolled away is ignored');
+    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: 0, bottom: 600 }], 900), 64, 'a box reaching past the top third is ignored');
+    assert.equal(topClearance([{ top: 400, bottom: 440 }], 900), 0, 'a title lower down is ignored');
 });
 test('a flashed position is kept when known and dropped when not', () => {
     assert.equal(flashedToast({ type: 'success', message: 'Saved', position: 'bottom-right' }).position, 'bottom-right');

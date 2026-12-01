@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.62.2
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Top toasts clear the page title and a public layout's header.** A top toast now starts below whatever sits at the top of the screen as it shows: the shell's pinned top, a layout's own header bar (a public layout sets no `--shell-top`, so toasts sat over its bar) and the page's title row, so a long title such as "Page not found" no longer runs under it. Only boxes in the top third count, so a tall hero never pushes toasts down. Both drivers.
+
 ## v0.62.1
 
 Features affected: none re-pinned. No ViewModel changes shape.
