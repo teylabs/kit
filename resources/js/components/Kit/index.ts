@@ -627,3 +627,7 @@ export {
 // A link-styled trigger opening a menu of choices, one current (docs/inline-dropdown.md): sort orders, and later a breadcrumb's siblings.
 export { default as InlineDropdown } from './Menu/InlineDropdown.vue';
 export type { InlineDropdownItem } from './Menu/inlineDropdown';
+// Dashboard widget parts (docs/widgets.md): a two-line row with capped badges and one ghost action, and the side summary card bodies.
+export { default as WidgetRow } from './Layout/WidgetRow.vue';
+export { default as StatusBar } from './Layout/StatusBar.vue';
+export { default as StatPair } from './Layout/StatPair.vue';

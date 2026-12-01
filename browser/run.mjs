@@ -15263,3 +15263,38 @@ test('section shapes pass axe with contrast, light and dark, at 1440 and 390px',
         }
     }
 });
+
+// ── Dashboard widget parts (?widget-parts, docs/widgets.md): a WidgetRow stays two lines with badges capped at two and "+N", one ghost action and a ⋯ menu,
+// at 1280 and 390; StatusBar draws no piece for a zero count; StatPair shows two figures; axe light and dark ──────────────────────────────────────────────
+test('WidgetRow, StatusBar and StatPair: two-line rows with capped badges, a zero segment without a piece, axe clean light and dark', async () => {
+    for (const [width, mode, dark] of [[1280, 'light', ''], [390, 'light', ''], [1280, 'dark', '&dark']]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 } });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.message));
+            await tab.goto(`${url}?widget-parts${dark}`);
+            await tab.waitForSelector('[data-widget-row]');
+            const first = await tab.evaluate(() => {
+                const row = document.querySelector('[data-widget-row]');
+                const title = row.querySelector('[data-widget-row-title]').getBoundingClientRect();
+                const meta = row.querySelector('[data-widget-row-meta]').getBoundingClientRect();
+                return { badges: row.querySelectorAll('[data-widget-row-meta] [data-tone]:not([data-colour-dot])').length, more: row.querySelector('[data-widget-row-more]')?.textContent.replace(/\s+/g, ' ').trim(), titleLines: Math.round(title.height / 24), metaLines: Math.round(meta.height / 20), height: Math.round(row.getBoundingClientRect().height), overflow: document.documentElement.scrollWidth > innerWidth };
+            });
+            assert.equal(first.badges, 2, `${width} ${mode}: two badges shown`);
+            assert.equal(first.more, '+2: Unpaid, Stalled', 'the rest fold into +2, named for screen readers');
+            assert.ok(first.titleLines <= 1 && first.metaLines <= 1 && first.height <= 64, `${width}: two lines, no wrap (${first.height}px)`);
+            assert.equal(first.overflow, false, `${width}: nothing overflows`);
+            const row = tab.locator('[data-widget-row]').first();
+            const names = await row.locator('[data-widget-row-actions] a, [data-widget-row-actions] button').evaluateAll(els => els.map(el => el.textContent.replace(/\s+/g, ' ').trim() + '|' + el.getAttribute('aria-label'))); assert.equal(await row.locator('[data-widget-row-actions]').getByRole('link', { name: /^Open\s*:\s*Case 301/ }).count(), 1, 'one action, named with its row: ' + JSON.stringify(names) + JSON.stringify(await row.locator('[data-widget-row-actions]').ariaSnapshot()));
+            assert.equal(await row.getByRole('button', { name: /^More actions for: Case 301/ }).count(), 1, 'the rest under ⋯');
+            assert.equal(await tab.locator('[data-status-bar-piece]').count(), 2, 'a zero count draws no bar piece');
+            assert.equal(await tab.locator('[data-status-bar-legend]').count(), 3, 'but stays in the legend');
+            assert.deepEqual(await tab.locator('[data-stat-pair] dd').allInnerTexts(), ['4', '3 by now last week', '17']);
+            assert.deepEqual(await notesAxe(tab), [], `${width} ${mode}`);
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+});

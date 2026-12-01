@@ -4235,6 +4235,18 @@
     {
       "ref": "@/components/Kit:createPendingWork",
       "reason": "A separate pending-work registry, behind form.frame's leave-page guard."
+    },
+    {
+      "ref": "@/components/Kit:WidgetRow",
+      "reason": "Layout primitive: one two-line row of a dashboard widget's list, rendered inside a host page."
+    },
+    {
+      "ref": "@/components/Kit:StatusBar",
+      "reason": "Display primitive: a summary card's stacked status bar and legend, rendered inside a host page."
+    },
+    {
+      "ref": "@/components/Kit:StatPair",
+      "reason": "Display primitive: a summary card's two figures with comparisons, rendered inside a host page."
     }
   ]
 }
