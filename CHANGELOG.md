@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.62.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **Dashboard widget parts.** `WidgetRow`: a widget's list row in two lines at most, its badges capped at two with "+N" (named for screen readers), one ghost action and a ⋯ menu. `StatusBar` (a stacked bar and a linked legend) and `StatPair` (two figures with comparison lines) for the aside's summary cards. docs/widgets.md gains "Dashboard rules": one filled button per dashboard, a capped first page with its see-all in the footer, pill tabs and an InlineDropdown sort, an inline Alert for a state the viewer can fix.
+
 ## v0.61.0
 
 Features affected: none re-pinned. No ViewModel changes shape.
