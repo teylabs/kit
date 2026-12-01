@@ -247,12 +247,19 @@ onMounted(() => {
             ? (message, { id, action }) =>
                   iui.toast(message, {
                       id,
+                      // Info, not the package's default (a grey dot), at the kit's resolved position under the shell's pinned top like every kit toast.
+                      type: 'info',
+                      position: toastPosition(
+                          undefined,
+                          page.props.kitToasts?.position,
+                          shellState(),
+                      ),
                       duration: null,
                       actions: [
                           { label: action.label, onClick: action.onClick },
                       ],
                   })
-            : toast,
+            : toast.info,
     });
     if (iui) placeInertiaUI();
     window.addEventListener('kit:toast:show', onClientToast);
