@@ -63,6 +63,23 @@ export function toastOffsets(
     return { top: GAP, bottom: GAP + (lift > 0 ? lift + GAP / 2 : 0) };
 }
 
+/** How far down the top stacks start, measured from what sits at the top of the screen when a toast shows: the shell's pinned stack, a layout's own
+ * header bar (a public layout publishes no `--shell-top`) and the page's title row, so a top toast never covers a heading. Only boxes in the top third
+ * count, so a tall hero never pushes toasts down the page. 0 when nothing is there. */
+export function topClearance(
+    boxes: { top: number; bottom: number }[],
+    viewportHeight: number,
+): number {
+    const cap = viewportHeight / 3;
+    return boxes.reduce(
+        (clear, box) =>
+            box.bottom > 0 && box.top < cap && box.bottom <= cap
+                ? Math.max(clear, box.bottom)
+                : clear,
+        0,
+    );
+}
+
 export function toastPlacement(
     position: string | null | undefined,
     shell: ShellState,

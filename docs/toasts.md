@@ -60,7 +60,7 @@ The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout a
 | Position | Where |
 |---|---|
 | `auto` (default) | Resolved as described below |
-| `top-center` | Just below the shell's header and breadcrumb bar, offset by their height so it never overlaps them |
+| `top-center` | Below whatever sits at the top of the screen when the toast shows: the shell's header and breadcrumb bar, a layout's own header bar (a public layout), and the page's title row while it's in the top third, so it never covers them |
 | `top-right` | Top right, below the header |
 | `bottom-right` | Bottom right |
 | `bottom-center` | Bottom centre, above the sticky bars |
