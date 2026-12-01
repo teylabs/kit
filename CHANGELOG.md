@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.62.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **The new-version notice is an info toast.** "A new version is available." now uses the info treatment instead of the default grey dot, and with `kit.toasts.driver` `inertiaui` it opens at the kit's resolved position under the shell's pinned top, like every other kit toast, so it no longer sits over the page title.
+
 ## v0.62.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

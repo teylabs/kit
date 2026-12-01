@@ -4346,7 +4346,7 @@ test('after a deploy: vite:preloadError with a dirty form keeps the page and the
         assert.equal(await preloadError(tab), true, 'a second failed chunk is handled too');
         await tab.waitForTimeout(300);
         assert.equal(await tab.locator('[data-sonner-toast]').count(), 1, 'one notice, not one per chunk');
-        assert.equal(await tab.getAttribute(notice, 'data-type'), 'default', 'quiet: not a warning or an error');
+        assert.equal(await tab.getAttribute(notice, 'data-type'), 'info', 'info: not the default dot, a warning or an error');
         assert.equal(await tab.evaluate(() => window.kitBeforeReload), true, 'not reloaded');
         assert.equal(await at(), 'edit');
         assert.equal(await tab.inputValue('#title'), 'My edit', 'the edit is kept');
