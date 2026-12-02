@@ -3525,6 +3525,14 @@
   ],
   "nonSurfaces": [
     {
+      "ref": "@/components/Kit:recentSettings",
+      "reason": "The settings pages the viewer opened lately, newest first, read by the settings home."
+    },
+    {
+      "ref": "@/components/Kit:rememberSetting",
+      "reason": "Records a settings page as recently opened, called by SettingsFrame."
+    },
+    {
       "ref": "@/components/Kit:TONES",
       "reason": "The named tones' list, a helper behind Badge, ColourDot and ToneLabel."
     },

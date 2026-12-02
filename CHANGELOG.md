@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.67.0
 
 Features affected: `workspace-ui` re-pinned `sha256:9475d817…6214f7` → `sha256:450e0a80…952283` (`pages/Workspace/Sections/Index/Page.vue`). `SectionsViewModel` gains `home` and `shortcuts`.
 
