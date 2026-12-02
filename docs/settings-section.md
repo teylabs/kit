@@ -26,8 +26,10 @@ A section placed twice refuses; a placement nothing registers is ignored, with a
 
 - the sidebar is led by a home item (`house`, named `kit.settings.title`), current only on the landing;
 - a search box finds sections by every word of the term in their label, description or group. The header palette's `kit.settings` provider (registered while the home is on) uses the same rule on the same list, so both find the same sections;
-- "Recently opened" lists the sections last opened on this device (SettingsFrame records them; the home shows only sections it lists, so nothing the viewer may no longer open);
+- a search with no match shows a compact EmptyState;
+- "Recently opened" lists the sections last opened on this device (SettingsFrame records them; the home shows only sections it lists, so nothing the viewer may no longer open), with a "Nothing opened yet" EmptyState until there are some;
 - "Shortcuts" are `kit.settings.shortcuts`, section keys in the order offered, left out when the viewer may not open them.
+- on a phone the sidebar folds behind an "All sections" button (`SettingsFrame`'s `collapse`), so the search and shortcuts come first.
 
 A module with its own layout (Billing, Reports) joins the sidebar as a link section, `settingsSection(…, link: 'billing')`: it opens its own page, with no settings route.
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.73.0
+
+Features affected: `workspace-ui` re-pinned `sha256:450e0a80…52283` → `sha256:0de7fd8b…a33b` (`pages/Workspace/Sections/Index/Page.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `workspace-ui` where `kit.settings.home` is on: the home's no-match and nothing-opened states change, and its sidebar folds on phones. The landing without the home is unchanged.
+
+### Changed
+
+- **The settings home on a phone puts the page first** ([docs/settings-section.md › Settings home](docs/settings-section.md#settings-home)). `SettingsFrame` takes `collapse`: below md its section list sits behind an "All sections" button (closed at first, `aria-expanded`), so the home's search and shortcuts are no longer two screens down under a long sidebar. The home sets it; settings pages and module sidebars are unchanged (found in HC's QA at 390px).
+- **The home's empty states are EmptyStates.** A search with no match shows a compact EmptyState ("No settings match"), and "Recently opened" always shows, with "Nothing opened yet" until a settings page has been opened on this device.
+
 ## v0.72.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

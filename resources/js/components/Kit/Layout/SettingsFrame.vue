@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { computed, provide, watch } from 'vue';
+import { ChevronDown } from '@lucide/vue';
+import { computed, provide, ref, useId, watch } from 'vue';
+import Button from '@/components/Kit/Form/Button.vue';
 import InputSelect from '@/components/Kit/Form/InputSelect.vue';
 import SectionIcon from './SectionIcon.vue';
 import { rememberSetting } from './settingsRecent';
@@ -20,11 +22,14 @@ type Item = {
 type Group = { label: string | null; items: Item[] };
 const page = usePage<{ layout?: { navigation: Group[]; title?: string } }>();
 // `label` names the sidebar (a module's, when <Page> frames a sidebar module); `select` makes it one select on phones with the groups as option groups (a
-// module's sidebar, per the nested-navigation rule), in place of the list at the top that settings keep.
+// module's sidebar, per the nested-navigation rule), in place of the list at the top that settings keep. `collapse` puts that list behind an "All sections"
+// button on phones, closed at first, so the page's own content comes first (the settings home: its search and shortcuts are the page's job).
 const props = withDefaults(
-    defineProps<{ label?: string; select?: boolean }>(),
-    { label: 'Settings sections', select: false },
+    defineProps<{ label?: string; select?: boolean; collapse?: boolean }>(),
+    { label: 'Settings sections', select: false, collapse: false },
 );
+const open = ref(false);
+const groupsId = `settings-groups-${useId()}`;
 const options = computed(() =>
     (page.props.layout?.navigation ?? []).map((group) => ({
         label: group.label ?? '',
@@ -96,6 +101,27 @@ provide('kit.settings.phone-title', phoneTitle);
                     @update:model-value="go"
                 />
             </div>
+            <Button
+                v-if="props.collapse"
+                type="button"
+                variant="secondary"
+                class="w-full justify-between md:hidden"
+                :aria-expanded="open"
+                :aria-controls="groupsId"
+                data-settings-sidebar-toggle
+                @click="open = !open"
+            >
+                All sections
+                <ChevronDown
+                    :class="['size-4 transition-transform', open && 'rotate-180']"
+                    aria-hidden="true"
+                />
+            </Button>
+            <div
+                :id="groupsId"
+                :class="props.collapse && ['max-md:mt-4', !open && 'max-md:hidden']"
+                data-settings-groups
+            >
             <div
                 v-for="(group, index) in page.props.layout.navigation"
                 :key="index"
@@ -137,6 +163,7 @@ provide('kit.settings.phone-title', phoneTitle);
                         </Link>
                     </li>
                 </ul>
+            </div>
             </div>
         </nav>
         <div class="flex min-w-0 flex-col gap-6"><slot /></div>
