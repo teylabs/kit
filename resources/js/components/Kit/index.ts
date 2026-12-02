@@ -186,6 +186,7 @@ export { default as Input } from './Form/Input.vue';
 export { default as PasswordInput } from './Form/PasswordInput.vue';
 export { default as PasswordRules } from './Form/PasswordRules.vue';
 export { default as SectionIcon } from './Layout/SectionIcon.vue';
+export { recentSettings, rememberSetting } from './Layout/settingsRecent';
 export { default as SettingsFrame } from './Layout/SettingsFrame.vue';
 export { default as Section } from './Form/Section.vue';
 /** @deprecated Use InputSelect, the kit's rich select; Select stays until 0.4. */

@@ -38,6 +38,7 @@ use Tey\Kit\Features\SessionUi\Http\WidgetSortController;
 use Tey\Kit\Features\SessionUi\Http\WorkspaceDeletionController;
 use Tey\Kit\Features\SessionUi\Http\WorkspaceSectionsController;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
+use Tey\Kit\Features\SessionUi\SettingsHome;
 use Tey\Kit\Features\SessionUi\SessionUiRoutes;
 use Tey\Kit\Features\Workspaces\Slugs;
 use Tey\Kit\Features\Workspaces\WorkspaceRoutes;
@@ -75,7 +76,7 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
         WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.search.index', 'Search', $home);
     });
     Route::controller(WorkspaceSectionsController::class)->prefix('settings')->group(function () use ($full, $home): void {
-        WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.settings.index', 'Settings', $home);
+        WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.settings.index', fn (): string => SettingsHome::title(), $home);
     });
     // Transfer ownership (the owner only, the password asked for again and the workspace's name typed), sent from the Transfer ownership modal over People.
     Route::controller(OwnershipController::class)->prefix('settings/ownership')->group(function (): void {

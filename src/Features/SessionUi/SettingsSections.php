@@ -28,7 +28,7 @@ final class SettingsSections
             if ($section['ability'] !== null && ! self::may($section['ability'], $principal)) {
                 continue;
             }
-            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'] ?? 'settings', 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.$section['key'] : WorkspaceUrl::to($workspace, 'settings/'.$section['key'], null, $request)];
+            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'] ?? 'settings', 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.$section['key'] : WorkspaceUrl::to($workspace, $section['link'] ?? 'settings/'.$section['key'], null, $request)];
         }
 
         return $visible;
@@ -46,6 +46,20 @@ final class SettingsSections
         }
 
         return array_map(fn (string $label, array $items): array => ['label' => $label, 'sections' => $items], array_keys($groups), array_values($groups));
+    }
+
+    /**
+     * Whether a section answers a search: every word of the term appears in its label, description or group, ignoring case. The settings home's box
+     * (Workspace/Sections/Index/Page.vue) applies the same rule to the same list, so it and the header palette (SettingsSearch) find the same sections.
+     *
+     * @param  array{label: string, description: string, group: string}  $section
+     */
+    public static function matches(array $section, string $term): bool
+    {
+        $haystack = mb_strtolower($section['label'].' '.$section['description'].' '.$section['group']);
+        $words = preg_split('/\s+/', mb_strtolower(trim($term)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return $words !== [] && array_filter($words, fn (string $word): bool => ! str_contains($haystack, $word)) === [];
     }
 
     private static function may(string $ability, Principal $principal): bool

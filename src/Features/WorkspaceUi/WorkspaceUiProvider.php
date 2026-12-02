@@ -27,6 +27,8 @@ use Tey\Kit\Features\SessionUi\PageTitle;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
 use Tey\Kit\Features\SessionUi\Search\PeopleSearch;
 use Tey\Kit\Features\SessionUi\Search\Searches;
+use Tey\Kit\Features\SessionUi\Search\SettingsSearch;
+use Tey\Kit\Features\SessionUi\SettingsHome;
 use Tey\Kit\Features\SessionUi\ViewModels\ErrorViewModel;
 use Tey\Kit\Features\WorkspaceUi\Fortify\PasskeySignedInResponse;
 use Tey\Kit\Features\WorkspaceUi\Fortify\SignedInResponse;
@@ -72,6 +74,10 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
         // The kit's one generic search provider: the workspace's members. `kit.search.people` false leaves it out.
         if (config('kit.search.people', true)) {
             $registry->searchProvider('kit.people', PeopleSearch::class, 'dashboard.read', 'People', 100);
+        }
+        // The settings home's sections, found from the palette by the home's own rule (SettingsSearch), while the home is on.
+        if (SettingsHome::enabled()) {
+            $registry->searchProvider('kit.settings', SettingsSearch::class, 'dashboard.read', SettingsHome::title(), 90);
         }
         // Over its per-minute searches a person gets a 429, and over MCP the `rate_limited` refusal.
         $registry->errors([Searches::RATE_LIMITED => 429], [Searches::RATE_LIMITED => 'Too many searches. Wait a minute and try again.'])->mcpRefusalCodes([Searches::RATE_LIMITED]);

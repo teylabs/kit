@@ -44,6 +44,7 @@ final class Registry
         'frame',
         'gauge',
         'hand-heart',
+        'house',
         'inbox',
         'key-round',
         'landmark',
@@ -130,7 +131,7 @@ final class Registry
     /** @var array<string, 'secondary'> */
     private array $moduleVariants = [];
 
-    /** @var list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int}> */
+    /** @var list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}> */
     private array $sections = [];
 
     /** @var array<string, array{label: ?string, description: ?string, group: ?string, order: ?int, icon: ?string}> keyed `scope/key` */
@@ -462,8 +463,10 @@ final class Registry
      * grouped and in order (lower `order` first, then registration order). The feature registers the section's route itself,
      * with a breadcrumb under the landing page's. `icon` is a lucide icon name (kebab case, e.g. `sliders-horizontal`) shown on the landing
      * card and in the sidebar, one of ICONS (a name outside them warns at boot in local and testing and draws a generic icon). Group names never repeat a lone item's label.
+     * A `link` (a path under the workspace, such as `billing`) lists a page that lives elsewhere, in its own layout, among the workspace's settings: the
+     * landing, the sidebar and search open it there, and no settings route is registered for it.
      */
-    public function settingsSection(string $scope, string $key, string $label, string $description, ?string $ability = null, string $group = 'General', int $order = 0, ?string $icon = null, bool $placeholder = false): self
+    public function settingsSection(string $scope, string $key, string $label, string $description, ?string $ability = null, string $group = 'General', int $order = 0, ?string $icon = null, bool $placeholder = false, ?string $link = null): self
     {
         if (! in_array($scope, ['workspace', 'personal'], true)) {
             throw new RuntimeException('Unknown settings scope: '.$scope);
@@ -476,7 +479,10 @@ final class Registry
                 throw new RuntimeException('Settings section registered twice: '.$scope.'/'.$key);
             }
         }
-        $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder];
+        if ($link !== null && ($scope !== 'workspace' || $placeholder || ! preg_match('#\A[a-z0-9]+(?:[-/][a-z0-9]+)*\z#', $link))) {
+            throw new RuntimeException('A settings link is a workspace section\'s path under the workspace, and never a placeholder: '.$scope.'/'.$key);
+        }
+        $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder, 'link' => $link];
         // A planned section is a placeholder page at the section's own address, in the settings layout (which supplies the width).
         if ($placeholder) {
             if ($scope !== 'workspace') {
@@ -520,8 +526,8 @@ final class Registry
     }
 
     /**
-     * @param  array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool}  $section
-     * @return array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool}
+     * @param  array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}  $section
+     * @return array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}
      */
     private function placed(array $section): array
     {
@@ -1362,7 +1368,7 @@ final class Registry
     /**
      * The scope's settings sections, as placed (placeSettingsSection()), in landing order: by `order`, then registration.
      *
-     * @return list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool}>
+     * @return list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}>
      */
     public function settingsSections(string $scope): array
     {

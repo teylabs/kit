@@ -42,18 +42,31 @@ final class SettingsNav
             });
         }
 
-        return array_map(
-            fn (array $group): NavGroup => new NavGroup($group['label'], array_map(fn (array $section): NavItem => new NavItem($section['label'], $section['url'], $this->is($section['url'], $path), $section['icon'], $section['badge'] ?? null), $group['sections'])),
+        $groups = array_map(
+            fn (array $group): NavGroup => new NavGroup($group['label'] === '' ? null : $group['label'], array_map(fn (array $section): NavItem => new NavItem($section['label'], $section['url'], $this->is($section['url'], $path), $section['icon'], $section['badge'] ?? null), $group['sections'])),
             SettingsSections::grouped($sections),
         );
+        if ($scope !== 'workspace' || ! SettingsHome::enabled() || $groups === []) {
+            return $groups;
+        }
+        // The settings home leads the sidebar, current only on the landing itself (not on every page below it), in the first group when that has no heading.
+        $home = SettingsHome::url($request);
+        $item = new NavItem(SettingsHome::title(), $home, $this->is($home, $path, exact: true), 'house');
+        if ($groups[0]->label === null) {
+            array_unshift($groups[0]->items, $item);
+
+            return $groups;
+        }
+
+        return [new NavGroup(null, [$item]), ...$groups];
     }
 
-    private function is(string $url, string $path): bool
+    private function is(string $url, string $path, bool $exact = false): bool
     {
         $target = '/'.trim((string) parse_url($url, PHP_URL_PATH), '/');
         // The section's own page, however its URL is written (short or `@`): compare the part after the workspace marker.
         $strip = fn (string $value): string => preg_replace('#^/@[^/]+#', '', $value) ?: '/';
 
-        return $strip($target) === $strip($path) || str_starts_with($strip($path), $strip($target).'/');
+        return $strip($target) === $strip($path) || (! $exact && str_starts_with($strip($path), $strip($target).'/'));
     }
 }

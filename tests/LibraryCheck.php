@@ -71,6 +71,8 @@ const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/PlaceholderRoutes.php',
     'SessionUi/Search/PeopleSearch.php',
     'SessionUi/Search/Searches.php',
+    'SessionUi/Search/SettingsSearch.php',
+    'SessionUi/SettingsHome.php',
     'SessionUi/SettingsNav.php',
     'SessionUi/SettingsSections.php',
     'SessionUi/Welcome/Onboarding.php',
@@ -286,10 +288,14 @@ try {
     libraryRefuses(fn () => (new Registry)->settingsSection('workspace', 'Bad Key', 'A', 'a'), 'Invalid settings section key', 'a section key is a slug');
     libraryRefuses(fn () => (new Registry)->settingsSection('workspace', 'a', 'A', 'a')->settingsSection('workspace', 'a', 'A2', 'a'), 'Settings section registered twice', 'a section registers once per scope');
     $placed = (new Registry)->placeSettingsSection('workspace', 'a', 'Hub details', group: 'Hub', order: -1, icon: 'building-2')->settingsSection('workspace', 'b', 'B', 'b', null, 'G', 0)->settingsSection('workspace', 'a', 'A', 'about a', 'x.read', 'Workspace', 5, 'sliders-horizontal')->settingsSection('personal', 'a', 'Personal A', 'p');
-    libraryCheck($placed->settingsSections('workspace') === [['scope' => 'workspace', 'key' => 'a', 'label' => 'Hub details', 'description' => 'about a', 'ability' => 'x.read', 'group' => 'Hub', 'order' => -1, 'icon' => 'building-2', 'placeholder' => false], ['scope' => 'workspace', 'key' => 'b', 'label' => 'B', 'description' => 'b', 'ability' => null, 'group' => 'G', 'order' => 0, 'icon' => null, 'placeholder' => false]], 'a placement made before its section registers relabels, regroups, reorders and re-icons it, and keeps its key, description and ability');
+    libraryCheck($placed->settingsSections('workspace') === [['scope' => 'workspace', 'key' => 'a', 'label' => 'Hub details', 'description' => 'about a', 'ability' => 'x.read', 'group' => 'Hub', 'order' => -1, 'icon' => 'building-2', 'placeholder' => false, 'link' => null], ['scope' => 'workspace', 'key' => 'b', 'label' => 'B', 'description' => 'b', 'ability' => null, 'group' => 'G', 'order' => 0, 'icon' => null, 'placeholder' => false, 'link' => null]], 'a placement made before its section registers relabels, regroups, reorders and re-icons it, and keeps its key, description and ability');
     libraryCheck($placed->settingsSectionLabel('workspace', 'a') === 'Hub details' && $placed->settingsSectionLabel('personal', 'a') === 'Personal A' && $placed->settingsSectionLabel('workspace', 'z') === null, 'the listed label is the placed one, only in its own scope, and null for a section nothing registers');
     libraryRefuses(fn () => (new Registry)->placeSettingsSection('workspace', 'a', 'A')->placeSettingsSection('workspace', 'a', 'B'), 'Settings section placed twice', 'a section is placed once per scope');
     libraryRefuses(fn () => (new Registry)->placeSettingsSection('team', 'a', 'A'), 'Unknown settings scope: team', 'a placement in an unknown scope refuses');
+    libraryCheck((new Registry)->settingsSection('workspace', 'billing', 'Billing', 'b', link: 'billing/invoices')->settingsSections('workspace')[0]['link'] === 'billing/invoices' && (new Registry)->settingsSection('workspace', 'a', 'A', 'a')->settingsSections('workspace')[0]['link'] === null, 'a section keeps its link, or none');
+    libraryRefuses(fn () => (new Registry)->settingsSection('personal', 'a', 'A', 'a', link: 'billing'), 'A settings link', 'a personal section cannot be a link');
+    libraryRefuses(fn () => (new Registry)->settingsSection('workspace', 'a', 'A', 'a', link: '/billing'), 'A settings link', 'a link is a path under the workspace');
+    libraryCheck(Tey\Kit\Features\SessionUi\SettingsSections::matches(['label' => 'Door access', 'description' => 'Kisi groups.', 'group' => 'Building'], 'door BUILDING') && ! Tey\Kit\Features\SessionUi\SettingsSections::matches(['label' => 'Door access', 'description' => 'Kisi.', 'group' => 'Building'], 'door café') && ! Tey\Kit\Features\SessionUi\SettingsSections::matches(['label' => 'A', 'description' => 'b', 'group' => 'c'], '  '), 'a section matches when every word is in its label, description or group, and a blank term matches nothing');
     $ordered = (new Registry)->navigation('b.read', 'B', 'b', order: 5)->navigation('a.read', 'A', 'a', slot: 'user-menu', group: 'account', active: 'a/*')->navigation('c.read', 'C', 'c', order: 5);
     libraryCheck(array_column($ordered->navigationLinks(), 'suffix') === ['a', 'b', 'c'] && $ordered->navigationLinks()[0]['active'] === 'a/*' && $ordered->navigationLinks()[0]['group'] === 'account', 'navigation sorts by order, then registration, and keeps its group and active pattern');
     $listed = (new Registry)->navigation('a.read', 'A', 'a', active: ['a/*', 'route:a.*'])->modulePage('a', 'a.read', 'P', 'a/p', active: ['a/p*', 'route:a.p.*']);

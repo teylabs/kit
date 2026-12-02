@@ -936,6 +936,8 @@ badge: string | null,
 url: string,
 }[],
 }[],
+readonly home: boolean,
+readonly shortcuts: string[],
 };
 export type SecurityViewModel = {
 readonly title: string,

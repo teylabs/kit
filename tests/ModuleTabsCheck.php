@@ -322,10 +322,36 @@ try {
 
     // An app places the kit's own sections (HC's Hub group): the sidebar, the page's title and its crumb all read the placed label.
     $app->make(Registry::class)->placeSettingsSection('workspace', 'people', 'Staff and roles', group: 'Hub', order: -20, icon: 'user-check');
-    $people = json_decode($page('owner', 'settings/people')[1], true)['props'];
-    $sidebar = $people['layout']['navigation'] ?? [];
+    $peoplePage = json_decode($page('owner', 'settings/people')[1], true)['props'];
+    $sidebar = $peoplePage['layout']['navigation'] ?? [];
     check(($sidebar[0]['label'] ?? null) === 'Hub' && ($sidebar[0]['items'][0]['label'] ?? null) === 'Staff and roles' && ($sidebar[0]['items'][0]['current'] ?? null) === true, 'a placed kit section leads the sidebar in its new group, under its new label, current on its page');
-    check(($people['title'] ?? null) === 'Staff and roles' && end($people['breadcrumbs'])['title'] === 'Staff and roles', 'and its page is titled and crumbed with the placed label');
+    check(($peoplePage['title'] ?? null) === 'Staff and roles' && end($peoplePage['breadcrumbs'])['title'] === 'Staff and roles', 'and its page is titled and crumbed with the placed label');
+
+    // The settings home (kit.settings.home): the landing draws the sidebar led by itself, a link section opens its own page, and the palette's settings
+    // source finds sections by the home's own rule, only those the viewer may open.
+    $app->make(Registry::class)->settingsSection('workspace', 'billing-link', 'Billing', 'Invoices and plans.', 'dashboard.read', 'Admin', -100, 'receipt', link: 'billing');
+    check((json_decode($page('owner', 'settings')[1], true)['props']['home'] ?? null) === false, 'with the home off the landing is the card grid, as before');
+    $app['config']->set('kit.settings', ['home' => true, 'title' => 'Admin', 'shortcuts' => ['people', 'nowhere']]);
+    $home = json_decode($page('owner', 'settings')[1], true)['props'];
+    $nav = $home['layout']['navigation'] ?? [];
+    check(($home['home'] ?? null) === true && $home['shortcuts'] === ['people'] && ($home['title'] ?? null) === 'Admin', 'the home renders with the shortcuts the viewer may open, titled by kit.settings.title');
+    check(isset($nav[0]) && $nav[0]['label'] === null && ($nav[0]['items'][0]['label'] ?? null) === 'Admin' && $nav[0]['items'][0]['current'] === true && $nav[0]['items'][0]['icon'] === 'house', 'its sidebar is led by the home, current on the landing (got '.json_encode($nav[0] ?? null).')');
+    $billingLink = collect(array_merge(...array_column($nav, 'items')))->firstWhere('label', 'Billing');
+    check($billingLink !== null && str_ends_with($billingLink['url'], '/billing') && ! str_contains($billingLink['url'], 'settings/'), 'a link section opens its own page, not a settings route');
+    $onPeople = json_decode($page('owner', 'settings/people')[1], true)['props']['layout']['navigation'];
+    check($onPeople[0]['items'][0]['current'] === false && collect(array_merge(...array_column($onPeople, 'items')))->firstWhere('current', true)['label'] === 'Staff and roles', 'on a section page the home is not current; the section is');
+    $search = fn (string $who, string $term): array => Tey\Kit\Features\Workspaces\Workspaces::run($workspace, function () use ($who, $term, $people, $app, $workspace): array {
+        Auth::guard('web')->setUser($people[$who]);
+        $request = Request::create('https://kit.test/@acme/search', 'GET');
+        $request->setUserResolver(fn () => $people[$who]);
+        $app->instance('request', $request);
+
+        return array_map(fn ($result): string => $result->label, (new Tey\Kit\Features\SessionUi\Search\SettingsSearch)->search(new Tey\Kit\Features\SessionUi\Search\SearchQuery($term, new Tey\Kit\Features\Core\Principal((int) $people[$who]->getKey()), (int) $workspace->getKey(), 5, $request)));
+    });
+    $got = [$search('owner', 'ROLES invited'), $search('owner', 'invoices'), $search('owner', 'hub'), $search('owner', 'zzz')];
+    check($search('owner', 'ROLES invited') === ['Staff and roles'] && $search('owner', 'invoices') === ['Billing'] && $search('owner', 'hub') === ['Staff and roles'] && $search('owner', 'zzz') === [], 'the settings source finds every word in a label, description or group, ignoring case (got '.json_encode($got).')');
+    check(! in_array('Staff and roles', $search('member', 'roles'), true), 'and never a section the viewer may not open');
+    $app['config']->set('kit.settings', ['home' => false, 'title' => 'Settings', 'shortcuts' => []]);
 
     // A current primary link with no module pages of its own whose `active` covers another module's pages (HC's Admin over billing/*): that module still
     // draws its own row (#1491), rather than none.
