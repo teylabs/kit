@@ -55,14 +55,14 @@ Toast::success('Role changed')->from('change-role')->style('anchored');
 
 ## How a screen reader hears it
 
-Each toast is announced once, without moving focus (WCAG 4.1.3), at one of the two aria-live levels. The kit, not the renderer, does the announcing: the shell's Toaster has an `aria-live="polite"` region and an `aria-live="assertive"` one. They carry no role, so a page's own `role="alert"` stays the only alert a test or a screen reader finds. Neither vue-sonner nor inertiaui/notifications sets a role per toast, so the Toaster mutes Sonner's always-polite region so each toast is read once.
+Each toast is announced once, without moving focus (WCAG 4.1.3), at one of the two aria-live levels. The kit, not the renderer, does the announcing: the shell's Toaster has an `aria-live="polite"` region and an `aria-live="assertive"` one. They carry no role, so a page's own `role="alert"` stays the only alert a test or a screen reader finds. Under the `kit` driver, vue-sonner's one region is always polite, so the Toaster mutes it and each toast is read once.
 
 - **By type:** success and info are `polite`, read at the next pause. Warning and error are `assertive`, read at once.
 - **Per toast:** `->politeness('polite')` or `->politeness('assertive')` overrides the type, such as a polite error for a retry the app handles itself. Any other value is refused. There is no `off`, because a toast a screen reader never hears fails WCAG 4.1.3.
 - **An assertive toast is never cut short.** It stays at least 8 seconds (`Toast::ACTION_DURATION`), or until it's dismissed when its type has no timeout, so an interruption doesn't vanish before it can be read (WCAG 2.2.1).
 - **Not a dialog.** A toast never takes focus. Anything that needs a decision belongs in a Dialog or StageNotice.
 
-Under `inertiaui`, the politeness travels as `data.kit.politeness`.
+Under `inertiaui`, the package announces each toast itself from its own regions, so the kit hands it the level as the toast's `politeness` (the package's option) and leaves its own regions empty. It also travels as `data.kit.politeness`.
 
 ## Where it renders
 

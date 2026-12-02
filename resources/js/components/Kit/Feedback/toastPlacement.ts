@@ -370,6 +370,7 @@ export function toInertiaUI(toast: FlashedToast): {
             type: toast.type,
             ...(toast.description ? { description: toast.description } : {}),
             duration: toast.duration ?? null,
+            politeness: toastPoliteness(toast),
             ...(toast.position ? { position: toast.position } : {}),
             ...(toast.action
                 ? {

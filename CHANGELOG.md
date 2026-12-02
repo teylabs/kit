@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.63.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Under `inertiaui`, a toast is announced once.** inertiaui/notifications has its own polite and assertive regions and announces every toast in them, so the kit's regions read each kit toast a second time (found by Bluecone). The kit now hands the package its level as the toast's `politeness` (flashed and `kit:toast:show` toasts alike) and announces only under Sonner. The level still follows the type, and `->politeness()` still overrides it.
+
 ## v0.63.0
 
 Features affected: none re-pinned. No ViewModel changes shape. The toast payload gains `politeness`.

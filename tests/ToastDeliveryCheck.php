@@ -151,7 +151,7 @@ try {
     $list = FlashedToasts::get($both->baseRequest);
     deliveryCheck(array_column($list, 'title') === ['Import finished', 'Quota at 90%', 'Reconnect the bank'], 'inertiaui: kit toasts and the package\'s own share one list, in order (the kit no longer keeps only the last)');
     $kit = $list[0];
-    deliveryCheck($kit['uuid'] === $kit['id'] && $kit['type'] === 'info' && $kit['description'] === '42 rows' && $kit['actions'] === [['label' => 'View rows', 'href' => '/rows']] && $kit['duration'] === Toast::ACTION_DURATION && $kit['data'] === ['kit' => ['style' => 'plain', 'politeness' => 'polite']], 'inertiaui: a kit toast becomes the package\'s shape: id as uuid, a GET action without a method, the kit\'s duration');
+    deliveryCheck($kit['uuid'] === $kit['id'] && $kit['type'] === 'info' && $kit['description'] === '42 rows' && $kit['actions'] === [['label' => 'View rows', 'href' => '/rows']] && $kit['duration'] === Toast::ACTION_DURATION && $kit['politeness'] === 'polite' && $kit['data'] === ['kit' => ['style' => 'plain', 'politeness' => 'polite']], 'inertiaui: a kit toast becomes the package\'s shape: id as uuid, a GET action without a method, the kit\'s duration and politeness');
     deliveryCheck($list[2]['actions'] === [['label' => 'Undo', 'href' => '/undo', 'method' => 'post']] && $list[2]['duration'] === null, 'inertiaui: a POST action keeps its method, and a warning stays until dismissed (null duration)');
     $both->assertToast('Quota at 90%', 'warning')->assertToast('Import finished', 'info');
     deliveryCheck(count(FlashedToasts::get($send('POST', '/save')->baseRequest)) === 1, 'inertiaui: a re-flash (->from(), ->style()) replaces its own entry in the package\'s list, never appends');

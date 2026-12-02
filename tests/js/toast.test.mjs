@@ -159,7 +159,7 @@ test('inertiaui: a toast the package made itself, or one the kit cannot render, 
     assert.equal(fromInertiaUI({ type: 'success', title: 'x', data: { kit: {} } }), null, 'no uuid');
 });
 test('inertiaui: a kit:toast:show toast becomes the package\'s toast() call with its id and duration', () => {
-    assert.deepEqual(toInertiaUI({ id: 't1', type: 'warning', message: 'Order kept', description: 'Refused', duration: null }), { title: 'Order kept', options: { id: 't1', type: 'warning', description: 'Refused', duration: null } });
+    assert.deepEqual(toInertiaUI({ id: 't1', type: 'warning', message: 'Order kept', description: 'Refused', duration: null }), { title: 'Order kept', options: { id: 't1', type: 'warning', description: 'Refused', duration: null, politeness: 'assertive' } });
     assert.deepEqual(toInertiaUI({ id: 't2', type: 'info', message: 'x', action: { label: 'Open', href: '/a' }, duration: 4000 }).options.actions, [{ label: 'Open', href: '/a', method: 'get' }]);
 });
 
@@ -193,4 +193,5 @@ test('politeness: by type unless the server says, and it survives the inertiaui 
     assert.equal(toastPoliteness({ type: 'error', message: 'x', politeness: 'off' }), 'assertive', 'an unknown value falls back to the type');
     const back = fromInertiaUI({ uuid: '01K', id: '01K', type: 'success', title: 'Paid', duration: 8000, data: { kit: { style: 'plain', politeness: 'assertive' } } });
     assert.equal(toastPoliteness(back), 'assertive');
+    assert.equal(toInertiaUI({ id: 't3', type: 'error', message: 'Retrying', politeness: 'polite' }).options.politeness, 'polite', 'the package announces at the kit\'s level');
 });
