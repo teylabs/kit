@@ -135,6 +135,23 @@ class SlowReport extends QueuedCapabilityTool
     }
 }
 
+// The same report, destructive: it is confirmed (by confirm_token here) when it is queued, and the job's ToolCalled says so.
+#[Capability('workspace.settings', destructive: true)]
+class SlowPurge extends SlowReport
+{
+    protected string $name = 'slow_purge';
+
+    public function schema(JsonSchema $schema): array
+    {
+        return ['id' => $schema->integer()->required(), 'confirm_token' => $schema->string()];
+    }
+
+    protected function rules(): array
+    {
+        return ['id' => ['required', 'integer', 'min:1'], 'confirm_token' => ['sometimes', 'string']];
+    }
+}
+
 try {
     $base = sys_get_temp_dir().'/kit-mcp-queued-'.bin2hex(random_bytes(4));
     register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($base)));
@@ -171,7 +188,7 @@ try {
     ] as $provider) {
         $app->register($provider);
     }
-    $app->make(Registry::class)->capabilityTools([SlowReport::class])->mcpRefusalCodes(['stale_write']);
+    $app->make(Registry::class)->capabilityTools([SlowReport::class, SlowPurge::class])->mcpRefusalCodes(['stale_write']);
     $app->boot();
     $app['router']->aliasMiddleware('auth', Authenticate::class);
 
@@ -284,7 +301,7 @@ try {
     $work = fn (string $run) => $app->call([new RunQueuedTool($run), 'handle']);
 
     httpCheck($as('owner', ReadRun::class, fn (ReadRun $tool): bool => $tool->shouldRegister()) && in_array(ReadRun::class, app(Registry::class)->mcpTools(), true), 'runs_read is listed while a queued tool is registered, in Registry::mcpTools() too');
-    $config->set('kit.mcp.tools', ['workspace_settings' => false]);
+    $config->set('kit.mcp.tools', ['workspace_settings' => false, 'slow_purge' => false]);
     httpCheck(! $as('owner', ReadRun::class, fn (ReadRun $tool): bool => $tool->shouldRegister()) && $read(['run' => 'run_'.str_repeat('0', 26)]) === ['error', 'capability_unavailable'], 'with no queued tool served, runs_read is neither listed nor callable');
     httpCheck(! in_array(ReadRun::class, app(Registry::class)->mcpTools(), true), "and Registry::mcpTools() (the server's list, calls, consent and an app's /llms.txt) leaves it out too");
     $config->set('kit.mcp.tools', []);
@@ -318,6 +335,14 @@ try {
     httpCheck(SlowReport::$ranIn === (int) $workspace->id && Workspaces::current() === null, 'the job runs call() in the run\'s workspace and leaves no workspace current after');
     httpCheck($read(['run' => $run]) === ['ok', ['run' => $run, 'status' => 'done', 'result' => ['id' => 7, 'actor' => (int) $owner->id, 'pages' => 3]]], 'once done, runs_read returns call()\'s result');
     httpCheck(count($fired) === 1 && $fired[0]->tool === 'workspace_settings' && $fired[0]->arguments === ['id' => 7] && count($finished) === 1 && $finished[0]->status === 'done' && $finished[0]->error === null, 'ToolCalled fires once when call() runs, then ToolRunFinished(done)');
+    // A destructive queued tool is confirmed when it is queued; the job's ToolCalled carries how, and a plain one's carries none.
+    httpCheck($fired[0]->confirmation === null, "a queued call that asked nothing dispatches ToolCalled with no confirmation");
+    $prompt = $call(['id' => 8], null, 'owner', SlowPurge::class)[1];
+    $purge = $call(['id' => 8, 'confirm_token' => $prompt['confirm_token'] ?? ''], null, 'owner', SlowPurge::class)[1]['run'] ?? '';
+    $work($purge);
+    httpCheck(($prompt['status'] ?? null) === 'confirmation_required' && count($fired) === 2 && $fired[1]->tool === 'slow_purge' && $fired[1]->confirmation === 'token', "a destructive queued call confirmed by token dispatches the job's ToolCalled with confirmation 'token'");
+    array_pop($fired);
+    array_pop($finished);
     $work($run);
     httpCheck(count($fired) === 1 && count($finished) === 1, 'a second worker on the same run does nothing');
     DB::table('mcp_runs')->where('id', $run)->update(['step' => 'Late']);

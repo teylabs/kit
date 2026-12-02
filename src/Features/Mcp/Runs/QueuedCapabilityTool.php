@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features\Mcp\Runs;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tey\Kit\Features\Core\Principal;
@@ -34,6 +35,8 @@ abstract class QueuedCapabilityTool extends CapabilityTool
             'connection_id' => $principal->connectionId, 'workspace_id' => $workspace, 'arguments' => json_encode($operation, JSON_THROW_ON_ERROR),
             'intent_key' => isset($validated['intent_key']) ? (string) $validated['intent_key'] : null, 'status' => Runs::QUEUED, 'created_at' => now(), 'expires_at' => $expires,
         ]);
+        // How the call was confirmed, for the job's ToolCalled; kept as long as the run.
+        Cache::put('kit.mcp.run_confirmation.'.$id, $this->confirmation, Runs::ttl());
         // Dispatched after the transaction commits, so the job never looks for a run that is not there yet (or was rolled back).
         RunQueuedTool::dispatch($id)->afterCommit();
 
@@ -64,6 +67,7 @@ abstract class QueuedCapabilityTool extends CapabilityTool
     final public function runQueued(string $run, Principal $principal, int $workspace, array $operation, ?string $intent): array
     {
         $this->runningRun = $run;
+        $this->confirmation = Cache::pull('kit.mcp.run_confirmation.'.$run);
         try {
             return $this->perform($principal, $workspace, $operation, $intent);
         } finally {

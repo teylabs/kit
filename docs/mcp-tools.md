@@ -115,6 +115,17 @@ To confirm only some calls, override `protected function destructive(array $vali
 
 To refuse a missing record with another code, override `protected function notFoundCode(): string` (default `not_found`), for example `workspace_not_found`.
 
+## Confirmation
+
+A destructive call runs only once the person has said yes to its `summary()`. `ConsentGate::confirm()` asks in one of two ways, and a tool never refuses because the client can't show a form:
+
+- **Elicitation, when the client can.** The client declares form elicitation in the call's own `_meta` client capabilities (`elicitation: {}`, which means form, or `elicitation.form`). The first call answers with MCP's multi round-trip result, `resultType: "input_required"`, carrying `inputRequests.confirm`: an `elicitation/create` form (`mode: "form"`, `message` the summary, one required boolean `confirm`). It also carries a `requestState`, encrypted with the app key, good for one retry within `ConsentGate::CONFIRM_TTL` (300) seconds. The client shows the form and retries the same call with `inputResponses.confirm` and the `requestState`. The call runs only when the answer is `accept` with `confirm: true`. A decline, a cancel, a no, no answer, or a state that has expired (a timeout), was already used, was tampered with, or was issued for another person, connection, tool, arguments or summary is `confirmation_declined`.
+- **The confirm token otherwise.** The first call answers `confirmation_required` with the summary and a single-use `confirm_token`, and the assistant asks in the chat. Only the same call carrying the token runs. A missing, reused, expired or mismatched token is `confirmation_invalid`, and so is a summary that changed between the two calls.
+
+Which clients get elicitation: only clients speaking MCP 2026-07-28 (the revision laravel/mcp serves by default), on a call `WorkspaceServer` serves, that declare form elicitation on that call. A legacy call (no `_meta` protocol version or capabilities, as from a client that still sends `initialize`), a client declaring no elicitation or only URL mode, and a tool served by another server class all get the confirm token. A token in the call (`confirm_token`) is always checked as a token. The kit sends no server-to-client request in the middle of a call: laravel/mcp's HTTP transport answers each POST on its own, with no session, so the question travels in the result and the answer in the retry.
+
+A tool that accepts `confirm_token` should keep it in `rules()` for clients on the token path; `inputResponses` and `requestState` are request parameters, not arguments, so `rules()` never sees them.
+
 ## Registration
 
 ```php
@@ -176,7 +187,7 @@ A refused call returns a tool error whose text is one of these codes:
 | `not_found` | The operation found no such record (`ModelNotFoundException`); a tool can override the code with `notFoundCode()`. |
 | `operation_failed` | Anything else. Details are never passed to the assistant; the exception is `report()`ed, so the host's exception handler logs it. Coded refusals, validation and not-found are not reported. |
 
-Codes the operation throws as a `RuntimeException` message pass through as they are when they are in `ConsentGate::CODES`: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `stale_settings`, `intent_conflict`, `entitlement_required` and `limit_reached`. The confirmation codes are the consent gate's. A coded `RuntimeException` always wins, whatever its subclass: a `ModelNotFoundException('workspace_not_found')` is `workspace_not_found`, not `not_found`.
+Codes the operation throws as a `RuntimeException` message pass through as they are when they are in `ConsentGate::CODES`: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `stale_settings`, `intent_conflict`, `entitlement_required` and `limit_reached`. The confirmation codes (`confirmation_invalid`, `confirmation_declined`) are the consent gate's ([Confirmation](#confirmation)). A coded `RuntimeException` always wins, whatever its subclass: a `ModelNotFoundException('workspace_not_found')` is `workspace_not_found`, not `not_found`.
 
 A host's own domain codes pass through once registered, from a service provider:
 
@@ -190,7 +201,7 @@ The error text is always the bare code. Structured content is added only when a 
 
 ## After a call: `ToolCalled`
 
-When `call()` has run and returned, the tool dispatches `Tey\Kit\Features\Mcp\Events\ToolCalled` with `tool` (the MCP name), `class`, `principal`, `workspaceId`, `arguments` (the validated arguments) and `result`. A host listener can write its own per-write audit from it:
+When `call()` has run and returned, the tool dispatches `Tey\Kit\Features\Mcp\Events\ToolCalled` with `tool` (the MCP name), `class`, `principal`, `workspaceId`, `arguments` (the validated arguments), `result` and `confirmation`: `'elicitation'` or `'token'` for how the person confirmed a destructive call, null when none was asked. A queued tool's `ToolCalled` carries the confirmation given when it was queued. A host listener can write its own per-write audit from it:
 
 ```php
 Event::listen(ToolCalled::class, fn (ToolCalled $call) => AssistantWrite::record($call->principal, $call->workspaceId, $call->tool, $call->arguments));
@@ -198,7 +209,7 @@ Event::listen(ToolCalled::class, fn (ToolCalled $call) => AssistantWrite::record
 
 For a call carrying `intent_key` it fires inside the transaction that stores the intent, so a listener's writes commit or roll back with the call (including a racing retry that loses the unique index). Without `intent_key` there is no kit transaction and it fires right after `call()` returns.
 
-It is not dispatched for a refusal, a `confirmation_required` prompt, or an intent replay: a replay is not a new action, and the original call already dispatched it. A hand-written tool that does not extend `CapabilityTool` dispatches nothing.
+It is not dispatched for a refusal, a `confirmation_required` or `input_required` prompt, or an intent replay: a replay is not a new action, and the original call already dispatched it. A hand-written tool that does not extend `CapabilityTool` dispatches nothing.
 
 ## Intent replay
 

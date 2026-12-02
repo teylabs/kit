@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.69.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **Confirmation by elicitation** ([docs/mcp-tools.md › Confirmation](docs/mcp-tools.md#confirmation)). A destructive tool called by a client that declares form elicitation in the call's `_meta` client capabilities (`elicitation: {}` or `elicitation.form`, MCP 2026-07-28) answers `resultType: "input_required"` with an `elicitation/create` yes/no form showing its summary, and a `requestState` encrypted with the app key, good for one retry within 300 seconds. The retry runs only on `accept` with yes. A decline, a cancel, a no, or a missing, expired, reused or tampered state is `confirmation_declined` (new in `ConsentGate::CODES`). Legacy calls (no `_meta`, as from clients that still send `initialize`), clients without form elicitation, and tools served by another server class keep the `confirm_token` flow. `WorkspaceServer` carries the round trip: it hands a call's `inputResponses` and `requestState` to the gate and sends the gate's `input_required` in place of laravel/mcp's `complete` result.
+- `ToolCalled` gains `confirmation`: `'elicitation'`, `'token'`, or null when none was asked. A queued tool's job-time `ToolCalled` carries the confirmation given when it was queued.
+
+### Changed
+
+- A `confirm_token` is now also bound to its summary: a summary that changes between the two calls is `confirmation_invalid`. `CONFIRM_TTL` stays 300.
+
 ## v0.68.0
 
 Features affected: `mcp` re-pinned `sha256:d2a355b7…7dbe5a` → `sha256:392587b2…52f2c6` (`pages/Workspace/Settings/Connections/Page.vue`). `ConnectionsViewModel` gains `allowed`.

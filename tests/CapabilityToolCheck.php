@@ -141,6 +141,31 @@ class DeleteNote extends CapabilityTool
     }
 }
 
+// A destructive tool whose summary the check can change between the two calls.
+#[Capability('workspace.settings', destructive: true)]
+class ConfirmNote extends DeleteNote
+{
+    public static string $label = 'Delete note';
+
+    protected string $name = 'notes_confirm';
+
+    protected function summary(array $validated): string
+    {
+        return self::$label.' '.$validated['id'];
+    }
+}
+
+// The server's transport, keeping every message it sends.
+class RecordingTransport extends Laravel\Mcp\Server\Transport\FakeTransporter
+{
+    public array $sent = [];
+
+    public function send(string $message): void
+    {
+        $this->sent[] = json_decode($message, true);
+    }
+}
+
 // A create/copy tool that opts into intent replay by accepting `intent_key`; it counts its runs.
 #[Capability('workspace.settings')]
 class CopyNote extends CapabilityTool
@@ -519,6 +544,78 @@ try {
     httpCheck($call(['id' => 9, 'intent_key' => 'purge-1'], null, 'owner', PurgeNote::class) === $done && PurgeNote::$runs === 1 && count($fired) === 1, 'its retry, with or without the spent token, replays the result instead of asking again');
     httpCheck($call(['id' => 10, 'intent_key' => 'purge-1'], null, 'owner', PurgeNote::class) === ['error', 'intent_conflict'], "the destructive call's key reused for other arguments is intent_conflict");
     httpCheck($call(['id' => 9, 'intent_key' => 'copy-1'], null, 'owner', PurgeNote::class) === ['error', 'intent_conflict'], 'a key reused across tools is intent_conflict');
+    // Through the server: a tools/call as JSON-RPC into WorkspaceServer, the message it sends back. A client declaring form elicitation is asked in the client (MCP's
+    // multi round-trip: input_required, then a retry with inputResponses and requestState); any other client gets the confirm_token two-step.
+    if ((string) $config->get('app.key') === '') {
+        $config->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
+    }
+    $registry->tools([ConfirmNote::class]);
+    // laravel/mcp's provider hands a call's arguments and _meta to the tool's Request, as in an app.
+    $app->register(Laravel\Mcp\Server\McpServiceProvider::class);
+    $rpc = 0;
+    $serve = function (array $params, ?array $capabilities) use ($as, &$rpc): array {
+        return $as('owner', ConfirmNote::class, function () use ($params, $capabilities, &$rpc): array {
+            $transport = new RecordingTransport;
+            $server = new Tey\Kit\Features\Mcp\WorkspaceServer($transport);
+            $server->start();
+            if ($capabilities !== null) {
+                $params['_meta'] = ['io.modelcontextprotocol/protocolVersion' => '2026-07-28', 'io.modelcontextprotocol/clientCapabilities' => $capabilities];
+            }
+            $server->handle(json_encode(['jsonrpc' => '2.0', 'id' => ++$rpc, 'method' => 'tools/call', 'params' => ['name' => 'notes_confirm', ...$params]]));
+
+            return $transport->sent[0]['result'] ?? $transport->sent[0];
+        });
+    };
+    $text = fn (array $result): ?string => $result['content'][0]['text'] ?? null;
+    $answer = fn (string $action, ?bool $yes = null): array => ['confirm' => $yes === null ? ['action' => $action] : ['action' => $action, 'content' => ['confirm' => $yes]]];
+    $fired = [];
+    $asked = $serve(['arguments' => ['id' => 21]], ['elicitation' => (object) []]);
+    $input = $asked['inputRequests']['confirm'] ?? [];
+    httpCheck(($asked['resultType'] ?? null) === 'input_required' && ! isset($asked['content']) && ($input['method'] ?? null) === 'elicitation/create' && ($input['params']['mode'] ?? null) === 'form'
+        && ($input['params']['message'] ?? null) === 'Delete note 21' && ($input['params']['requestedSchema']['properties']['confirm']['type'] ?? null) === 'boolean'
+        && ($input['params']['requestedSchema']['required'] ?? null) === ['confirm'] && is_string($asked['requestState'] ?? null) && $fired === [],
+        'a client declaring elicitation: {} gets input_required: a form elicitation asking yes or no with the summary, and a requestState; nothing runs');
+    $done = $serve(['arguments' => ['id' => 21], 'inputResponses' => $answer('accept', true), 'requestState' => $asked['requestState']], ['elicitation' => (object) []]);
+    httpCheck(($done['resultType'] ?? null) === 'complete' && ($done['structuredContent'] ?? null) === ['deleted' => 21] && count($fired) === 1 && $fired[0]->confirmation === 'elicitation',
+        'its retry accepting with yes runs the tool, and ToolCalled says it was confirmed by elicitation');
+    httpCheck($text($serve(['arguments' => ['id' => 21], 'inputResponses' => $answer('accept', true), 'requestState' => $asked['requestState']], ['elicitation' => (object) []])) === 'confirmation_declined' && count($fired) === 1,
+        'a requestState is spent by its retry: replaying it is confirmation_declined');
+    $declined = [];
+    foreach (['decline' => $answer('decline'), 'cancel' => $answer('cancel'), 'no' => $answer('accept', false), 'no answer' => []] as $case => $responses) {
+        $state = $serve(['arguments' => ['id' => 22]], ['elicitation' => ['form' => (object) []]])['requestState'];
+        $declined[$case] = $text($serve(['arguments' => ['id' => 22], 'inputResponses' => $responses, 'requestState' => $state], ['elicitation' => ['form' => (object) []]]));
+    }
+    httpCheck($declined === array_fill_keys(['decline', 'cancel', 'no', 'no answer'], 'confirmation_declined') && count($fired) === 1, 'a decline, a cancel, a no or a missing answer is confirmation_declined, and runs nothing (elicitation.form declared)');
+    $state = $serve(['arguments' => ['id' => 23]], ['elicitation' => (object) []])['requestState'];
+    httpCheck($text($serve(['arguments' => ['id' => 24], 'inputResponses' => $answer('accept', true), 'requestState' => $state], ['elicitation' => (object) []])) === 'confirmation_declined'
+        && $text($serve(['arguments' => ['id' => 23], 'inputResponses' => $answer('accept', true), 'requestState' => substr_replace($state, $state[20] === 'A' ? 'B' : 'A', 20, 1)], ['elicitation' => (object) []])) === 'confirmation_declined'
+        && $text($serve(['arguments' => ['id' => 23], 'inputResponses' => $answer('accept', true)], ['elicitation' => (object) []])) === 'confirmation_declined' && count($fired) === 1,
+        'a requestState for other arguments, a tampered one or none at all is confirmation_declined');
+    $state = $serve(['arguments' => ['id' => 25]], ['elicitation' => (object) []])['requestState'];
+    ConfirmNote::$label = 'Delete every note';
+    httpCheck($text($serve(['arguments' => ['id' => 25], 'inputResponses' => $answer('accept', true), 'requestState' => $state], ['elicitation' => (object) []])) === 'confirmation_declined' && count($fired) === 1,
+        'a summary that changed since the person was asked is confirmation_declined');
+    ConfirmNote::$label = 'Delete note';
+    $state = $serve(['arguments' => ['id' => 26]], ['elicitation' => (object) []])['requestState'];
+    Illuminate\Support\Carbon::setTestNow(now()->addSeconds(Tey\Kit\Features\Mcp\ConsentGate::CONFIRM_TTL + 1));
+    $late = (fn () => $text($serve(['arguments' => ['id' => 26], 'inputResponses' => $answer('accept', true), 'requestState' => $state], ['elicitation' => (object) []])))();
+    Illuminate\Support\Carbon::setTestNow();
+    httpCheck($late === 'confirmation_declined' && count($fired) === 1, 'an answer after CONFIRM_TTL seconds (a timeout) is confirmation_declined');
+    // Without elicitation: a client declaring none, only URL mode, or a legacy call with no _meta, gets the confirm_token two-step, as before.
+    $fired = [];
+    $prompts = [$serve(['arguments' => ['id' => 31]], []), $serve(['arguments' => ['id' => 31]], ['elicitation' => ['url' => (object) []]]), $serve(['arguments' => ['id' => 31]], null)];
+    httpCheck(array_map(fn (array $result): ?string => $result['structuredContent']['status'] ?? null, $prompts) === array_fill(0, 3, 'confirmation_required')
+        && ($prompts[0]['resultType'] ?? null) === 'complete' && $fired === [], 'a client without form elicitation, or a legacy call, gets confirmation_required with a confirm_token');
+    $ran = $serve(['arguments' => ['id' => 31, 'confirm_token' => $prompts[0]['structuredContent']['confirm_token']]], []);
+    httpCheck(($ran['structuredContent'] ?? null) === ['deleted' => 31] && count($fired) === 1 && $fired[0]->confirmation === 'token', 'the same call carrying the token runs, and ToolCalled says it was confirmed by token');
+    ConfirmNote::$label = 'Delete every note';
+    httpCheck($text($serve(['arguments' => ['id' => 31, 'confirm_token' => $prompts[1]['structuredContent']['confirm_token']]], [])) === 'confirmation_invalid' && count($fired) === 1,
+        'a summary that changed between the two calls is confirmation_invalid');
+    ConfirmNote::$label = 'Delete note';
+    $fired = [];
+    $call(['id' => 7]);
+    httpCheck(count($fired) === 1 && $fired[0]->confirmation === null, 'a call that asked nothing dispatches ToolCalled with no confirmation');
+
     // A failed call stores nothing, so a retry runs it.
     DB::table('mcp_intents')->delete();
     $gate = $app->make(Tey\Kit\Features\Mcp\ConsentGate::class);
@@ -605,7 +702,7 @@ try {
         }
         httpCheck($refused, 'capabilityTools() refuses a tool with '.$what);
     }
-    echo "CapabilityTool checks on SQLite memory with real Passport tables, Concierge and spatie teams, through the real ConsentGate on an acts-as-me connection whose token holds only mcp:use and mcp:act; the connection is bound as BindMcpConnection binds it, with no OAuth HTTP exchange or MCP transport.\n";
+    echo "CapabilityTool checks on SQLite memory with real Passport tables, Concierge and spatie teams, through the real ConsentGate on an acts-as-me connection whose token holds only mcp:use and mcp:act; the connection is bound as BindMcpConnection binds it. Elicitation and token confirmation go as JSON-RPC through WorkspaceServer::handle() with a recording transport; no HTTP transport, OAuth exchange or real MCP client.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");
     exit(1);
