@@ -113,57 +113,64 @@ provide('kit.settings.phone-title', phoneTitle);
             >
                 All sections
                 <ChevronDown
-                    :class="['size-4 transition-transform', open && 'rotate-180']"
+                    :class="[
+                        'size-4 transition-transform',
+                        open && 'rotate-180',
+                    ]"
                     aria-hidden="true"
                 />
             </Button>
             <div
                 :id="groupsId"
-                :class="props.collapse && ['max-md:mt-4', !open && 'max-md:hidden']"
+                :class="
+                    props.collapse && ['max-md:mt-4', !open && 'max-md:hidden']
+                "
                 data-settings-groups
             >
-            <div
-                v-for="(group, index) in page.props.layout.navigation"
-                :key="index"
-                :class="['mb-4 last:mb-0', props.select && 'max-sm:hidden']"
-            >
-                <p
-                    v-if="group.label"
-                    class="text-muted-foreground mb-1 px-2 text-xs font-medium tracking-wide uppercase"
+                <div
+                    v-for="(group, index) in page.props.layout.navigation"
+                    :key="index"
+                    :class="['mb-4 last:mb-0', props.select && 'max-sm:hidden']"
                 >
-                    {{ group.label }}
-                </p>
-                <ul class="flex flex-wrap gap-1 md:grid">
-                    <li
-                        v-for="item in group.items"
-                        :key="item.url"
-                        :data-section-url="item.url"
+                    <p
+                        v-if="group.label"
+                        class="text-muted-foreground mb-1 px-2 text-xs font-medium tracking-wide uppercase"
                     >
-                        <Link
-                            :href="item.url"
-                            :aria-current="item.current ? 'page' : undefined"
-                            class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring aria-[current=page]:bg-accent aria-[current=page]:text-foreground flex min-h-9 items-center gap-2 rounded-md px-2 text-sm focus-visible:ring-2 focus-visible:outline-none aria-[current=page]:font-medium"
+                        {{ group.label }}
+                    </p>
+                    <ul class="flex flex-wrap gap-1 md:grid">
+                        <li
+                            v-for="item in group.items"
+                            :key="item.url"
+                            :data-section-url="item.url"
                         >
-                            <SectionIcon
-                                v-if="
-                                    props.select
-                                        ? !!item.icon
-                                        : item.icon !== undefined
+                            <Link
+                                :href="item.url"
+                                :aria-current="
+                                    item.current ? 'page' : undefined
                                 "
-                                :name="item.icon ?? undefined"
-                                class="size-4"
-                            />
-                            {{ item.label }}
-                            <span
-                                v-if="item.badge"
-                                class="bg-muted text-muted-foreground ml-auto rounded-full px-2 py-0.5 text-xs font-normal"
-                                data-planned-tag
-                                >{{ item.badge }}</span
+                                class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring aria-[current=page]:bg-accent aria-[current=page]:text-foreground flex min-h-9 items-center gap-2 rounded-md px-2 text-sm focus-visible:ring-2 focus-visible:outline-none aria-[current=page]:font-medium"
                             >
-                        </Link>
-                    </li>
-                </ul>
-            </div>
+                                <SectionIcon
+                                    v-if="
+                                        props.select
+                                            ? !!item.icon
+                                            : item.icon !== undefined
+                                    "
+                                    :name="item.icon ?? undefined"
+                                    class="size-4"
+                                />
+                                {{ item.label }}
+                                <span
+                                    v-if="item.badge"
+                                    class="bg-muted text-muted-foreground ml-auto rounded-full px-2 py-0.5 text-xs font-normal"
+                                    data-planned-tag
+                                    >{{ item.badge }}</span
+                                >
+                            </Link>
+                        </li>
+                    </ul>
+                </div>
             </div>
         </nav>
         <div class="flex min-w-0 flex-col gap-6"><slot /></div>
