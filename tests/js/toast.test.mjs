@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -163,10 +163,13 @@ test('inertiaui: a kit:toast:show toast becomes the package\'s toast() call with
     assert.deepEqual(toInertiaUI({ id: 't2', type: 'info', message: 'x', action: { label: 'Open', href: '/a' }, duration: 4000 }).options.actions, [{ label: 'Open', href: '/a', method: 'get' }]);
 });
 
-// kit.toasts.driver inertiaui before the app bridges: no throw, null (the shell renders with Sonner), one console warning, then the bridged parts.
+// kit.toasts.driver inertiaui before the app bridges: no throw, null (the shell renders with Sonner), one console warning, then the bridged parts, with the <Form> defaults applied.
 test('inertiaUIToasts falls back unbridged, warning once', async () => {
-    copyFileSync(new URL('Feedback/inertiaui.ts', kit), join(dir, 'inertiaui.ts'));
+    // applyFormDefaults reads Inertia's <Form>, which node cannot load here: a stand-in counts the calls.
+    writeFileSync(join(dir, 'formDefaults.ts'), 'export let calls = 0;\nexport function applyFormDefaults(): boolean {\n    calls++;\n    return true;\n}\n');
+    writeFileSync(join(dir, 'inertiaui.ts'), readFileSync(new URL('Feedback/inertiaui.ts', kit), 'utf8').replace("from '../Form/formDefaults'", "from './formDefaults.ts'"));
     const { inertiaUIToasts, bridgeInertiaUIToasts } = await import(pathToFileURL(join(dir, 'inertiaui.ts')).href);
+    const formDefaults = await import(pathToFileURL(join(dir, 'formDefaults.ts')).href);
     const warn = console.warn;
     const warnings = [];
     console.warn = (message) => warnings.push(message);
@@ -179,8 +182,10 @@ test('inertiaUIToasts falls back unbridged, warning once', async () => {
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /bridgeInertiaUIToasts/);
     const parts = { Toaster: {}, toast: Object.assign(() => 'id', { dismiss() {} }) };
+    assert.equal(formDefaults.calls, 0);
     bridgeInertiaUIToasts(parts);
     assert.equal(inertiaUIToasts(), parts);
+    assert.equal(formDefaults.calls, 1, 'bridging also applies the kit\'s <Form> defaults, so saved forms stop being dirty without a line of their own in app.ts');
 });
 
 test('politeness: by type unless the server says, and it survives the inertiaui round trip', () => {
