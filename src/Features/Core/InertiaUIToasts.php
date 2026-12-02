@@ -9,7 +9,7 @@ use LogicException;
 /**
  * The shim behind `kit.toasts.driver` `inertiaui`: a kit toast (Toast::toArray()) flashed into inertiaui/notifications' list, so its Toaster renders it and
  * its `toast()`, header and test helpers see it. The kit's calls and payload rules stay; only the delivery changes.
- * - Shape: `{uuid, id, type, title, description?, actions?, duration, data: {kit: {from?, style}}}`. `uuid` and `id` are the kit's ULID, so a re-flash
+ * - Shape: `{uuid, id, type, title, description?, actions?, duration, data: {kit: {from?, style, politeness}}}`. `uuid` and `id` are the kit's ULID, so a re-flash
  *   (`->from()`, `->style()`) replaces its own entry, and the kit's shim Toaster finds the rendered toast (`data-toast-id`) to pulse or fly it from its trigger.
  * - `anchored` shows no corner toast, so it stays on the kit's own `toast` key, which only the shim Toaster reads (a bubble on the trigger).
  * - The kit's duration is sent as is: a number, or null to stay until dismissed.
@@ -55,7 +55,7 @@ final class InertiaUIToasts
         if (isset($toast['position'])) {
             $payload['position'] = $toast['position'];
         }
-        $payload['data'] = ['kit' => array_filter(['from' => $toast['from'] ?? null, 'style' => $toast['style']])];
+        $payload['data'] = ['kit' => array_filter(['from' => $toast['from'] ?? null, 'style' => $toast['style'], 'politeness' => $toast['politeness'] ?? null])];
 
         return $payload;
     }

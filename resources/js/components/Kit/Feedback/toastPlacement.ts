@@ -109,8 +109,20 @@ export type FlashedToast = {
     from?: string;
     style?: ToastStyle;
     position?: ResolvedPosition;
+    politeness?: ToastPoliteness;
     duration?: number | null;
 };
+
+// How a screen reader hears a toast, named after aria-live: the server's (Toast::politeness()), else by type (warning and error interrupt). Polite is read at the
+// next pause; assertive at once.
+export type ToastPoliteness = 'polite' | 'assertive';
+export function toastPoliteness(toast: FlashedToast): ToastPoliteness {
+    if (toast.politeness === 'polite' || toast.politeness === 'assertive')
+        return toast.politeness;
+    return toast.type === 'warning' || toast.type === 'error'
+        ? 'assertive'
+        : 'polite';
+}
 
 // A flashed `toast` the Toaster can render, or null: it renders what the server sent and invents nothing.
 export function flashedToast(value: unknown): FlashedToast | null {
@@ -297,7 +309,15 @@ export function fromInertiaUI(value: unknown): FlashedToast | null {
     if (!value || typeof value !== 'object') return null;
     const toast = value as Record<string, unknown>;
     const kit = (
-        toast.data as { kit?: { from?: unknown; style?: unknown } } | undefined
+        toast.data as
+            | {
+                  kit?: {
+                      from?: unknown;
+                      style?: unknown;
+                      politeness?: unknown;
+                  };
+              }
+            | undefined
     )?.kit;
     if (!kit || typeof toast.uuid !== 'string') return null;
     const action = Array.isArray(toast.actions)
@@ -327,6 +347,9 @@ export function fromInertiaUI(value: unknown): FlashedToast | null {
             : {}),
         ...(typeof kit.from === 'string' ? { from: kit.from } : {}),
         style: typeof kit.style === 'string' ? kit.style : 'plain',
+        ...(typeof kit.politeness === 'string'
+            ? { politeness: kit.politeness }
+            : {}),
         duration: toast.duration === undefined ? null : toast.duration,
         ...(typeof toast.position === 'string'
             ? { position: toast.position }

@@ -24,7 +24,7 @@ Toast::success('Moved to Closed', null, ['label' => 'Undo', 'href' => route('cas
 Toast::success('Role changed')->from('change-role')->style('anchored');
 ```
 
-`Tey\Kit\Features\Core\Toast` flashes Inertia's `toast`: `{id, type, message, description?, action?, from?, style, duration}`. The type is `success`, `info`, `warning` or `error`.
+`Tey\Kit\Features\Core\Toast` flashes Inertia's `toast`: `{id, type, message, description?, action?, from?, style, politeness, duration}`. The type is `success`, `info`, `warning` or `error`.
 
 `id` is a ULID that's unique per toast and kept when the same toast re-flashes (`->from()`, `->style()`). The Toaster shows each id once. So a full page load that carries a flash (a non-Inertia redirect such as an OAuth return), where the flash is read on mount and again from the router's first `flash` event, shows one toast. Two identical saves in a row still show two. A toast without an id, from an older server, is deduplicated by identity. `toastGate()` in Kit/Feedback/toastPlacement.ts implements this, and tests/js/toast.test.mjs covers it.
 
@@ -52,6 +52,17 @@ Toast::success('Role changed')->from('change-role')->style('anchored');
 - **An action:** a timed toast with an action stays at least 8 seconds (`Toast::ACTION_DURATION`). A longer configured value is kept, and a persistent toast stays persistent.
 - **A missing or unusable value** (not a positive integer, or absent from the map) falls back to that type's default.
 - **Away:** if a timed toast is shown while the tab is hidden or the window isn't focused, its timer doesn't start until the person comes back (the window is visible and focused again). Then the normal duration runs, so nobody misses a toast they never saw. Persistent toasts aren't affected. `toastTiming()`, `isAway()` and `whenBack()` in Kit/Feedback/toastPlacement.ts implement this, and tests/js/toast.test.mjs covers it.
+
+## How a screen reader hears it
+
+Each toast is announced once, without moving focus (WCAG 4.1.3), at one of the two aria-live levels. The kit, not the renderer, does the announcing: the shell's Toaster has an `aria-live="polite"` region and an `aria-live="assertive"` one. They carry no role, so a page's own `role="alert"` stays the only alert a test or a screen reader finds. Neither vue-sonner nor inertiaui/notifications sets a role per toast, so the Toaster mutes Sonner's always-polite region so each toast is read once.
+
+- **By type:** success and info are `polite`, read at the next pause. Warning and error are `assertive`, read at once.
+- **Per toast:** `->politeness('polite')` or `->politeness('assertive')` overrides the type, such as a polite error for a retry the app handles itself. Any other value is refused. There is no `off`, because a toast a screen reader never hears fails WCAG 4.1.3.
+- **An assertive toast is never cut short.** It stays at least 8 seconds (`Toast::ACTION_DURATION`), or until it's dismissed when its type has no timeout, so an interruption doesn't vanish before it can be read (WCAG 2.2.1).
+- **Not a dialog.** A toast never takes focus. Anything that needs a decision belongs in a Dialog or StageNotice.
+
+Under `inertiaui`, the politeness travels as `data.kit.politeness`.
 
 ## Where it renders
 
@@ -127,7 +138,7 @@ $this->get('/dashboard')->assertNoToasts();
 ```
 
 - **What counts:** the toasts a response delivers. That's a flash after a redirect (or an Inertia location or redirect response), in an Inertia page's flash data (JSON or the first HTML view), or in the package's `X-InertiaUI-Toasts` header. A plain response leaves a flashed toast in the session for a later page, so it delivers none.
-- **One shape under either driver.** Each toast reads as the package's: `title`, `type`, `description`, `actions`, `duration`, and the kit's trigger and style under `data.kit` (`from`, `style`). The kit's `toast` key and the package's list both count, one toast per id.
+- **One shape under either driver.** Each toast reads as the package's: `title`, `type`, `description`, `actions`, `duration`, and the kit's trigger, style and politeness under `data.kit` (`from`, `style`, `politeness`). The kit's `toast` key and the package's list both count, one toast per id.
 - **The type** is `success`, `info`, `warning` or `error`, or the package's `ToastType` enum.
 - This replaces reading `session(SessionKey::FLASH_DATA)['toast']` by hand.
 
