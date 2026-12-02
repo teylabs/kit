@@ -15055,6 +15055,109 @@ test('date and time inputs: each literal has the same gap to the glyphs either s
     }
 });
 
+// ── InputDate's and InputDateRange's `format` (?date-format, &lang=) ────────────────────────────────────────────────────────────────────────────────────
+// `short` and `long` show the month by name, in the locale's date-style order (en-GB "1 Oct 2026", en-US "Oct 1, 2026"), while the hidden input keeps
+// `YYYY-MM-DD`. reka-ui's spinbuttons stay: digits type as before, arrows step the month, the start of a name picks one, and the month announces its name.
+async function onDateFormat(query, run, width = 1280) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?date-format${query}`);
+        await tab.waitForSelector('[data-format="range"]');
+        await run(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const fieldText = (tab, hook) => tab.$eval(`[data-format="${hook}"]`, el => [...el.querySelectorAll('[data-reka-date-field-segment]')].map(s => s.textContent).join('').replace(/\s+/g, ' ').trim());
+const hiddenValue = (tab, name) => tab.$eval(`form#date-format input[name="${name}"]`, el => el.value);
+const monthSegment = (tab, hook) => tab.locator(`[data-format="${hook}"] [data-reka-date-field-segment="month"]`).first();
+
+test('InputDate format="short" (en-GB): typed by keyboard it shows "1 Oct 2026" and submits 2026-10-01; 10 Jan stays 10 Jan; arrows step the month; a name\'s start picks it', async () => {
+    await onDateFormat('', async (tab) => {
+        const parts = await tab.$$eval('[data-format="short"] [data-reka-date-field-segment]', els => els.map(el => el.dataset.rekaDateFieldSegment).filter(p => ['day', 'month', 'year'].includes(p)));
+        assert.deepEqual(parts, ['day', 'month', 'year'], 'day, month, year');
+        await tab.locator('[data-format="short"] [role="spinbutton"]').first().focus();
+        await tab.keyboard.type('01102026');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-10-01');
+        assert.equal(await fieldText(tab, 'short'), '1 Oct 2026');
+        assert.equal(await tab.textContent('[data-canonical]'), '2026-10-01', 'the canonical emit is ISO');
+        const month = monthSegment(tab, 'short');
+        assert.equal(await month.getAttribute('aria-valuetext'), '10 - October', 'the month announces its name');
+        await month.focus();
+        await tab.keyboard.press('ArrowUp');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-11-01');
+        assert.equal(await fieldText(tab, 'short'), '1 Nov 2026');
+        await tab.keyboard.press('ArrowDown');
+        await tab.keyboard.press('ArrowDown');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-09-01');
+        assert.equal(await fieldText(tab, 'short'), await tab.evaluate(() => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(Date.UTC(2026, 8, 1))), 'September, as DateTime shows it');
+        await tab.keyboard.type('ja');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-01-01');
+        assert.equal(await tab.evaluate(() => document.activeElement?.dataset.rekaDateFieldSegment), 'month', 'focus stays on the month');
+        await tab.waitForTimeout(1100);
+        await tab.keyboard.type('ju');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-06-01');
+        assert.equal(await fieldText(tab, 'short'), '1 Jun 2026', '"ju" is June');
+        await tab.keyboard.type('l');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-07-01');
+        assert.equal(await fieldText(tab, 'short'), '1 Jul 2026', '"jul" is July');
+        await tab.waitForTimeout(1100);
+        await tab.keyboard.type('o');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-10-01');
+        // Digits still type the month: 01 is January, and the day before it is untouched.
+        await tab.keyboard.type('01');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-01-01');
+        assert.equal(await fieldText(tab, 'short'), '1 Jan 2026');
+        await tab.locator('[data-format="short"] [role="spinbutton"]').first().focus();
+        await tab.keyboard.type('10');
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-01-10');
+        assert.equal(await fieldText(tab, 'short'), '10 Jan 2026', 'the day is the day, not the month');
+        assert.equal(await fieldText(tab, 'long'), '10 January 2026');
+        assert.equal(await fieldText(tab, 'numeric'), '01/10/2026', 'numeric stays the locale\'s digits');
+        assert.equal(await fieldText(tab, 'calendar'), '1 Oct 2026', 'InputCalendarDate passes format through');
+        assert.equal(await fieldText(tab, 'range'), '1 Oct 202610 Jan 2027');
+        assert.deepEqual([await hiddenValue(tab, 'stay[start]'), await hiddenValue(tab, 'stay[end]')], ['2026-10-01', '2027-01-10']);
+        await tab.getByRole('button', { name: 'Reset' }).click();
+        await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '');
+        assert.equal(await fieldText(tab, 'short'), 'dd mm yyyy', 'reset empties it to its placeholders');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe');
+    });
+});
+
+test('InputDate format="short": en-US and en-CA read "Oct 1, 2026", fr-CA "1 oct. 2026", each submitting 2026-10-01; the range\'s months step with arrows', async () => {
+    for (const [lang, expected] of [['en-US', 'Oct 1, 2026'], ['en-CA', 'Oct 1, 2026'], ['fr-CA', '1 oct. 2026']]) {
+        await onDateFormat(`&lang=${lang}`, async (tab) => {
+            const order = await tab.$$eval('[data-format="short"] [data-reka-date-field-segment]', els => els.map(el => el.dataset.rekaDateFieldSegment).filter(p => ['day', 'month', 'year'].includes(p)));
+            const digits = order.map(p => ({ day: '01', month: '10', year: '2026' })[p]).join('');
+            await tab.locator('[data-format="short"] [role="spinbutton"]').first().focus();
+            await tab.keyboard.type(digits);
+            await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-10-01');
+            assert.equal(await fieldText(tab, 'short'), expected, lang);
+            await monthSegment(tab, 'range').focus();
+            await tab.keyboard.press('ArrowDown');
+            await tab.waitForFunction(() => document.querySelector('input[name="stay[start]"]').value === '2026-09-01');
+        });
+    }
+});
+
+test('InputDate format="short": screenshots at 1280 and 390px fit without sideways scroll', async () => {
+    for (const width of [1280, 390]) {
+        await onDateFormat('', async (tab) => {
+            await tab.locator('[data-format="short"] [role="spinbutton"]').first().focus();
+            await tab.keyboard.type('01102026');
+            await tab.waitForFunction(() => document.querySelector('input[name="starts"]').value === '2026-10-01');
+            await tab.evaluate(() => document.activeElement?.blur());
+            const shots = process.env.KIT_DATE_FORMAT_SCREENSHOT;
+            if (shots) await tab.screenshot({ path: `${shots}-${width === 390 ? 'phone' : 'desktop'}.png`, fullPage: true });
+            assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}px`);
+        }, width);
+    }
+});
+
 test('MediaGallery opened from code (show(id)) returns focus to what had it when the lightbox closes, by Escape and by its Close button', () =>
     mediaTab(async (tab) => {
         for (const [selector, close] of [['[data-open-viewer]', 'Escape'], ['[data-open-viewer]', 'button'], ['[data-open-late-viewer]', 'Escape'], ['[data-open-late-viewer]', 'button']]) {
