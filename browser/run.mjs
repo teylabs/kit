@@ -9144,6 +9144,8 @@ test('the settings home on a phone: the search first and the sidebar behind All 
                 await tab.goto(`${authUrl}auth.html?auth=Workspace/Sections/Index&home`);
                 if (dark) await tab.evaluate(darkGround);
                 await tab.waitForSelector('[data-settings-recent]');
+                // The cards' transition-colors runs from the light colours after darkGround: let it finish before axe reads contrast.
+                await tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})))));
                 assert.deepEqual(await tab.$$eval('[data-settings-recent] li', items => items.map(li => li.querySelector('.font-medium').textContent.trim())), ['Front desk 2', 'Hub 4']);
                 assert.equal(await tab.locator('[data-settings-recent-empty]').count(), 0);
                 await axeClean(tab, `${scheme} recent`, noShellHeading);
