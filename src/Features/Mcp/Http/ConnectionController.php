@@ -19,6 +19,7 @@ use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Routing\AuthorizedBy;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\Mcp\AssistantClients;
+use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\Mcp\Operations\WorkspaceConnection;
 use Tey\Kit\Features\Mcp\ViewModels\ConnectionsViewModel;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
@@ -31,7 +32,7 @@ class ConnectionController
         $principal = new Principal((int) $request->user()->getKey());
         // Only the fields the form sends reach the operation; a stray browser field is dropped, not refused.
         $input = OperationForm::input($request, ['token_id', 'scopes', 'intent_key']);
-        $result = OperationForm::run($request, fn () => app(WorkspaceConnection::class)->approve($principal, $input));
+        $result = OperationForm::run($request, fn () => McpProvider::allowed($workspace) ? app(WorkspaceConnection::class)->approve($principal, $input) : throw new \RuntimeException('connection_denied'));
 
         return $request->expectsJson() ? response()->json($result, $result['created'] ? 201 : 200) : redirect(WorkspaceUrl::to($workspace, 'settings/connections', 'mcp'));
     }
@@ -78,15 +79,17 @@ class ConnectionController
         $name = (string) config('app.name');
 
         $model = new ConnectionsViewModel(
-            'Agent Integration',
+            (string) (config('kit.mcp.page.title') ?: 'Agent Integration'),
             $tokens->map(fn ($token): array => ['id' => (string) $token->id, 'label' => $token->client->name.' · '.$token->created_at.' · expires '.$token->expires_at])->values()->all(),
             array_map(fn (string $scope, string $description): array => ['key' => $scope, 'description' => $description, 'required' => $scope === $base], array_keys($scopes), array_values($scopes)),
             $table,
             // Approve: absent when no assistant is waiting.
-            $tokens->isEmpty() ? null : new Action('Approve', WorkspaceUrl::to($workspace, 'settings/connections', 'mcp'), 'post'),
+            $tokens->isEmpty() || ! McpProvider::allowed($workspace) ? null : new Action('Approve', WorkspaceUrl::to($workspace, 'settings/connections', 'mcp'), 'post'),
             (string) Str::uuid(),
             $serverUrl,
             AssistantClients::for($serverUrl, $name),
+            // kit.mcp.allowed: off, the page still lists and revokes connections, but offers no way to add one.
+            McpProvider::allowed($workspace),
         );
 
         return $request->expectsJson() && ! $request->header('X-Inertia') ? response()->json($model) : Inertia::render('Workspace/Settings/Connections/Page', $model);

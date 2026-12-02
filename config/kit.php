@@ -367,5 +367,12 @@ return [
         'limits' => ['per_minute' => 120, 'per_token' => 4, 'total' => 0, 'retry_after' => 2, 'hold_seconds' => 30],
         // How long, in seconds, one connection's tools/list answer is reused (0 = never). A call still checks its tool's gate, so a stale list only lists.
         'list_cache_seconds' => 60,
+        // Whether agents may connect to a workspace: null allows every one, or a callable or invokable class-string `fn (int $workspaceId): bool` (a plan, a switch).
+        // Asked on every consent, approval and /mcp request. Refused, consent and approval answer connection_denied and /mcp answers 403; the connections page still
+        // lists and revokes, without the address or the cards.
+        'allowed' => null,
+        // The connections page: `section` false leaves it out of the settings sections (the app links to it itself); `parent` is its breadcrumb parent's route name and
+        // `title` its heading and crumb (null keeps the workspace settings and "Agent Integration").
+        'page' => ['section' => true, 'parent' => null, 'title' => null],
     ],
 ];

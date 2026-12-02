@@ -10,6 +10,7 @@ use Laravel\Passport\Token;
 use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Users;
+use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\Mcp\Operations\WorkspaceConnection;
 use Tey\Kit\Features\Workspaces\Workspaces;
 
@@ -37,6 +38,8 @@ class BindMcpConnection
             $connection = $live->where('id', $request->route('connection'))->first();
             abort_unless($connection, 403);
         }
+        // A workspace the app no longer lets agents into (kit.mcp.allowed): refused before the call runs, the connection kept so it can still be revoked.
+        abort_unless(McpProvider::allowed((int) $connection->workspace_id), 403, 'connection_denied');
         $principal = new Principal((int) $user->id, (int) $connection->id);
         $request->attributes->set('mcp.principal', $principal);
         $request->attributes->set('mcp.client', $fresh->client->name);

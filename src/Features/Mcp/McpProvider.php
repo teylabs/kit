@@ -50,7 +50,8 @@ final class McpProvider extends ServiceProvider implements Contributes
             ->explicitGrantsUsing(fn (string $tool): ?array => ($capability = Capability::of($tool)) !== null && $capability->explicit() && $capability->scope !== null ? ['scope' => $capability->scope, 'explains' => (string) $capability->explains] : null)
             ->errors(['connection_denied' => 403, 'connection_intent_conflict' => 409, 'connection_revoked' => 409, 'connection_active' => 409, 'confirmation_invalid' => 409, 'scope_required' => 403]);
         // The AI assistants page is hidden until the MCP connection rework (one address, workspace picked at consent): off by default, so it is neither in the settings nav nor reachable.
-        if (config('kit.mcp.ui', false)) {
+        // `kit.mcp.page.section` off: the page stays reachable at its address, linked from wherever the app places it (`kit.mcp.page.parent`), not listed as a settings section.
+        if (config('kit.mcp.ui', false) && (bool) config('kit.mcp.page.section', true)) {
             $registry->settingsSection('workspace', 'connections', 'Agent Integration', 'Connect agents like Claude or ChatGPT to this workspace.', 'settings.read', 'Workspace', 20, 'plug');
         }
     }
@@ -67,6 +68,26 @@ final class McpProvider extends ServiceProvider implements Contributes
         }
 
         return $mode;
+    }
+
+    /**
+     * Whether agents may connect to this workspace at all (`kit.mcp.allowed`): null allows every workspace; otherwise a callable or an invokable class-string given the
+     * workspace id. Asked on every consent, approval and /mcp request, never cached, so an app's answer (a plan, a switch) takes effect on the next request.
+     */
+    public static function allowed(int $workspaceId): bool
+    {
+        $allowed = config('kit.mcp.allowed');
+        if ($allowed === null) {
+            return true;
+        }
+        if (is_string($allowed) && class_exists($allowed)) {
+            $allowed = app($allowed);
+        }
+        if (! is_callable($allowed)) {
+            throw new RuntimeException('kit.mcp.allowed must be null, a callable or an invokable class-string.');
+        }
+
+        return $allowed($workspaceId) === true;
     }
 
     /** Whether assistants may register themselves as OAuth clients (`kit.mcp.registration`, RFC 7591). Off by default: the route does not exist. */
