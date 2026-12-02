@@ -4,7 +4,7 @@ Seven form controls (from `@kit/ui`) ask for dates and times. Each one submits p
 
 | Control | Submits | Picks with |
 | --- | --- | --- |
-| `InputDate` | `name` = `2026-11-01` | Segments you can type, plus a calendar |
+| `InputDate` | `name` = `2026-11-01` | Segments you can type, plus a calendar; `format` shows the month by name ([below](#showing-the-month-by-name-format)) |
 | `InputCalendarDate` | `name` (default `id`) = `2026-11-01`, or `''` once cleared | InputDate's segments and calendar, with "Not set" while empty and an inline × Clear ([below](#a-date-that-may-be-empty-inputcalendardate)) |
 | `InputDateRange` | `name[start]`, `name[end]` = dates | Segments, plus one calendar (two clicks) |
 | `InputMonth` | `name` = `2026-11` | A 3×4 grid of the year's months |
@@ -34,6 +34,26 @@ Every control takes `name`, `label`, `id`, `defaultValue`, `min`, `max`, `descri
 - **Spacing.** In every segmented date and time input, each literal ("/", "-", ":") sits the same distance from the glyphs either side of it, in every locale: segments pad their text evenly (`px-2`), so a one-digit month is not wider-spaced than a four-digit year.
 - **A form reset** puts the starting value back: `defaultValue`, or with `v-model` the value it mounted with, emitted through `update:modelValue`.
 - Other attributes land on the field's segment group, as on `InputDate`.
+
+## Showing the month by name: `format`
+
+Numeric segments (`10/01/2026`) read differently in different places: a Canadian can't tell 1 October from 10 January. `format` on `InputDate`, `InputDateRange` and `InputCalendarDate` shows the month by name instead:
+
+```vue
+<InputDate name="starts_on" label="Starts" format="short" />
+```
+
+| `format` | en-GB | en-US, en-CA | fr-CA |
+| --- | --- | --- | --- |
+| `numeric` (the default) | 01/10/2026 | 10/01/2026, 2026-10-01 | 2026-10-01 |
+| `short` | 1 Oct 2026 | Oct 1, 2026 | 1 oct. 2026 |
+| `long` | 1 October 2026 | October 1, 2026 | 1 octobre 2026 |
+
+- **The same text as `DateTime`.** `short` and `long` are the locale's `medium` and `long` date styles, so the segments come in that order (day, month, year for en-GB and fr-CA) and a field reads exactly like the same date shown with `<DateTime format="date">`. The locale is the viewer's, as for `DateTime` (`<html lang>`, then the browser's); the kit has no app-wide date format setting, so set `lang` (`en-GB` for "1 Oct 2026") or pass `format` per field.
+- **Why `numeric` stays the default.** Changing it would change every date field in every app at once; `format` is opt-in.
+- **Typing.** The segments are still reka-ui's spinbuttons. Digits type each part as before (`01102026` is 1 Oct 2026 in en-GB); the up and down arrows step the month; and the start of a month's name ("o", "ju", "jul"; case and accents ignored, a pause of a second starts over) picks it, keeping focus on the month. A screen reader hears the month as "10 - October".
+- **The value doesn't change.** The hidden input still submits `YYYY-MM-DD`, and the `canonical` emit, a form reset, `min` and `max`, the locked state, server errors and the phone's bottom-sheet calendar work as with `numeric`.
+- `dateSegments(segments, locale, format)`, `dateMonthNames(locale, format)` and `monthStartingWith(names, typed)` in `Kit/Form/dateInput.ts` do the layout and the matching.
 
 ## Dates never shift
 
@@ -85,6 +105,7 @@ The bounds are inclusive and written in the same form as the value. A wall value
 - **Node:** `tests/js/date-input.test.mjs` covers the values, the zone and DST rules, the range checks and the grid keys.
 - **Browser:** `browser/run.mjs` drives the keys, a date in two far-apart zones, the phone sheet, the locked state and axe in Chromium.
 - **InputCalendarDate's inline Clear and literal spacing (browser, `?date-clear`):** the × inside the field box, on the segments' row, before the trigger and clear of the segments, only with a value, h-9 kept and no row under the field; click, Tab then Enter or Space empty the value and the hidden input and focus the first segment; axe with contrast, light and dark, at 1280 and 390px; equal gaps (within 1px) either side of every literal in InputDate, InputCalendarDate, InputDateRange, InputTime and InputTimeRange, in en-US, fr-CA and en-GB.
+- **`format` (node, `tests/js/date-input.test.mjs`; browser, `?date-format`):** the layout and month names against `Intl`'s date styles in en-CA, en-US, en-GB and fr-CA, 1 Oct against 10 Jan so a day/month swap fails, and name matching; in Chromium, a date typed by keyboard reads "1 Oct 2026" and submits `2026-10-01`, the arrows step the month (also in a range), "ja", "ju", "jul" and "o" pick their months, digits still work, InputCalendarDate passes `format` through, a reset empties it, axe, and en-US, en-CA and fr-CA order; no sideways scroll at 1280 and 390px.
 - **InputCalendarDate (browser, `?field-paths`):** "Not set" while empty; Clear while filled, absent when required, disabled or locked; Clear's empty submitted value, `v-model`, the form's input event and the focus; a date chosen from the calendar; a form reset; axe with contrast, light and dark.
 - **Server:** `tests/IsoDateCheck.php` runs the rules through Laravel's validator.
 - **Not covered:** no test drives these controls inside a host's Inertia `<Form>`, and there is no screen-reader run.

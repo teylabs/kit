@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.66.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **Month names in date fields** ([docs/date-pickers.md](docs/date-pickers.md#showing-the-month-by-name-format)): `InputDate`, `InputDateRange` and `InputCalendarDate` take `format`: `numeric` (the default, unchanged), `short` ("1 Oct 2026") or `long` ("1 October 2026"). `short` and `long` are the viewer's locale's date styles, the same text `DateTime` shows, so the segments follow that order (day, month, year in en-GB and fr-CA; "Oct 1, 2026" in en-US and en-CA) instead of the numeric one, which read ambiguously for Canadians (found in the ops port). The segments stay reka-ui's spinbuttons: digits and the arrows work as before, the start of a month's name picks it, and the month still announces "10 - October". The hidden input still submits `YYYY-MM-DD`. The default stays `numeric`, since the kit has no app-wide date format to follow and a new default would change every date field at once. A browser check (`?date-format`) types a date and reads the field and the hidden input.
+
 ## v0.65.0
 
 Features affected: none re-pinned. No ViewModel changes shape.
