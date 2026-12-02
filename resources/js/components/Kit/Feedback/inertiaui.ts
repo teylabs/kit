@@ -1,4 +1,5 @@
 import type { Component } from 'vue';
+import { applyFormDefaults } from '../Form/formDefaults';
 
 /*
  * The client half of `kit.toasts.driver` `inertiaui` (docs/toasts.md#inertia-notifications). The kit never imports @inertiaui/notifications-vue itself, so a
@@ -18,8 +19,11 @@ export type InertiaUIToasts = {
 
 let bridged: InertiaUIToasts | null = null;
 
+// Every app entry on the default toasts driver calls this before mounting, so it also applies the kit's <Form> defaults (saved forms stop being dirty):
+// an opt-in line of its own was easy to miss (docs/submit-form.md).
 export function bridgeInertiaUIToasts(parts: InertiaUIToasts): void {
     bridged = parts;
+    applyFormDefaults();
 }
 
 // Unbridged, the shell's Toaster falls back to the kit's own rendering (kit toasts still show; the package's own don't) and warns once, so an app that

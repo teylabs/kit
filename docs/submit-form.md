@@ -163,12 +163,12 @@ try { await saveDraft(); } finally { end(); } // end() is idempotent
 
 ## Saved forms are no longer dirty: applyFormDefaults()
 
-Inertia's `<Form>` re-snapshots its defaults after a successful submit only with `set-defaults-on-success`, so without it a saved form keeps showing "Unsaved changes" and the leave-page prompt. Call `applyFormDefaults()` once in the app's entry, before mounting, to make that the default for every `<Form>` (useForm already behaves this way):
+Inertia's `<Form>` re-snapshots its defaults after a successful submit only with `set-defaults-on-success`, so without it a saved form keeps showing "Unsaved changes" and the leave-page prompt. Since v0.72.0 `bridgeInertiaUIToasts()`, which every app on the default toasts driver (`inertiaui`) calls in its entry, also makes that the default for every `<Form>` (useForm already behaves this way). An app on the kit's own Toaster (`kit.toasts.driver` `kit`) still calls `applyFormDefaults()` once in its entry, before mounting; calling both changes nothing:
 
 ```ts
 import { applyFormDefaults } from '@/components/Kit';
 
-applyFormDefaults();
+applyFormDefaults(); // only needed on kit.toasts.driver 'kit'
 ```
 
 A form can still opt out with `:set-defaults-on-success="false"`. It returns false, and changes nothing, on an Inertia version without the prop.

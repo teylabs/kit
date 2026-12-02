@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.72.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **Saved forms stop being dirty in every app** ([docs/submit-form.md](docs/submit-form.md#saved-forms-are-no-longer-dirty-applyformdefaults)). `bridgeInertiaUIToasts()`, which every app entry on the default `inertiaui` toasts driver already calls, now applies `applyFormDefaults()` too, so every Inertia `<Form>` takes `set-defaults-on-success` by default: after a successful save the form is no longer dirty, and "Unsaved changes" and the leave-page prompt stop. It used to be an opt-in line in each app's entry, and most apps had missed it (found when Jasper hit a stuck "Unsaved changes" on a new card in nighthub). A form can still opt out with `:set-defaults-on-success="false"`; an entry that still calls `applyFormDefaults()` changes nothing. An app on `kit.toasts.driver` `kit` still calls `applyFormDefaults()` itself.
+
 ## v0.70.0
 
 Features affected: `mcp` re-pinned `sha256:392587b2…52f2c6` → `sha256:70cc9690…3dbdcf` (`pages/Workspace/Settings/Connections/Page.vue`). `ConnectionsViewModel` gains `cards`.
