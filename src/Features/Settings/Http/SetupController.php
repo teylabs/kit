@@ -7,6 +7,7 @@ use Inertia\Inertia;
 use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\Core\Http\OperationForm;
 use Tey\Kit\Features\Core\Principal;
+use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Routing\AuthorizedBy;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\Settings\Adapters\SettingsUi;
@@ -34,7 +35,7 @@ class SetupController
         }
 
         return Inertia::render('Workspace/Settings/Setup/Page', new SetupViewModel(
-            'Setup',
+            app(Registry::class)->settingsSectionLabel('workspace', 'setup') ?? 'Setup',
             $setup['rows'],
             $setup['app_rows'],
             $setup['app_rows'] ? new Action('Send a test mail', WorkspaceUrl::to($workspace, 'settings/setup/test-mail', 'settings'), 'post') : null,

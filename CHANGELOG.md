@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **An app places the kit's own settings sections.** `Registry::placeSettingsSection($scope, $key, label:, description:, group:, order:, icon:)` gives a section another provider registers (General, Email sending, People, Setup) a new label, description, group, order or icon; a null argument keeps what was registered, and its key, address and ability never change. It applies wherever the section is read: the landing page, the settings sidebar, and the kit page's own title and breadcrumb (`Registry::settingsSectionLabel()`), so the sidebar and the page never disagree. It can be called before or after the section registers. Placing a section twice refuses; a placement nothing registers is ignored and warned about by `checkIcons()`, as is a placed icon outside `ICONS`. Without a placement, nothing changes. Docs: settings-section.md.
+
 ## v0.64.0
 
 Features affected: `core` re-pinned `sha256:392b935b…a0eba0` → `sha256:a37a48c6…228c7c`. No ViewModel changes shape.

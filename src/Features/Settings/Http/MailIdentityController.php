@@ -8,6 +8,7 @@ use Inertia\Inertia;
 use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\Core\Http\OperationForm;
 use Tey\Kit\Features\Core\Principal;
+use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Routing\AuthorizedBy;
 use Tey\Kit\Features\Core\Toast;
 use Tey\Kit\Features\Core\Users;
@@ -39,7 +40,7 @@ class MailIdentityController
         $url = WorkspaceUrl::to($workspace, 'settings/email', 'settings');
 
         return Inertia::render('Workspace/Settings/Email/Page', new EditMailIdentityViewModel(
-            'Email sending',
+            app(Registry::class)->settingsSectionLabel('workspace', 'email') ?? 'Email sending',
             MailIdentityView::from($identity),
             $canWrite ? new Action('Save', $url, 'put') : null,
             $canWrite ? new Action('Check now', $url.'/domain-checks', 'post') : null,

@@ -10,6 +10,16 @@ One block of a settings page: `title`, `description`, the body in the default sl
 
 Tailwind and the theme tokens only. Browser specimen: `?section-shapes` (`&dark`), with `KIT_SECTION_SHAPES_SCREENSHOT=<path prefix>` saving each scheme at 1440 and 390px.
 
+## Placing a section
+
+An app groups and orders its settings sidebar itself, including the kit's own sections. `Registry::placeSettingsSection($scope, $key, label:, description:, group:, order:, icon:)` gives a registered section a new label, description, group, order or icon (null keeps what was registered); its key, address and ability stay. The landing page, the sidebar and the kit page's title and breadcrumb all read the placed label, so they agree. Call it from an app provider, before or after the kit registers the section:
+
+```php
+$registry->placeSettingsSection('workspace', 'general', 'Hub details', group: 'Hub', order: 100, icon: 'building-2');
+```
+
+A section placed twice refuses; a placement nothing registers is ignored, with a warning from `checkIcons()` in local and testing.
+
 ## Section icons
 
 A settings section's `icon` (`Registry::settingsSection(…, icon: 'receipt')`) is a lucide name in kebab case, drawn on the settings landing's card and in the sidebar by `SectionIcon`. The kit keeps an explicit allow-list, one import per name, so the bundle stays bounded; `Registry::ICONS` is the same list: `badge-check`, `bell`, `book-user`, `building`, `building-2`, `calendar`, `calendar-check`, `calendar-clock`, `calendar-days`, `chart-column`, `chart-pie`, `clipboard-list`, `clock`, `coffee`, `contact`, `credit-card`, `door-open`, `file-signature`, `files`, `frame`, `gauge`, `hand-heart`, `inbox`, `key-round`, `landmark`, `layout-grid`, `mail`, `mailbox`, `map-pin`, `message-circle-question`, `newspaper`, `package-plus`, `palette`, `percent`, `plug`, `receipt`, `repeat`, `router`, `settings`, `shield-check`, `shopping-cart`, `sliders-horizontal`, `sparkles`, `tablet-smartphone`, `tags`, `ticket`, `timer`, `trending-up`, `user`, `user-check`, `user-plus` and `users`. A module page's name outside the list stops the boot in local and testing (`Registry::checkIcons()`); a settings section's logs a warning there and draws the generic `settings` gear. A module page (`modulePage(…, icon:)`, shell.md) draws its icon in its sidebar item, tab or pill, and none when it has none.

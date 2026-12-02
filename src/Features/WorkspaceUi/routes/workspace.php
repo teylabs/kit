@@ -89,7 +89,7 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
     // Settings › People: the member list (server-driven), and the members' and invitations' own routes.
     Route::prefix('settings/people')->group(function () use ($full): void {
         Route::controller(PeopleController::class)->group(function () use ($full): void {
-            WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.people.index', 'People', ['session-ui', 'workspaces.settings.index']);
+            WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.people.index', fn (): string => app(\Tey\Kit\Features\Core\Registry::class)->settingsSectionLabel('workspace', 'people') ?? 'People', ['session-ui', 'workspaces.settings.index']);
         });
         Route::controller(MemberController::class)->prefix('members/{membership}')->whereNumber('membership')->group(function (): void {
             // The Change role modal (GET) and the change it sends (PUT) share the URL.

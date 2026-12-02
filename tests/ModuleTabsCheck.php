@@ -297,6 +297,11 @@ try {
     check($message === null && count($warned) === 1 && str_contains($warned[0], "'workspace/site'"), 'a settings section icon outside the list still boots, as before v0.46.1: one warning naming it, the gear drawn; globe and store are listed');
     $booted = $app->make(Registry::class)->settingsSection('workspace', 'legacy-icon', 'Legacy', 'Legacy.', icon: 'not-an-icon');
     check($threw($booted) === null, 'the booted app registry with such a section passes the boot check');
+    $warned = [];
+    (new Registry)->placeSettingsSection('workspace', 'gone', 'Gone')->settingsSection('workspace', 'kept', 'Kept', 'Kept.', icon: 'globe')->placeSettingsSection('workspace', 'kept', icon: 'not-an-icon')->checkIcons(function (string $line) use (&$warned): void {
+        $warned[] = $line;
+    });
+    check(count($warned) === 2 && str_contains($warned[0], "'workspace/gone'") && str_contains($warned[1], "'workspace/kept'"), 'a placement of a section nothing registers warns, and a placed icon outside the list warns as a registered one does');
 
     // kit.shell.settings_link: where the bar shows Settings. Only the link moves; the settings pages stay reachable.
     $shell = fn (string $path = ''): array => json_decode($page('owner', $path)[1], true)['props']['shell'];
@@ -314,6 +319,13 @@ try {
     check(array_map(fn (array $link): array => [$link['label'], $link['current']], $sectionNav) === [['Dashboard', true]], 'the section\'s primary link is current on settings/* through its Settings page\'s own `active`, with no `active` on the primary link');
     check(array_column($shell('settings')['navigation'], 'current') === [true] && array_column($shell()['navigation'], 'current') === [true], 'and on the section\'s own pages, as before');
     $app['config']->set('kit.shell.settings_link', 'primary');
+
+    // An app places the kit's own sections (HC's Hub group): the sidebar, the page's title and its crumb all read the placed label.
+    $app->make(Registry::class)->placeSettingsSection('workspace', 'people', 'Staff and roles', group: 'Hub', order: -20, icon: 'user-check');
+    $people = json_decode($page('owner', 'settings/people')[1], true)['props'];
+    $sidebar = $people['layout']['navigation'] ?? [];
+    check(($sidebar[0]['label'] ?? null) === 'Hub' && ($sidebar[0]['items'][0]['label'] ?? null) === 'Staff and roles' && ($sidebar[0]['items'][0]['current'] ?? null) === true, 'a placed kit section leads the sidebar in its new group, under its new label, current on its page');
+    check(($people['title'] ?? null) === 'Staff and roles' && end($people['breadcrumbs'])['title'] === 'Staff and roles', 'and its page is titled and crumbed with the placed label');
 
     // A current primary link with no module pages of its own whose `active` covers another module's pages (HC's Admin over billing/*): that module still
     // draws its own row (#1491), rather than none.
