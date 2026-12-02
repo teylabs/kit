@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.63.0
+
+Features affected: none re-pinned. No ViewModel changes shape. The toast payload gains `politeness`.
+
+### Added
+
+- **Toasts are announced at their aria-live level.** Success and info toasts are polite (read at the next pause). Warning and error are assertive (read at once). Until now every toast was polite, so an error was announced as quietly as "Saved". `Toast::...->politeness('polite'|'assertive')` overrides the type for one toast. The Toaster announces each kit toast from its own two screen-reader regions (`aria-live` polite and assertive, with no role, so a page's `getByRole('alert')` is unaffected), and mutes Sonner's always-polite region so nothing is read twice. Under `inertiaui`, the level travels as `data.kit.politeness`. See docs/toasts.md#how-a-screen-reader-hears-it.
+
+### Changed
+
+- **An assertive toast is never cut short.** A warning or error with a configured timeout, or a toast made assertive, stays at least 8 seconds (`Toast::ACTION_DURATION`). Persistent ones stay persistent. An app's test that compares a toast's whole payload, or `data.kit` exactly, now sees `politeness` too.
+- **The anchored "✓" bubble is hidden from screen readers.** The polite region announces its message instead, so it isn't read twice.
+
 ## v0.62.3
 
 Features affected: workspace-ui re-pinned (`sha256:69736abf…` → `sha256:9475d817…`). No ViewModel changes shape.

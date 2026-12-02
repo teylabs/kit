@@ -27,6 +27,7 @@ import {
     topClearance,
     toastPlacement,
     toastPlan,
+    toastPoliteness,
     toastPosition,
     toastTiming,
     toInertiaUI,
@@ -49,6 +50,8 @@ import {
  * (handed over with bridgeInertiaUIToasts) at the same resolved position and offsets, and still meets each kit toast's trigger, finding the rendered toast by
  * its `data-toast-id`. Anchored toasts stay on the kit's `toast` key and render here as the bubble. The package times its own toasts while the tab is away.
  * Before the app calls bridgeInertiaUIToasts, it warns once and renders the kit toasts from the package's list with Sonner.
+ * Screen readers hear each kit toast from the kit's own two live regions, by its politeness (toastPoliteness): aria-live polite or assertive, with no
+ * role, so a page's getByRole('alert') still finds only its own alert. Neither renderer takes a role per toast, so Sonner's always-polite region is muted to say each toast once.
  */
 const page = usePage<{ kitToasts?: { position?: string; driver?: string } }>();
 const inertiaUI = page.props.kitToasts?.driver === 'inertiaui';
@@ -85,6 +88,25 @@ const bubble = ref<{
     animate: boolean;
 } | null>(null);
 let bubbleTimer: ReturnType<typeof setTimeout> | undefined;
+const spoken = ref<{ polite: string; assertive: string }>({
+    polite: '',
+    assertive: '',
+});
+
+// Cleared first, so the same message twice is still announced twice.
+async function announce(flashed: FlashedToast): Promise<void> {
+    const level = toastPoliteness(flashed);
+    spoken.value[level] = '';
+    await nextTick();
+    spoken.value[level] = [flashed.message, flashed.description]
+        .filter(Boolean)
+        .join('. ');
+    document
+        .querySelectorAll('[data-sonner-toaster]')
+        .forEach((list) =>
+            list.closest('[aria-live]')?.setAttribute('aria-live', 'off'),
+        );
+}
 let lastTrigger: HTMLElement | null = null;
 const waiting = new Set<() => void>();
 const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -146,6 +168,7 @@ async function show(value: unknown, added = false): Promise<void> {
     if (!flashed) return;
     // Headless history: the app can record every shown toast (a notification bell, say) without the kit owning one.
     window.dispatchEvent(new CustomEvent('kit:toast', { detail: flashed }));
+    void announce(flashed);
     measureShell();
     const el = trigger(flashed.from);
     const plan = toastPlan(
@@ -345,7 +368,7 @@ const layer = useTopLayer();
         />
         <div
             v-if="bubble"
-            role="status"
+            aria-hidden="true"
             :class="[
                 'bg-foreground text-background pointer-events-none fixed top-(--kit-toast-top) left-(--kit-toast-left) z-50 inline-flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium shadow-(--kit-elevation-4)',
                 bubble.animate &&
@@ -358,6 +381,22 @@ const layer = useTopLayer();
             data-kit-toast-anchored
         >
             <Check class="size-3.5" aria-hidden="true" />{{ bubble.message }}
+        </div>
+        <div
+            class="sr-only"
+            aria-live="polite"
+            aria-atomic="true"
+            data-kit-toast-announce="polite"
+        >
+            {{ spoken.polite }}
+        </div>
+        <div
+            class="sr-only"
+            aria-live="assertive"
+            aria-atomic="true"
+            data-kit-toast-announce="assertive"
+        >
+            {{ spoken.assertive }}
         </div>
     </Teleport>
 </template>

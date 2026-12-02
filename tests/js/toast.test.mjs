@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const kit = new URL('../../resources/js/components/Kit/', import.meta.url);
 const dir = mkdtempSync(join(tmpdir(), 'kit-toast-'));
 copyFileSync(new URL('Feedback/toastPlacement.ts', kit), join(dir, 'toastPlacement.ts'));
-const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
+const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI, toastPoliteness } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
 
 const shell = (over = {}) => ({ bars: { count: 0, height: 0 }, small: false, headerActions: false, ...over });
 const bar = { count: 1, height: 56 };
@@ -181,4 +181,16 @@ test('inertiaUIToasts falls back unbridged, warning once', async () => {
     const parts = { Toaster: {}, toast: Object.assign(() => 'id', { dismiss() {} }) };
     bridgeInertiaUIToasts(parts);
     assert.equal(inertiaUIToasts(), parts);
+});
+
+test('politeness: by type unless the server says, and it survives the inertiaui round trip', () => {
+    assert.equal(toastPoliteness({ type: 'success', message: 'Saved' }), 'polite');
+    assert.equal(toastPoliteness({ type: 'info', message: 'Note' }), 'polite');
+    assert.equal(toastPoliteness({ type: 'warning', message: 'Careful' }), 'assertive');
+    assert.equal(toastPoliteness({ type: 'error', message: 'Failed' }), 'assertive');
+    assert.equal(toastPoliteness({ type: 'success', message: 'Paid', politeness: 'assertive' }), 'assertive');
+    assert.equal(toastPoliteness({ type: 'error', message: 'Retrying', politeness: 'polite' }), 'polite');
+    assert.equal(toastPoliteness({ type: 'error', message: 'x', politeness: 'off' }), 'assertive', 'an unknown value falls back to the type');
+    const back = fromInertiaUI({ uuid: '01K', id: '01K', type: 'success', title: 'Paid', duration: 8000, data: { kit: { style: 'plain', politeness: 'assertive' } } });
+    assert.equal(toastPoliteness(back), 'assertive');
 });
