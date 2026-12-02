@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.70.0
+
+Features affected: `mcp` re-pinned `sha256:392587b2…52f2c6` → `sha256:70cc9690…3dbdcf` (`pages/Workspace/Settings/Connections/Page.vue`). `ConnectionsViewModel` gains `cards`.
+
+- Run `kit:update plan|apply` for `mcp`: the connections page leaves out the address and the cards when `kit.mcp.page.cards` is false, and is unchanged otherwise.
+
+### Added
+
+- **A list-only connections page** ([docs/mcp-consent.md › Placing the page](docs/mcp-consent.md#placing-the-page)). `kit.mcp.page.cards` (default true) false shows only the connections, with revoke, and no address or "add an agent" cards, for a page placed under an app's own connect page so the steps don't show twice (found in Bluecone's agent-connect port).
+
 ## v0.69.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

@@ -90,6 +90,7 @@ class ConnectionController
             AssistantClients::for($serverUrl, $name),
             // kit.mcp.allowed: off, the page still lists and revokes connections, but offers no way to add one.
             McpProvider::allowed($workspace),
+            (bool) config('kit.mcp.page.cards', true),
         );
 
         return $request->expectsJson() && ! $request->header('X-Inertia') ? response()->json($model) : Inertia::render('Workspace/Settings/Connections/Page', $model);
