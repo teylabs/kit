@@ -33,6 +33,9 @@ abstract class CapabilityTool extends Tool
     /** The intent_key of the call now running, or null: the gate keeps it out of the operation's arguments, so a tool that needs it (as an idempotency key) reads it here. */
     private ?string $runningIntent = null;
 
+    /** How the person confirmed the call now admitted ('elicitation', 'token', or null when none was asked), for ToolCalled; a queued run keeps it with the run. */
+    protected ?string $confirmation = null;
+
     protected function intentKey(): ?string
     {
         return $this->runningIntent;
@@ -83,7 +86,7 @@ abstract class CapabilityTool extends Tool
         } finally {
             $this->runningIntent = null;
         }
-        event(new ToolCalled($this->name(), static::class, $principal, $workspace, $operation, $result));
+        event(new ToolCalled($this->name(), static::class, $principal, $workspace, $operation, $result, $this->confirmation));
 
         return $result;
     }
@@ -101,6 +104,7 @@ abstract class CapabilityTool extends Tool
     public function handle(Request $request): mixed
     {
         $gate = app(ConsentGate::class);
+        $this->confirmation = null;
         try {
             $arguments = $request->all();
             // Fail closed: a tool with neither a scope nor an ability is never admitted (capabilityTools() refuses it at boot).
@@ -130,6 +134,7 @@ abstract class CapabilityTool extends Tool
             if ($confirmation !== null) {
                 return $confirmation;
             }
+            $this->confirmation = $gate->confirmation();
 
             // ToolCalled fires only when call() ran, inside the intent's transaction: never on a refusal, a confirmation prompt or a replay.
             return Response::structured($gate->remember($this->name(), $principal, $validated, fn (): array => $this->admitted($principal, $workspace, $operation, $validated)));
