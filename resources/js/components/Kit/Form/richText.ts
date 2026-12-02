@@ -4,11 +4,16 @@ import type { JSONContent } from '@tiptap/core';
  * InputRichText's document: a strict, portable subset of ProseMirror JSON that a host stores and its server can validate the same way. Blocks are paragraphs,
  * headings (levels 2 and 3 only), blockquotes and lists (a list item starts with a paragraph); inline content is text with bold, italic, strike, inline code and
  * link marks, and hard breaks. Code blocks, rules, underline and tables are not part of it. An image is a block only when the host opts in (`allow` naming `image`
- * and an `imageSources` pattern its server enforces too); otherwise it is the host's own block beside the field (file-intent).
+ * and an `imageSources` pattern its server enforces too); otherwise it is the host's own block beside the field (file-intent). The rest are opt-in per field
+ * too (`allow`): `headings` (levels 1–6), `underline`, `codeBlock`, `horizontalRule`, `table`, `highlight`, `subscript` and `superscript`.
  */
 
 export type RichMark =
     | { type: 'bold' | 'italic' | 'strike' | 'inlineCode' }
+    /** Each only with `allow` naming it; subscript and superscript never together. */
+    | { type: 'underline' | 'subscript' | 'superscript' }
+    /** Only with `allow` naming `highlight`: no colour, or one isSafeColor accepts. */
+    | { type: 'highlight'; attrs?: { color: string } }
     | { type: 'link'; attrs: { href: string; title?: string | null } }
     | RichTextStyleMark;
 /** Only with `allow` naming `textStyle` (mirrored content, such as slides imported from a presentation tool). Each value is checked; none passes through as raw CSS. */
@@ -29,7 +34,8 @@ export type RichBlock =
     | RichParagraph
     | {
           type: 'heading';
-          attrs: { level: 2 | 3; textAlign?: RichTextAlign };
+          /** 1 and 4–6 only with `allow` naming `headings`. */
+          attrs: { level: 1 | 2 | 3 | 4 | 5 | 6; textAlign?: RichTextAlign };
           content?: RichInline[];
       }
     | { type: 'blockquote'; content: RichBlock[] }
@@ -39,7 +45,28 @@ export type RichBlock =
           attrs?: { start?: number };
           content: RichListItem[];
       }
-    | RichImage;
+    | RichImage
+    /** Only with `allow` naming `codeBlock`: plain text, no marks; `language` matches isSafeCodeLanguage. */
+    | {
+          type: 'codeBlock';
+          attrs?: { language: string };
+          content?: { type: 'text'; text: string }[];
+      }
+    /** Only with `allow` naming `horizontalRule`. */
+    | { type: 'horizontalRule' }
+    | RichTable;
+/** Only with `allow` naming `table`. A cell's `colspan` and `rowspan` are 1–20 (isSafeCellSpan); no widths or styles. */
+export type RichTable = {
+    type: 'table';
+    content: {
+        type: 'tableRow';
+        content: {
+            type: 'tableCell' | 'tableHeader';
+            attrs?: { colspan?: number; rowspan?: number };
+            content: RichBlock[];
+        }[];
+    }[];
+};
 /** Only with `allow` naming `image`: a block whose `src` matches the host's `imageSources` (its own reference, such as `media:{uuid}`, never a pasted URL). */
 export type RichImage = {
     type: 'image';
@@ -59,18 +86,32 @@ export type FileIntent = {
 };
 export type ContentError = { code: 'invalid-document'; message: string };
 
-/** The toolbar's controls, in the order the default toolbar shows them. `image` shows only with images allowed and an `uploadImage` callback. */
+/**
+ * The toolbar's controls, in the order the default toolbar shows them. `image` shows only with images allowed and an `uploadImage` callback; `heading1` and
+ * `heading4`–`heading6` only with `headings` allowed, and each other control named after an allow value only with that value.
+ */
 export const RICH_TEXT_TOOLS = [
+    'heading1',
     'heading2',
     'heading3',
+    'heading4',
+    'heading5',
+    'heading6',
     'bold',
     'italic',
+    'underline',
     'strike',
+    'subscript',
+    'superscript',
+    'highlight',
     'code',
     'link',
     'bulletList',
     'orderedList',
     'blockquote',
+    'codeBlock',
+    'horizontalRule',
+    'table',
     'image',
     'undo',
     'redo',
@@ -136,9 +177,31 @@ const BLOCKS = [
 const MARKS = ['bold', 'italic', 'strike', 'inlineCode'];
 
 /** What a field may preserve beyond the strict subset, opted into per field (`allow`). Off by default: the subset is unchanged. */
-export const RICH_TEXT_ALLOW = ['textAlign', 'textStyle', 'image'] as const;
+export const RICH_TEXT_ALLOW = [
+    'textAlign',
+    'textStyle',
+    'image',
+    'headings',
+    'underline',
+    'codeBlock',
+    'horizontalRule',
+    'table',
+    'highlight',
+    'subscript',
+    'superscript',
+] as const;
 export type RichTextAllow = (typeof RICH_TEXT_ALLOW)[number];
 const ALIGNMENTS: readonly string[] = ['left', 'center', 'right', 'justify'];
+
+/** A code block's language: 1–20 of lowercase letters, digits, `+`, `#` and `-` (`ts`, `c++`, `c#`, `objective-c`). */
+export function isSafeCodeLanguage(value: unknown): value is string {
+    return typeof value === 'string' && /^[a-z0-9+#-]{1,20}$/.test(value);
+}
+
+/** A table cell's `colspan` or `rowspan`: an integer from 1 to 20. */
+export function isSafeCellSpan(value: unknown): value is number {
+    return Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 20;
+}
 
 /** A colour as #rgb, #rrggbb, rgb(r, g, b) or rgba(r, g, b, a): channels 0–255, alpha 0–1. Nothing else (no names, no functions, no CSS). */
 export function isSafeColor(value: unknown): value is string {
@@ -243,7 +306,18 @@ export function toEditorDocument(
     const STYLES = styleRules(fontFamilies);
     const aligns = allow.includes('textAlign');
     const styles = allow.includes('textStyle');
-    const blocks = allow.includes('image') ? [...BLOCKS, 'image'] : BLOCKS;
+    const has = (name: RichTextAllow) => allow.includes(name);
+    const blocks: string[] = [
+        ...BLOCKS,
+        ...(['image', 'codeBlock', 'horizontalRule', 'table'] as const).filter(
+            has,
+        ),
+    ];
+    const marks: string[] = [
+        ...MARKS,
+        ...(['underline', 'subscript', 'superscript'] as const).filter(has),
+    ];
+    const levels = has('headings') ? [1, 2, 3, 4, 5, 6] : [2, 3];
     let count = 0;
     const visit = (
         value: unknown,
@@ -265,21 +339,32 @@ export function toEditorDocument(
                 ? ['doc']
                 : parent === 'paragraph' || parent === 'heading'
                   ? ['text', 'hardBreak']
-                  : parent === 'bulletList' || parent === 'orderedList'
-                    ? ['listItem']
-                    : blocks;
+                  : parent === 'codeBlock'
+                    ? ['text']
+                    : parent === 'bulletList' || parent === 'orderedList'
+                      ? ['listItem']
+                      : parent === 'table'
+                        ? ['tableRow']
+                        : parent === 'tableRow'
+                          ? ['tableCell', 'tableHeader']
+                          : blocks;
         if (!allowed.includes(type))
             throw new Error(`Unsupported rich-text node: ${type}.`);
         const keys = [
             'type',
             ...(type === 'text'
                 ? ['text', 'marks']
-                : type === 'hardBreak' || type === 'image'
+                : type === 'hardBreak' ||
+                    type === 'image' ||
+                    type === 'horizontalRule'
                   ? []
                   : ['content']),
             ...(type === 'heading' ||
             type === 'orderedList' ||
             type === 'image' ||
+            type === 'codeBlock' ||
+            type === 'tableCell' ||
+            type === 'tableHeader' ||
             (type === 'paragraph' && aligns)
                 ? ['attrs']
                 : []),
@@ -291,6 +376,8 @@ export function toEditorDocument(
             if (typeof node.text !== 'string' || !node.text)
                 throw new Error('Text nodes require text.');
             result.text = node.text;
+            if (parent === 'codeBlock' && node.marks !== undefined)
+                throw new Error('Code blocks hold plain text.');
             if (node.marks !== undefined) {
                 if (!Array.isArray(node.marks))
                     throw new Error('Invalid rich-text marks.');
@@ -373,8 +460,32 @@ export function toEditorDocument(
                             },
                         };
                     }
+                    if (mark.type === 'highlight' && has('highlight')) {
+                        const attrs = mark.attrs as
+                            Record<string, unknown> | undefined;
+                        if (
+                            Object.keys(mark).some(
+                                (key) => key !== 'type' && key !== 'attrs',
+                            ) ||
+                            (attrs !== undefined &&
+                                (!attrs ||
+                                    typeof attrs !== 'object' ||
+                                    Array.isArray(attrs) ||
+                                    Object.keys(attrs).some(
+                                        (key) => key !== 'color',
+                                    ) ||
+                                    (attrs.color !== undefined &&
+                                        attrs.color !== null &&
+                                        !isSafeColor(attrs.color))))
+                        )
+                            throw new Error('Unsupported or unsafe highlight.');
+                        return {
+                            type: 'highlight',
+                            attrs: { color: attrs?.color ?? null },
+                        };
+                    }
                     if (
-                        !MARKS.includes(String(mark.type)) ||
+                        !marks.includes(String(mark.type)) ||
                         Object.keys(mark).length !== 1
                     )
                         throw new Error('Unsupported rich-text mark.');
@@ -385,6 +496,10 @@ export function toEditorDocument(
                                 : String(mark.type),
                     };
                 });
+                if (seen.has('subscript') && seen.has('superscript'))
+                    throw new Error(
+                        'Subscript and superscript cannot be combined.',
+                    );
             }
         } else if (type === 'image') {
             const attrs = node.attrs as Record<string, unknown> | undefined;
@@ -407,7 +522,7 @@ export function toEditorDocument(
                 src: attrs.src,
                 alt: (attrs.alt as string | null | undefined) ?? null,
             };
-        } else if (type !== 'hardBreak') {
+        } else if (type !== 'hardBreak' && type !== 'horizontalRule') {
             if (node.content !== undefined && !Array.isArray(node.content))
                 throw new Error('Invalid rich-text content.');
             const children = [...((node.content ?? []) as unknown[])];
@@ -416,6 +531,7 @@ export function toEditorDocument(
             if (
                 type !== 'paragraph' &&
                 type !== 'heading' &&
+                type !== 'codeBlock' &&
                 children.length === 0
             )
                 throw new Error('Rich-text containers cannot be empty.');
@@ -428,6 +544,40 @@ export function toEditorDocument(
                 result.content?.[0]?.type !== 'paragraph'
             )
                 throw new Error('List items must start with a paragraph.');
+        }
+        if (type === 'codeBlock') {
+            const attrs = node.attrs as Record<string, unknown> | undefined;
+            if (
+                attrs !== undefined &&
+                (!attrs ||
+                    typeof attrs !== 'object' ||
+                    Array.isArray(attrs) ||
+                    Object.keys(attrs).some((name) => name !== 'language') ||
+                    (attrs.language !== null &&
+                        attrs.language !== undefined &&
+                        !isSafeCodeLanguage(attrs.language)))
+            )
+                throw new Error('Unsupported code block language.');
+            result.attrs = { language: attrs?.language ?? null };
+        }
+        if (type === 'tableCell' || type === 'tableHeader') {
+            const attrs = node.attrs as Record<string, unknown> | undefined;
+            if (
+                attrs !== undefined &&
+                (!attrs ||
+                    typeof attrs !== 'object' ||
+                    Array.isArray(attrs) ||
+                    Object.entries(attrs).some(
+                        ([name, value]) =>
+                            (name !== 'colspan' && name !== 'rowspan') ||
+                            !isSafeCellSpan(value),
+                    ))
+            )
+                throw new Error('Unsupported table cell attributes.');
+            result.attrs = {
+                colspan: attrs?.colspan ?? 1,
+                rowspan: attrs?.rowspan ?? 1,
+            };
         }
         if (type === 'paragraph' && node.attrs !== undefined) {
             const attrs = node.attrs as Record<string, unknown> | null;
@@ -462,7 +612,7 @@ export function toEditorDocument(
                       : undefined;
             if (
                 type === 'heading'
-                    ? value !== 2 && value !== 3
+                    ? !levels.includes(value as number)
                     : !Number.isSafeInteger(value) || Number(value) < 1
             )
                 throw new Error('Invalid rich-text attributes.');
@@ -512,6 +662,24 @@ export function fromEditorDocument(
             result.attrs = align;
         if (node.type === 'orderedList')
             result.attrs = { start: node.attrs?.start ?? 1 };
+        if (
+            node.type === 'codeBlock' &&
+            typeof node.attrs?.language === 'string'
+        )
+            result.attrs = { language: node.attrs.language };
+        if (node.type === 'tableCell' || node.type === 'tableHeader') {
+            // Spans of 1 are the default; a width or alignment the editor set is kept, so validation refuses it.
+            const cell = Object.fromEntries(
+                Object.entries(set(node.attrs)).filter(
+                    ([name, value]) =>
+                        !(
+                            (name === 'colspan' || name === 'rowspan') &&
+                            value === 1
+                        ),
+                ),
+            );
+            if (Object.keys(cell).length) result.attrs = cell;
+        }
         if (node.type === 'image')
             result.attrs = {
                 src: node.attrs?.src,
@@ -530,12 +698,18 @@ export function fromEditorDocument(
                           }
                         : mark.type === 'textStyle'
                           ? { type: 'textStyle', attrs: set(mark.attrs) }
-                          : {
-                                type:
-                                    mark.type === 'code'
-                                        ? 'inlineCode'
-                                        : mark.type,
-                            },
+                          : mark.type === 'highlight' &&
+                              typeof mark.attrs?.color === 'string'
+                            ? {
+                                  type: 'highlight',
+                                  attrs: { color: mark.attrs.color },
+                              }
+                            : {
+                                  type:
+                                      mark.type === 'code'
+                                          ? 'inlineCode'
+                                          : mark.type,
+                              },
                 )
                 // A style whose every value was cleared is no mark at all.
                 .filter(
