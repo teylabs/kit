@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/vue3';
-import { getCurrentInstance, ref } from 'vue';
+import { computed, getCurrentInstance, ref } from 'vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 import { confirmationData } from '@/components/Kit/Overlay/confirmText';
 
@@ -88,4 +88,24 @@ export function useActionRunner(
         running,
         isRunning,
     };
+}
+
+/*
+ * The listener a wrapper (ListRow, DetailSection, SectionHeader…) puts on its ActionBar: it forwards `action` only when the wrapper's own host listens. Bound
+ * unconditionally, ActionBar sees a listener, hands every action up instead of running it, and a page that never listens gets a button that does nothing.
+ * Call it from setup with the wrapper's `action` emit; `map` turns the ActionBar's action back into the host's (a CollectionAction's original).
+ */
+export function forwardAction(
+    emit: (event: 'action', action: ActionDescriptor) => void,
+    map: (action: ActionDescriptor) => ActionDescriptor = (action) => action,
+) {
+    const instance = getCurrentInstance();
+    return computed(() =>
+        instance?.vnode.props?.onAction
+            ? {
+                  onAction: (action: ActionDescriptor) =>
+                      emit('action', map(action)),
+              }
+            : {},
+    );
 }

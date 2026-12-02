@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.63.4
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Row and section actions run when the page doesn't listen.** `ListRow`, `DetailSection`, `PageSection`, `SectionHeader`, `SettingsSection`, `ConnectionCard`, `EmptyState`, `WorkbenchActions` and the Workbench's action bar always listened to their ActionBar and re-emitted `action`. ActionBar runs an action itself only when nobody listens, so on a page without an `@action` handler (or `useActionRunner` and `ActionDialogs`) those buttons did nothing: no visit, no confirmation, and feature tests still passed (found in the ops port: Stop follow-ups did nothing). Each now forwards `action` only when its own host listens (`forwardAction`, as `Page` already did), so an unlistened button visits, asks its confirmation or opens its form as a header action does. A page that listens still gets every action and runs it itself. DataTable's row actions (`RowActions`) ran their own visits already and are unchanged. A browser check (`?handoff`) clicks each wrapper with and without a listener.
+
 ## v0.63.3
 
 Features affected: none re-pinned. No ViewModel changes shape.

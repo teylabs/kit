@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import {
     computed,
@@ -175,6 +176,8 @@ defineOptions({ inheritAttrs: false });
 const emit = defineEmits<{
     action: [action: ActionDescriptor, item?: WorkbenchItem];
 }>();
+// The bar's actions reach the page only when it listens; otherwise WorkbenchActions runs them itself (forwardAction).
+const forwardBar = forwardAction((event, action) => emit(event, action));
 const slots = defineSlots<{
     navigator?(): unknown;
     'navigator-actions'?(): unknown;
@@ -1242,7 +1245,7 @@ const surface = useGroundSurface();
                 :conflict-alert="conflictAlert"
                 :inspector-label="names.inspector"
                 :primary="!hasForm"
-                @action="emit('action', $event)"
+                v-bind="forwardBar"
             >
                 <template v-if="$slots.status" #status
                     ><slot name="status"

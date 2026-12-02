@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import {
     Activity,
     Calculator,
@@ -62,6 +63,8 @@ const iconComponent = computed<Component | null>(() =>
 );
 const start = computed(() => props.align === 'start');
 const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit, (action) => original(action));
 // ActionBar hands back its own copy of a descriptor; the host gets the one it passed.
 const original = (action: ActionDescriptor) =>
     (action.key
@@ -136,7 +139,7 @@ const surface = useGroundSurface();
             <ActionBar
                 v-if="actions.length"
                 :actions="actions"
-                @action="(action) => emit('action', original(action))"
+                v-bind="forward"
             />
         </div>
     </section>

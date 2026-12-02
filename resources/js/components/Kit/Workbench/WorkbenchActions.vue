@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { useModalStack } from '@inertiaui/modal-vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import HeaderActions from '@/components/Kit/Action/HeaderActions.vue';
@@ -43,6 +44,8 @@ const props = withDefaults(
     },
 );
 const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit);
 const wb = useWorkbench(props.workbenchKey);
 // Saved reads "Saved · 2 min ago", refreshed each half minute.
 const now = ref(Date.now());
@@ -110,7 +113,7 @@ const covered = computed(() => modals.stack.value.length > 0);
                 :actions="actions"
                 :primary="primary"
                 :busy="wb.saveState === 'saving' || wb.reordering"
-                @action="emit('action', $event)"
+                v-bind="forward"
             />
             <slot name="save" />
         </div>
