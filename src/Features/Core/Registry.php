@@ -133,6 +133,9 @@ final class Registry
     /** @var list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int}> */
     private array $sections = [];
 
+    /** @var array<string, array{label: ?string, description: ?string, group: ?string, order: ?int, icon: ?string}> keyed `scope/key` */
+    private array $placements = [];
+
     /** @var array<string, string> */
     private array $scopes = [];
 
@@ -483,6 +486,48 @@ final class Registry
         }
 
         return $this;
+    }
+
+    /**
+     * Places a settings section another provider registers, usually one of the kit's own (General, Email sending, People, Setup): a new
+     * label, description, group, order or icon, each left as registered when null. Its key, address and ability stay. It applies wherever
+     * the section is read (the landing page, the sidebar, the kit page's own title and crumb), so an app may call it before or after that
+     * provider registers the section. A placement of a section nothing registers is ignored, and warned about by checkIcons().
+     */
+    public function placeSettingsSection(string $scope, string $key, ?string $label = null, ?string $description = null, ?string $group = null, ?int $order = null, ?string $icon = null): self
+    {
+        if (! in_array($scope, ['workspace', 'personal'], true)) {
+            throw new RuntimeException('Unknown settings scope: '.$scope);
+        }
+        if (isset($this->placements[$scope.'/'.$key])) {
+            throw new RuntimeException('Settings section placed twice: '.$scope.'/'.$key);
+        }
+        $this->placements[$scope.'/'.$key] = ['label' => $label, 'description' => $description, 'group' => $group, 'order' => $order, 'icon' => $icon];
+
+        return $this;
+    }
+
+    /** The section's label as listed (placed, or as registered), or null when nothing registers it. A kit section's page titles itself with it. */
+    public function settingsSectionLabel(string $scope, string $key): ?string
+    {
+        foreach ($this->sections as $section) {
+            if ($section['scope'] === $scope && $section['key'] === $key) {
+                return $this->placed($section)['label'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool}  $section
+     * @return array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool}
+     */
+    private function placed(array $section): array
+    {
+        $placement = $this->placements[$section['scope'].'/'.$section['key']] ?? [];
+
+        return array_replace($section, array_filter($placement, fn (mixed $value): bool => $value !== null));
     }
 
     /** @var array<string, array{key: string, scope: string, type: string, default: mixed, encrypted: bool, env: ?string, check: ?callable}> */
@@ -1202,7 +1247,13 @@ final class Registry
      */
     public function checkIcons(?Closure $warn = null): void
     {
-        foreach ($this->sections as $entry) {
+        $registered = array_map(fn (array $entry): string => $entry['scope'].'/'.$entry['key'], $this->sections);
+        foreach (array_diff(array_keys($this->placements), $registered) as $placed) {
+            if ($warn !== null) {
+                $warn("Registry::placeSettingsSection() '{$placed}': no settings section registers it, so the placement is ignored.");
+            }
+        }
+        foreach (array_map($this->placed(...), $this->sections) as $entry) {
             if ($entry['icon'] !== null && ! in_array($entry['icon'], self::ICONS, true) && $warn !== null) {
                 $warn("Registry::settingsSection() '{$entry['scope']}/{$entry['key']}': unknown icon '{$entry['icon']}', drawn as the generic gear. SectionIcon draws only Registry::ICONS (docs/settings-section.md).");
             }
@@ -1309,13 +1360,13 @@ final class Registry
     }
 
     /**
-     * The scope's settings sections in landing order: by `order`, then registration.
+     * The scope's settings sections, as placed (placeSettingsSection()), in landing order: by `order`, then registration.
      *
      * @return list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool}>
      */
     public function settingsSections(string $scope): array
     {
-        $indexed = array_filter(array_map(null, array_keys($this->sections), $this->sections), fn (array $entry): bool => $entry[1]['scope'] === $scope);
+        $indexed = array_filter(array_map(null, array_keys($this->sections), array_map($this->placed(...), $this->sections)), fn (array $entry): bool => $entry[1]['scope'] === $scope);
         usort($indexed, fn (array $a, array $b) => [$a[1]['order'], $a[0]] <=> [$b[1]['order'], $b[0]]);
 
         return array_column($indexed, 1);
