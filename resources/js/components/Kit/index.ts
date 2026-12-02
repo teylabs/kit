@@ -387,6 +387,17 @@ export {
     type SearchGroup,
     type SearchResult,
 } from './Search/search';
+// The command palette, inline and as the global ⌘K dialog: a prototype, not for release (docs to follow if it is adopted).
+export { default as CommandPalette } from './Search/CommandPalette.vue';
+export {
+    matchesWords,
+    readRecents as readCommandRecents,
+    registerCommandSource,
+    rememberRecent as rememberCommandRecent,
+    type CommandGroup,
+    type CommandItem,
+    type CommandSource,
+} from './Search/commandPalette';
 export { default as Surface } from './Surface/Surface.vue';
 export {
     groundCard,
