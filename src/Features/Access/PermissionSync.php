@@ -24,7 +24,8 @@ final class PermissionSync
         $report = ['created' => [], 'granted' => [], 'missing_roles' => [], 'unconfigured_roles' => [], 'skipped_grants' => [], 'custom' => [], 'undeclared' => []];
         $roles = [];
         // Grants are read and written on the pivot, loaded once: spatie's hasPermissionTo() reloads its whole cache after every create or grant (each flushes
-        // it), which made a fresh sync quadratic in the permission count. The cache is forgotten once, at the end.
+        // it), which made a fresh sync quadratic in the permission count. Creating goes through the query, not spatie's static create(), whose duplicate
+        // check reloads that cache too: the permissions are already loaded here. The cache is forgotten once, at the end.
         $pivot = config('permission.table_names.role_has_permissions', 'role_has_permissions');
         $roleKey = config('permission.column_names.role_pivot_key') ?? 'role_id';
         $permissionKey = config('permission.column_names.permission_pivot_key') ?? 'permission_id';
@@ -38,7 +39,7 @@ final class PermissionSync
         foreach ($catalog as $name => $declared) {
             $permission = $permissions[$name] ?? null;
             if ($permission === null) {
-                $permission = $permissions[$name] = $registrar->getPermissionClass()::create(['name' => $name, 'guard_name' => $guard]);
+                $permission = $permissions[$name] = $registrar->getPermissionClass()::query()->create(['name' => $name, 'guard_name' => $guard]);
                 $report['created'][] = $name;
             }
             foreach ($declared['roles'] as $roleName) {
