@@ -32,6 +32,7 @@ use Tey\Kit\Features\Core\QueryReportCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Workspaces\Rls;
+use Tey\Kit\Features\Workspaces\RuntimeGrants;
 use Tey\Kit\Features\Core\ViewModels\PageLayouts;
 use Tey\Kit\Features\Core\ViewModels\PlainPageLayouts;
 use Tey\Kit\Features\Core\Workbench\NullWorkbenchPreferences;
@@ -293,6 +294,14 @@ final class FeaturesServiceProvider extends ServiceProvider
         });
         if (in_array('access', $features, true)) {
             Event::listen([MigrationsEnded::class, NoPendingMigrations::class], CatalogSync::class);
+        }
+        // With RLS on, the runtime role is granted the tables again after every migrate (RuntimeGrants), not only when kit:rls:role first ran. Its
+        // connection is read now: during `migrate --database=...` the default connection is the migrator's.
+        if (in_array('workspaces', $features, true)) {
+            $grants = new RuntimeGrants(Rls::connection());
+            Event::listen([MigrationsEnded::class, NoPendingMigrations::class], function (object $event) use ($grants): void {
+                $grants->handle($event);
+            });
         }
         if ($features !== []) {
             Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => (new HealthChecks($placeholderCheck ? Brand::placeholders(...) : static fn (): array => [], $features))->handle($event));

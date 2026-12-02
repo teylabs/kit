@@ -5,7 +5,8 @@
 // name, as their superuser (the admin/migrator connection), and drops them at the end; point it only at a throwaway database.
 // Covered: the runtime role command, the policy helper and guard, refusals with app scoping removed (select, update, delete, insert, move across workspaces),
 // a missing setting, SET LOCAL leaving nothing behind, a workspace request through ResolveWorkspace, queued jobs (in their workspace, without one, not
-// tenant-aware), the preflight problems (superuser, BYPASSRLS, owner, unprotected table, admin as runtime) and the no-op on another driver.
+// tenant-aware), the preflight problems (superuser, BYPASSRLS, owner, unprotected table, admin as runtime, ungranted table and sequence), the grants
+// after every migrate (a second owner login, skipped for the migrating login or a missing role), and the no-op on another driver.
 // Not covered: a real pooler (PgBouncer), Octane, Horizon or a long-lived worker process, Laravel Cloud, Inertia pages.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -18,6 +19,8 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Cookie\CookieServiceProvider;
 use Illuminate\Database\DatabaseServiceProvider;
+use Illuminate\Database\Events\MigrationsEnded;
+use Illuminate\Database\Events\NoPendingMigrations;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Encryption\EncryptionServiceProvider;
@@ -71,6 +74,7 @@ use Tey\Kit\Features\Workspaces\Models\Workspace;
 use Tey\Kit\Features\Workspaces\Flags\Tag;
 use Tey\Kit\Features\Workspaces\Rls;
 use Tey\Kit\Features\Workspaces\RlsQueuedHandler;
+use Tey\Kit\Features\Workspaces\RuntimeGrants;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Mod\ModServiceProvider;
 
@@ -191,6 +195,7 @@ if (getenv('DB_CONNECTION') !== 'pgsql') {
 
 $runtimeRole = 'kit_rls_check_runtime';
 $bypassRole = 'kit_rls_check_bypass';
+$ownerRole = 'kit_rls_check_owner';
 $admin = null;
 try {
     $server = ['driver' => 'pgsql', 'host' => getenv('DB_HOST') ?: '127.0.0.1', 'port' => getenv('DB_PORT') ?: '5432', 'database' => getenv('DB_DATABASE') ?: 'kit_rls_check', 'charset' => 'utf8', 'prefix' => '', 'search_path' => 'kit_rls', 'sslmode' => 'prefer'];
@@ -216,6 +221,8 @@ try {
             'pgsql_admin' => $server + ['username' => getenv('DB_USERNAME') ?: 'postgres', 'password' => getenv('DB_PASSWORD') ?: ''],
             'pgsql' => $server + ['username' => $runtimeRole, 'password' => $password],
             'bypass' => $server + ['username' => $bypassRole, 'password' => $password],
+            // A second login that owns tables: a migrator other than the one kit:rls:role ran as (an injected owner that changed, say).
+            'owner' => $server + ['username' => $ownerRole, 'password' => $password],
             'lite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''],
         ]],
         'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings'], 'models' => ['user' => RlsUser::class],
@@ -257,10 +264,10 @@ try {
     echo 'Database: '.$admin->getDriverName().' '.$admin->selectOne('show server_version')->server_version."\n";
 
     // A clean slate: our schema and our two roles, from any earlier run.
-    $drop = function () use ($runtimeRole, $bypassRole): void {
+    $drop = function () use ($runtimeRole, $bypassRole, $ownerRole): void {
         $db = DB::connection('pgsql_admin');
         $db->statement('drop schema if exists kit_rls cascade');
-        foreach ([$runtimeRole, $bypassRole] as $role) {
+        foreach ([$runtimeRole, $bypassRole, $ownerRole] as $role) {
             if ($db->selectOne('select 1 as found from pg_roles where rolname = ?', [$role]) !== null) {
                 $db->statement('drop owned by "'.$role.'"');
                 $db->statement('drop role "'.$role.'"');
@@ -498,6 +505,77 @@ try {
     rlsCheck($refused !== null && str_contains($refused, 'permission denied') && $admin->table('rls_notes')->count() === 4, 'nor TRUNCATE (which skips RLS): it has no TRUNCATE grant');
     rlsCheck(Rls::within($a, fn () => DB::table('rls_later')->insert(['workspace_id' => $a])) === true && $admin->table('rls_later')->count() === 1, 'a table created after kit:rls:role is granted to it by default privileges');
 
+    // A second owner login migrates a table: kit:rls:role's default privileges were set for the admin, not for it, so nothing grants it yet.
+    $admin->statement('create role "'.$ownerRole.'" login nosuperuser nobypassrls password '.$admin->getPdo()->quote($password));
+    $admin->statement('grant usage, create on schema kit_rls to "'.$ownerRole.'"');
+    // As a migrator it reads and writes the tables already there (the deploy's catalog sync runs after its migrate too).
+    $admin->statement('grant select, insert, update, delete on all tables in schema kit_rls to "'.$ownerRole.'"');
+    $admin->statement('grant usage, select, update on all sequences in schema kit_rls to "'.$ownerRole.'"');
+    $owner = DB::connection('owner');
+    $owner->getSchemaBuilder()->create('rls_owned', function (Blueprint $table) {
+        $table->id();
+        $table->foreignId('workspace_id');
+    });
+    $config->set('database.default', 'pgsql_admin');
+    Rls::protect('rls_owned');
+    $config->set('database.default', 'pgsql');
+    $refused = rlsRefusal(fn () => Rls::within($a, fn () => DB::table('rls_owned')->count()));
+    rlsCheck($refused !== null && str_contains($refused, 'permission denied'), 'a table another owner login creates is not granted to the runtime role by the admin\'s default privileges');
+    $except = $config->get('kit.tenancy.rls.except');
+    $config->set('kit.tenancy.rls.except', array_merge($except, ['rls_orphans']));
+    $problems = implode("\n", Rls::problems());
+    rlsCheck(str_contains($problems, 'lacks SELECT, INSERT, UPDATE and DELETE on 1 tables: rls_owned') && str_contains($problems, 'lacks USAGE on 1 sequences: rls_owned_id_seq'), 'the preflight names the table and the sequence the runtime role lacks: '.str_replace("\n", '; ', $problems));
+
+    // Its next migrate (with nothing to run, then with a new table) grants them again and sets its own default privileges, as the deploy hook.
+    // The provider listens for both events (with the runtime connection it read at boot, the admin one in this harness); here the listener is
+    // registered for the runtime connection on its own, without the catalog sync (test:host-boot), as this harness configures no spatie tables.
+    $listeners = $app['events']->getRawListeners();
+    rlsCheck(count($listeners[MigrationsEnded::class] ?? []) === 3 && count($listeners[NoPendingMigrations::class] ?? []) === 2, 'the provider listens after every migrate, with or without migrations to run');
+    $app['events']->forget(MigrationsEnded::class);
+    $app['events']->forget(NoPendingMigrations::class);
+    $grants = new RuntimeGrants('pgsql');
+    $app['events']->listen([MigrationsEnded::class, NoPendingMigrations::class], function (object $event) use ($grants): void {
+        $grants->handle($event);
+    });
+    $config->set('kit.deploy.sync_in_tests', true);
+    $migrations = $base.'/owner-migrations';
+    mkdir($migrations);
+    $migrator = new Illuminate\Database\Migrations\Migrator(new Illuminate\Database\Migrations\DatabaseMigrationRepository($app['db'], 'rls_migrations'), $app['db'], new Illuminate\Filesystem\Filesystem, $app['events']);
+    $app->instance('migrator', $migrator);
+    $migrator->usingConnection('owner', function () use ($migrator, $migrations): void {
+        $migrator->getRepository()->createRepository();
+        $migrator->run([$migrations]);
+    });
+    rlsCheck(Rls::within($a, fn () => DB::table('rls_owned')->insert(['workspace_id' => $a])) === true && ! str_contains(implode("\n", Rls::problems()), ' lacks '), 'a migrate with nothing to run, as the other owner, grants the runtime role its table and sequence, and the preflight names nothing it lacks');
+    file_put_contents($migrations.'/2026_12_02_000000_create_rls_owned_later.php', <<<'PHP'
+        <?php
+        use Illuminate\Database\Migrations\Migration;
+        use Illuminate\Database\Schema\Blueprint;
+        use Illuminate\Support\Facades\Schema;
+        use Tey\Kit\Features\Workspaces\Rls;
+        return new class extends Migration {
+            public function up(): void { Schema::create('rls_owned_later', function (Blueprint $table) { $table->id(); $table->foreignId('workspace_id'); }); Rls::protect('rls_owned_later'); }
+        };
+        PHP);
+    $migrator->usingConnection('owner', fn () => $migrator->run([$migrations]));
+    $owner->getSchemaBuilder()->create('rls_owned_after', function (Blueprint $table) {
+        $table->id();
+    });
+    rlsCheck(Rls::within($a, fn () => DB::table('rls_owned_later')->insert(['workspace_id' => $a])) === true && DB::table('rls_owned_after')->insertGetId([]) > 0, 'the table its migration creates is granted, and so is one it creates after, through its own default privileges');
+    $config->set('kit.deploy.sync_in_tests', false);
+    $config->set('kit.tenancy.rls.except', $except);
+
+    // Skipped: the runtime role is the migrating login, or does not exist. And kit:rls:role sets the other owner's default privileges where it may.
+    rlsCheck(Rls::grantExisting($ownerRole, $owner) === false && Rls::grantExisting('kit_rls_check_missing', $admin) === false && Rls::grantExisting($runtimeRole, $admin) === true, 'grantExisting() skips a role that is the login running it or that does not exist, and grants an existing runtime role');
+    [$code, $out] = $artisan('kit:rls:role', ['role' => $runtimeRole, '--password-env' => 'KIT_RLS_CHECK_PASSWORD']);
+    $acl = $admin->selectOne("select count(*) as n from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace where n.nspname = 'kit_rls' and d.defaclrole = (select oid from pg_roles where rolname = ?) and array_to_string(d.defaclacl, ',') like ?", [$ownerRole, '%'.$runtimeRole.'=%']);
+    rlsCheck($code === 0 && (int) $acl->n === 2 && ! str_contains($out, 'Warning'), 'kit:rls:role run as the admin also sets the default privileges, tables and sequences, of the other login that owns tables');
+    $admin->statement('grant usage on schema kit_rls to "'.$ownerRole.'" with grant option');
+    $admin->statement('grant select, insert, update, delete on all tables in schema kit_rls to "'.$ownerRole.'" with grant option');
+    $admin->statement('grant usage, select, update on all sequences in schema kit_rls to "'.$ownerRole.'" with grant option');
+    $warnings = $owner->transaction(fn () => Rls::grantRuntimeRole($runtimeRole, null, $owner));
+    rlsCheck(count($warnings) === 1 && str_contains($warnings[0], 'belong to '.$admin->selectOne('select current_user as name')->name) && str_contains($warnings[0], 'may not set'), 'run as a login that may not set another owner\'s default privileges, it warns and still finishes, inside a migration\'s transaction too: '.implode('; ', $warnings));
+
     // A workspace request, through ResolveWorkspace, with the controller's scoping removed.
     $admin->table('users')->insert(['name' => 'Member', 'email' => 'member@example.test', 'email_verified_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
     $user = RlsUser::query()->where('email', 'member@example.test')->firstOrFail();
@@ -603,6 +681,8 @@ try {
     rlsCheck(str_contains($problems, 'is a superuser') && str_contains($problems, 'owns ') && str_contains($problems, 'rls_notes'), 'a superuser that owns the tables is a problem: '.str_replace("\n", '; ', $problems));
     $admin->statement('create role "'.$bypassRole.'" login bypassrls password '.$admin->getPdo()->quote($password));
     $admin->statement('grant usage on schema kit_rls to "'.$bypassRole.'"');
+    $admin->statement('grant select, insert, update, delete on all tables in schema kit_rls to "'.$bypassRole.'"');
+    $admin->statement('grant usage on all sequences in schema kit_rls to "'.$bypassRole.'"');
     $config->set('kit.tenancy.rls.connection', 'bypass');
     $problems = Rls::problems();
     rlsCheck(count($problems) === 1 && str_contains($problems[0], 'has BYPASSRLS'), 'a runtime role with BYPASSRLS is a problem');
@@ -630,6 +710,7 @@ try {
     try {
         DB::disconnect('pgsql');
         DB::disconnect('bypass');
+        DB::disconnect('owner');
         if (isset($drop)) {
             $drop();
         }
