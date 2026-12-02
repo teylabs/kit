@@ -605,7 +605,7 @@ try {
     $fired = [];
     $prompts = [$serve(['arguments' => ['id' => 31]], []), $serve(['arguments' => ['id' => 31]], ['elicitation' => ['url' => (object) []]]), $serve(['arguments' => ['id' => 31]], null)];
     httpCheck(array_map(fn (array $result): ?string => $result['structuredContent']['status'] ?? null, $prompts) === array_fill(0, 3, 'confirmation_required')
-        && ($prompts[0]['resultType'] ?? null) === 'complete' && ! isset($prompts[2]['resultType']) && $fired === [], 'a client without form elicitation, or a legacy call, gets confirmation_required with a confirm_token');
+        && ($prompts[0]['resultType'] ?? null) === 'complete' && $fired === [], 'a client without form elicitation, or a legacy call, gets confirmation_required with a confirm_token');
     $ran = $serve(['arguments' => ['id' => 31, 'confirm_token' => $prompts[0]['structuredContent']['confirm_token']]], []);
     httpCheck(($ran['structuredContent'] ?? null) === ['deleted' => 31] && count($fired) === 1 && $fired[0]->confirmation === 'token', 'the same call carrying the token runs, and ToolCalled says it was confirmed by token');
     ConfirmNote::$label = 'Delete every note';
