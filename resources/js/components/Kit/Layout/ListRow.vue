@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { useInCard } from '@/components/Kit/Surface/surface';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
@@ -12,7 +13,9 @@ withDefaults(
     }>(),
     { title: undefined, description: null, actions: () => [] },
 );
-defineEmits<{ action: [action: ActionDescriptor] }>();
+const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit);
 // Inside a card the row is flush with the card's padding; on the ground the List's own card gives it a side inset.
 const inCard = useInCard();
 </script>
@@ -44,7 +47,7 @@ const inCard = useInCard();
             v-if="actions.length"
             class="shrink-0 max-sm:basis-full max-sm:justify-end"
             :actions="actions"
-            @action="(a: ActionDescriptor) => $emit('action', a)"
+            v-bind="forward"
         />
     </li>
 </template>

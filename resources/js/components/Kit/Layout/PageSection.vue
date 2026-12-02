@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { type HTMLAttributes } from 'vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 import { groundCard, useGroundSurface } from '@/components/Kit/Surface/surface';
@@ -32,6 +33,8 @@ const props = withDefaults(
     },
 );
 const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit);
 const card = useGroundSurface(() => props.surface !== 'none');
 </script>
 <template>
@@ -46,7 +49,7 @@ const card = useGroundSurface(() => props.surface !== 'none');
             :description="description"
             :actions="actions"
             :level="level"
-            @action="(action: ActionDescriptor) => emit('action', action)"
+            v-bind="forward"
         />
         <div
             v-if="card"

@@ -1157,6 +1157,27 @@ test('LineItems sorts from the keyboard: Enter and Space on the header button, p
         assert.equal(await tab.evaluate(() => document.activeElement?.closest('th')?.dataset.column), 'occupancy', 'focus stays on the header button');
     }));
 
+// ── Action hand-off: a wrapper of ActionBar (ListRow, DetailSection, PageSection, SectionHeader, SettingsSection, EmptyState) runs its action unless the page listens ──
+test('row and section actions run themselves when the page does not listen, and reach the page (with no visit) when it does', async () => {
+    const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+        await tab.goto(`${url}?handoff`);
+        await tab.waitForSelector('[data-action="list-row-run"]');
+        const kinds = ['list-row', 'detail', 'page-section', 'section-header', 'settings', 'empty'];
+        for (const kind of kinds) {
+            await tab.evaluate(() => (window.kitVisits = []));
+            await tab.click(`[data-action="${kind}-run"]`);
+            assert.deepEqual(await tab.evaluate(() => window.kitVisits.map(v => `${v.method} ${v.url}`)), [`post /followups/${kind}-run/stop`], `${kind} with no listener visits its action`);
+            await tab.evaluate(() => (window.kitVisits = []));
+            await tab.click(`[data-action="${kind}-host"]`);
+            assert.deepEqual(await tab.evaluate(() => window.kitVisits), [], `${kind} with a listener does not visit`);
+            assert.ok((await tab.textContent('[data-test-handled]')).split(',').includes(`${kind}-host`), `${kind} with a listener hands the action to the page`);
+        }
+    } finally {
+        await tab.close();
+    }
+});
+
 // ── Action `download`: a plain <a href download> with the Download icon in a header, a section, a row and a menu; no target, no arrow, no Inertia visit ───
 const downloadPage = async (run) => {
     const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
