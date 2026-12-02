@@ -5370,6 +5370,67 @@ test('InputRichText: a stored document outside the subset emits content-error in
     });
 });
 
+// ── InputRichText fuller notes (?rich-text-full): every opt-in allow value's control, a table and a code block through the toolbar; none without allow ──
+
+async function richTextFull(check) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?rich-text-full`);
+        await tab.waitForSelector('[data-rich-text-content]');
+        await tab.waitForTimeout(150);
+        await check(tab);
+    } finally {
+        await context.close();
+    }
+}
+
+test('InputRichText fuller notes: all allow values add their controls; the Table menu and Code block insert through the toolbar and the emitted document holds them', async () => {
+    await richTextFull(async tab => {
+        const toolbar = tab.getByRole('toolbar', { name: 'Context formatting' });
+        for (const name of ['Heading 1', 'Heading 4', 'Heading 5', 'Heading 6', 'Underline', 'Subscript', 'Superscript', 'Highlight', 'Code block', 'Horizontal rule', 'Table']) {
+            assert.equal(await toolbar.getByRole('button', { name, exact: true }).count(), 1, name);
+        }
+        await tab.getByRole('textbox', { name: 'Context' }).click();
+        const table = toolbar.getByRole('button', { name: 'Table', exact: true });
+        await table.focus();
+        await tab.keyboard.press('Enter');
+        const menu = tab.locator('[data-rich-text-table-menu]');
+        await menu.getByRole('button', { name: 'Insert table' }).click();
+        await tab.waitForFunction(() => document.querySelector('[data-full-json]').textContent.includes('tableHeader'));
+        await table.click();
+        await menu.getByRole('button', { name: 'Add row' }).click();
+        await table.click();
+        await menu.getByRole('button', { name: 'Add column' }).click();
+        let json = JSON.parse(await tab.textContent('[data-full-json]'));
+        let grid = json.content.find(node => node.type === 'table');
+        assert.equal(grid.content.length, 4, 'three rows and one added');
+        assert.equal(grid.content[0].content.length, 4, 'three columns and one added');
+        await table.click();
+        await menu.getByRole('button', { name: 'Delete row' }).click();
+        await table.click();
+        await menu.getByRole('button', { name: 'Delete column' }).click();
+        grid = JSON.parse(await tab.textContent('[data-full-json]')).content.find(node => node.type === 'table');
+        assert.equal(grid.content.length, 3);
+        assert.equal(grid.content[0].content.length, 3);
+        await table.click();
+        await menu.getByRole('button', { name: 'Delete table' }).click();
+        await tab.waitForFunction(() => !document.querySelector('[data-full-json]').textContent.includes('"table"'));
+        await toolbar.getByRole('button', { name: 'Code block', exact: true }).click();
+        await tab.keyboard.type('const a = 1;');
+        json = JSON.parse(await tab.textContent('[data-full-json]'));
+        assert.deepEqual(json.content.find(node => node.type === 'codeBlock'), { type: 'codeBlock', content: [{ type: 'text', text: 'const a = 1;' }] });
+        assert.equal(await tab.getByRole('textbox', { name: 'Context' }).getAttribute('aria-invalid'), 'false', 'nothing the toolbar made locked the field');
+    });
+});
+
+test('InputRichText fuller notes: a field without the allow values shows the default toolbar and no new controls', async () => {
+    await richTextFull(async tab => {
+        const names = await tab.getByRole('toolbar', { name: 'Plain formatting' }).getByRole('button').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
+        assert.deepEqual(names, ['Heading 2', 'Heading 3', 'Bold', 'Italic', 'Strikethrough', 'Inline code', 'Edit link', 'Bullet list', 'Ordered list', 'Blockquote', 'Undo', 'Redo']);
+    });
+});
+
 // ── The shell's public pages (?public): landmarks, the skip link, the footer, the Markdown body, no tracking ───────────────────────────────────────────
 
 test('PublicShell and the Markdown page: labelled landmarks, a skip link to main, the footer links, the server HTML rendered, no third-party scripts, and no axe violations', async () => {

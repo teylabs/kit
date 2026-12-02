@@ -78,7 +78,7 @@ test('isSafeLink: http(s), mailto, tel and relative links; no other scheme, cred
 });
 
 test('the toolbar offers the documented tools, in order', () => {
-    assert.deepEqual([...RICH_TEXT_TOOLS], ['heading2', 'heading3', 'bold', 'italic', 'strike', 'code', 'link', 'bulletList', 'orderedList', 'blockquote', 'image', 'undo', 'redo']);
+    assert.deepEqual([...RICH_TEXT_TOOLS], ['heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6', 'bold', 'italic', 'underline', 'strike', 'subscript', 'superscript', 'highlight', 'code', 'link', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'horizontalRule', 'table', 'image', 'undo', 'redo']);
 });
 
 // allow: textAlign and textStyle, opted into per field for mirrored content. Off (the default) the strict subset is unchanged; on, each value is checked strictly.
@@ -166,3 +166,94 @@ test('pasted or dropped files split into the images the editor uploads and the r
     assert.deepEqual(splitImageFiles([png, pdf, jpg, svg]), { images: [png, jpg], rest: [pdf, svg] }, 'SVG is not an image here: it can carry script');
 });
 
+
+// Fuller notes: headings, underline, codeBlock, horizontalRule, table, highlight, subscript and superscript, each opted into per field with `allow`.
+const FULL = ['headings', 'underline', 'codeBlock', 'horizontalRule', 'table', 'highlight', 'subscript', 'superscript'];
+const cell = (type, attrs, ...content) => (attrs ? { type, attrs, content } : { type, content });
+const table = (...rows) => ({ type: 'table', content: rows.map(cells => ({ type: 'tableRow', content: cells })) });
+const samples = {
+    headings: doc({ type: 'heading', attrs: { level: 1 }, content: [text('Context')] }),
+    underline: doc(paragraph(text('x', [{ type: 'underline' }]))),
+    codeBlock: doc({ type: 'codeBlock', attrs: { language: 'ts' }, content: [text('const a = 1;')] }),
+    horizontalRule: doc(paragraph(text('a')), { type: 'horizontalRule' }, paragraph(text('b'))),
+    table: doc(table([cell('tableHeader', null, paragraph(text('H')))], [cell('tableCell', null, paragraph(text('C')))])),
+    highlight: doc(paragraph(text('x', [{ type: 'highlight' }]))),
+    subscript: doc(paragraph(text('2', [{ type: 'subscript' }]))),
+    superscript: doc(paragraph(text('2', [{ type: 'superscript' }]))),
+};
+
+test('each fuller-notes node or mark is refused without its allow value and round-trips with it alone', () => {
+    for (const [name, stored] of Object.entries(samples)) {
+        assert.throws(() => toEditorDocument(stored), Error, `${name} off`);
+        assert.throws(() => fromEditorDocument(toEditorDocument(stored, null, [name]), null, FULL.filter(other => other !== name)), Error, `${name}: the reverse path refuses it too`);
+        for (const other of FULL.filter(other => other !== name)) assert.throws(() => toEditorDocument(stored, null, [other]), Error, `${name} with only ${other}`);
+        assert.deepEqual(fromEditorDocument(toEditorDocument(stored, null, [name]), null, [name]), stored, name);
+    }
+    for (const level of [1, 4, 5, 6]) {
+        const stored = doc({ type: 'heading', attrs: { level }, content: [text('H')] });
+        assert.throws(() => toEditorDocument(stored), Error, `h${level} off`);
+        assert.deepEqual(fromEditorDocument(toEditorDocument(stored, null, ['headings']), null, ['headings']), stored, `h${level}`);
+    }
+});
+
+test('fuller notes: bad attributes and shapes are refused even with everything allowed', () => {
+    const bad = {
+        'heading level 7': doc({ type: 'heading', attrs: { level: 7 }, content: [text('x')] }),
+        'heading level 0': doc({ type: 'heading', attrs: { level: 0 }, content: [text('x')] }),
+        'colspan 0': doc(table([cell('tableCell', { colspan: 0 }, paragraph())])),
+        'colspan 99': doc(table([cell('tableCell', { colspan: 99 }, paragraph())])),
+        'rowspan 1.5': doc(table([cell('tableCell', { rowspan: 1.5 }, paragraph())])),
+        'colwidth': doc(table([cell('tableCell', { colwidth: [100] }, paragraph())])),
+        'a cell style': doc(table([cell('tableCell', { style: 'color:red' }, paragraph())])),
+        'a cell outside a row': doc(cell('tableCell', null, paragraph())),
+        'a paragraph in a row': doc({ type: 'table', content: [{ type: 'tableRow', content: [paragraph()] }] }),
+        'an empty cell': doc(table([cell('tableCell', null)])),
+        'an empty table': doc({ type: 'table', content: [] }),
+        'a language with spaces': doc({ type: 'codeBlock', attrs: { language: 'java script' }, content: [text('x')] }),
+        'a <script> language': doc({ type: 'codeBlock', attrs: { language: '<script>' }, content: [text('x')] }),
+        'an upper-case language': doc({ type: 'codeBlock', attrs: { language: 'TS' }, content: [text('x')] }),
+        'a long language': doc({ type: 'codeBlock', attrs: { language: 'a'.repeat(21) }, content: [text('x')] }),
+        'marks in a code block': doc({ type: 'codeBlock', content: [text('x', [{ type: 'bold' }])] }),
+        'a hard break in a code block': doc({ type: 'codeBlock', content: [{ type: 'hardBreak' }] }),
+        'a rule with content': doc({ type: 'horizontalRule', content: [paragraph()] }),
+        'a rule with attrs': doc({ type: 'horizontalRule', attrs: {} }),
+        'an unsafe highlight colour': doc(paragraph(text('x', [{ type: 'highlight', attrs: { color: 'red;background:url(x)' } }]))),
+        'a named highlight colour': doc(paragraph(text('x', [{ type: 'highlight', attrs: { color: 'red' } }]))),
+        'a highlight attribute other than color': doc(paragraph(text('x', [{ type: 'highlight', attrs: { style: 'x' } }]))),
+        'subscript and superscript together': doc(paragraph(text('x', [{ type: 'subscript' }, { type: 'superscript' }]))),
+        'underline with attrs': doc(paragraph(text('x', [{ type: 'underline', attrs: {} }]))),
+    };
+    for (const [name, value] of Object.entries(bad)) assert.throws(() => toEditorDocument(value, null, FULL), Error, name);
+    assert.deepEqual(toEditorDocument(doc(paragraph(text('x', [{ type: 'highlight', attrs: { color: '#ff0' } }]))), null, FULL).content[0].content[0].marks, [{ type: 'highlight', attrs: { color: '#ff0' } }]);
+    const editorCell = { type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', attrs: { colspan: 1, rowspan: 1, colwidth: [120] }, content: [{ type: 'paragraph' }] }] }] }] };
+    assert.throws(() => fromEditorDocument(editorCell, null, FULL), Error, 'a width the editor set is refused, not dropped');
+});
+
+test('a full ops-style document round-trips unchanged with everything allowed', () => {
+    const stored = doc(
+        { type: 'heading', attrs: { level: 1 }, content: [text('Project context')] },
+        { type: 'heading', attrs: { level: 5 }, content: [text('Stack')] },
+        paragraph(text('Use '), text('H'), text('2', [{ type: 'subscript' }]), text('O and x'), text('2', [{ type: 'superscript' }]), text(' with '), text('care', [{ type: 'underline' }, { type: 'highlight' }]), text(' now', [{ type: 'highlight', attrs: { color: 'rgb(255, 240, 0)' } }])),
+        { type: 'codeBlock', attrs: { language: 'c++' }, content: [text('int main() {}\n')] },
+        { type: 'codeBlock', content: [text('plain')] },
+        { type: 'horizontalRule' },
+        table(
+            [cell('tableHeader', null, paragraph(text('Service'))), cell('tableHeader', null, paragraph(text('Owner')))],
+            [cell('tableCell', { colspan: 2 }, paragraph(text('Billing', [{ type: 'bold' }])))],
+            [cell('tableCell', { rowspan: 2 }, { type: 'bulletList', content: [{ type: 'listItem', content: [paragraph(text('a'))] }] }), cell('tableCell', null, paragraph())],
+        ),
+    );
+    const editor = toEditorDocument(stored, null, FULL);
+    assert.deepEqual(editor.content[6].content[0].content[0].attrs, { colspan: 1, rowspan: 1 }, 'the editor gets default spans');
+    assert.deepEqual(editor.content[4].attrs, { language: null });
+    assert.deepEqual(fromEditorDocument(editor, null, FULL), stored);
+    assert.throws(() => toEditorDocument(stored), Error, 'and none of it passes without allow');
+});
+
+test('isSafeCodeLanguage and isSafeCellSpan', async () => {
+    const { isSafeCodeLanguage, isSafeCellSpan } = await import(pathToFileURL(join(dir, 'richText.ts')).href);
+    for (const ok of ['ts', 'c++', 'c#', 'objective-c', 'x86']) assert.equal(isSafeCodeLanguage(ok), true, ok);
+    for (const bad of ['', 'Ts', 'a b', '<script>', 'a'.repeat(21), 'js;', null, 1]) assert.equal(isSafeCodeLanguage(bad), false, String(bad));
+    for (const ok of [1, 2, 20]) assert.equal(isSafeCellSpan(ok), true);
+    for (const bad of [0, 21, 99, -1, 1.5, '2', null]) assert.equal(isSafeCellSpan(bad), false, String(bad));
+});

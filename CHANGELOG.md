@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.64.0
+
+Features affected: `core` re-pinned `sha256:392b935b…a0eba0` → `sha256:a37a48c6…228c7c`. No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `core`: `Kit/Form/InputRichText.vue` and `Kit/Form/richText.ts` take more `allow` values (below). Core now also lists `@tiptap/extension-table`, `@tiptap/extension-highlight`, `@tiptap/extension-subscript` and `@tiptap/extension-superscript` (`^3.32.0`) under `requires.npm`, so add them to `package.json`.
+
+### Added
+
+- **Fuller notes in `InputRichText`** ([docs/input-rich-text.md](docs/input-rich-text.md)): `allow` takes `headings` (levels 1 and 4–6), `underline`, `codeBlock` (an optional `language`, checked by `isSafeCodeLanguage`), `horizontalRule`, `table` (cells with `colspan` and `rowspan` 1–20, `isSafeCellSpan`; no widths or styles), `highlight` (no colour, or one `isSafeColor` accepts) and `subscript` and `superscript` (never together). Each adds its node or mark, its rule in both directions, and a toolbar control (`RICH_TEXT_TOOLS` gains `heading1`, `heading4`–`heading6`, `underline`, `subscript`, `superscript`, `highlight`, `codeBlock`, `horizontalRule` and `table`, a menu to insert a table, add or delete a row or column and delete it). A document outside the field's allowance still locks the field with `content-error`. Off by default: a field without them keeps the same schema, validation and toolbar. Your server must allow the same set. A browser check (`?rich-text-full`) inserts a table and a code block through the toolbar.
+
 ## v0.63.4
 
 Features affected: none re-pinned. No ViewModel changes shape.
