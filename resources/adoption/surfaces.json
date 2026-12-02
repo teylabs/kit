@@ -4057,6 +4057,26 @@
       "reason": "SearchBox helper."
     },
     {
+      "ref": "@/components/Kit:CommandPalette",
+      "reason": "The command palette prototype (not for release): no surface row until it is adopted."
+    },
+    {
+      "ref": "@/components/Kit:matchesWords",
+      "reason": "CommandPalette helper (prototype)."
+    },
+    {
+      "ref": "@/components/Kit:readCommandRecents",
+      "reason": "CommandPalette helper (prototype)."
+    },
+    {
+      "ref": "@/components/Kit:registerCommandSource",
+      "reason": "CommandPalette helper (prototype)."
+    },
+    {
+      "ref": "@/components/Kit:rememberCommandRecent",
+      "reason": "CommandPalette helper (prototype)."
+    },
+    {
       "ref": "@/components/Kit:SeeAllLink",
       "reason": "A list's see-all link: drawn by CollectionSection (and so CollectionCard) and SearchBox from the server's SeeAll descriptor."
     },
