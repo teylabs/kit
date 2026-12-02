@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.63.2
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **`kit:permissions:sync` is fast on a fresh database.** `PermissionSync::run()` checked each default grant with spatie's `hasPermissionTo()`, which reloads the whole permission cache after every create or grant, so a fresh sync slowed with the square of the permission count (HubCommons measured 2.9 s and about 1,050 queries for 71 permissions, run in 160 test files' setup). It now reads the permissions, the recorded defaults and each role's grants once, writes grants straight to `role_has_permissions`, and forgets the cache once at the end, as before. With 71 synthetic permissions on SQLite: 942 → 410 queries and 853 → 48 ms fresh, 245 → 13 queries on a re-run. The report, the grants and the recorded defaults are unchanged.
+
 ## v0.63.1
 
 Features affected: none re-pinned. No ViewModel changes shape.
