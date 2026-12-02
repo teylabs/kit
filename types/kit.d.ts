@@ -439,6 +439,7 @@ readonly intent_key: string,
 readonly server_url: string,
 readonly assistants: Tey.Kit.Features.Mcp.Data.AssistantClient[],
 readonly allowed: boolean,
+readonly cards: boolean,
 };
 }
 }

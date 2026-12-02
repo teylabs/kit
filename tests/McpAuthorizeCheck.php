@@ -558,7 +558,10 @@ try {
     $crumb = $gretel->get('workspaces.connections.index');
     $parentOf = $crumb?->parent?->resolve([], $gretel);
     httpCheck($crumb !== null && $crumb->title->resolve([], $gretel) === 'Assistants' && ($parentOf === 'workspaces.integrations' || ($parentOf->name ?? null) === 'workspaces.integrations'), 'kit.mcp.page.title and .parent are the page\'s crumb and its parent');
-    $config->set('kit.mcp.page', ['section' => true, 'parent' => null, 'title' => null]);
+    httpCheck($allowedProps()['cards'] === true, 'kit.mcp.page.cards defaults to true: the page offers the address and the cards');
+    $config->set('kit.mcp.page.cards', false);
+    httpCheck($allowedProps()['cards'] === false && $allowedProps()['allowed'] === true, 'kit.mcp.page.cards false lists only the connections, while agents may still connect');
+    $config->set('kit.mcp.page', ['section' => true, 'parent' => null, 'title' => null, 'cards' => true]);
     echo "MCP authorize checks on SQLite memory through Passport's real authorize, approve, deny and token routes (session, CSRF), with the kit's Inertia consent page as JSON; no browser render, no consumer app, no MCP transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

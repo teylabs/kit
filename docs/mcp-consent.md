@@ -85,7 +85,7 @@ Connections are kept, not revoked: when the answer turns true again, they work a
 
 ## Placing the page
 
-`kit.mcp.page` places the Agent Integration page: `['section' => true, 'parent' => null, 'title' => null]`. `section` false leaves it out of the settings sections; the page keeps its address and the app links to it itself. `parent` is the route name of its breadcrumb parent (the workspace settings by default), and `title` names its heading and crumb ("Agent Integration" by default).
+`kit.mcp.page` places the Agent Integration page: `['section' => true, 'parent' => null, 'title' => null, 'cards' => true]`. `section` false leaves it out of the settings sections; the page keeps its address and the app links to it itself. `parent` is the route name of its breadcrumb parent (the workspace settings by default), and `title` names its heading and crumb ("Agent Integration" by default). `cards` false lists only the connections, without the address and the "add an agent" cards: for a page placed under the app's own connect page (Bakery's `bakery/agent-connect`), so the steps don't show twice. With no connections it says so in one line. Revoking works the same either way.
 
 ## A host with its own consent
 

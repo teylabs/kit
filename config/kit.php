@@ -372,7 +372,8 @@ return [
         // lists and revokes, without the address or the cards.
         'allowed' => null,
         // The connections page: `section` false leaves it out of the settings sections (the app links to it itself); `parent` is its breadcrumb parent's route name and
-        // `title` its heading and crumb (null keeps the workspace settings and "Agent Integration").
-        'page' => ['section' => true, 'parent' => null, 'title' => null],
+        // `title` its heading and crumb (null keeps the workspace settings and "Agent Integration"); `cards` false lists only the connections, without the address and the
+        // "add an agent" cards, for a page placed under the app's own connect page.
+        'page' => ['section' => true, 'parent' => null, 'title' => null, 'cards' => true],
     ],
 ];
