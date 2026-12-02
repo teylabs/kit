@@ -51,7 +51,8 @@ import {
  * its `data-toast-id`. Anchored toasts stay on the kit's `toast` key and render here as the bubble. The package times its own toasts while the tab is away.
  * Before the app calls bridgeInertiaUIToasts, it warns once and renders the kit toasts from the package's list with Sonner.
  * Screen readers hear each kit toast from the kit's own two live regions, by its politeness (toastPoliteness): aria-live polite or assertive, with no
- * role, so a page's getByRole('alert') still finds only its own alert. Neither renderer takes a role per toast, so Sonner's always-polite region is muted to say each toast once.
+ * role, so a page's getByRole('alert') still finds only its own alert. Under Sonner, whose one region is always polite, that region is muted so each toast is
+ * said once. inertiaui/notifications announces each toast itself at the politeness the kit hands it, so under that driver the kit's regions stay empty.
  */
 const page = usePage<{ kitToasts?: { position?: string; driver?: string } }>();
 const inertiaUI = page.props.kitToasts?.driver === 'inertiaui';
@@ -168,7 +169,8 @@ async function show(value: unknown, added = false): Promise<void> {
     if (!flashed) return;
     // Headless history: the app can record every shown toast (a notification bell, say) without the kit owning one.
     window.dispatchEvent(new CustomEvent('kit:toast', { detail: flashed }));
-    void announce(flashed);
+    // inertiaui/notifications announces its own toasts at the politeness the kit sends it (toInertiaUI, InertiaUIToasts), so only Sonner needs the kit's regions.
+    if (!iui) void announce(flashed);
     measureShell();
     const el = trigger(flashed.from);
     const plan = toastPlan(
