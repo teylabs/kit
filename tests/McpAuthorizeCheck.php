@@ -60,6 +60,14 @@ final class EnforcedCsrf extends Illuminate\Foundation\Http\Middleware\PreventRe
 // The kit's concierge defaults name the host's App\Models\User.
 class_alias(HttpUser::class, 'App\Models\User');
 
+final class KitAllowNone
+{
+    public function __invoke(int $workspaceId): bool
+    {
+        return false;
+    }
+}
+
 try {
     $base = sys_get_temp_dir().'/kit-mcp-consent-'.bin2hex(random_bytes(4));
     register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($base)));
@@ -484,6 +492,73 @@ try {
     httpCheck($revoke($people['owner'], $spareConnection) === 'ok' && $revoke($people['member'], $spareConnection) === 'ok', 'revoking an already revoked connection is a no-op for its owner');
     httpCheck($revoke($people['owner'], (int) $pending->id) === '404', 'a connection in another workspace is not found from this one');
     httpCheck($mcp($people['owner'], $token, (int) $pending->id) === 200, 'revokes in Acme leave the Globex connection working');
+    // kit.mcp.allowed: null (the default) lets every workspace in, exactly as before.
+    $allowedProps = fn (): array => (function () use ($app, $globex, $people): array {
+        $request = Request::create('https://kit.test/@globex/settings/connections', 'GET', [], [], [], ['HTTP_ACCEPT' => 'application/json']);
+        $app->instance('request', $request);
+        $request->setUserResolver(fn () => $people['owner']);
+
+        return json_decode((string) Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(Tey\Kit\Features\Mcp\Http\ConnectionController::class)->index($request, $globex->id))->getContent(), true);
+    })();
+    $store = function (Token $with) use ($app, $globex, $people): string {
+        $request = Request::create('https://kit.test/@globex/settings/connections', 'POST', ['token_id' => $with->id, 'scopes' => ['mcp:act'], 'intent_key' => bin2hex(random_bytes(4))], [], [], ['HTTP_ACCEPT' => 'application/json']);
+        $app->instance('request', $request);
+        $request->setUserResolver(fn () => $people['owner']);
+        try {
+            Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(Tey\Kit\Features\Mcp\Http\ConnectionController::class)->store($request, $globex->id));
+
+            return 'ok';
+        } catch (RuntimeException $error) {
+            return $error->getMessage();
+        }
+    };
+    $waiting = fn (): Token => Token::query()->forceCreate(['id' => bin2hex(random_bytes(40)), 'user_id' => $people['owner']->id, 'client_id' => $client->id, 'name' => null, 'scopes' => ['mcp:use'], 'revoked' => false, 'expires_at' => now()->addHour()]);
+    $open = $allowedProps();
+    httpCheck(config('kit.mcp.allowed') === null && Tey\Kit\Features\Mcp\McpProvider::allowed($globex->id) && $open['allowed'] === true && $open['server_url'] === 'https://kit.test/mcp' && $open['assistants'] !== [], 'with kit.mcp.allowed null every workspace is allowed: the page offers the address and cards');
+    httpCheck($mcp($people['owner'], $token, null) === 200 && $store($waiting()) === 'ok', 'with kit.mcp.allowed null /mcp opens and an approval on the page goes ahead');
+
+    // Refused for Globex: no consent, no approval, no /mcp, while Acme carries on. Asked per request: no answer is kept.
+    $config->set('kit.mcp.allowed', fn (int $id): bool => $id !== $globex->id);
+    httpCheck($mcp($people['owner'], $token, null) === 403 && $mcp($people['owner'], $token, (int) $pending->id) === 403, 'a disallowed workspace\'s connection cannot call /mcp, on either address (403)');
+    [$acmeToken, $acmeConnection] = $connectAs($people['member']);
+    httpCheck($mcp($people['member'], $acmeToken, null) === 200, 'an allowed workspace\'s connection still calls /mcp');
+    httpCheck($store($waiting()) === 'connection_denied' && $app->make(Registry::class)->status('connection_denied') === 403, 'approving on a disallowed workspace\'s page is refused with connection_denied (403)');
+    $shown = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true) ?? [];
+    $props = $shown['props'] ?? [];
+    httpCheck(($shown['component'] ?? null) === 'Mcp/Authorize/Page' && isset($props['auth_token']), 'with a live Globex connection, consent is not skipped once Globex is disallowed: the consent page shows');
+    $before = $counts();
+    httpCheck($send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], 'workspace' => $globex->id])->getStatusCode() === 403 && $counts() === $before, 'consent into a disallowed workspace is refused (403) and issues nothing');
+    $props = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+    httpCheck(is_string($query($send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], 'workspace' => $workspace->id]))['code'] ?? null), 'consent into an allowed workspace still issues a code');
+    $closed = $allowedProps();
+    httpCheck($closed['allowed'] === false && $closed['approve'] === null && in_array($pending->id, array_column($closed['table']['rows'], 'id'), true), 'a disallowed workspace\'s page still renders and lists its connections to revoke, with allowed false and no Approve');
+    httpCheck(str_contains((string) file_get_contents(dirname(__DIR__).'/resources/features/mcp/pages/Workspace/Settings/Connections/Page.vue.stub'), '<Section v-else'), 'the page hides the address and cards when agents cannot connect');
+    httpCheck(Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(WorkspaceConnection::class)->revoke(new Principal((int) $people['owner']->id), (int) $pending->id)) !== null && DB::table('mcp_connections')->where('id', $pending->id)->value('revoked_at') !== null, 'a connection in a disallowed workspace can still be revoked');
+    $config->set('kit.mcp.allowed', KitAllowNone::class);
+    httpCheck($mcp($people['member'], $acmeToken, null) === 403, 'an invokable class-string is resolved and asked on each request');
+    $config->set('kit.mcp.allowed', null);
+    httpCheck($mcp($people['member'], $acmeToken, null) === 200, 'back to null, the same connection opens again: nothing was cached');
+
+    // kit.mcp.page: the section, the heading and the breadcrumb parent.
+    $sections = function () use ($app): array {
+        $fresh = new Registry;
+        Tey\Kit\Features\Mcp\McpProvider::contribute($fresh, [], []);
+
+        return array_column($fresh->settingsSections('workspace'), 'key');
+    };
+    httpCheck(in_array('connections', $sections(), true), 'by default the connections page is a settings section');
+    $config->set('kit.mcp.page.section', false);
+    httpCheck(! in_array('connections', $sections(), true), 'kit.mcp.page.section false registers no connections section');
+    $config->set('kit.mcp.page', ['section' => true, 'parent' => 'workspaces.integrations', 'title' => 'Assistants']);
+    httpCheck($allowedProps()['title'] === 'Assistants', 'kit.mcp.page.title is the page\'s heading');
+    $app['router']->get('/integrations', fn () => 'integrations')->name('workspaces.integrations')->breadcrumb('Integrations');
+    require dirname(__DIR__).'/src/Features/Mcp/routes/connections.php';
+    $app['router']->getRoutes()->refreshNameLookups();
+    $gretel = $app->make(Glhd\Gretel\Registry::class);
+    $crumb = $gretel->get('workspaces.connections.index');
+    $parentOf = $crumb?->parent?->resolve([], $gretel);
+    httpCheck($crumb !== null && $crumb->title->resolve([], $gretel) === 'Assistants' && ($parentOf === 'workspaces.integrations' || ($parentOf->name ?? null) === 'workspaces.integrations'), 'kit.mcp.page.title and .parent are the page\'s crumb and its parent');
+    $config->set('kit.mcp.page', ['section' => true, 'parent' => null, 'title' => null]);
     echo "MCP authorize checks on SQLite memory through Passport's real authorize, approve, deny and token routes (session, CSRF), with the kit's Inertia consent page as JSON; no browser render, no consumer app, no MCP transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

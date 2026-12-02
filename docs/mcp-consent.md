@@ -72,6 +72,21 @@ Revoke (`DELETE settings/connections/{connection}`, `WorkspaceConnection::revoke
 
 Revoking marks the connection revoked and revokes its access token and that token's refresh token, unless another live connection still runs on the token. The connection's MCP address refuses at once (403), and so does the token.
 
+## Which workspaces agents may use
+
+`kit.mcp.allowed` decides whether agents may connect to a workspace at all. It is config, not env: null (the default) allows every workspace, and otherwise it is a callable or an invokable class-string, `fn (int $workspaceId): bool`, such as a plan check or a switch the app keeps. It is asked afresh on every request, with no caching between requests, so a change takes effect on the next one. When it answers false for a workspace:
+
+- consent into it is refused before Passport issues a code (403, `connection_denied`), and a skipped consent is not skipped: the consent page shows instead;
+- approving on the Agent Integration page (`ConnectionController::store`) refuses with `connection_denied` (403);
+- every `/mcp` request on one of its connections, on either address, is refused (403, `connection_denied`) before the call runs. This holds in host mode too (`kit.mcp.consent=host`), since `BindMcpConnection` is the kit's;
+- the Agent Integration page still renders and lists its connections, so people can revoke them. `ConnectionsViewModel::allowed()` is false, Approve is absent, and the page says agents can't connect in place of the address and the cards.
+
+Connections are kept, not revoked: when the answer turns true again, they work as before.
+
+## Placing the page
+
+`kit.mcp.page` places the Agent Integration page: `['section' => true, 'parent' => null, 'title' => null]`. `section` false leaves it out of the settings sections; the page keeps its address and the app links to it itself. `parent` is the route name of its breadcrumb parent (the workspace settings by default), and `title` names its heading and crumb ("Agent Integration" by default).
+
 ## A host with its own consent
 
 An app that already runs its own OAuth consent page and grants (it sets `Passport::authorizationView`, binds `AuthorizationViewResponse`, binds or extends Passport's `AuthorizationController` or `ApproveAuthorizationController`, or adds its own middleware to `passport.authorizations.approve`, anywhere in `app/`, `bootstrap/`, `routes/`, `config/` or its Composer PSR-4 roots such as `src/`) sets `kit.mcp.consent` to `host` (`KIT_MCP_CONSENT=host`). The kit then leaves Passport's authorize and approve as Passport ships them: no `BindConsentWorkspace` on approve, no `KitAuthorizationController` over Passport's `AuthorizationController`, no kit Authorize page as the authorization view, and a code exchange binds no kit connection (a refresh still moves a connection already bound to the refreshed token). The default, `kit`, is everything above. Any other value is refused when the mcp feature boots. `composer test:mcp-host-consent` covers host mode through Passport's real routes.

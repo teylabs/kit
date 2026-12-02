@@ -356,6 +356,13 @@ try {
     $config->set('kit.mcp', array_diff_key($config->get('kit.mcp'), ['consent' => true]));
     httpCheck(McpProvider::consent() === 'kit', 'an unset (null or absent) kit.mcp.consent is kit');
     $config->set('kit.mcp.consent', 'host');
+    // kit.mcp.allowed applies to /mcp in host mode too: the host's consent is its own, the kit's connection binding is not.
+    $hostToken = $issue($people['owner'], $client);
+    $hostConnection = $connect($people['owner'], $hostToken);
+    httpCheck($open($people['owner'], $hostToken, $hostConnection) === 200, 'in host mode a bound connection opens MCP while its workspace is allowed');
+    $config->set('kit.mcp.allowed', fn (int $id): bool => false);
+    httpCheck($open($people['owner'], $hostToken, $hostConnection) === 403, 'in host mode a disallowed workspace\'s connection cannot call /mcp (403)');
+    $config->set('kit.mcp.allowed', null);
     echo "MCP host-consent checks on SQLite memory through Passport's real authorize, approve and token routes (session, CSRF), with a synthetic host consent page and approve middleware; no browser render, no consumer app.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

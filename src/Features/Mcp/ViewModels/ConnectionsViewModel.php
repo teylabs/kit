@@ -21,7 +21,7 @@ final class ConnectionsViewModel extends PageViewModel
      * @param  list<array{key: string, description: string, required: bool}>  $scopes
      * @param  list<AssistantClient>  $assistants  the "add an assistant" cards
      */
-    public function __construct(private string $title, private array $pending, private array $scopes, private TableData $table, private ?Action $approve, private string $intent_key, private string $server_url, private array $assistants) {}
+    public function __construct(private string $title, private array $pending, private array $scopes, private TableData $table, private ?Action $approve, private string $intent_key, private string $server_url, private array $assistants, private bool $allowed = true) {}
 
     public function title(): string
     {
@@ -67,6 +67,12 @@ final class ConnectionsViewModel extends PageViewModel
     public function assistants(): array
     {
         return $this->assistants;
+    }
+
+    /** Whether agents may connect to this workspace (kit.mcp.allowed); false hides the address and the cards. */
+    public function allowed(): bool
+    {
+        return $this->allowed;
     }
 
     protected function section(): ?string

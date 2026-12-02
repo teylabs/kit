@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use League\OAuth2\Server\RequestTypes\AuthorizationRequest;
 use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Mcp\Http\AuthorizationView;
+use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\Mcp\Operations\WorkspaceConnection;
 
 /**
@@ -26,6 +27,8 @@ class BindConsentWorkspace
         $user = $request->user();
         $workspace = filter_var($request->input('workspace'), FILTER_VALIDATE_INT);
         abort_unless($user !== null && $workspace !== false && AuthorizationView::allows((int) $user->getAuthIdentifier(), $workspace), 403);
+        // A workspace the app keeps agents out of (kit.mcp.allowed) is refused before Passport issues a code.
+        abort_unless(McpProvider::allowed($workspace), 403, 'connection_denied');
         $pending = $request->session()->get('authRequest');
         $authRequest = is_string($pending) ? unserialize($pending, ['allowed_classes' => [AuthorizationRequest::class, \Laravel\Passport\Bridge\Client::class, \Laravel\Passport\Bridge\Scope::class, \Laravel\Passport\Bridge\User::class]]) : null;
         if (! $authRequest instanceof AuthorizationRequest) {

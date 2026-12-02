@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.68.0
+
+Features affected: `mcp` re-pinned `sha256:d2a355b7…7dbe5a` → `sha256:392587b2…52f2c6` (`pages/Workspace/Settings/Connections/Page.vue`). `ConnectionsViewModel` gains `allowed`.
+
+- Run `kit:update plan|apply` for `mcp`: the Agent Integration page hides the address and the cards when agents may not connect to the workspace, and draws as before otherwise.
+
+### Added
+
+- **Which workspaces agents may use** ([docs/mcp-consent.md › Which workspaces agents may use](docs/mcp-consent.md#which-workspaces-agents-may-use)). `kit.mcp.allowed`, null by default (every workspace, as before), or a callable or invokable class-string `fn (int $workspaceId): bool`, asked on every request. Refused, consent and approval answer `connection_denied` (403), every `/mcp` request answers 403 before the call runs (in host consent mode too), and the Agent Integration page still lists connections to revoke, saying agents can't connect.
+- **Placing the page** ([docs/mcp-consent.md › Placing the page](docs/mcp-consent.md#placing-the-page)). `kit.mcp.page`: `section` false leaves the page out of the settings sections, `parent` names its breadcrumb parent's route and `title` its heading. The defaults keep today's page.
+
 ## v0.67.0
 
 Features affected: `workspace-ui` re-pinned `sha256:9475d817…6214f7` → `sha256:450e0a80…952283` (`pages/Workspace/Sections/Index/Page.vue`). `SectionsViewModel` gains `home` and `shortcuts`.
