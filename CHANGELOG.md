@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Features affected: `workspace-ui` re-pinned `sha256:9475d817…6214f7` → `sha256:450e0a80…952283` (`pages/Workspace/Sections/Index/Page.vue`). `SectionsViewModel` gains `home` and `shortcuts`.
+
+- Run `kit:update plan|apply` for `workspace-ui`: the landing page draws the settings home when it is on, and the card grid as before when it is off.
+
+### Added
+
+- **A settings home** ([docs/settings-section.md › Settings home](docs/settings-section.md#settings-home)). With `kit.settings.home` on, the workspace settings landing draws the settings sidebar, led by a home item of its own (`house`), with a search over the sections, the sections recently opened on this device and `kit.settings.shortcuts`. `kit.settings.title` names the landing, its crumb and its home item (an app that calls its settings Admin). Off by default: the landing stays the card grid.
+- **One settings search.** While the home is on, `kit.settings` is a search provider: the header palette finds the sections the viewer may open by every word of the term in their label, description or group (`SettingsSections::matches()`), the rule the home's own box applies to the same list.
+- **Link sections.** `settingsSection(…, link: 'billing')` lists a page that lives in its own layout (a module such as Billing) among the workspace's settings; the landing, the sidebar and search open it there, and no settings route is registered for it.
+- `house` joins the section icons.
+
 ## v0.66.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

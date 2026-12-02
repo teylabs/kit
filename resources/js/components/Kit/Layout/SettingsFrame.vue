@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { computed, provide } from 'vue';
+import { computed, provide, watch } from 'vue';
 import InputSelect from '@/components/Kit/Form/InputSelect.vue';
 import SectionIcon from './SectionIcon.vue';
+import { rememberSetting } from './settingsRecent';
 
 /*
  * The frame of the settings pages (the nearest folder Layout.vue puts it around a page): a sidebar listing every section the user may open, by group, with the
@@ -38,6 +39,14 @@ const current = computed(
         (page.props.layout?.navigation ?? [])
             .flatMap((group) => group.items)
             .find((item) => item.current)?.url ?? null,
+);
+// The page being shown joins the settings home's recently opened pages (the home lists only its own sections, so a module sidebar's pages never show there).
+watch(
+    current,
+    (url) => {
+        if (url !== null) rememberSetting(url);
+    },
+    { immediate: true },
 );
 const go = (url: unknown) => {
     if (typeof url === 'string' && url !== current.value) router.visit(url);

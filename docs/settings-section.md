@@ -20,8 +20,24 @@ $registry->placeSettingsSection('workspace', 'general', 'Hub details', group: 'H
 
 A section placed twice refuses; a placement nothing registers is ignored, with a warning from `checkIcons()` in local and testing.
 
+## Settings home
+
+`kit.settings.home` (off by default) makes the workspace settings landing a home in the settings sidebar instead of a grid of cards:
+
+- the sidebar is led by a home item (`house`, named `kit.settings.title`), current only on the landing;
+- a search box finds sections by every word of the term in their label, description or group. The header palette's `kit.settings` provider (registered while the home is on) uses the same rule on the same list, so both find the same sections;
+- "Recently opened" lists the sections last opened on this device (SettingsFrame records them; the home shows only sections it lists, so nothing the viewer may no longer open);
+- "Shortcuts" are `kit.settings.shortcuts`, section keys in the order offered, left out when the viewer may not open them.
+
+A module with its own layout (Billing, Reports) joins the sidebar as a link section, `settingsSection(…, link: 'billing')`: it opens its own page, with no settings route.
+
+```php
+// config/kit.php
+'settings' => ['home' => true, 'title' => 'Admin', 'shortcuts' => ['billing', 'people', 'general']],
+```
+
 ## Section icons
 
-A settings section's `icon` (`Registry::settingsSection(…, icon: 'receipt')`) is a lucide name in kebab case, drawn on the settings landing's card and in the sidebar by `SectionIcon`. The kit keeps an explicit allow-list, one import per name, so the bundle stays bounded; `Registry::ICONS` is the same list: `badge-check`, `bell`, `book-user`, `building`, `building-2`, `calendar`, `calendar-check`, `calendar-clock`, `calendar-days`, `chart-column`, `chart-pie`, `clipboard-list`, `clock`, `coffee`, `contact`, `credit-card`, `door-open`, `file-signature`, `files`, `frame`, `gauge`, `hand-heart`, `inbox`, `key-round`, `landmark`, `layout-grid`, `mail`, `mailbox`, `map-pin`, `message-circle-question`, `newspaper`, `package-plus`, `palette`, `percent`, `plug`, `receipt`, `repeat`, `router`, `settings`, `shield-check`, `shopping-cart`, `sliders-horizontal`, `sparkles`, `tablet-smartphone`, `tags`, `ticket`, `timer`, `trending-up`, `user`, `user-check`, `user-plus` and `users`. A module page's name outside the list stops the boot in local and testing (`Registry::checkIcons()`); a settings section's logs a warning there and draws the generic `settings` gear. A module page (`modulePage(…, icon:)`, shell.md) draws its icon in its sidebar item, tab or pill, and none when it has none.
+A settings section's `icon` (`Registry::settingsSection(…, icon: 'receipt')`) is a lucide name in kebab case, drawn on the settings landing's card and in the sidebar by `SectionIcon`. The kit keeps an explicit allow-list, one import per name, so the bundle stays bounded; `Registry::ICONS` is the same list: `badge-check`, `bell`, `book-user`, `building`, `building-2`, `calendar`, `calendar-check`, `calendar-clock`, `calendar-days`, `chart-column`, `chart-pie`, `clipboard-list`, `clock`, `coffee`, `contact`, `credit-card`, `door-open`, `file-signature`, `files`, `frame`, `gauge`, `hand-heart`, `house`, `inbox`, `key-round`, `landmark`, `layout-grid`, `mail`, `mailbox`, `map-pin`, `message-circle-question`, `newspaper`, `package-plus`, `palette`, `percent`, `plug`, `receipt`, `repeat`, `router`, `settings`, `shield-check`, `shopping-cart`, `sliders-horizontal`, `sparkles`, `tablet-smartphone`, `tags`, `ticket`, `timer`, `trending-up`, `user`, `user-check`, `user-plus` and `users`. A module page's name outside the list stops the boot in local and testing (`Registry::checkIcons()`); a settings section's logs a warning there and draws the generic `settings` gear. A module page (`modulePage(…, icon:)`, shell.md) draws its icon in its sidebar item, tab or pill, and none when it has none.
 
 A section landing with exactly one group whose label equals the page title (Admin's landing, grouped as Admin) draws no group heading, so the title doesn't read twice. A landing with several groups keeps every heading. Adding a name is a kit change to `SectionIcon.vue`.

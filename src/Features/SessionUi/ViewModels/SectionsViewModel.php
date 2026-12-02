@@ -16,8 +16,11 @@ use Tey\Kit\Features\SessionUi\SettingsSections;
 #[TypeScript]
 final class SectionsViewModel extends PageViewModel
 {
-    /** @param list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, badge: ?string, url: string}>}> $groups */
-    public function __construct(private string $title, private array $groups) {}
+    /**
+     * @param  list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, badge: ?string, url: string}>}>  $groups
+     * @param  list<string>  $shortcuts  the keys of the sections the settings home offers first; empty on a card landing
+     */
+    public function __construct(private string $title, private array $groups, private bool $home = false, private array $shortcuts = []) {}
 
     public function title(): string
     {
@@ -28,6 +31,41 @@ final class SectionsViewModel extends PageViewModel
     public function groups(): array
     {
         return $this->groups;
+    }
+
+    /** Whether this is the settings home (the sidebar, a search, recent pages and shortcuts) rather than a grid of cards. */
+    public function home(): bool
+    {
+        return $this->home;
+    }
+
+    /** @return list<string> */
+    public function shortcuts(): array
+    {
+        return $this->shortcuts;
+    }
+
+    /** The settings home sits in the workspace's settings sidebar; a card landing has none. */
+    protected function section(): ?string
+    {
+        return $this->home ? 'workspace' : null;
+    }
+
+    /**
+     * The workspace settings home for its visible sections: the Inertia page in the settings sidebar, or their JSON for an API request, as page() answers.
+     * Shortcuts the viewer may not open are left out.
+     *
+     * @param  list<array{key: string, label: string, description: string, group: string, icon: string, url: string}>  $sections
+     * @param  list<string>  $shortcuts
+     */
+    public static function settingsHome(Request $request, string $title, array $sections, array $shortcuts): mixed
+    {
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return self::page($request, $title, $sections);
+        }
+        $keys = array_column($sections, 'key');
+
+        return Inertia::render('Workspace/Sections/Index/Page', new self($title, SettingsSections::grouped($sections), true, array_values(array_filter($shortcuts, fn (string $key): bool => in_array($key, $keys, true)))));
     }
 
     /**

@@ -182,6 +182,11 @@ return [
     // Settings itself, such as a module tab). Only the link moves; the settings pages, the landing and the switcher's "Workspace settings" stay.
     'shell' => ['settings_link' => 'primary'],
 
+    // The workspace settings landing as a home (docs/settings-section.md › Settings home): `home` true draws it in the settings sidebar, led by itself, with
+    // a search over the sections (the header palette finds the same ones), the sections recently opened on this device and `shortcuts`, a list of section
+    // keys in the order offered. `title` names the landing, its crumb and its sidebar item. Off, the landing is the card grid.
+    'settings' => ['home' => false, 'title' => 'Settings', 'shortcuts' => []],
+
     // The kit's dashboard widgets to keep: you, activity, people and setup (docs/dashboard.md). An app registers its own with Registry::widget().
     // `aside` sizes the aside column from md: narrow (8 and 4 of 12, the default) or wide (7 and 5).
     'dashboard' => ['widgets' => ['you', 'activity', 'people', 'setup'], 'aside' => env('KIT_DASHBOARD_ASIDE', 'narrow')],
