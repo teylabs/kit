@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.63.3
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **`kit:permissions:sync` creates permissions without reloading spatie's cache.** It created each missing permission with spatie's static `Permission::create()`, whose duplicate check reads the permission cache that the previous create's save had just cleared, so a fresh sync reloaded every permission once per create (HubCommons counted 73 full loads for 71 permissions, about 1.4 s of PHP). `run()` already holds the existing permissions, so it now creates through the model's query. The report, the grants and the recorded defaults are unchanged.
+
 ## v0.63.2
 
 Features affected: none re-pinned. No ViewModel changes shape.
