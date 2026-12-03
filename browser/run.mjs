@@ -15726,21 +15726,21 @@ async function listSortable(dark, check, viewport = { width: 1280, height: 900 }
         await context.close();
     }
 }
-const keyOrder = (tab) => tab.$$eval('[data-sortable-item]', els => els.map(el => el.getAttribute('data-sortable-id')));
+const keyOrder = (tab) => tab.$$eval('[data-case="keys"] [data-sortable-item]', els => els.map(el => el.getAttribute('data-sortable-id')));
 
 test('ListRow in a SortableList: no <li> in an <li>, the grip and a drag reorder, the switch toggles, named by the title', async () => {
     await listSortable(false, async (tab) => {
         assert.equal(await tab.locator('li li').count(), 0, 'no list item inside a list item');
-        assert.equal(await tab.locator('[data-sortable-item] > * [data-list-row]').evaluateAll(els => els.every(el => el.tagName === 'DIV') && els.length), 3);
-        await tab.getByRole('button', { name: 'Reorder Reception tablet' }).focus();
+        assert.equal(await tab.locator('[data-case="keys"] [data-sortable-item] > * [data-list-row]').evaluateAll(els => els.every(el => el.tagName === 'DIV') && els.length), 3);
+        await tab.locator('[data-case="keys"]').getByRole('button', { name: 'Reorder Reception tablet' }).focus();
         await tab.keyboard.press('ArrowDown');
         await tab.waitForFunction(() => window.kitEvents.length === 1);
         assert.deepEqual(await keyOrder(tab), ['k2', 'k1', 'k3'], '↓ on the grip moves the row');
         await tab.getByRole('button', { name: 'Move Café till up' }).click();
         await tab.waitForFunction(() => window.kitEvents.length === 2);
         assert.deepEqual(await keyOrder(tab), ['k2', 'k3', 'k1'], 'Move up moves the row');
-        const grip = await tab.getByRole('button', { name: 'Reorder Reception tablet' }).boundingBox();
-        const target = await tab.locator('[data-sortable-item]').nth(0).boundingBox();
+        const grip = await tab.locator('[data-case="keys"]').getByRole('button', { name: 'Reorder Reception tablet' }).boundingBox();
+        const target = await tab.locator('[data-case="keys"] [data-sortable-item]').nth(0).boundingBox();
         await tab.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
         await tab.mouse.down();
         for (let step = 1; step <= 30; step++) { await tab.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - (grip.y + grip.height / 2 - target.y - 4) * step / 30); await tab.waitForTimeout(16); }
@@ -15748,12 +15748,47 @@ test('ListRow in a SortableList: no <li> in an <li>, the grip and a drag reorder
         await tab.mouse.up();
         await tab.waitForFunction(() => window.kitEvents.length === 3, null, { timeout: 3000 });
         assert.deepEqual(await keyOrder(tab), ['k1', 'k2', 'k3'], 'a pointer drag by the grip moves the row');
-        const sw = tab.getByRole('switch', { name: 'Night porter', exact: true });
+        const sw = tab.locator('[data-case="keys"]').getByRole('switch', { name: 'Night porter', exact: true });
         assert.equal(await sw.getAttribute('aria-checked'), 'false');
         await sw.click();
         assert.equal(await sw.getAttribute('aria-checked'), 'true', 'the switch toggles');
         assert.equal(await tab.locator('[data-sortable-id="k2"] label').innerText(), 'On', 'its On/Off follows');
-        assert.equal(await tab.getByRole('button', { name: 'Actions for Night porter' }).count(), 1, 'the menu is named by the title');
+        assert.equal(await tab.locator('[data-case="keys"]').getByRole('button', { name: 'Actions for Night porter' }).count(), 1, 'the menu is named by the title');
+    });
+});
+
+test('ListRow menu: an intercepted action emits act and makes no visit, another still visits; a grip in #leading reorders', async () => {
+    await listSortable(false, async (tab) => {
+        const own = '[data-case="own"]';
+        const choose = async (row, label) => {
+            await tab.getByRole('button', { name: `Actions for ${row}` }).nth(1).click();
+            await tab.getByRole('menuitem', { name: `${label} ${row}` }).click();
+            await tab.waitForTimeout(100);
+        };
+        await choose('Reception tablet', 'Edit');
+        await choose('Night porter', 'Test');
+        await choose('Café till', 'Revoke');
+        assert.deepEqual(await tab.evaluate(() => window.kitEvents), ['act edit ok1', 'act test ok2', 'act delete ok3'], 'intercepted actions emit act with the action');
+        assert.deepEqual(await tab.evaluate(() => window.kitVisits ?? []), [], 'and make no visit, nor ask for a confirmation');
+        await choose('Night porter', 'Rotate');
+        assert.deepEqual(await tab.evaluate(() => (window.kitVisits ?? []).map(v => v.url)), ['/@acme/settings/keys/ok2/rotate'], 'a non-intercepted action still visits');
+        const lead = await tab.locator(`${own} [data-list-row-leading] [data-sortable-handle]`).count();
+        assert.equal(lead, 3, 'the grip sits in #leading');
+        await tab.locator(own).getByRole('button', { name: 'Reorder Reception tablet' }).focus();
+        await tab.keyboard.press('ArrowDown');
+        await tab.waitForFunction(() => window.kitEvents.some(e => e.startsWith('own ')));
+        assert.deepEqual(await tab.$$eval(`${own} [data-sortable-item]`, els => els.map(el => el.dataset.sortableId)), ['ok2', 'ok1', 'ok3'], 'the #leading grip reorders by key');
+        const grip = await tab.locator(own).getByRole('button', { name: 'Reorder Café till' }).boundingBox();
+        const target = await tab.locator(`${own} [data-sortable-item]`).nth(0).boundingBox();
+        await tab.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        await tab.mouse.down();
+        for (let step = 1; step <= 30; step++) { await tab.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - (grip.y + grip.height / 2 - target.y - 4) * step / 30); await tab.waitForTimeout(16); }
+        await tab.waitForTimeout(200);
+        await tab.mouse.up();
+        await tab.waitForFunction(() => window.kitEvents.filter(e => e.startsWith('own ')).length === 2, null, { timeout: 3000 });
+        assert.deepEqual(await tab.$$eval(`${own} [data-sortable-item]`, els => els.map(el => el.dataset.sortableId)), ['ok3', 'ok2', 'ok1'], 'and by pointer drag');
+        const aligned = await tab.$$eval(`${own} [data-list-row]`, rows => rows.every(r => Math.abs(r.querySelector('[data-list-row-leading]').getBoundingClientRect().top - r.querySelector('[data-list-row-leading] + div').getBoundingClientRect().top) < 8));
+        assert.ok(aligned, 'the grip sits on the text\'s first line');
     });
 });
 
@@ -15765,6 +15800,9 @@ test('ListRow in a SortableList passes axe with contrast (list markup), light an
                 const violations = await tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' ')}`));
                 assert.deepEqual(violations, [], `axe ${dark ? 'dark' : 'light'} ${width}`);
                 assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no page overflow');
+                const text = await tab.$$eval('[data-sortable-item] [data-list-row]', rows => rows.map(r => { const col = r.querySelector(':scope > :not([data-list-row-leading])'); const t = col.firstElementChild; const lh = parseFloat(getComputedStyle(t).lineHeight); const s = getComputedStyle(r); return { width: col.getBoundingClientRect().width, lines: Math.round(t.getBoundingClientRect().height / lh), pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].join(' ') }; }));
+                assert.ok(text.every(t => t.lines <= 2 && t.width > 100), `the text column has room: each title at most 2 lines, over 100px (about 78px with side padding) (${width}): ${JSON.stringify(text)}`);
+                assert.ok(text.every(t => t.pad === '12px 0px 12px 0px'), 'an as="div" row keeps py-3 and has no side padding: ' + JSON.stringify(text));
                 if (process.env.KIT_LIST_SORTABLE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_LIST_SORTABLE_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
             }, { width, height: 900 });
         }

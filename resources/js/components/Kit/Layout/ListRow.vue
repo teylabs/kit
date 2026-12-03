@@ -11,7 +11,10 @@ import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 // A setting row takes a switch: `on` (v-model:on) draws an InputSwitch with its visible On/Off, named by the row's title (aria-labelledby), and `switchDisabled`
 // leaves it unchangeable. A `control` slot takes any other control in the same place, between the text and the actions. `menu` is a row's server actions as
 // RowActions (a ⋮ menu, its trigger "Actions for <title>", `noun` naming the record in a confirmation), drawn last.
-// `as` is the row's element: an <li> in a List; `div` where the host already draws the <li>, as SortableList does for each row.
+// `as` is the row's element: an <li> in a List; `div` where the host already draws the <li>, as SortableList does for each row. A `div` row has no side
+// padding of its own (the host's row already sits beside its grip and buttons), only the vertical.
+// `intercept` names menu actions the page performs itself (an inline form, a move, its own Dialog), as RowActions' does: choosing one emits `act` with the
+// action and makes no visit. A `leading` slot sits before the text (a SortableList grip, an icon), on the text's first line when the row wraps.
 const props = withDefaults(
     defineProps<{
         title?: string;
@@ -22,6 +25,7 @@ const props = withDefaults(
         menu?: ActionDescriptor[];
         noun?: string | null;
         as?: 'li' | 'div';
+        intercept?: string[];
     }>(),
     {
         title: undefined,
@@ -32,11 +36,13 @@ const props = withDefaults(
         menu: () => [],
         noun: null,
         as: 'li',
+        intercept: () => [],
     },
 );
 const emit = defineEmits<{
     action: [action: ActionDescriptor];
     'update:on': [on: boolean];
+    act: [action: ActionDescriptor];
 }>();
 // Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
 const forward = forwardAction(emit);
@@ -51,10 +57,21 @@ const hasSwitch = computed(() => props.on !== null);
         :is="as"
         :class="[
             'flex flex-wrap items-center justify-between gap-3 py-3',
-            inCard ? 'px-0 first:pt-0 last:pb-0' : 'px-4',
+            as === 'div'
+                ? 'px-0'
+                : inCard
+                  ? 'px-0 first:pt-0 last:pb-0'
+                  : 'px-4',
         ]"
         data-list-row
     >
+        <div
+            v-if="$slots.leading"
+            class="flex shrink-0 items-center self-start"
+            data-list-row-leading
+        >
+            <slot name="leading" />
+        </div>
         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <slot>
                 <span
@@ -99,8 +116,10 @@ const hasSwitch = computed(() => props.on !== null);
                 :label="`Actions for ${title}`"
                 :record="title"
                 :noun="noun"
+                :intercept="intercept"
                 variant="menu"
                 trigger="vertical"
+                @act="(action) => emit('act', action as ActionDescriptor)"
             />
         </div>
         <!-- shrink-0 and a wrap on a phone: the split button takes its own line rather than crushing the title at 390px. -->

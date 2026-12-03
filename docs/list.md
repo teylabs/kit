@@ -22,12 +22,26 @@ A setting row takes a switch. `v-model:on` draws an InputSwitch between the text
 </List>
 ```
 
-Inside a SortableList, which draws each row's `<li>` itself, give the ListRow `as="div"` so no list item sits inside another (`as` defaults to `li`). The SortableList keeps its grip, keys and Move buttons; the row keeps its switch and menu.
+Inside a SortableList, which draws each row's `<li>` itself, give the ListRow `as="div"` so no list item sits inside another (`as` defaults to `li`). A `div` row has no side padding, only `py-3`, so its text keeps its width beside the grip and Move buttons.
+
+`intercept` names `menu` actions the page performs itself, as RowActions' `intercept` does: choosing one emits `act` with the action and makes no visit and asks no confirmation (an inline form, a move, the page's own Dialog). Other menu actions still visit. The `#leading` slot sits before the text, on its first line when the row wraps: a SortableList grip (with `grip-in-slot`) or an icon.
 
 ```vue
-<SortableList :items="keys" :item-label="(key) => key.name" label="Keys" :reorder="reorder" :version="version">
-    <template #default="{ item }">
-        <ListRow as="div" :title="item.name" :description="item.meta" :on="item.enabled" :menu="item.actions" noun="key" @update:on="(value) => toggle(item, value)" />
+<SortableList :items="keys" :item-label="(key) => key.name" label="Keys" grip-in-slot :reorder="reorder" :version="version">
+    <template #default="{ item, grip, move }">
+        <ListRow
+            as="div"
+            :title="item.name"
+            :description="item.meta"
+            :on="item.enabled"
+            :menu="item.actions"
+            :intercept="['edit', 'move-up', 'move-down', 'delete', 'test']"
+            noun="key"
+            @update:on="(value) => toggle(item, value)"
+            @act="(action) => act(item, action, move)"
+        >
+            <template #leading><SortableHandle :label="grip.label" :disabled="grip.disabled" @keydown="grip.onKeydown" /></template>
+        </ListRow>
     </template>
 </SortableList>
 ```
