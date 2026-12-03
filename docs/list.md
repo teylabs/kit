@@ -4,4 +4,24 @@ Divided rows, in place of a hand-bordered `<ul class="rounded-md border">`. Insi
 
 ListRow: `title` and `description` (or the default slot), a `#meta` slot (a Badge, a date) and descriptor `actions` at the end. `label` names the List.
 
+A setting row takes a switch. `v-model:on` draws an InputSwitch between the text and the actions, with its visible On/Off beside it and named by the row's `title` (`aria-labelledby`, so give the row a `title` rather than the default slot); `switch-disabled` leaves it unchangeable. The `#control` slot puts any other control in that place instead. `menu` takes the row's server actions as RowActions, a ⋮ menu drawn last ("Actions for <title>", a destructive one confirmed there, `noun` naming the record in the confirmation). Leave `on` unset (null) and the row is as before. At 390px the switch and menu keep one line and move under a title too long to share it.
+
+```vue
+<List label="Alerts">
+    <ListRow
+        v-for="alert in alerts"
+        :key="alert.id"
+        :title="alert.event_label"
+        :description="alert.delivery"
+        :on="alert.enabled"
+        :switch-disabled="!toggleOf(alert)"
+        :menu="menuOf(alert)"
+        noun="alert"
+        @update:on="(value) => toggle(alert, value)"
+    />
+</List>
+```
+
+Browser specimen: `?list-switch` (`&dark`), with `KIT_LIST_SWITCH_SCREENSHOT=<path prefix>` saving each scheme at 1280 and 390px.
+
 Tailwind and the theme tokens only. Browser specimen: `?section-shapes` (`&dark`), with `KIT_SECTION_SHAPES_SCREENSHOT=<path prefix>` saving each scheme at 1440 and 390px.
