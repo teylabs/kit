@@ -351,6 +351,7 @@ try {
     $got = [$search('owner', 'ROLES invited'), $search('owner', 'invoices'), $search('owner', 'hub'), $search('owner', 'zzz')];
     check($search('owner', 'ROLES invited') === ['Staff and roles'] && $search('owner', 'invoices') === ['Billing'] && $search('owner', 'hub') === ['Staff and roles'] && $search('owner', 'zzz') === [], 'the settings source finds every word in a label, description or group, ignoring case (got '.json_encode($got).')');
     check(! in_array('Staff and roles', $search('member', 'roles'), true), 'and never a section the viewer may not open');
+    check($search('owner', 'mcp') === ['Agent Integration'] && $search('owner', 'mcp billing') === [] && collect(array_merge(...array_column($home['groups'], 'sections')))->firstWhere('key', 'connections')['keywords'][0] === 'mcp', 'the settings source finds Agent Integration by its search word "mcp", which the home also receives, and still needs every word');
     $app['config']->set('kit.settings', ['home' => false, 'title' => 'Settings', 'shortcuts' => []]);
 
     // A current primary link with no module pages of its own whose `active` covers another module's pages (HC's Admin over billing/*): that module still

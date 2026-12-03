@@ -44,9 +44,9 @@ final class SettingsProvider extends ServiceProvider implements Contributes
         SetupChecks::register($registry);
         $registry->routes(__DIR__.'/routes/settings.php', 'web', $routes)
             ->tools(in_array('mcp', $features, true) ? [ReadSettings::class, UpdateSettings::class, ReadMailIdentity::class, ReadSetup::class] : [])
-            ->settingsSection('workspace', 'general', 'General', 'The workspace display name and timezone.', 'settings.read', 'Workspace', -10, 'sliders-horizontal')
-            ->settingsSection('workspace', 'email', 'Email sending', 'The sender name, from address and reply-to of mail from this workspace.', 'settings.read', 'Workspace', -5, 'mail')
-            ->settingsSection('workspace', 'setup', 'Setup', 'What is set up, what is missing, and how to fix each: mail, media, security and the queue.', 'settings.write', 'Workspace', 900, 'gauge')
+            ->settingsSection('workspace', 'general', 'General', 'The workspace display name and timezone.', 'settings.read', 'Workspace', -10, 'sliders-horizontal', keywords: ['name', 'rename', 'timezone', 'locale', 'details'])
+            ->settingsSection('workspace', 'email', 'Email sending', 'The sender name, from address and reply-to of mail from this workspace.', 'settings.read', 'Workspace', -5, 'mail', keywords: ['smtp', 'sender', 'from', 'reply-to', 'domain', 'notifications'])
+            ->settingsSection('workspace', 'setup', 'Setup', 'What is set up, what is missing, and how to fix each: mail, media, security and the queue.', 'settings.write', 'Workspace', 900, 'gauge', keywords: ['status', 'health', 'configuration', 'queue', 'storage', 'checklist'])
             ->scopes(['settings.read' => 'Read workspace settings', 'settings.write' => 'Update workspace settings'])
             ->abilities(['settings.read' => 'workspace.settings', 'settings.write' => 'workspace.settings'])
             ->capabilities(['workspace.settings'])

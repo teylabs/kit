@@ -131,10 +131,10 @@ final class Registry
     /** @var array<string, 'secondary'> */
     private array $moduleVariants = [];
 
-    /** @var list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}> */
+    /** @var list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}> */
     private array $sections = [];
 
-    /** @var array<string, array{label: ?string, description: ?string, group: ?string, order: ?int, icon: ?string}> keyed `scope/key` */
+    /** @var array<string, array{label: ?string, description: ?string, group: ?string, order: ?int, icon: ?string, keywords: ?list<string>}> keyed `scope/key` */
     private array $placements = [];
 
     /** @var array<string, string> */
@@ -464,9 +464,12 @@ final class Registry
      * with a breadcrumb under the landing page's. `icon` is a lucide icon name (kebab case, e.g. `sliders-horizontal`) shown on the landing
      * card and in the sidebar, one of ICONS (a name outside them warns at boot in local and testing and draws a generic icon). Group names never repeat a lone item's label.
      * A `link` (a path under the workspace, such as `billing`) lists a page that lives elsewhere, in its own layout, among the workspace's settings: the
-     * landing, the sidebar and search open it there, and no settings route is registered for it.
+     * landing, the sidebar and search open it there, and no settings route is registered for it. `keywords` are extra words search finds the section by
+     * ("mcp" for Agent Integration), beyond its label, description and group; they are lower-cased and de-duplicated, and never shown.
+     *
+     * @param  list<string>  $keywords
      */
-    public function settingsSection(string $scope, string $key, string $label, string $description, ?string $ability = null, string $group = 'General', int $order = 0, ?string $icon = null, bool $placeholder = false, ?string $link = null): self
+    public function settingsSection(string $scope, string $key, string $label, string $description, ?string $ability = null, string $group = 'General', int $order = 0, ?string $icon = null, bool $placeholder = false, ?string $link = null, array $keywords = []): self
     {
         if (! in_array($scope, ['workspace', 'personal'], true)) {
             throw new RuntimeException('Unknown settings scope: '.$scope);
@@ -482,7 +485,7 @@ final class Registry
         if ($link !== null && ($scope !== 'workspace' || $placeholder || ! preg_match('#\A[a-z0-9]+(?:[-/][a-z0-9]+)*\z#', $link))) {
             throw new RuntimeException('A settings link is a workspace section\'s path under the workspace, and never a placeholder: '.$scope.'/'.$key);
         }
-        $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder, 'link' => $link];
+        $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder, 'link' => $link, 'keywords' => self::keywords($keywords)];
         // A planned section is a placeholder page at the section's own address, in the settings layout (which supplies the width).
         if ($placeholder) {
             if ($scope !== 'workspace') {
@@ -498,9 +501,12 @@ final class Registry
      * Places a settings section another provider registers, usually one of the kit's own (General, Email sending, People, Setup): a new
      * label, description, group, order or icon, each left as registered when null. Its key, address and ability stay. It applies wherever
      * the section is read (the landing page, the sidebar, the kit page's own title and crumb), so an app may call it before or after that
-     * provider registers the section. A placement of a section nothing registers is ignored, and warned about by checkIcons().
+     * provider registers the section. A placement of a section nothing registers is ignored, and warned about by checkIcons(). `keywords` are added to the
+     * section's own search words, not put in their place.
+     *
+     * @param  ?list<string>  $keywords
      */
-    public function placeSettingsSection(string $scope, string $key, ?string $label = null, ?string $description = null, ?string $group = null, ?int $order = null, ?string $icon = null): self
+    public function placeSettingsSection(string $scope, string $key, ?string $label = null, ?string $description = null, ?string $group = null, ?int $order = null, ?string $icon = null, ?array $keywords = null): self
     {
         if (! in_array($scope, ['workspace', 'personal'], true)) {
             throw new RuntimeException('Unknown settings scope: '.$scope);
@@ -508,7 +514,7 @@ final class Registry
         if (isset($this->placements[$scope.'/'.$key])) {
             throw new RuntimeException('Settings section placed twice: '.$scope.'/'.$key);
         }
-        $this->placements[$scope.'/'.$key] = ['label' => $label, 'description' => $description, 'group' => $group, 'order' => $order, 'icon' => $icon];
+        $this->placements[$scope.'/'.$key] = ['label' => $label, 'description' => $description, 'group' => $group, 'order' => $order, 'icon' => $icon, 'keywords' => $keywords === null ? null : self::keywords($keywords)];
 
         return $this;
     }
@@ -526,14 +532,25 @@ final class Registry
     }
 
     /**
-     * @param  array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}  $section
-     * @return array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}
+     * @param  array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}  $section
+     * @return array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}
      */
     private function placed(array $section): array
     {
         $placement = $this->placements[$section['scope'].'/'.$section['key']] ?? [];
+        $placed = array_replace($section, array_filter($placement, fn (mixed $value): bool => $value !== null));
+        $placed['keywords'] = self::keywords([...$section['keywords'], ...($placement['keywords'] ?? [])]);
 
-        return array_replace($section, array_filter($placement, fn (mixed $value): bool => $value !== null));
+        return $placed;
+    }
+
+    /**
+     * @param  array<string>  $keywords
+     * @return list<string>
+     */
+    private static function keywords(array $keywords): array
+    {
+        return array_values(array_unique(array_filter(array_map(fn (string $word): string => mb_strtolower(trim($word)), $keywords), fn (string $word): bool => $word !== '')));
     }
 
     /** @var array<string, array{key: string, scope: string, type: string, default: mixed, encrypted: bool, env: ?string, check: ?callable}> */
@@ -1368,7 +1385,7 @@ final class Registry
     /**
      * The scope's settings sections, as placed (placeSettingsSection()), in landing order: by `order`, then registration.
      *
-     * @return list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string}>
+     * @return list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}>
      */
     public function settingsSections(string $scope): array
     {

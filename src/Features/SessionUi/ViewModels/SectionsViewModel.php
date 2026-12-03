@@ -17,7 +17,7 @@ use Tey\Kit\Features\SessionUi\SettingsSections;
 final class SectionsViewModel extends PageViewModel
 {
     /**
-     * @param  list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, badge: ?string, url: string}>}>  $groups
+     * @param  list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, keywords: list<string>, badge: ?string, url: string}>}>  $groups
      * @param  list<string>  $shortcuts  the keys of the sections the settings home offers first; empty on a card landing
      */
     public function __construct(private string $title, private array $groups, private bool $home = false, private array $shortcuts = []) {}
@@ -27,7 +27,7 @@ final class SectionsViewModel extends PageViewModel
         return $this->title;
     }
 
-    /** @return list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, badge: ?string, url: string}>}> */
+    /** @return list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, keywords: list<string>, badge: ?string, url: string}>}> */
     public function groups(): array
     {
         return $this->groups;

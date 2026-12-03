@@ -56,7 +56,7 @@ const security = {
     passkeys: { options_url: '/user/passkeys/options', store_url: '/user/passkeys', confirm_url: query.has('noconfirm') ? null : '/user/confirm-password', url: '/me/security/passkeys', items: [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }] },
 };
 // ?auth=Workspace/Sections/Index: a section landing titled Admin; `&groups=one` one group labelled Admin, else two (Admin and Billing). `&home`: the settings home.
-const card = (key: string, label: string, icon: string | null) => ({ key, label, description: `The ${label.toLowerCase()} page.`, url: `/@acme/${key}`, icon, badge: null });
+const card = (key: string, label: string, icon: string | null) => ({ key, label, description: `The ${label.toLowerCase()} page.`, url: `/@acme/${key}`, icon, keywords: [], badge: null });
 // `&home`: the settings home (kit.settings.home) with six groups of five sections in its sidebar, as long as HC's, and two shortcuts.
 const homeGroups = ['Hub', 'Bookings', 'Front desk', 'Building', 'Members', 'Workspace'].map((label, group) => ({ label, sections: [0, 1, 2, 3, 4].map((index) => card(`s${group}${index}`, `${label} ${index + 1}`, 'settings')) }));
 const home = name === 'Workspace/Sections/Index' && query.has('home')
