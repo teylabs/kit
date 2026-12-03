@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.80.0
+
+Features affected: `mcp` re-pinned `sha256:14c2f6d1…55076fbe` → `sha256:f94e9057…ad80e048` (`pages/Mcp/Authorize/Page.vue`); `workspace-ui` re-pinned `sha256:ca57d045…5093844b` → `sha256:d85fe4ce…7e44434f` (`pages/Welcome/WorkspaceTimezone/Page.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `mcp` and `workspace-ui`.
+
+### Changed
+
+- **The consent and welcome timezone headings use the display face.** The agent consent page's "Connect …" and the welcome timezone step's heading drew `text-xl font-medium` with no `font-display`, so a theme that sets its heading face on `.font-display` left them in the body face. They now match the other guest and welcome headings: `font-display text-2xl font-semibold tracking-tight`.
+
 ## v0.79.0
 
 Features affected: `workspace-ui` re-pinned `sha256:b330e9ec…2a421e11` → `sha256:ca57d045…5093844b` (`pages/Workspace/Dashboard/Partials/YouWidget.vue`, `pages/Workspace/Dashboard/Partials/SetupWidget.vue`). No ViewModel changes shape; `ChecklistItem` is unchanged.
