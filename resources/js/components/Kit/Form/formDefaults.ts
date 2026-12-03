@@ -31,12 +31,18 @@ export function applyFormDefaults(): boolean {
         const setup = form.setup;
 
         // Two parameters, as the original's: Vue passes setup its context only when setup declares one.
-        form.setup = function (this: unknown, props: unknown, context: unknown) {
+        form.setup = function (
+            this: unknown,
+            props: unknown,
+            context: unknown,
+        ) {
             const instance = getCurrentInstance();
 
             onBeforeUnmount(() => {
                 if (instance) {
-                    (instance.props as Record<string, unknown>).setDefaultsOnSuccess = false;
+                    (
+                        instance.props as Record<string, unknown>
+                    ).setDefaultsOnSuccess = false;
                 }
             });
 
