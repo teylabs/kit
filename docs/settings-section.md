@@ -1,6 +1,6 @@
 # SettingsSection
 
-One block of a settings page: `title`, `description`, the body in the default slot, and footer `actions` (descriptors, emitted as `action`) or a `#footer` slot. It draws its own card on any ground, so a List, EmptyState or DescriptionList inside draws no second one. `level` is the heading level (2 by default).
+One block of a settings page: `title`, `description`, the body in the default slot, and footer `actions` (descriptors, emitted as `action`) or a `#footer` slot. It draws its own card on any ground, so a List, EmptyState or DescriptionList inside draws no second one. `level` is the heading level (2 by default). Its rules and title follow the card variant tokens ([cards.md](cards.md), Variants), so a theme's `open` look reaches it too; `variant` (`ruled` or `open`) picks one for this section.
 
 ```vue
 <SettingsSection title="Accounts" description="Where each kind of sale is booked." :actions="[save]">

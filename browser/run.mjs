@@ -15507,7 +15507,7 @@ test('PasswordInput secret tells password managers to leave it alone, autofill t
 
 // ── Card variants (?card-variants, `&theme=open`, docs/cards.md): ruled by default; the theme's tokens make every card open; a card's `variant` overrides the
 // theme either way. Rules (header, footer, between parts) and the title against the body's size; axe light and dark. KIT_CARD_VARIANTS_SCREENSHOT saves each.
-test('card variants: ruled by default, open from the theme, a card variant overrides it; axe-clean light and dark', async () => {
+test('card variants: ruled by default, open from the theme, a card variant overrides it, SettingsSection included; axe-clean light and dark', async () => {
     const shots = process.env.KIT_CARD_VARIANTS_SCREENSHOT;
     for (const dark of [false, true]) for (const theme of ['', 'open']) for (const width of [1280, 390]) {
         const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
@@ -15528,11 +15528,13 @@ test('card variants: ruled by default, open from the theme, a card variant overr
                     body: px([...collection.querySelectorAll('li *')].find(el => el.childElementCount === 0 && el.textContent.trim() === 'New enquiries'), 'fontSize'),
                     between: Math.min(px(plain.querySelector('[data-card-header]'), 'borderBottomWidth'), px(plain.querySelector('[data-card-body]'), 'borderBottomWidth')),
                     plainTitle: px(plain.querySelector('h2'), 'fontSize'),
+                    settingsBetween: Math.min(...[...column.querySelector('[data-settings]').children].slice(0, -1).map(part => px(part, 'borderBottomWidth'))),
+                    settingsTitle: px(column.querySelector('[data-settings] h2'), 'fontSize'),
                 }];
             })));
             const name = `${theme || 'default'} ${dark ? 'dark' : 'light'} ${width}`;
-            const ruled = (c, label) => { assert.ok(c.header > 0 && c.footer > 0 && c.between > 0, `${name} ${label}: ruled draws its rules`); assert.equal(c.title, 14, `${name} ${label}: ruled keeps the compact 14px title`); };
-            const open = (c, label) => { assert.equal(c.header + c.footer + c.between, 0, `${name} ${label}: open draws no rules`); assert.ok(c.title > c.body, `${name} ${label}: open's title is larger than the body`); assert.equal(c.plainTitle, 16, `${name} ${label}: 16px titles`); };
+            const ruled = (c, label) => { assert.ok(c.header > 0 && c.footer > 0 && c.between > 0 && c.settingsBetween > 0, `${name} ${label}: ruled draws its rules, SettingsSection's too`); assert.equal(c.settingsTitle, 16, `${name} ${label}: SettingsSection's 16px title`); assert.equal(c.title, 14, `${name} ${label}: ruled keeps the compact 14px title`); };
+            const open = (c, label) => { assert.equal(c.header + c.footer + c.between + c.settingsBetween, 0, `${name} ${label}: open draws no rules, SettingsSection's neither`); assert.equal(c.settingsTitle, 16, `${name} ${label}: SettingsSection's 16px title`); assert.ok(c.title > c.body, `${name} ${label}: open's title is larger than the body`); assert.equal(c.plainTitle, 16, `${name} ${label}: 16px titles`); };
             (theme === 'open' ? open : ruled)(seen.theme, 'theme default');
             ruled(seen.ruled, 'variant="ruled"');
             open(seen.open, 'variant="open"');
