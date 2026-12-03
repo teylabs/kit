@@ -108,6 +108,20 @@ class WorkspaceConnection
         return $connection->all_workspaces !== null && self::member($actorId, $workspaceId) ? (array) json_decode((string) $connection->all_workspaces, true) : null;
     }
 
+    /**
+     * Limits a query on mcp_connections to those that work in the workspace: its default, a live row there, or "every workspace" with its person an active member
+     * and no row (a revoked row keeps it out). For the AI assistants page and the skipped-consent reuse, which must find what an owner can revoke there.
+     */
+    public static function coveringWorkspace(\Illuminate\Database\Query\Builder $query, int $workspaceId): \Illuminate\Database\Query\Builder
+    {
+        $rows = fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspaceId);
+
+        return $query->where(fn ($query) => $query->where('mcp_connections.workspace_id', $workspaceId)
+            ->orWhereExists(fn ($live) => $rows($live)->whereNull('mcp_connection_workspaces.revoked_at'))
+            ->orWhere(fn ($every) => $every->whereNotNull('mcp_connections.all_workspaces')->whereNotExists($rows)
+                ->whereIn('mcp_connections.actor_id', \Tey\Concierge\Support\ConciergeModels::membership()::query()->where('workspace_id', $workspaceId)->where('status', \Tey\Concierge\Enums\MembershipStatus::Active)->select('user_id'))));
+    }
+
     /** Whether the person is an active member of the workspace, and it is not closing. */
     private static function member(int $actorId, int $workspaceId): bool
     {

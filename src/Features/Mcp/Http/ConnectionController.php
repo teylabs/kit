@@ -49,8 +49,8 @@ class ConnectionController
         $manages = AuthorizationView::allows($principal->actorId, $workspace, WorkspaceConnection::manageAbility());
         $bound = DB::table('mcp_connections')->where('actor_id', $request->user()->getKey())->whereNull('revoked_at')->whereNotNull('oauth_token_id')->pluck('oauth_token_id')->all();
         $tokens = Token::query()->where('user_id', $request->user()->getKey())->where('revoked', false)->where('expires_at', '>', now())->whereNotIn('id', $bound)->get()->filter(fn ($token) => $token->can('mcp:use') && WorkspaceConnection::tokenCovers($token->scopes, $base) && $token->client && ! $token->client->revoked && $token->client->hasGrantType('authorization_code'));
-        // Every live connection that works here: its default workspace, or one it covers (0.76). Its scopes are this workspace's; other workspaces are not named.
-        $connections = DB::table('mcp_connections')->where(fn ($query) => $query->where('workspace_id', $workspace)->orWhereExists(fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspace)->whereNull('mcp_connection_workspaces.revoked_at')))->when(! $manages, fn ($query) => $query->where('actor_id', $request->user()->getKey()))->whereNotNull('oauth_token_id')->whereNull('revoked_at')->orderBy('id')->get();
+        // Every live connection that works here: its default workspace, one it covers (0.76), or every workspace with its person a member (0.77). Its scopes are this workspace's; other workspaces are not named.
+        $connections = WorkspaceConnection::coveringWorkspace(DB::table('mcp_connections'), $workspace)->when(! $manages, fn ($query) => $query->where('actor_id', $request->user()->getKey()))->whereNotNull('oauth_token_id')->whereNull('revoked_at')->orderBy('id')->get();
         $names = Users::model()::query()->whereIn('id', $connections->pluck('actor_id')->unique()->all())->pluck('name', 'id');
         $scopes = array_intersect_key(app(Registry::class)->tokenScopes(), array_flip(WorkspaceConnection::grantableScopes()));
 

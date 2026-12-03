@@ -447,7 +447,10 @@ try {
     $config->set('kit.mcp.allowed', fn (int $id): bool => $id !== (int) $b->id);
     httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'not_found'], 'kit.mcp.allowed still applies to a joined workspace at call time');
     $config->set('kit.mcp.allowed', null);
+    $listedIn = fn (Workspace $in): bool => WorkspaceConnection::coveringWorkspace(DB::table('mcp_connections'), (int) $in->id)->where('id', $all)->exists();
+    httpCheck($listedIn($b) && ! $listedIn($c), 'Beta\'s AI assistants page (and skipped consent) finds the every-workspace connection once Dana joined, and Cedar\'s does not');
     Workspaces::run((int) $b->id, fn () => $app->make(WorkspaceConnection::class)->revoke(new Principal((int) $people['pat']->id), $all));
+    httpCheck(! $listedIn($b), 'once revoked in Beta, Beta\'s page no longer lists it');
     httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'not_found'] && $call('where_am_i', [], 'dana', $allToken)[1]['workspace'] === (int) $d->id, 'a Beta owner revokes it in Beta only: Beta stays out, Delta keeps working');
     DB::table('mcp_connection_workspaces')->where('connection_id', $all)->where('workspace_id', $b->id)->delete();
     $joined->update(['status' => MembershipStatus::Suspended]);

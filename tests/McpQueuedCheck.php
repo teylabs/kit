@@ -385,6 +385,13 @@ try {
     httpCheck($read(['run' => $revokedRun['run']]) === ['error', 'connection_denied'], 'and reading it on the revoked connection is refused');
     DB::table('mcp_connections')->where('id', $connection)->update(['revoked_at' => null]);
 
+    // kit.mcp.allowed turned off after queueing: the run is refused, as a call there would be.
+    [, $closedRun] = $call(['id' => 15]);
+    $config->set('kit.mcp.allowed', fn (int $id): bool => false);
+    $work($closedRun['run']);
+    $config->set('kit.mcp.allowed', null);
+    httpCheck(DB::table('mcp_runs')->where('id', $closedRun['run'])->value('error') === 'connection_denied', 'a workspace agents are kept out of after queueing fails the run with connection_denied');
+
     // Expiry: past the TTL a run reads as expired and its job does nothing; the next queue on the connection deletes it.
     [, $stale] = $call(['id' => 13]);
     // The connection's token outlives the run here, so only the run's own expiry is under test.
