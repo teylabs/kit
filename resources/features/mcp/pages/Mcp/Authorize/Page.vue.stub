@@ -32,7 +32,7 @@ onUnmounted(() => window.removeEventListener('pageshow', restore));
         <!-- A compact consent card (docs/page-rhythm.md): the request and its scopes are one block (gap-4), Approve and Deny one decision (gap-3). -->
         <Stack>
             <div class="space-y-2">
-                <h1 class="text-xl font-medium" data-consent-title>Connect {{ client }}</h1>
+                <h1 class="font-display text-2xl font-semibold tracking-tight" data-consent-title>Connect {{ client }}</h1>
                 <p class="text-sm text-muted-foreground" data-consent-summary>{{ client }} is asking to work with your account. It can only do what your role allows, and you can revoke it at any time.</p>
                 <p v-if="redirect_host" class="text-sm" data-consent-redirect-host>After you approve, you will be sent to <strong>{{ redirect_host }}</strong>.</p>
                 <p v-if="registered" class="text-sm text-muted-foreground" data-consent-unverified>Unverified app: "{{ client }}" is the name it gave itself. Check that <strong>{{ redirect_host }}</strong> is where you expect to go; if not, deny.</p>
