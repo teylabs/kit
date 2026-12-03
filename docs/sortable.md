@@ -44,6 +44,8 @@ Only one reorder runs at a time. This is the same transport, and the same stale-
 <SortableList :items="slides" :item-label="labelFor" label="Slides" :reorder="page.props.reorder" :version="page.props.version" :on-conflict="() => router.reload()" />
 ```
 
+A row can be a ListRow (a title, a meta line, a switch, a ⋮ menu): render it with `as="div"`, since the SortableList already draws the `<li>` (docs/list.md).
+
 `disabled` turns drag, the grip keys and the buttons off, for example while a filter is on or a save is in flight.
 
 ## Repeater

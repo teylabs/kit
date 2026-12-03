@@ -15709,6 +15709,67 @@ test('ListRow switch: the spacing of a plain ListRow in a card and on the ground
         }
     }
 });
+
+// ── ListRow inside a SortableList (?list-sortable, `&dark`; docs/list.md, sortable.md): rows are ListRow `as="div"` in the list's own <li>, so the markup is
+// valid (axe's list rules); the grip's keys and a pointer drag reorder; the switch toggles. KIT_LIST_SORTABLE_SCREENSHOT=<path prefix> saves 1280 and 390px.
+async function listSortable(dark, check, viewport = { width: 1280, height: 900 }) {
+    const context = await browser.newContext({ viewport });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?list-sortable${dark ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-sortable-item] [role="switch"]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const keyOrder = (tab) => tab.$$eval('[data-sortable-item]', els => els.map(el => el.getAttribute('data-sortable-id')));
+
+test('ListRow in a SortableList: no <li> in an <li>, the grip and a drag reorder, the switch toggles, named by the title', async () => {
+    await listSortable(false, async (tab) => {
+        assert.equal(await tab.locator('li li').count(), 0, 'no list item inside a list item');
+        assert.equal(await tab.locator('[data-sortable-item] > * [data-list-row]').evaluateAll(els => els.every(el => el.tagName === 'DIV') && els.length), 3);
+        await tab.getByRole('button', { name: 'Reorder Reception tablet' }).focus();
+        await tab.keyboard.press('ArrowDown');
+        await tab.waitForFunction(() => window.kitEvents.length === 1);
+        assert.deepEqual(await keyOrder(tab), ['k2', 'k1', 'k3'], '↓ on the grip moves the row');
+        await tab.getByRole('button', { name: 'Move Café till up' }).click();
+        await tab.waitForFunction(() => window.kitEvents.length === 2);
+        assert.deepEqual(await keyOrder(tab), ['k2', 'k3', 'k1'], 'Move up moves the row');
+        const grip = await tab.getByRole('button', { name: 'Reorder Reception tablet' }).boundingBox();
+        const target = await tab.locator('[data-sortable-item]').nth(0).boundingBox();
+        await tab.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        await tab.mouse.down();
+        for (let step = 1; step <= 30; step++) { await tab.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - (grip.y + grip.height / 2 - target.y - 4) * step / 30); await tab.waitForTimeout(16); }
+        await tab.waitForTimeout(200);
+        await tab.mouse.up();
+        await tab.waitForFunction(() => window.kitEvents.length === 3, null, { timeout: 3000 });
+        assert.deepEqual(await keyOrder(tab), ['k1', 'k2', 'k3'], 'a pointer drag by the grip moves the row');
+        const sw = tab.getByRole('switch', { name: 'Night porter', exact: true });
+        assert.equal(await sw.getAttribute('aria-checked'), 'false');
+        await sw.click();
+        assert.equal(await sw.getAttribute('aria-checked'), 'true', 'the switch toggles');
+        assert.equal(await tab.locator('[data-sortable-id="k2"] label').innerText(), 'On', 'its On/Off follows');
+        assert.equal(await tab.getByRole('button', { name: 'Actions for Night porter' }).count(), 1, 'the menu is named by the title');
+    });
+});
+
+test('ListRow in a SortableList passes axe with contrast (list markup), light and dark, at 1280 and 390px, without overflow', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            await listSortable(dark, async (tab) => {
+                await tab.addScriptTag({ path: axeSource });
+                const violations = await tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' ')}`));
+                assert.deepEqual(violations, [], `axe ${dark ? 'dark' : 'light'} ${width}`);
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no page overflow');
+                if (process.env.KIT_LIST_SORTABLE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_LIST_SORTABLE_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
+            }, { width, height: 900 });
+        }
+    }
+});
 // ── Dashboard widget parts (?widget-parts, docs/widgets.md): a WidgetRow stays two lines with badges capped at two and "+N", one ghost action and a ⋯ menu,
 // at 1280 and 390; StatusBar draws no piece for a zero count; StatPair shows two figures; axe light and dark ──────────────────────────────────────────────
 test('WidgetRow, StatusBar and StatPair: two-line rows with capped badges, a zero segment without a piece, axe clean light and dark', async () => {
