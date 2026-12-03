@@ -15792,6 +15792,28 @@ test('ListRow menu: an intercepted action emits act and makes no visit, another 
     });
 });
 
+
+test('ListRow on a phone: the text takes at least 70% of the row; meta, switch and menu wrap under it at the end; a plain row is unchanged', async () => {
+    const measure = (tab) => tab.$$eval('[data-list-row]', rows => rows.map(r => {
+        const s = getComputedStyle(r); const inner = r.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        const col = r.querySelector(':scope > :not([data-list-row-leading])'); const c = col.getBoundingClientRect();
+        const ctl = r.querySelector('[data-list-row-control]')?.getBoundingClientRect();
+        return { share: c.width / inner, below: ctl ? ctl.top >= c.bottom - 1 : null, end: ctl ? Math.abs(r.getBoundingClientRect().right - parseFloat(s.paddingRight) - ctl.right) < 1 : null, plain: !ctl && r.children.length === 1 };
+    }));
+    for (const [run, query] of [[listSwitch, 'list-switch'], [listSortable, 'list-sortable']]) {
+        await run(false, async (tab) => {
+            const rows = await measure(tab);
+            const rich = rows.filter(r => !r.plain);
+            assert.ok(rich.length > 0 && rich.every(r => r.share >= 0.7), `${query}: the text column is at least 70% of the row at 390px: ${JSON.stringify(rows)}`);
+            assert.ok(rich.every(r => r.below && r.end), `${query}: the switch and menu sit under the text, at the end: ${JSON.stringify(rows)}`);
+            assert.ok(rows.filter(r => r.plain).every(r => Math.abs(r.share - 1) < 0.01), `${query}: a plain row's text fills it`);
+        }, { width: 390, height: 1000 });
+    }
+    await listSwitch(false, async (tab) => {
+        const rows = await measure(tab);
+        assert.ok(rows.filter(r => !r.plain).every(r => !r.below), 'at 1280 the switch and menu stay on the text\'s line');
+    });
+});
 test('ListRow in a SortableList passes axe with contrast (list markup), light and dark, at 1280 and 390px, without overflow', async () => {
     for (const dark of [false, true]) {
         for (const width of [1280, 390]) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.85.1
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Fixed
+
+- **ListRow gives its text the full line on a phone.** Below `sm` a row with `#meta`, a switch, `#control` or a `menu` kept them on the text's line, so at 390px a title and description were about two words wide. The text now takes at least 85% of the line, and meta, switch and menu wrap onto a line under it, at the end. A `#leading` grip stays on the title's first line. At `sm` and up, and for plain rows at every width, nothing changes.
+
 ## v0.85.0
 
 Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
