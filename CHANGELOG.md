@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.83.0
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Added
+
+- **ListRow takes a switch.** `v-model:on` draws an InputSwitch between the row's text and its actions, keeping its visible On/Off and named by the row's `title`; `switch-disabled` leaves it unchangeable. A `#control` slot puts any other control there instead, and `menu` takes the row's server actions as a RowActions ⋮ menu, drawn last (`noun` names the record in a confirmation). A setting row (a title, a meta line, a switch and a menu) no longer needs a hand-rolled `<li>`. In a card and on the ground it keeps a ListRow's spacing, and at 390px the switch and menu stay on one line. A row without `on`, `#control` or `menu` is unchanged (docs/list.md).
+
 ## v0.82.0
 
 Features affected: none re-pinned (the Connections page stub is unchanged). `ConnectionsViewModel`'s table rows gain an optional `createdAt`: additive.

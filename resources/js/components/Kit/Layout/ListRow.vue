@@ -1,23 +1,47 @@
 <script setup lang="ts">
+import { computed, useId } from 'vue';
 import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { useInCard } from '@/components/Kit/Surface/surface';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
+import InputSwitch from '@/components/Kit/Form/InputSwitch.vue';
+import RowActions from '@/components/Kit/Table/RowActions.vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 
 // One row of a List: a title with an optional description (or the default slot), a `meta` slot beside it (a Badge, a date) and descriptor `actions` at the end.
-withDefaults(
+// A setting row takes a switch: `on` (v-model:on) draws an InputSwitch with its visible On/Off, named by the row's title (aria-labelledby), and `switchDisabled`
+// leaves it unchangeable. A `control` slot takes any other control in the same place, between the text and the actions. `menu` is a row's server actions as
+// RowActions (a ⋮ menu, its trigger "Actions for <title>", `noun` naming the record in a confirmation), drawn last.
+const props = withDefaults(
     defineProps<{
         title?: string;
         description?: string | null;
         actions?: ActionDescriptor[];
+        on?: boolean | null;
+        switchDisabled?: boolean;
+        menu?: ActionDescriptor[];
+        noun?: string | null;
     }>(),
-    { title: undefined, description: null, actions: () => [] },
+    {
+        title: undefined,
+        description: null,
+        actions: () => [],
+        on: null,
+        switchDisabled: false,
+        menu: () => [],
+        noun: null,
+    },
 );
-const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+const emit = defineEmits<{
+    action: [action: ActionDescriptor];
+    'update:on': [on: boolean];
+}>();
 // Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
 const forward = forwardAction(emit);
 // Inside a card the row is flush with the card's padding; on the ground the List's own card gives it a side inset.
 const inCard = useInCard();
+const id = useId();
+const titleId = `${id}-title`;
+const hasSwitch = computed(() => props.on !== null);
 </script>
 <template>
     <li
@@ -29,9 +53,11 @@ const inCard = useInCard();
     >
         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <slot>
-                <span class="text-foreground text-sm font-medium">{{
-                    title
-                }}</span>
+                <span
+                    :id="titleId"
+                    class="text-foreground text-sm font-medium"
+                    >{{ title }}</span
+                >
                 <span
                     v-if="description"
                     class="text-muted-foreground text-sm"
@@ -41,6 +67,37 @@ const inCard = useInCard();
         </div>
         <div v-if="$slots.meta" class="flex items-center gap-2 text-sm">
             <slot name="meta" />
+        </div>
+        <!-- The switch and the menu stay together at the end; at 390px they keep their line beside a short title and wrap under a long one. -->
+        <div
+            v-if="hasSwitch || $slots.control || menu.length"
+            class="flex shrink-0 items-center gap-3 max-sm:ml-auto"
+            data-list-row-control
+        >
+            <slot name="control">
+                <InputSwitch
+                    v-if="hasSwitch"
+                    :id="`${id}-switch`"
+                    :model-value="Boolean(on)"
+                    :disabled="switchDisabled"
+                    :aria-labelledby="title ? titleId : undefined"
+                    @update:model-value="
+                        (value: boolean) => emit('update:on', value)
+                    "
+                    ><span class="text-muted-foreground text-sm">{{
+                        on ? 'On' : 'Off'
+                    }}</span></InputSwitch
+                >
+            </slot>
+            <RowActions
+                v-if="menu.length"
+                :actions="menu as never"
+                :label="`Actions for ${title}`"
+                :record="title"
+                :noun="noun"
+                variant="menu"
+                trigger="vertical"
+            />
         </div>
         <!-- shrink-0 and a wrap on a phone: the split button takes its own line rather than crushing the title at 390px. -->
         <ActionBar

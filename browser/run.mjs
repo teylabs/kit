@@ -15636,6 +15636,79 @@ test('section shapes pass axe with contrast, light and dark, at 1440 and 390px',
     }
 });
 
+
+// ── ListRow with a switch (?list-switch, `&dark`; docs/list.md): each switch is named by its row's title, keeps its visible On/Off, toggles by click and Space,
+// sits between the text and the ⋮ menu, keeps List/ListRow's spacing in a card and on the ground, wraps at 390px without overflow, and passes axe with contrast.
+// KIT_LIST_SWITCH_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+async function listSwitch(dark, check, viewport = { width: 1280, height: 1000 }) {
+    const context = await browser.newContext({ viewport });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?list-switch${dark ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-case="ground"] [role="switch"]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+
+test('ListRow switch: named by the row title, a visible On/Off, toggles by click and Space, disabled stays put, menu last', async () => {
+    await listSwitch(false, async (tab) => {
+        const read = () => tab.evaluate(() => [...document.querySelectorAll('[data-list-row]')].filter(r => r.querySelector('[role="switch"]')).map(r => {
+            const sw = r.querySelector('[role="switch"]');
+            const name = (sw.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => document.getElementById(id)?.textContent.trim()).join(' ');
+            const parts = [...r.querySelectorAll('[data-list-row] > *')].map(el => el.matches('[data-list-row-control]') ? 'control' : el.querySelector('[role="switch"]') ? 'switch' : 'text');
+            const control = r.querySelector('[data-list-row-control]');
+            return { name, checked: sw.getAttribute('aria-checked'), label: sw.parentElement.querySelector('label')?.textContent.trim(), disabled: sw.disabled, parts,
+                menuLast: control?.lastElementChild?.matches('[data-row-actions]') ?? false, menuName: r.querySelector('[data-row-menu]')?.getAttribute('aria-label') ?? null };
+        }));
+        const before = await read();
+        assert.deepEqual(before.map(r => r.name), ['Booking cancelled', 'Invoice overdue by more than fourteen days', 'Room left unlocked', 'Reception tablet', 'Night porter'], 'each switch is named by its row title');
+        assert.deepEqual(before.map(r => [r.checked, r.label]), [['true', 'On'], ['false', 'Off'], ['true', 'On'], ['true', 'On'], ['false', 'Off']], 'each switch shows its state as On/Off text');
+        assert.deepEqual(before.map(r => r.parts), Array(5).fill(['text', 'control']), 'the text, then the control group');
+        assert.deepEqual(before.map(r => r.menuLast), [true, true, true, true, false], 'the ⋮ menu comes last; a row without one has none');
+        assert.equal(before[0].menuName, 'Actions for Booking cancelled');
+        for (const name of ['Invoice overdue by more than fourteen days', 'Reception tablet']) {
+            await tab.getByRole('switch', { name, exact: true }).click();
+        }
+        await tab.getByRole('switch', { name: 'Night porter', exact: true }).focus();
+        await tab.keyboard.press('Space');
+        await tab.getByRole('switch', { name: 'Room left unlocked', exact: true }).click({ force: true });
+        const after = await read();
+        assert.deepEqual(after.map(r => [r.checked, r.label]), [['true', 'On'], ['true', 'On'], ['true', 'On'], ['false', 'Off'], ['true', 'On']], 'click and Space toggle; the label follows; disabled does not change');
+        assert.equal(after[2].disabled, true);
+    });
+});
+
+test('ListRow switch: the spacing of a plain ListRow in a card and on the ground, wraps at 390px, axe with contrast light and dark', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            await listSwitch(dark, async (tab) => {
+                const look = await tab.evaluate(() => {
+                    const pad = (r) => { const s = getComputedStyle(r); return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].join(' '); };
+                    const rows = (c) => [...document.querySelectorAll(`[data-case="${c}"] [data-list-row]`)];
+                    const card = rows('card'); const ground = rows('ground'); const plain = rows('plain');
+                    const body = document.querySelector('[data-case="card"] [data-list]').parentElement;
+                    const inset = card[0].getBoundingClientRect().left - (body.getBoundingClientRect().left + body.clientLeft + parseFloat(getComputedStyle(body).paddingLeft));
+                    const inside = [...card, ...ground].every(r => { const box = r.getBoundingClientRect(); return [...r.querySelectorAll('[role="switch"], [data-row-menu], label')].every(el => { const b = el.getBoundingClientRect(); return b.left >= box.left - 0.5 && b.right <= box.right + 0.5; }); });
+                    const sameLine = [...card, ...ground].every(r => { const sw = r.querySelector('[role="switch"]').getBoundingClientRect(); const m = r.querySelector('[data-row-menu]')?.getBoundingClientRect(); return !m || Math.abs((sw.top + sw.bottom) / 2 - (m.top + m.bottom) / 2) < 2; });
+                    return { ground: ground.map(pad), plain: plain.map(pad), middle: pad(card[1]), inset, inside, sameLine, overflow: document.documentElement.scrollWidth > window.innerWidth };
+                });
+                assert.deepEqual(look.ground, look.plain, 'on the ground a switch row has a plain row\'s padding');
+                assert.equal(look.middle, '12px 0px 12px 0px', 'in a card a switch row is flush with the card padding, py-3');
+                assert.ok(Math.abs(look.inset) < 1, 'in a card the row sits flush: ' + look.inset);
+                assert.ok(look.inside && look.sameLine && !look.overflow, `switch and menu stay inside their row, on one line, no page overflow (${width})`);
+                await tab.addScriptTag({ path: axeSource });
+                const violations = await tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' ')}`));
+                assert.deepEqual(violations, [], `axe ${dark ? 'dark' : 'light'} ${width}`);
+                if (process.env.KIT_LIST_SWITCH_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_LIST_SWITCH_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
+            }, { width, height: 1000 });
+        }
+    }
+});
 // ── Dashboard widget parts (?widget-parts, docs/widgets.md): a WidgetRow stays two lines with badges capped at two and "+N", one ghost action and a ⋯ menu,
 // at 1280 and 390; StatusBar draws no piece for a zero count; StatPair shows two figures; axe light and dark ──────────────────────────────────────────────
 test('WidgetRow, StatusBar and StatPair: two-line rows with capped badges, a zero segment without a piece, axe clean light and dark', async () => {
