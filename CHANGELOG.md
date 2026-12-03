@@ -14,6 +14,8 @@ Features affected: `mcp` re-pinned `sha256:70cc9690…a3dbdcf` → `sha256:14c2f
 ### Changed
 
 - The consent page no longer offers a workspace `kit.mcp.allowed` keeps agents out of.
+- A queued run re-checks `kit.mcp.allowed` for its workspace when it starts: one queued before agents were kept out fails with `connection_denied`.
+- The AI assistants page and skipped consent find an every-workspace connection in a workspace its person joined later, so its owners can revoke it there.
 - **Tests.** `test:mcp-authorize`: two workspaces approved, every workspace, a forged id beside a real one, a non-numeric id, the older single-`workspace` post, a disallowed workspace not offered. `test:mcp-workspaces`: a workspace joined later is covered under its own role, `allowed` and per-workspace revoke apply, a lapsed membership ends it.
 
 ## v0.76.0
