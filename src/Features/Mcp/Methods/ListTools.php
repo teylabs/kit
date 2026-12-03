@@ -71,7 +71,6 @@ final class ListTools extends BaseListTools
      */
     private function union(JsonRpcRequest $request, ServerContext $context, Principal $principal, array $covered): array
     {
-        $request->validate(['cursor' => ['nullable', 'string'], 'per_page' => ['nullable', 'integer:strict', 'min:1']]);
         $tools = $usable = [];
         foreach (array_slice($covered, 0, self::maxWorkspaces()) as $id) {
             if (! McpProvider::allowed($id) || ! AuthorizationView::allows($principal->actorId, $id)) {
