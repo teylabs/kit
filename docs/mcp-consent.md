@@ -19,6 +19,8 @@ Approve and Deny are plain form posts carrying the session's CSRF token (`csrf_t
 - **Approve** posts `workspace`. `BindConsentWorkspace` runs around Passport's approve and refuses with 403, before Passport issues a code, a workspace the person isn't an active member of or may not open a connection in. A request for narrow scopes must include the connection ability, and Access checks each narrow scope in that workspace. When Passport answers with a code, the middleware makes the connection in that workspace for the person and client: acts-as-me (`mcp:act`) for a plain `mcp:use` request, or the narrow scopes asked for. It has no token yet and waits ten minutes, as long as the code lives.
 - **The code exchange** at `/oauth/token` fires `AccessTokenCreated`, and `RebindConnection` gives the new token the newest waiting connection for that person and client, and no other. That connection then expires with the token.
 
+Where the person can connect an agent to several workspaces, the page offers a checkbox for each and "Every workspace, including new ones" ([MCP workspaces › Choosing workspaces at consent](mcp-workspaces.md#choosing-workspaces-at-consent)).
+
 ## Tokens and refreshes
 
 `RebindConnection` binds a new access token to the one connection it belongs to:

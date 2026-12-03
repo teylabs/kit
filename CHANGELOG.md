@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.77.0
+
+Features affected: `mcp` re-pinned `sha256:70cc9690…a3dbdcf` → `sha256:14c2f6d1…076fbe` (`pages/Mcp/Authorize/Page.vue`). `AuthorizeViewModel` does not change shape. One new package migration (`mcp`): run `php artisan migrate`.
+
+- Run `kit:update plan|apply` for `mcp`: the consent page offers workspace checkboxes to a person with several workspaces. With one workspace it is unchanged.
+
+### Added
+
+- **Choose workspaces when connecting an agent** ([docs/mcp-workspaces.md › Choosing workspaces at consent](docs/mcp-workspaces.md#choosing-workspaces-at-consent)). The consent page lists each workspace the person may connect an agent to (active member, connection ability, `kit.mcp.allowed`), the current one ticked. Each chosen workspace gets a row with the consented scopes, audited there. A forged or unusable workspace id refuses the whole approval (403).
+- **Every workspace, including new ones.** `mcp_connections.all_workspaces` (new migration) holds the consented non-explicit scopes; a workspace joined later is covered while the person is an active member, checked at call time with their role and `kit.mcp.allowed`, and revocable there like any other.
+
+### Changed
+
+- The consent page no longer offers a workspace `kit.mcp.allowed` keeps agents out of.
+- **Tests.** `test:mcp-authorize`: two workspaces approved, every workspace, a forged id beside a real one, a non-numeric id, the older single-`workspace` post, a disallowed workspace not offered. `test:mcp-workspaces`: a workspace joined later is covered under its own role, `allowed` and per-workspace revoke apply, a lapsed membership ends it.
+
 ## v0.76.0
 
 Features affected: none re-pinned. No ViewModel changes shape. One new package migration (`mcp`): run `php artisan migrate`.

@@ -38,7 +38,7 @@ const RENAMES = [
 // 0.51's renames, one per feature, after the 0.18 ones.
 const RENAMES_051 = ['2026_11_27_000305_rename_entitlements_table', '2026_11_27_000606_rename_connections_table'];
 // 0.76: mcp_connection_workspaces, one row per workspace a connection covers, backfilled from each connection.
-const CONNECTION_WORKSPACES = ['2026_12_03_000607_create_mcp_connection_workspaces_table'];
+const CONNECTION_WORKSPACES = ['2026_12_03_000607_create_mcp_connection_workspaces_table', '2026_12_03_000608_add_all_workspaces_to_mcp_connections'];
 // 0.23: session-ui's signed_in_devices, an infrastructure table created by the package alone (no app ever had a copy).
 const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '2026_11_14_000508_add_user_foreign_key_to_signed_in_devices_table'];
 // What `migrate` runs on an app upgraded from 0.17, in order: the renames and the devices pair.
@@ -265,10 +265,13 @@ try {
     check($ran === UPGRADE_MIGRATIONS, 'after the upgrade migrate runs only the renames and the signed_in_devices pair: no baseline runs twice ('.implode(', ', $ran).')');
     foreach (RENAMES as $from => $to) {
         // 0.76 adds mcp_intents.workspace_id (each intent takes its connection's workspace): compared without it, then checked on its own.
-        $after = $to === 'mcp_intents' ? array_map(fn (array $row): array => array_diff_key($row, ['workspace_id' => true]), rows($to)) : rows($to);
+        // 0.77 adds mcp_connections.all_workspaces, null on every upgraded connection: compared without it, then checked on its own.
+        $added = ['mcp_intents' => 'workspace_id', 'mcp_connections' => 'all_workspaces'][$to] ?? null;
+        $after = $added === null ? rows($to) : array_map(fn (array $row): array => array_diff_key($row, [$added => true]), rows($to));
         check(! Schema::hasTable($from) && $after === $seeded[$from], $from.' is now '.$to.', with the same '.count($seeded[$from]).' rows, column for column');
     }
     $connectionsOf = array_column(rows('mcp_connections'), 'workspace_id', 'id');
+    check(array_filter(array_column(rows('mcp_connections'), 'all_workspaces')) === [], 'no upgraded connection covers every workspace: all_workspaces stays null');
     $live = array_filter($connectionsOf, fn ($workspace): bool => in_array($workspace, array_column(rows('workspaces'), 'id'), true));
     check(array_filter(rows('mcp_intents'), fn (array $row): bool => $row['workspace_id'] !== ($connectionsOf[$row['connection_id']] ?? null)) === [], 'each upgraded intent takes its connection\'s workspace');
     check(count(rows('mcp_connection_workspaces')) === count($live) && array_filter(rows('mcp_connection_workspaces'), fn (array $row): bool => $row['workspace_id'] !== $connectionsOf[$row['connection_id']] || $row['added_via'] !== 'backfill') === [], 'each upgraded connection whose workspace exists backfills to exactly one row in it ('.count($live).' of '.count($connectionsOf).')');

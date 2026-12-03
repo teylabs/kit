@@ -435,6 +435,24 @@ try {
     httpCheck(DB::table('mcp_connections')->where('id', $conn)->value('revoked_at') !== null && $patToken->fresh()->revoked, 'revoking its last workspace revokes the connection and its token');
     httpCheck($call('where_am_i') === ['status', 401], 'and the one address then asks the assistant to authorize again (401)');
 
+    // 0.77: "every workspace, including new ones". Dana covers Delta, then joins Beta later (viewer there); revoked in Beta, it stays out; leaving Beta ends it.
+    [$allToken, $all] = $connect('dana', $d);
+    DB::table('mcp_connections')->where('id', $all)->update(['all_workspaces' => json_encode(['mcp:act'])]);
+    httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'not_found'], 'before joining Beta, an every-workspace connection does not reach it');
+    $joined = ConciergeModels::membership()::query()->create(['workspace_id' => $b->id, 'user_id' => $people['dana']->id, 'status' => MembershipStatus::Active, 'joined_at' => now()]);
+    app(Concierge::class)->context()->run($b, fn () => $people['dana']->assignRole('member'), [$people['dana']]);
+    httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken)[1]['workspace'] === (int) $b->id, 'after joining Beta, the same connection runs there with no new consent');
+    httpCheck($call('settings_wipe', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'permission_denied'], 'under the role held there (a member cannot wipe)');
+    httpCheck(DB::table('mcp_connection_workspaces')->where('connection_id', $all)->where('workspace_id', $b->id)->doesntExist(), 'covered without a row: nothing was granted ahead of the join');
+    $config->set('kit.mcp.allowed', fn (int $id): bool => $id !== (int) $b->id);
+    httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'not_found'], 'kit.mcp.allowed still applies to a joined workspace at call time');
+    $config->set('kit.mcp.allowed', null);
+    Workspaces::run((int) $b->id, fn () => $app->make(WorkspaceConnection::class)->revoke(new Principal((int) $people['pat']->id), $all));
+    httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'not_found'] && $call('where_am_i', [], 'dana', $allToken)[1]['workspace'] === (int) $d->id, 'a Beta owner revokes it in Beta only: Beta stays out, Delta keeps working');
+    DB::table('mcp_connection_workspaces')->where('connection_id', $all)->where('workspace_id', $b->id)->delete();
+    $joined->update(['status' => MembershipStatus::Suspended]);
+    httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'not_found'], 'a lapsed membership ends coverage at call time');
+
     echo "Multi-workspace MCP checks on SQLite memory with real Passport tables, Concierge and spatie teams, through BindMcpConnection, CallTool, ListTools and the real ConsentGate (no HTTP transport, no PostgreSQL RLS here: test:rls covers Rls::within).\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

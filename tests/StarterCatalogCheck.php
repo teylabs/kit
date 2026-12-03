@@ -25,7 +25,7 @@ const PINS = [
     'shell' => 'sha256:a9ed46a7d74e18fac324e39a120364e0cf5de327922372740ebe1877266dfc80',
     'session-ui' => 'sha256:3fd2fcbd7a35f4ac4ae7e1b063d305889e065e1b03fe16104a31558a1e3249d9',
     'workspace-ui' => 'sha256:b330e9ece17b56144e4ae0f90f0019d3cba8e3b1b2e50acec0dbfa722a421e11',
-    'mcp' => 'sha256:70cc9690a86fcd9aa5b41f96463a3eaf26d97f2121ee4427b30e63650a3dbdcf',
+    'mcp' => 'sha256:14c2f6d19c773748e23b022a92f78ee504e7bcdc59015c33b1a00ec155076fbe',
     'notes' => 'sha256:9c1c18a6c967b6059b7281d803fae1fcd7614ddbabcf07974cd0f9f69c3ebe65',
     'finalize' => 'sha256:c121af94b55eeb2b20cef7b60d28b7887c3916e7eda8b7d437c80e2ea8e445d6',
     'deliver' => 'sha256:261e32989010829837938a479b88fc0dcb29385b69450898b2b2d2fb9483b6ea',
@@ -241,7 +241,7 @@ try {
     starterCheck($paths === $expected, 'each adopted feature registers the app\'s database/migrations/kit/<feature>, then the package\'s directory, in canonical order');
     // This app has the catalog's copies under database/migrations/kit, as kit:add wrote them: of the package's, only the 0.18 renames are left to load.
     $package = array_filter($migrating['migrator']->getMigrationFiles($paths), fn (string $file): bool => ! str_starts_with($file, $temp.'/'));
-    starterCheck(count($package) === 5 && array_filter($package, fn (string $file): bool => ! str_contains($file, '_rename_') && ! str_contains($file, '_create_mcp_connection_workspaces_')) === [], 'the migrator lists, of the package\'s migrations, only those the app has no copy of: the renames (0.18 and 0.51) and 0.76\'s connection workspaces');
+    starterCheck(count($package) === 6 && array_filter($package, fn (string $file): bool => ! str_contains($file, '_rename_') && ! str_contains($file, '_create_mcp_connection_workspaces_') && ! str_contains($file, '_add_all_workspaces_')) === [], 'the migrator lists, of the package\'s migrations, only those the app has no copy of: the renames (0.18 and 0.51) and 0.76\'s connection workspaces');
     starterCheck($kernel->call('migrate', ['--force' => true]) === 0, 'migrate runs the host and kit migrations on synthetic SQLite memory');
     $tables = ['users', 'workspaces', 'operators', 'audit_events', 'workspace_entitlements', 'complimentary_grants', 'plan_entitlements', 'settings', 'settings_intents', 'mcp_connections', 'mcp_connection_workspaces', 'mcp_intents', 'mcp_runs', 'roles', 'permissions'];
     starterCheck(array_filter($tables, fn (string $table): bool => ! Schema::hasTable($table)) === [], 'every kit table exists after migrate');

@@ -9,6 +9,14 @@
     ],
     [
         "workspace",
+        "1"
+    ],
+    [
+        "workspaces[]",
+        "1"
+    ],
+    [
+        "workspaces[]",
         "2"
     ],
     [

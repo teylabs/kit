@@ -12,6 +12,7 @@ use Throwable;
 use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\Mcp\Operations\WorkspaceConnection;
 use Tey\Kit\Features\Mcp\Registration\Registrations;
 use Tey\Kit\Features\Mcp\ViewModels\AuthorizeViewModel;
@@ -61,12 +62,12 @@ final class AuthorizationView
         return $grants;
     }
 
-    /** @return list<array{id: int, name: string}> The workspaces the person is an active member of and may open a connection in (the connection ability). */
+    /** @return list<array{id: int, name: string}> The workspaces the person is an active member of, may open a connection in (the connection ability), and kit.mcp.allowed lets agents into. */
     public static function workspaces(Authenticatable $user): array
     {
         $allowed = [];
         foreach (Workspaces::query()->memberOf($user)->orderBy('name')->get() as $workspace) {
-            if (self::allows((int) $user->getAuthIdentifier(), (int) $workspace->getKey())) {
+            if (McpProvider::allowed((int) $workspace->getKey()) && self::allows((int) $user->getAuthIdentifier(), (int) $workspace->getKey())) {
                 $allowed[] = ['id' => (int) $workspace->getKey(), 'name' => (string) $workspace->name];
             }
         }
