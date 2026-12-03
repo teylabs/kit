@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.79.0
+
+Features affected: `workspace-ui` re-pinned `sha256:b330e9ec…2a421e11` → `sha256:ca57d045…5093844b` (`pages/Workspace/Dashboard/Partials/YouWidget.vue`, `pages/Workspace/Dashboard/Partials/SetupWidget.vue`). No ViewModel changes shape; `ChecklistItem` is unchanged.
+
+- Run `kit:update plan|apply` for `workspace-ui`: the dashboard's setup steps draw as one link per step.
+
+### Added
+
+- **`Checklist variant="setup"`, a setup list of whole-row links.** A progress line ("1 of 2 done" on a labelled progress bar), then each open step as one link with its name, its detail and a chevron, so no step carries a "Set up" button. The first required open step is marked as the next one (`aria-current="step"`). Optional steps follow the required ones with a dashed marker and count only once done. Skipped steps come last. Done steps fold into one "Done:" line. A failed step keeps its place in the destructive colour, with its reason. New `labels` keys: `next` and `doneList`. The `list` and `steps` variants are unchanged.
+
+### Changed
+
+- **The dashboard's You card ("Finish setting up") and "Set up this workspace" card use the setup list.** Before, each step was a circle, a title, a sentence and a "Set up" button. The setup card's header now links "Step by step" to the guided welcome flow (`SetupWidget::actions()`).
+
 ## v0.78.1
 
 Features affected: none re-pinned. No ViewModel changes shape.

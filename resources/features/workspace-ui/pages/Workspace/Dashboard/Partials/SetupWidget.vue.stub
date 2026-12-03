@@ -2,11 +2,12 @@
 import { Checklist, type ChecklistItem } from '@kit/ui';
 import type { WidgetFrame } from './types';
 
-// "Set up this workspace": the workspace's own onboarding steps, each linking to its welcome step. The server leaves the card out once every one is done.
+// "Set up this workspace": the workspace's own onboarding steps as a setup list, each row a link to its welcome step, with "Step by step" (the guided
+// welcome flow) in the card's header. The server leaves the card out once every one is done.
 defineProps<{ widget: WidgetFrame & { checklist: ChecklistItem[] } }>();
 </script>
 <template>
     <div data-widget-setup>
-        <Checklist :items="widget.checklist" label="Workspace setup steps" :announce="false" />
+        <Checklist :items="widget.checklist" label="Workspace setup steps" variant="setup" :announce="false" />
     </div>
 </template>

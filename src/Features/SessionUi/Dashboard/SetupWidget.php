@@ -3,6 +3,7 @@
 namespace Tey\Kit\Features\SessionUi\Dashboard;
 
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
+use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\SessionUi\Welcome\Onboarding;
 
 /**
@@ -40,6 +41,12 @@ final class SetupWidget extends Widget
     public function visible(): bool
     {
         return $this->checklist() !== [];
+    }
+
+    /** @return list<\Tey\Kit\Features\Core\Data\Action> "Step by step" in the card's header: the guided welcome flow, which walks the open steps one page at a time */
+    public function actions(): array
+    {
+        return [new Action('Step by step', '/welcome', 'get', key: 'guided')];
     }
 
     /** @return list<\Tey\Kit\Features\Core\Data\ChecklistItem> the workspace's steps and where each stands */

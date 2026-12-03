@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
     Check,
+    ChevronRight,
     Flag,
     Circle,
     CircleDot,
@@ -8,6 +9,7 @@ import {
     LoaderCircle,
     X,
 } from '@lucide/vue';
+import { Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import InertiaAction from '@/components/Kit/Action/InertiaAction.vue';
 import Button from '@/components/Kit/Form/Button.vue';
@@ -28,7 +30,11 @@ import { useChecklist } from './useChecklist';
  * `data-step-action="<item key>:<action key>"`. The `body` slot (`#body="{ item }"`) adds a step's own content (an inline editor) under its label and
  * errors and above its fixes; map step keys to components in an object rather than branching on the key. `variant="steps"` draws the same rows as a numbered vertical stepper for a page-sized gate: a large marker per step
  * joined by a rail (filled up to the last settled step), a larger title with its detail beneath, roomy step bodies for their fixes, and the `actions` slot as the
- * rail's last step (the finalize control). `active="turn"` draws the active step as a still ring for a step a person does, not a spinner. A polite status line announces the current step or the outcome. Headless use: checklistProgress() in checklist.ts, or useChecklist().
+ * rail's last step (the finalize control). `variant="setup"` draws a setup list (a person's or a workspace's first-run steps): a progress line ("1 of 3 done" over a
+ * bar, none for a single step), then each open step as one whole-row link (its `action.url`) with its name, its detail and a chevron, so no step carries a
+ * button. The first required open step is the next one (its marker in the primary colour, `aria-current="step"`); optional steps follow, dashed, and count
+ * only once done; skipped ones come last, muted, still linked; done steps fold into one "Done:" line. A failed step keeps its place in the destructive colour
+ * with its reason. Put a "Step by step" link to a guided flow in the card's header. `active="turn"` draws the active step as a still ring for a step a person does, not a spinner. A polite status line announces the current step or the outcome. Headless use: checklistProgress() in checklist.ts, or useChecklist().
  */
 const props = withDefaults(
     defineProps<{
@@ -41,7 +47,9 @@ const props = withDefaults(
                 | 'waiting'
                 | 'done'
                 | 'skipped'
-                | 'optional',
+                | 'optional'
+                | 'next'
+                | 'doneList',
                 string
             >
         >;
@@ -49,8 +57,8 @@ const props = withDefaults(
         progress?: ServerChecklistProgress | null;
         /** How the active step looks: `running` spins (work in progress); `turn` is a still primary ring (a person's turn, as in a finalize gate). */
         active?: 'running' | 'turn';
-        /** `list` is the compact list; `steps` is a numbered vertical stepper with a rail, for a page given over to the gate. */
-        variant?: 'list' | 'steps';
+        /** `list` is the compact list; `steps` is a numbered vertical stepper with a rail, for a page given over to the gate; `setup` is a setup list of whole-row links. */
+        variant?: 'list' | 'steps' | 'setup';
         /** With `variant="steps"`, the title of the rail's last step, the one the `actions` slot fills (a finalize gate's "Finalize"). */
         finalLabel?: string;
     }>(),
@@ -77,6 +85,8 @@ const text = computed(() => ({
     done: 'done',
     skipped: 'skipped',
     optional: 'optional',
+    next: 'next',
+    doneList: 'Done',
     ...props.labels,
 }));
 const tone: Record<string, string> = {
@@ -96,6 +106,29 @@ const marker: Record<string, string> = {
     skipped: 'border-border bg-muted text-muted-foreground border',
 };
 const settled = (state: string) => state === 'done' || state === 'skipped';
+// The setup list: open steps (required, then optional), then skipped ones; done ones fold into one line. Progress counts the required steps and any done
+// optional one, so an optional step never reads as owed.
+const setup = computed(() => {
+    const list = items.value;
+    const open = list.filter((item) => !settled(item.state));
+    const counted = list.filter(
+        (item) => item.required !== false || item.state === 'done',
+    );
+    return {
+        rows: [
+            ...open.filter((item) => item.required !== false),
+            ...open.filter((item) => item.required === false),
+            ...list.filter((item) => item.state === 'skipped'),
+        ],
+        done: list.filter((item) => item.state === 'done'),
+        total: counted.length,
+        settled: counted.filter((item) => settled(item.state)).length,
+        next:
+            open.find(
+                (item) => item.required !== false && item.state !== 'failed',
+            )?.key ?? null,
+    };
+});
 // The rail is filled from the top for as long as every step so far is settled: it shows how far the gate has come, not which steps happen to be done.
 const filled = computed(() => {
     const list = items.value;
@@ -111,7 +144,197 @@ const icon: Record<string, string> = {
 };
 </script>
 <template>
-    <div data-checklist :data-complete="progress.complete || undefined">
+    <div
+        v-if="variant === 'setup'"
+        class="grid gap-3"
+        data-checklist
+        data-variant="setup"
+        :data-complete="progress.complete || undefined"
+    >
+        <p
+            v-if="announce"
+            class="sr-only"
+            role="status"
+            aria-live="polite"
+            data-checklist-message
+        >
+            {{ message }}
+        </p>
+        <div
+            v-if="setup.total > 1"
+            class="grid gap-1.5"
+            data-checklist-progress
+        >
+            <p class="text-muted-foreground text-xs tabular-nums">
+                <span class="text-foreground font-medium"
+                    >{{ setup.settled }} of {{ setup.total }}</span
+                >
+                {{ text.done }}
+            </p>
+            <div
+                role="progressbar"
+                :aria-label="label"
+                aria-valuemin="0"
+                :aria-valuemax="setup.total"
+                :aria-valuenow="setup.settled"
+                :aria-valuetext="`${setup.settled} of ${setup.total} ${text.done}`"
+                class="bg-muted h-1.5 overflow-hidden rounded-full"
+            >
+                <div
+                    class="bg-primary h-full w-(--kit-checklist-progress) rounded-full"
+                    :style="{
+                        '--kit-checklist-progress': `${(setup.settled / setup.total) * 100}%`,
+                    }"
+                />
+            </div>
+        </div>
+        <ul
+            v-if="setup.rows.length"
+            :aria-label="label"
+            class="grid"
+            data-checklist-items
+            data-variant="setup"
+        >
+            <li
+                v-for="item in setup.rows"
+                :key="item.key"
+                data-checklist-item
+                :data-state="item.state"
+                :data-required="item.required !== false || undefined"
+                :data-next="item.key === setup.next || undefined"
+            >
+                <component
+                    :is="
+                        item.action?.url ? Link : item.action ? 'button' : 'div'
+                    "
+                    :href="item.action?.url ?? undefined"
+                    :type="
+                        !item.action?.url && item.action ? 'button' : undefined
+                    "
+                    :aria-current="item.key === setup.next ? 'step' : undefined"
+                    :class="[
+                        'group flex w-full items-start gap-3 rounded-md px-2 py-2.5 text-left',
+                        item.action
+                            ? 'hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none'
+                            : '',
+                    ]"
+                    :data-step-action="
+                        item.action
+                            ? `${item.key}:${item.action.name ?? 'action'}`
+                            : undefined
+                    "
+                    @click="
+                        !item.action?.url && item.action
+                            ? emit('action', item)
+                            : undefined
+                    "
+                >
+                    <span
+                        class="mt-0.5 flex size-5 shrink-0 items-center justify-center"
+                        aria-hidden="true"
+                    >
+                        <X
+                            v-if="item.state === 'failed'"
+                            class="text-destructive-text size-4"
+                        />
+                        <LoaderCircle
+                            v-else-if="
+                                item.state === 'active' && active === 'running'
+                            "
+                            :class="['size-4', icon.active]"
+                        />
+                        <CircleMinus
+                            v-else-if="item.state === 'skipped'"
+                            :class="['size-4', icon.skipped]"
+                        />
+                        <span
+                            v-else
+                            :class="[
+                                'size-4 rounded-full border-2',
+                                item.key === setup.next
+                                    ? 'border-primary'
+                                    : 'border-border',
+                                item.required === false ? 'border-dashed' : '',
+                            ]"
+                            data-checklist-marker
+                        />
+                    </span>
+                    <span class="grid min-w-0 flex-1 gap-0.5">
+                        <span
+                            :class="[
+                                'flex flex-wrap items-baseline gap-x-2 text-sm font-medium',
+                                item.state === 'failed'
+                                    ? 'text-destructive-text'
+                                    : item.state === 'skipped'
+                                      ? 'text-muted-foreground'
+                                      : 'text-foreground',
+                            ]"
+                            data-checklist-label
+                            >{{ item.label
+                            }}<span
+                                v-if="item.key === setup.next"
+                                class="sr-only"
+                                >, {{ text.next }}</span
+                            ><span
+                                v-if="item.state === 'skipped'"
+                                class="text-muted-foreground text-xs font-normal"
+                                ><span class="sr-only">, </span
+                                >{{ text.skipped }}</span
+                            ><span
+                                v-else-if="item.required === false"
+                                class="text-muted-foreground text-xs font-normal"
+                                ><span class="sr-only">, </span
+                                >{{ text.optional }}</span
+                            ></span
+                        >
+                        <span
+                            v-if="item.detail"
+                            class="text-muted-foreground text-sm text-pretty"
+                            data-checklist-detail
+                            >{{ item.detail }}</span
+                        >
+                        <span
+                            v-if="item.reason && item.state === 'failed'"
+                            class="text-destructive-text text-sm"
+                            role="alert"
+                            data-checklist-reason
+                            >{{ item.reason }}</span
+                        >
+                    </span>
+                    <ChevronRight
+                        v-if="item.action"
+                        class="text-muted-foreground group-hover:text-foreground mt-0.5 size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                    />
+                </component>
+            </li>
+        </ul>
+        <p
+            v-if="setup.done.length"
+            :class="[
+                'text-muted-foreground flex items-start gap-2 text-xs',
+                setup.rows.length ? 'border-t pt-3' : '',
+            ]"
+            data-checklist-done
+        >
+            <Check
+                class="text-success-text mt-px size-3.5 shrink-0"
+                aria-hidden="true"
+            />
+            <span
+                ><span class="text-foreground font-medium"
+                    >{{ text.doneList }}:</span
+                >
+                {{ setup.done.map((item) => item.label).join(', ') }}</span
+            >
+        </p>
+        <slot
+            name="actions"
+            :complete="progress.complete"
+            :progress="progress"
+        />
+    </div>
+    <div v-else data-checklist :data-complete="progress.complete || undefined">
         <p
             v-if="announce"
             class="sr-only"
