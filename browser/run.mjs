@@ -8157,6 +8157,37 @@ test('SearchBox: the results end with "All results" and an arrow, kept in view w
     }
 });
 
+// ── The shell in print (shell.html?module=1, `&strip`): the chrome is hidden and the page prints alone, full width ─────────────────────────────────────
+test('printing hides the shell\'s bar, trail, module tabs and strip, and the content column takes the full width', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        for (const query of ['', '&strip']) {
+            await tab.emulateMedia({ media: 'screen' });
+            await tab.goto(`${authUrl}shell.html?module=1${query}`);
+            await tab.waitForSelector('[data-shell-bar]');
+            const chrome = query ? '[data-shell-top], [data-shell-bar], [data-shell-strip]' : '[data-shell-top], [data-shell-bar], [data-page-module-tabs]';
+            assert.ok(await tab.locator('[data-page-module-tabs], [data-shell-breadcrumbs]').first().isVisible(), `on screen the chrome shows (${query || 'tabs'})`);
+            const screenWidth = await tab.locator('[data-shell-content]').evaluate((element) => element.getBoundingClientRect().width);
+            await tab.emulateMedia({ media: 'print' });
+            const shown = await tab.evaluate((selector) => [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length > 0).map((element) => element.outerHTML.slice(0, 80)), chrome);
+            assert.deepEqual(shown, [], `in print no shell chrome renders (${query || 'tabs'})`);
+            const content = await tab.locator('[data-shell-content]').evaluate((element) => {
+                const style = getComputedStyle(element);
+                return { width: element.getBoundingClientRect().width, left: style.paddingLeft, max: style.maxWidth };
+            });
+            assert.equal(content.max, 'none', 'the content column drops its width cap');
+            assert.equal(content.left, '0px', 'and its side padding');
+            assert.ok(content.width >= screenWidth, `full width in print (${content.width} vs ${screenWidth} on screen)`);
+            assert.ok(await tab.locator('[data-shell-content] h1').first().isVisible(), 'the page itself prints');
+            if (process.env.KIT_SHELL_PRINT_SCREENSHOT && !query) await tab.screenshot({ path: `${process.env.KIT_SHELL_PRINT_SCREENSHOT}-print.png`, fullPage: true });
+            if (process.env.KIT_SHELL_PRINT_SCREENSHOT && !query) { await tab.emulateMedia({ media: 'screen' }); await tab.screenshot({ path: `${process.env.KIT_SHELL_PRINT_SCREENSHOT}-screen.png` }); }
+        }
+    } finally {
+        await context.close();
+    }
+});
+
 // ── The shell's backdrop blur (shell.html?blur=…&subblur=…): no backdrop-filter, so no compositing layer, unless the token is a non-zero length ──────────
 test('the shell bar and the trail bar have no backdrop-filter when --shell-bar-blur and --shell-subbar-blur are unset or zero, and blur when they are set', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
