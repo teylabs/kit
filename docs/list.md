@@ -22,6 +22,18 @@ A setting row takes a switch. `v-model:on` draws an InputSwitch between the text
 </List>
 ```
 
+Inside a SortableList, which draws each row's `<li>` itself, give the ListRow `as="div"` so no list item sits inside another (`as` defaults to `li`). The SortableList keeps its grip, keys and Move buttons; the row keeps its switch and menu.
+
+```vue
+<SortableList :items="keys" :item-label="(key) => key.name" label="Keys" :reorder="reorder" :version="version">
+    <template #default="{ item }">
+        <ListRow as="div" :title="item.name" :description="item.meta" :on="item.enabled" :menu="item.actions" noun="key" @update:on="(value) => toggle(item, value)" />
+    </template>
+</SortableList>
+```
+
+Browser specimen: `?list-sortable` (`&dark`), with `KIT_LIST_SORTABLE_SCREENSHOT=<path prefix>` saving each scheme at 1280 and 390px.
+
 Browser specimen: `?list-switch` (`&dark`), with `KIT_LIST_SWITCH_SCREENSHOT=<path prefix>` saving each scheme at 1280 and 390px.
 
 Tailwind and the theme tokens only. Browser specimen: `?section-shapes` (`&dark`), with `KIT_SECTION_SHAPES_SCREENSHOT=<path prefix>` saving each scheme at 1440 and 390px.

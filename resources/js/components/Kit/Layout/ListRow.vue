@@ -11,6 +11,7 @@ import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 // A setting row takes a switch: `on` (v-model:on) draws an InputSwitch with its visible On/Off, named by the row's title (aria-labelledby), and `switchDisabled`
 // leaves it unchangeable. A `control` slot takes any other control in the same place, between the text and the actions. `menu` is a row's server actions as
 // RowActions (a ⋮ menu, its trigger "Actions for <title>", `noun` naming the record in a confirmation), drawn last.
+// `as` is the row's element: an <li> in a List; `div` where the host already draws the <li>, as SortableList does for each row.
 const props = withDefaults(
     defineProps<{
         title?: string;
@@ -20,6 +21,7 @@ const props = withDefaults(
         switchDisabled?: boolean;
         menu?: ActionDescriptor[];
         noun?: string | null;
+        as?: 'li' | 'div';
     }>(),
     {
         title: undefined,
@@ -29,6 +31,7 @@ const props = withDefaults(
         switchDisabled: false,
         menu: () => [],
         noun: null,
+        as: 'li',
     },
 );
 const emit = defineEmits<{
@@ -44,7 +47,8 @@ const titleId = `${id}-title`;
 const hasSwitch = computed(() => props.on !== null);
 </script>
 <template>
-    <li
+    <component
+        :is="as"
         :class="[
             'flex flex-wrap items-center justify-between gap-3 py-3',
             inCard ? 'px-0 first:pt-0 last:pb-0' : 'px-4',
@@ -106,5 +110,5 @@ const hasSwitch = computed(() => props.on !== null);
             :actions="actions"
             v-bind="forward"
         />
-    </li>
+    </component>
 </template>

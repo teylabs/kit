@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.84.0
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Added
+
+- **ListRow inside a SortableList.** ListRow takes `as` (`li`, the default, or `div`). A SortableList draws each row's `<li>` itself, so a ListRow there was a list item inside a list item, which axe flags; with `as="div"` the markup is valid and the row keeps its switch and menu while the grip, its keys and the Move buttons reorder as before. Every existing ListRow is unchanged (docs/list.md, docs/sortable.md).
+
 ## v0.83.0
 
 Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
