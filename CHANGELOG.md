@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.85.0
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Added
+
+- **ListRow menus take page-local actions.** `intercept` names `menu` actions the page performs itself and is passed to RowActions; choosing one emits `act` with the action (RowActions' own event and payload) and makes no visit. Other menu actions visit as before.
+- **ListRow's `#leading` slot.** Before the text: a SortableList grip (`grip-in-slot`) or an icon, on the text's first line when the row wraps.
+
+### Fixed
+
+- **ListRow `as="div"` drops its side padding.** Inside a SortableList the row kept the `px-4` it uses on the page ground, beside the list's grip and Move buttons, so at 390px its text column was about 90px wide and titles wrapped to three or four lines. A `div` row now has no side padding; it keeps its `py-3` and its alignment with the grip and buttons. `li` rows are unchanged.
+
 ## v0.84.0
 
 Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
