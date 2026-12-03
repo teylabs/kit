@@ -99,9 +99,35 @@ class WorkspaceConnection
 
             return $revoked ? null : (array) json_decode((string) $connection->scopes, true);
         }
-        $scopes = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $workspaceId)->whereNull('revoked_at')->value('scopes');
+        $row = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $workspaceId)->first();
+        if ($row !== null) {
+            return $row->revoked_at === null ? (array) json_decode((string) $row->scopes, true) : null;
+        }
 
-        return $scopes === null ? null : (array) json_decode((string) $scopes, true);
+        // "Every workspace, including new ones": a workspace with no row is covered while the person is an active member there.
+        return $connection->all_workspaces !== null && self::member($actorId, $workspaceId) ? (array) json_decode((string) $connection->all_workspaces, true) : null;
+    }
+
+    /**
+     * Limits a query on mcp_connections to those that work in the workspace: its default, a live row there, or "every workspace" with its person an active member
+     * and no row (a revoked row keeps it out). For the AI assistants page and the skipped-consent reuse, which must find what an owner can revoke there.
+     */
+    public static function coveringWorkspace(\Illuminate\Database\Query\Builder $query, int $workspaceId): \Illuminate\Database\Query\Builder
+    {
+        $rows = fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspaceId);
+
+        return $query->where(fn ($query) => $query->where('mcp_connections.workspace_id', $workspaceId)
+            ->orWhereExists(fn ($live) => $rows($live)->whereNull('mcp_connection_workspaces.revoked_at'))
+            ->orWhere(fn ($every) => $every->whereNotNull('mcp_connections.all_workspaces')->whereNotExists($rows)
+                ->whereIn('mcp_connections.actor_id', \Tey\Concierge\Support\ConciergeModels::membership()::query()->where('workspace_id', $workspaceId)->where('status', \Tey\Concierge\Enums\MembershipStatus::Active)->select('user_id'))));
+    }
+
+    /** Whether the person is an active member of the workspace, and it is not closing. */
+    private static function member(int $actorId, int $workspaceId): bool
+    {
+        $user = \Tey\Kit\Features\Core\Users::model()::query()->find($actorId);
+
+        return $user !== null && Workspaces::query()->memberOf($user)->whereKey($workspaceId)->exists();
     }
 
     /** @return list<int> The workspaces a live connection covers: its default first, then the others in the order they were added. */
@@ -112,8 +138,20 @@ class WorkspaceConnection
             return [];
         }
         $others = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', '!=', $default)->whereNull('revoked_at')->orderBy('id')->pluck('workspace_id')->all();
+        $covered = [(int) $default, ...array_map('intval', $others)];
+        // "Every workspace, including new ones": each of the person's workspaces with no row, live or revoked, after the rest.
+        $connection = DB::table('mcp_connections')->where('id', $connectionId)->first(['actor_id', 'all_workspaces']);
+        $user = $connection->all_workspaces === null ? null : \Tey\Kit\Features\Core\Users::model()::query()->find($connection->actor_id);
+        if ($user !== null) {
+            $rows = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->pluck('workspace_id')->map('intval')->all();
+            foreach (Workspaces::query()->memberOf($user)->orderBy('id')->pluck('id') as $id) {
+                if (! in_array((int) $id, [...$covered, ...$rows], true)) {
+                    $covered[] = (int) $id;
+                }
+            }
+        }
 
-        return [(int) $default, ...array_map('intval', $others)];
+        return $covered;
     }
 
     /**
@@ -164,7 +202,9 @@ class WorkspaceConnection
     private static function inWorkspace(int $connectionId, int $workspaceId): ?object
     {
         return DB::table('mcp_connections')->where('id', $connectionId)->where(fn ($query) => $query->where('workspace_id', $workspaceId)
-            ->orWhereExists(fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspaceId)))->first();
+            ->orWhereExists(fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspaceId)))->first()
+            // A connection covering every workspace is here too while its person is a member, so this workspace's owner can revoke it.
+            ?? (($all = DB::table('mcp_connections')->where('id', $connectionId)->whereNotNull('all_workspaces')->first()) !== null && self::member((int) $all->actor_id, $workspaceId) ? $all : null);
     }
 
     /** The ability every connection must hold, and that opening or managing a connection checks. */
@@ -293,7 +333,10 @@ class WorkspaceConnection
                 }
                 // Another workspace is the default: only this one goes. This one is: the oldest other live workspace becomes the default, or with none the connection goes.
                 if ((int) $connection->workspace_id === $here) {
-                    $next = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', '!=', $here)->whereNull('revoked_at')->orderBy('id')->first();
+                    // The next covered workspace (workspaces() already leaves this one out: its row is revoked now), "every workspace" ones included.
+                    $id = self::workspaces($connectionId)[0] ?? null;
+                    $id = $id === $here ? (self::workspaces($connectionId)[1] ?? null) : $id;
+                    $next = $id === null ? null : (object) ['workspace_id' => $id, 'scopes' => json_encode(self::coverage($connectionId, (int) $connection->actor_id, $id) ?? [], JSON_THROW_ON_ERROR)];
                     if ($next !== null) {
                         self::moveDefault($connection, $next);
                     } else {

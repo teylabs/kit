@@ -47,7 +47,8 @@ final class RunQueuedTool implements NotTenantAware, ShouldQueue
             }
             // The connection must still cover the run's workspace, and the ability there.
             $held = WorkspaceConnection::coverage((int) $run->connection_id, (int) $run->actor_id, (int) $run->workspace_id);
-            if ($held === null || $run->ability === '' || ! WorkspaceConnection::covers($held, (string) $run->ability)) {
+            // And the workspace must still let agents in (kit.mcp.allowed), as a call there must.
+            if ($held === null || ! \Tey\Kit\Features\Mcp\McpProvider::allowed((int) $run->workspace_id) || $run->ability === '' || ! WorkspaceConnection::covers($held, (string) $run->ability)) {
                 throw new RuntimeException('connection_denied');
             }
             $tool = app($run->class);

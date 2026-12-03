@@ -1,6 +1,6 @@
 # One MCP connection, several workspaces
 
-Since 0.76 an MCP connection can work in more than one workspace. Consent still binds a connection to the one workspace picked on the consent page; that workspace is the connection's **default**. A host tool can then add more (see [Adding a workspace from a host tool](#adding-a-workspace-from-a-host-tool)). A connection that covers only its default behaves exactly as before 0.76: same tools/list, same calls, same confirmation summaries.
+Since 0.76 an MCP connection can work in more than one workspace. Since 0.77 the consent page lets the person choose them (see [Choosing workspaces at consent](#choosing-workspaces-at-consent)); the first chosen, the current one when ticked, is the connection's **default**. A host tool can then add more (see [Adding a workspace from a host tool](#adding-a-workspace-from-a-host-tool)). A connection that covers only its default behaves exactly as before 0.76: same tools/list, same calls, same confirmation summaries.
 
 ## The data
 
@@ -94,8 +94,13 @@ final class OpenWorkspaceTool extends CapabilityTool
 - It is idempotent: a workspace already covered returns `['added' => false]`.
 - It is audited in the added workspace as `workspace.connection.extended`.
 
-## Not yet
+## Choosing workspaces at consent
 
-The consent page still offers one workspace. Approving several at consent, and "every workspace I belong to, including new ones", come in a later release.
+The consent page offers each workspace where the person is an active member allowed the connection ability and `kit.mcp.allowed` lets agents in. With one, the page is as before (a single workspace field). With several, each is a checkbox, the current workspace ticked, plus **Every workspace, including new ones**.
+
+- Approve posts `workspaces[]` and `workspace` (the default). Every id is checked again; one the person cannot use (a forged id) refuses the whole approval with 403 before Passport issues a code. A page posting only `workspace` still approves that one.
+- Each chosen workspace gets a row with the consented scopes, audited in that workspace. An explicit grant goes to each chosen workspace where the person may hold it.
+- "Every workspace" ticks all offered workspaces and stores the consented non-explicit scopes in `mcp_connections.all_workspaces`. A workspace the person joins later is covered with no row while they are an active member there, and every call there still checks membership, the connection ability, their role and `kit.mcp.allowed`. Explicit grants never reach a workspace this way.
+- An owner revokes it per workspace like any other: the revoke writes a revoked row, which keeps that workspace out even though the person is a member.
 
 `composer test:mcp-workspaces` covers this through `BindMcpConnection`, laravel/mcp's dispatch, `ListTools` and the real `ConsentGate`, on SQLite memory. It has no HTTP transport and no PostgreSQL RLS; `test:rls` covers `Rls::within`. It also covers the migration's backfill, and `test:migrations` covers it on an upgraded app.

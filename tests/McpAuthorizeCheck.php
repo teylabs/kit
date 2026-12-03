@@ -562,6 +562,35 @@ try {
     $config->set('kit.mcp.page.cards', false);
     httpCheck($allowedProps()['cards'] === false && $allowedProps()['allowed'] === true, 'kit.mcp.page.cards false lists only the connections, while agents may still connect');
     $config->set('kit.mcp.page', ['section' => true, 'parent' => null, 'title' => null, 'cards' => true]);
+    // 0.77: choosing workspaces on the consent page.
+    $consent = function (array $post) use ($send, $authorize, $inertia, $people, $counts, $query): array {
+        $props = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+        $before = $counts();
+        $response = $send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], ...$post]);
+        $code = $query($response)['code'] ?? null;
+
+        return [$response->getStatusCode(), is_string($code) ? (int) DB::table('mcp_connections')->max('id') : null, $counts() === $before];
+    };
+    $rows = fn (int $id): array => DB::table('mcp_connection_workspaces')->where('connection_id', $id)->orderBy('id')->pluck('scopes', 'workspace_id')->map(fn ($s) => json_decode($s, true))->all();
+    $shown = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+    httpCheck(array_column($shown['workspaces'], 'id') === [$workspace->id, $globex->id], 'the consent page offers both of the person\'s workspaces');
+    $config->set('kit.mcp.allowed', fn (int $id): bool => $id !== $globex->id);
+    $shown = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+    httpCheck(array_column($shown['workspaces'], 'id') === [$workspace->id], 'a workspace agents are kept out of is not offered');
+    $config->set('kit.mcp.allowed', null);
+    [$status, , $nothing] = $consent(['workspaces' => [$workspace->id, $initech->id], 'workspace' => $workspace->id]);
+    httpCheck($status === 403 && $nothing, 'a forged workspace id the person cannot use, beside a real one, refuses the whole approval (403) and issues nothing');
+    [$status, , $nothing] = $consent(['workspaces' => ['x'], 'workspace' => $workspace->id]);
+    httpCheck($status === 403 && $nothing, 'a non-numeric workspace id is refused');
+    [$status, $two] = $consent(['workspaces' => [$workspace->id, $globex->id], 'workspace' => $globex->id]);
+    httpCheck($two !== null && (int) DB::table('mcp_connections')->where('id', $two)->value('workspace_id') === $globex->id && $rows($two) === [$globex->id => ['mcp:act'], $workspace->id => ['mcp:act']], 'two ticked workspaces: one connection, a row each with the consented scopes, the posted default first');
+    httpCheck(DB::table('mcp_connections')->where('id', $two)->value('all_workspaces') === null, 'and it does not cover workspaces joined later');
+    httpCheck(DB::table('audit_events')->where('event', 'workspace.connection.approved')->whereIn('workspace_id', [$workspace->id, $globex->id])->where('details', 'like', '%"connection_id":'.$two.',%')->count() === 2, 'the approval is audited in each workspace');
+    [$status, $every] = $consent(['workspaces' => [$workspace->id], 'workspace' => $workspace->id, 'all_workspaces' => '1']);
+    httpCheck($every !== null && array_keys($rows($every)) === [$workspace->id, $globex->id] && json_decode((string) DB::table('mcp_connections')->where('id', $every)->value('all_workspaces'), true) === ['mcp:act'], '"every workspace" covers each offered workspace with a row, and records the scopes for ones joined later');
+    [$status, $legacy] = $consent(['workspace' => $workspace->id]);
+    httpCheck($legacy !== null && $rows($legacy) === [$workspace->id => ['mcp:act']], 'a page posting only `workspace` (one workspace, as before) still approves that one');
+
     echo "MCP authorize checks on SQLite memory through Passport's real authorize, approve, deny and token routes (session, CSRF), with the kit's Inertia consent page as JSON; no browser render, no consumer app, no MCP transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

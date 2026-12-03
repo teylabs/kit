@@ -10103,30 +10103,51 @@ async function consentPage(query, run) {
     }
 }
 
-test('MCP consent: a person picks the second workspace, ticks the opt-in grant and presses Approve; the post carries both as a full-page post and the browser follows its answer', async () => {
+test('MCP consent: a person ticks a second workspace and the opt-in grant and presses Approve; the post carries both as a full-page post and the browser follows its answer', async () => {
     await consentPage('&two', async ({ tab, posts }) => {
-        await tab.getByRole('combobox', { name: 'Workspace' }).click();
-        await tab.getByRole('option', { name: 'Globex Labs' }).click();
+        assert.equal(await tab.getByLabel('Northwind Farms').isChecked(), true, 'the current workspace is ticked');
+        assert.equal(await tab.getByLabel('Globex Labs').isChecked(), false);
+        await tab.getByLabel('Globex Labs').check();
         await tab.getByLabel('Files: read uploaded files').check();
         await Promise.all([tab.waitForURL(/\/oauth\/authorize$/), tab.getByRole('button', { name: 'Approve' }).click()]);
         assert.equal(posts.length, 1, 'one approval');
-        assert.deepEqual([...posts[0]], [['_token', 'c'], ['auth_token', 't'], ['workspace', '2'], ['grants[]', 'files']]);
-        payloadFixture('consent', [...posts[0]]);
+        const post = posts[0];
+        assert.equal(post.get('workspace'), '1', 'the current workspace stays the default');
+        assert.deepEqual(post.getAll('workspaces[]'), ['1', '2']);
+        assert.deepEqual(post.getAll('grants[]'), ['files']);
+        assert.equal(post.get('all_workspaces'), null, 'not every workspace');
+        payloadFixture('consent', [...post]);
         assert.equal(await tab.textContent('[data-landed]'), 'Connected', 'a full-page post, answered with the assistant\'s page, not an error page');
         assert.equal(await tab.locator('[data-kit-consent]').count(), 0, 'the consent form is gone');
     });
 });
 
-test('MCP consent: with no workspace chosen Approve stays disabled and nothing posts; choosing one enables it', async () => {
+test('MCP consent: "Every workspace, including new ones" ticks them all and posts all_workspaces', async () => {
+    await consentPage('&two', async ({ tab, posts }) => {
+        await tab.getByLabel('Every workspace, including new ones').check();
+        assert.equal(await tab.getByLabel('Globex Labs').isDisabled(), true, 'the single boxes are settled by it');
+        await Promise.all([tab.waitForURL(/\/oauth\/authorize$/), tab.getByRole('button', { name: 'Approve' }).click()]);
+        assert.deepEqual(posts[0].getAll('workspaces[]'), ['1', '2']);
+        assert.equal(posts[0].get('all_workspaces'), '1');
+    });
+});
+
+test('MCP consent: with no workspace ticked Approve stays disabled and nothing posts; ticking one enables it', async () => {
     await consentPage('&two&unchosen', async ({ tab, posts }) => {
         const approve = tab.getByRole('button', { name: 'Approve' });
         assert.equal(await approve.isDisabled(), true);
         await approve.click({ force: true });
         await tab.waitForTimeout(200);
         assert.equal(posts.length, 0, 'nothing posted');
-        await tab.getByRole('combobox', { name: 'Workspace' }).click();
-        await tab.getByRole('option', { name: 'Northwind Farms' }).click();
+        await tab.getByLabel('Northwind Farms').check();
         assert.equal(await approve.isDisabled(), false);
+    });
+});
+
+test('MCP consent: one workspace keeps the single workspace field, with no checkboxes', async () => {
+    await consentPage('', async ({ tab }) => {
+        assert.equal(await tab.getByRole('combobox', { name: 'Workspace' }).count(), 1);
+        assert.equal(await tab.locator('[data-consent-workspaces]').count(), 0);
     });
 });
 
