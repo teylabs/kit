@@ -8817,9 +8817,10 @@ const openShell = async (query, width, dark = false) => {
     await tab.waitForSelector('[data-slot="page"]');
     return { context, tab, errors };
 };
-const axeClean = async (tab, name) => {
+// `options` goes to axe.run as is (a page drawn without the shell's header turns off `page-has-heading-one`, the header's h1 being the shell's).
+const axeClean = async (tab, name, options = {}) => {
     await tab.addScriptTag({ path: axeSource });
-    const violations = await tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+    const violations = await tab.evaluate(async options => (await window.axe.run(document, options)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`), options);
     assert.deepEqual(violations, [], `${name}: axe`);
 };
 
@@ -9095,6 +9096,63 @@ test('a module sidebar draws an item\'s own icon and none without one, never the
     };
     assert.deepEqual(await landing('one'), { headings: [], cards: 2 }, 'one group labelled like the page: no group heading, the cards stay');
     assert.deepEqual(await landing(null), { headings: ['Admin', 'Billing'], cards: 3 }, 'several groups keep their headings');
+});
+
+// The home is drawn without the shell, whose header holds the page's h1.
+const noShellHeading = { rules: { 'page-has-heading-one': { enabled: false } } };
+// The harness body has no ground of its own: in dark it takes the theme's, as an app's shell gives it.
+const darkGround = () => { document.documentElement.classList.add('dark'); document.body.style.background = 'var(--background)'; document.body.style.color = 'var(--foreground)'; };
+test('the settings home on a phone: the search first and the sidebar behind All sections; no match and nothing opened yet are EmptyStates; recently opened lists what was opened', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [390, 1280]) {
+            const scheme = `${dark ? 'dark' : 'light'}-${width}`;
+            const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' });
+            try {
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', error => errors.push(error.message));
+                await tab.goto(`${authUrl}auth.html?auth=Workspace/Sections/Index&home`);
+                if (dark) await tab.evaluate(darkGround);
+                await tab.waitForSelector('[data-settings-search]');
+                const top = selector => tab.evaluate(s => document.querySelector(s)?.getBoundingClientRect().top ?? null, selector);
+                const shown = selector => tab.evaluate(s => { const el = document.querySelector(s); return !!el && el.offsetParent !== null; }, selector);
+                if (width < 768) {
+                    assert.equal(await shown('[data-settings-groups]'), false, `${scheme}: the sections are folded away at first`);
+                    assert.ok(await top('[data-settings-search]') < 260, `${scheme}: the search is near the top, above the fold`);
+                    assert.ok(await top('[data-settings-shortcuts]') < 844, `${scheme}: the shortcuts start on the first screen`);
+                    assert.equal(await tab.getAttribute('[data-settings-sidebar-toggle]', 'aria-expanded'), 'false');
+                    await tab.click('[data-settings-sidebar-toggle]');
+                    assert.equal(await tab.getAttribute('[data-settings-sidebar-toggle]', 'aria-expanded'), 'true');
+                    assert.equal(await shown('[data-settings-groups]'), true, `${scheme}: All sections opens the list`);
+                    assert.ok(await top('[data-settings-groups]') < await top('[data-settings-search]'), `${scheme}: the opened list sits above the page`);
+                    await tab.click('[data-settings-sidebar-toggle]');
+                } else {
+                    assert.equal(await shown('[data-settings-sidebar-toggle]'), false, `${scheme}: no toggle beside the sidebar`);
+                    assert.equal(await shown('[data-settings-groups]'), true, `${scheme}: the sidebar is open`);
+                }
+                assert.equal(await tab.locator('[data-settings-recent-empty][data-empty-state]').count(), 1, `${scheme}: nothing opened yet is an EmptyState`);
+                await tab.fill('[data-settings-search]', 'zebra');
+                assert.equal(await tab.locator('[data-settings-no-match][data-empty-state]').count(), 1, `${scheme}: no match is an EmptyState`);
+                assert.match(await tab.textContent('[data-settings-no-match]'), /Nothing matches “zebra”/);
+                if (navShots) await tab.screenshot({ path: `${navShots}-settings-home-${scheme}.png` });
+                await axeClean(tab, scheme, noShellHeading);
+                await tab.fill('[data-settings-search]', 'bookings 2');
+                assert.deepEqual(await tab.$$eval('[data-settings-results] li', items => items.map(li => li.textContent.trim().split(' ·')[0])), ['Bookings 2']);
+                // Opened on this device (newest first): the home lists the ones it has, and only those.
+                await tab.evaluate(() => localStorage.setItem('kit.settings.recent', JSON.stringify(['/@acme/s21', '/@elsewhere/s00', '/@acme/s03'])));
+                // Inertia set the address to the page's url, so go back to the harness rather than reload.
+                await tab.goto(`${authUrl}auth.html?auth=Workspace/Sections/Index&home`);
+                if (dark) await tab.evaluate(darkGround);
+                await tab.waitForSelector('[data-settings-recent]');
+                // The cards' transition-colors runs from the light colours after darkGround: let it finish before axe reads contrast.
+                await tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})))));
+                assert.deepEqual(await tab.$$eval('[data-settings-recent] li', items => items.map(li => li.querySelector('.font-medium').textContent.trim())), ['Front desk 2', 'Hub 4']);
+                assert.equal(await tab.locator('[data-settings-recent-empty]').count(), 0);
+                await axeClean(tab, `${scheme} recent`, noShellHeading);
+                assert.deepEqual(errors, []);
+            } finally { await context.close(); }
+        }
+    }
 });
 
 test('a module\'s declared width: sibling tab pages that set none render the same width, and a page\'s own width wins', async () => {
