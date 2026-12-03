@@ -69,8 +69,9 @@ try {
 
     // tools/list: reused per connection, rebuilt for another connection, not cached without a principal or with 0 seconds.
     $app->instance(Registry::class, $registry = $app->make(Registry::class));
-    eval('final class KitLimitsTool extends Laravel\\Mcp\\Server\\Tool { public static int $listed = 0; protected string $name = "limits_tool"; protected string $description = "x"; public function schema(Illuminate\\Contracts\\JsonSchema\\JsonSchema $schema): array { return []; } public function shouldRegister(): bool { self::$listed++; return true; } public function handle(Laravel\\Mcp\\Request $request): Laravel\\Mcp\\Response { return Laravel\\Mcp\\Response::text("ok"); } }');
-    $registry->tools(['KitLimitsTool']);
+    eval('final class KitLimitsTool extends Laravel\\Mcp\\Server\\Tool { public static int $listed = 0; protected string $name = "limits_tool"; protected string $description = "x"; public function schema(Illuminate\\Contracts\\JsonSchema\\JsonSchema $schema): array { return ["q" => $schema->string()->description("Search")]; } public function shouldRegister(): bool { self::$listed++; return true; } public function handle(Laravel\\Mcp\\Request $request): Laravel\\Mcp\\Response { return Laravel\\Mcp\\Response::text("ok"); } }');
+    eval('final class KitLimitsBareTool extends Laravel\\Mcp\\Server\\Tool { protected string $name = "limits_bare"; protected string $description = "y"; public function schema(Illuminate\\Contracts\\JsonSchema\\JsonSchema $schema): array { return []; } public function handle(Laravel\\Mcp\\Request $request): Laravel\\Mcp\\Response { return Laravel\\Mcp\\Response::text("ok"); } }');
+    $registry->tools(['KitLimitsTool', 'KitLimitsBareTool']);
     $list = function (?Principal $principal) use ($app): array {
         $server = new WorkspaceServer(new FakeTransporter);
         (new ReflectionMethod($server, 'boot'))->invoke($server);
@@ -81,12 +82,19 @@ try {
     $first = $list(new Principal(1, 10));
     $before = KitLimitsTool::$listed;
     $again = $list(new Principal(1, 10));
-    mcpLimitsCheck($again === $first && KitLimitsTool::$listed === $before && in_array('limits_tool', array_column($first['tools'], 'name'), true), 'a connection\'s second tools/list is the cached answer, with no tool gated again');
+    mcpLimitsCheck(json_encode($again) === json_encode($first) && KitLimitsTool::$listed === $before && in_array('limits_tool', array_column(json_decode(json_encode($first['tools']), true), 'name'), true), 'a connection\'s second tools/list is the cached answer, with no tool gated again');
     $list(new Principal(1, 11));
     mcpLimitsCheck(KitLimitsTool::$listed > $before, 'another connection builds its own list');
     $before = KitLimitsTool::$listed;
     $list(null);
     mcpLimitsCheck(KitLimitsTool::$listed > $before, 'without a bound connection the list is not cached');
+    // A store that serializes and refuses classes on the way back (the starter's cache.serializable_classes false): the cached list is plain JSON, so a
+    // reused answer is the same JSON as a fresh one, with no __PHP_Incomplete_Class in a schema.
+    config(['cache.stores.kit-serial' => ['driver' => 'array', 'serialize' => true], 'cache.serializable_classes' => false, 'cache.default' => 'kit-serial']);
+    $fresh = json_encode($list(new Principal(1, 12)));
+    $reused = json_encode($list(new Principal(1, 12)));
+mcpLimitsCheck($reused === $fresh && ! str_contains($reused, 'Incomplete') && str_contains($reused, '"q":{"description":"Search","type":"string"}') && str_contains($reused, '"inputSchema":{"type":"object","properties":{}}'), 'through a serializing store the reused list is the same JSON as the first, schemas intact');
+    config(['cache.default' => 'array']);
     config(['kit.mcp.list_cache_seconds' => 0]);
     $before = KitLimitsTool::$listed;
     $list(new Principal(1, 10));

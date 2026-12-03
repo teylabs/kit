@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.75.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **A reused tools/list keeps every tool usable.** `kit.mcp.list_cache_seconds` cached the PHP result, whose input schemas hold objects (an empty `properties` is a `stdClass`). On a cache store that unserializes without allowed classes (`cache.serializable_classes` false, the starter's default), the reused list came back with `__PHP_Incomplete_Class`, and clients refused every tool after the first list. The list is now cached as the JSON the client receives and decoded with objects kept, so an empty `properties` stays `{}`. An app that set `list_cache_seconds` to 0 to work around it can turn the cache back on.
+
 ## v0.75.0
 
 Features affected: none re-pinned. No ViewModel changes shape.
