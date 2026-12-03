@@ -23,8 +23,10 @@ final class ListTools extends BaseListTools
             return parent::handle($request, $context);
         }
         $key = 'kit-mcp-tools|'.$principal->connectionId.'|'.md5(json_encode([$request->cursor(), $request->get('per_page')]));
-        $result = Cache::remember($key, $seconds, fn (): array => parent::handle($request, $context)->toArray()['result'] ?? []);
+        // Cached as the JSON the client receives, not the PHP result: a tool's inputSchema holds schema objects, which a store that unserializes without
+        // allowed classes (cache.serializable_classes false) would turn into __PHP_Incomplete_Class. Decoded as objects, so an empty `properties` stays {}.
+        $json = Cache::remember($key, $seconds, fn (): string => json_encode(parent::handle($request, $context)->toArray()['result'] ?? [], JSON_THROW_ON_ERROR));
 
-        return JsonRpcResponse::result($request->id, $result);
+        return JsonRpcResponse::result($request->id, (array) json_decode($json, false, 512, JSON_THROW_ON_ERROR));
     }
 }
