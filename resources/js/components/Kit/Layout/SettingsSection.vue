@@ -32,7 +32,7 @@ provideCard();
         data-settings-section
     >
         <div
-            class="px-6 py-4 [&_[data-section-size]]:text-[length:var(--kit-card-title,1rem)]"
+            class="px-6 py-4 [&_:is(h2,h3)]:text-[length:var(--kit-card-title,1rem)]"
         >
             <SectionHeader
                 :title="title"
