@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.75.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **The runtime role is granted the tables again after every migrate** ([docs/rls.md › Grants after every migrate](docs/rls.md#setup)). With RLS on, the runtime role was granted only when `kit:rls:role` ran, and later tables relied on that login's default privileges. A table created by another login, or before those default privileges were in place, answered "permission denied" to the app. Each `migrate` (also one with nothing to run) now calls the new `Rls::grantExisting()` on the migrating connection: schema usage, DML on every table, `USAGE, SELECT, UPDATE` on the sequences, and default privileges `FOR ROLE current_user` for both. It never creates or alters the role, is idempotent, and is skipped when the runtime connection logs in as the migrating login or the role does not exist. Unit tests skip it unless `kit.deploy.sync_in_tests` is on, as the catalog sync. A refused grant fails the migrate.
+- **`kit:rls:role` sets the default privileges of every table owner it may.** It also sets them `FOR ROLE` each other login that owns tables in the schema, and prints a warning, without failing, where it may not. `Rls::grantRuntimeRole()` returns those warnings (it returned nothing).
+- **`kit:preflight` names the tables and sequences the runtime role cannot use**: a table missing any of `SELECT, INSERT, UPDATE, DELETE`, or a sequence without `USAGE`, up to five named with the count.
+  - **Tests.** `test:rls`: a table a second owner login creates is refused to the runtime role and named by the preflight with its sequence; that login's next migrate, with nothing to run and then with a new table, grants both and its later tables; `grantExisting()` skips the migrating login and a missing role; `kit:rls:role` sets the other owner's default privileges, and warns, inside a transaction too, where it may not.
+
 ## v0.74.0
 
 Features affected: `workspace-ui` re-pinned `sha256:0de7fd8b…39a33b` → `sha256:b330e9ec…421e11` (`pages/Workspace/Sections/Index/Page.vue`). `SectionsViewModel` sections gain `keywords`.

@@ -170,6 +170,8 @@ final class Rls
             $role = $db->selectOne('select current_user as name, rolsuper as super, rolbypassrls as bypass from pg_roles where rolname = current_user');
             $owned = $db->select('select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user order by tablename');
             $unprotected = self::unprotected($name);
+            // The tables and sequences it cannot use: has_table_privilege() with a list is true for any one of them, so each privilege is asked alone.
+            $ungranted = $db->select("select c.relname as name, c.relkind as kind from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = current_schema() and ((c.relkind in ('r', 'p') and not (has_table_privilege(c.oid, 'SELECT') and has_table_privilege(c.oid, 'INSERT') and has_table_privilege(c.oid, 'UPDATE') and has_table_privilege(c.oid, 'DELETE'))) or (c.relkind = 'S' and not has_sequence_privilege(c.oid, 'USAGE'))) order by c.relkind, c.relname");
         } catch (Throwable $error) {
             return ['the runtime connection '.$name.' cannot be checked ('.get_class($error).')'];
         }
@@ -186,6 +188,13 @@ final class Rls
         if ($unprotected !== []) {
             $problems[] = 'workspace tables without the RLS policy: '.implode(', ', $unprotected).' (protect them with Rls::protect() in a migration, or list them in kit.tenancy.rls.except)';
         }
+        foreach (['r' => ['tables', 'SELECT, INSERT, UPDATE and DELETE'], 'S' => ['sequences', 'USAGE']] as $kind => [$noun, $privileges]) {
+            $names = array_map(fn (object $row): string => $row->name, array_values(array_filter($ungranted, fn (object $row): bool => ($kind === 'r' ? in_array($row->kind, ['r', 'p'], true) : $row->kind === 'S'))));
+            if ($names !== []) {
+                $problems[] = 'the runtime role '.$role->name.' lacks '.$privileges.' on '.count($names).' '.$noun.': '.implode(', ', array_slice($names, 0, 5)).(count($names) > 5 ? ', …' : '')
+                    .' (php artisan migrate on the admin connection grants them again, as does kit:rls:role)';
+            }
+        }
 
         return $problems;
     }
@@ -193,9 +202,12 @@ final class Rls
     /**
      * Creates the runtime role, or brings an existing one back to the runtime shape, on the current (admin) connection: LOGIN, NOSUPERUSER, NOBYPASSRLS,
      * NOINHERIT, no CREATEDB or CREATEROLE; DML on every table in the schema (no TRUNCATE, which skips RLS) and the sequences, now and, through
-     * ALTER DEFAULT PRIVILEGES, for tables the current role creates later. A null password leaves an existing role's password alone.
+     * ALTER DEFAULT PRIVILEGES, for tables the current role creates later, and those another login that owns tables here creates, where this login may.
+     * A null password leaves an existing role's password alone.
+     *
+     * @return list<string> warnings: the table owners whose default privileges could not be set
      */
-    public static function grantRuntimeRole(string $role, ?string $password, ?Connection $db = null): void
+    public static function grantRuntimeRole(string $role, ?string $password, ?Connection $db = null): array
     {
         $db ??= DB::connection();
         if ($db->getDriverName() !== 'pgsql') {
@@ -219,12 +231,56 @@ final class Rls
         if ($current === null || $options !== []) {
             $db->statement(($current === null ? 'create role ' : 'alter role ').$r.' '.implode(' ', $options));
         }
-        $schema = self::identifier((string) $db->selectOne('select current_schema() as name')->name);
-        $db->statement('grant usage on schema '.$schema.' to '.$r);
-        $db->statement('grant select, insert, update, delete on all tables in schema '.$schema.' to '.$r);
-        $db->statement('grant usage, select, update on all sequences in schema '.$schema.' to '.$r);
-        $db->statement('alter default privileges in schema '.$schema.' grant select, insert, update, delete on tables to '.$r);
-        $db->statement('alter default privileges in schema '.$schema.' grant usage, select, update on sequences to '.$r);
+        $schema = (string) $db->selectOne('select current_schema() as name')->name;
+        self::grant($db, $r, self::identifier($schema));
+        // The tables may belong to a login other than this one (an owner Laravel Cloud injects, a migrator that changed): its default privileges are the
+        // ones its new tables get, so they are set too where this login may (a member of that role, or a superuser). Refused, it warns and goes on.
+        $warnings = [];
+        $owners = $db->select('select distinct tableowner as name from pg_tables where schemaname = ? and tableowner not in (current_user, ?) order by tableowner', [$schema, $role]);
+        foreach ($owners as $owner) {
+            try {
+                $db->transaction(function () use ($db, $owner, $r, $schema): void {
+                    foreach (['select, insert, update, delete on tables', 'usage, select, update on sequences'] as $grant) {
+                        $db->statement('alter default privileges for role '.self::identifier($owner->name).' in schema '.self::identifier($schema).' grant '.$grant.' to '.$r);
+                    }
+                });
+            } catch (Throwable $error) {
+                $warnings[] = 'the tables here belong to '.$owner->name.', whose default privileges this login may not set ('.trim(strtok($error->getMessage(), "\n")).'): its new tables are granted only when the migrate that creates them ends';
+            }
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Grants an existing runtime role every table and sequence in the schema and sets the current role's default privileges for its later tables, on the
+     * current (admin) connection; the role itself is never created or altered. Runs after every migrate (RuntimeGrants), so a table made by another login,
+     * or before the role's default privileges were in place, is granted by the next deploy. Idempotent. Skipped, returning false, off PostgreSQL, when
+     * the runtime role is the login running it, or when no such role exists.
+     */
+    public static function grantExisting(string $role, ?Connection $db = null): bool
+    {
+        $db ??= DB::connection();
+        if ($db->getDriverName() !== 'pgsql' || $role === '') {
+            return false;
+        }
+        $state = $db->selectOne('select current_user as login, current_schema() as schema, exists (select 1 from pg_roles where rolname = ?) as found', [$role]);
+        if ($state->login === $role || ! $state->found) {
+            return false;
+        }
+        self::grant($db, self::identifier($role), self::identifier((string) $state->schema));
+
+        return true;
+    }
+
+    /** DML (no TRUNCATE) on every table and the sequences in the schema, and the current role's default privileges for the ones it creates later. */
+    private static function grant(Connection $db, string $role, string $schema): void
+    {
+        $db->statement('grant usage on schema '.$schema.' to '.$role);
+        $db->statement('grant select, insert, update, delete on all tables in schema '.$schema.' to '.$role);
+        $db->statement('grant usage, select, update on all sequences in schema '.$schema.' to '.$role);
+        $db->statement('alter default privileges for role current_user in schema '.$schema.' grant select, insert, update, delete on tables to '.$role);
+        $db->statement('alter default privileges for role current_user in schema '.$schema.' grant usage, select, update on sequences to '.$role);
     }
 
     /**
