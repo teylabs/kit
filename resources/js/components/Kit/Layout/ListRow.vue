@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue';
+import { computed, useId, useSlots } from 'vue';
 import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { useInCard } from '@/components/Kit/Surface/surface';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
@@ -51,6 +51,15 @@ const inCard = useInCard();
 const id = useId();
 const titleId = `${id}-title`;
 const hasSwitch = computed(() => props.on !== null);
+// Below sm a row with meta, a control or a menu gives its text at least 85% of the line, so those wrap onto a line of their own under it, at the end.
+const slots = useSlots();
+const trailing = computed(
+    () =>
+        hasSwitch.value ||
+        props.menu.length > 0 ||
+        !!slots.meta ||
+        !!slots.control,
+);
 </script>
 <template>
     <component
@@ -72,7 +81,12 @@ const hasSwitch = computed(() => props.on !== null);
         >
             <slot name="leading" />
         </div>
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div
+            :class="[
+                'flex min-w-0 flex-1 flex-col gap-0.5',
+                trailing && 'max-sm:min-w-[85%]',
+            ]"
+        >
             <slot>
                 <span
                     :id="titleId"
@@ -86,7 +100,10 @@ const hasSwitch = computed(() => props.on !== null);
                 >
             </slot>
         </div>
-        <div v-if="$slots.meta" class="flex items-center gap-2 text-sm">
+        <div
+            v-if="$slots.meta"
+            class="flex items-center gap-2 text-sm max-sm:ml-auto"
+        >
             <slot name="meta" />
         </div>
         <!-- The switch and the menu stay together at the end; at 390px they keep their line beside a short title and wrap under a long one. -->
