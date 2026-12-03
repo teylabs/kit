@@ -52,7 +52,7 @@ final class McpProvider extends ServiceProvider implements Contributes
         // The AI assistants page is hidden until the MCP connection rework (one address, workspace picked at consent): off by default, so it is neither in the settings nav nor reachable.
         // `kit.mcp.page.section` off: the page stays reachable at its address, linked from wherever the app places it (`kit.mcp.page.parent`), not listed as a settings section.
         if (config('kit.mcp.ui', false) && (bool) config('kit.mcp.page.section', true)) {
-            $registry->settingsSection('workspace', 'connections', 'Agent Integration', 'Connect agents like Claude or ChatGPT to this workspace.', 'settings.read', 'Workspace', 20, 'plug');
+            $registry->settingsSection('workspace', 'connections', 'Agent Integration', 'Connect agents like Claude or ChatGPT to this workspace.', 'settings.read', 'Workspace', 20, 'plug', keywords: ['mcp', 'api', 'agent', 'agents', 'token', 'oauth', 'claude', 'chatgpt', 'assistant', 'integration']);
         }
     }
 

@@ -6,7 +6,7 @@ use Tey\Kit\Features\SessionUi\SettingsSections;
 use Tey\Kit\Features\Workspaces\Workspaces;
 
 /**
- * The workspace's settings sections the viewer may open, found by their label, description or group (SettingsSections::matches(), the settings home's own
+ * The workspace's settings sections the viewer may open, found by their label, description, group or search words (SettingsSections::matches(), the settings home's own
  * rule), so the palette and the home's search box find the same sections. Registered while the settings home is on (`kit.settings.home`).
  */
 final class SettingsSearch implements SearchProvider

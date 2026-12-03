@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.74.0
+
+Features affected: `workspace-ui` re-pinned `sha256:0de7fd8b…39a33b` → `sha256:b330e9ec…421e11` (`pages/Workspace/Sections/Index/Page.vue`). `SectionsViewModel` sections gain `keywords`.
+
+- Run `kit:update plan|apply` for `workspace-ui`: the settings home's search box also finds a section by its search words, as the header palette does.
+
+### Added
+
+- **Search words on settings sections** ([docs/settings-section.md › Search words](docs/settings-section.md#search-words)). `Registry::settingsSection(…, keywords: [...])` gives a section extra words its search finds it by, beyond its label, description and group; `placeSettingsSection(…, keywords: [...])` adds an app's words to any section, the kit's included. Both are lower-cased and de-duplicated, and every word of a search must still match. `SettingsSections::matches()` (the header palette's `kit.settings` provider) and the settings home's box both read them, so typing "mcp" finds Agent Integration.
+- The kit's own sections carry search words: Agent Integration (`mcp`, `api`, `agent`, `agents`, `token`, `oauth`, `claude`, `chatgpt`, `assistant`, `integration`), General, Email sending, Setup, People, Profile, Password, Security, Workspaces and both deletions.
+
 ## v0.73.0
 
 Features affected: `workspace-ui` re-pinned `sha256:450e0a80…52283` → `sha256:0de7fd8b…a33b` (`pages/Workspace/Sections/Index/Page.vue`). No ViewModel changes shape.

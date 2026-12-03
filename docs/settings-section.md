@@ -12,7 +12,7 @@ Tailwind and the theme tokens only. Browser specimen: `?section-shapes` (`&dark`
 
 ## Placing a section
 
-An app groups and orders its settings sidebar itself, including the kit's own sections. `Registry::placeSettingsSection($scope, $key, label:, description:, group:, order:, icon:)` gives a registered section a new label, description, group, order or icon (null keeps what was registered); its key, address and ability stay. The landing page, the sidebar and the kit page's title and breadcrumb all read the placed label, so they agree. Call it from an app provider, before or after the kit registers the section:
+An app groups and orders its settings sidebar itself, including the kit's own sections. `Registry::placeSettingsSection($scope, $key, label:, description:, group:, order:, icon:, keywords:)` gives a registered section a new label, description, group, order or icon (null keeps what was registered), and more search words (below); its key, address and ability stay. The landing page, the sidebar and the kit page's title and breadcrumb all read the placed label, so they agree. Call it from an app provider, before or after the kit registers the section:
 
 ```php
 $registry->placeSettingsSection('workspace', 'general', 'Hub details', group: 'Hub', order: 100, icon: 'building-2');
@@ -25,7 +25,7 @@ A section placed twice refuses; a placement nothing registers is ignored, with a
 `kit.settings.home` (off by default) makes the workspace settings landing a home in the settings sidebar instead of a grid of cards:
 
 - the sidebar is led by a home item (`house`, named `kit.settings.title`), current only on the landing;
-- a search box finds sections by every word of the term in their label, description or group. The header palette's `kit.settings` provider (registered while the home is on) uses the same rule on the same list, so both find the same sections;
+- a search box finds sections by every word of the term in their label, description, group or search words (below). A word matches anywhere in them, so a prefix matches; a misspelt word does not. The header palette's `kit.settings` provider (registered while the home is on) uses the same rule on the same list, so both find the same sections;
 - a search with no match shows a compact EmptyState;
 - "Recently opened" lists the sections last opened on this device (SettingsFrame records them; the home shows only sections it lists, so nothing the viewer may no longer open), with a "Nothing opened yet" EmptyState until there are some;
 - "Shortcuts" are `kit.settings.shortcuts`, section keys in the order offered, left out when the viewer may not open them.
@@ -36,6 +36,14 @@ A module with its own layout (Billing, Reports) joins the sidebar as a link sect
 ```php
 // config/kit.php
 'settings' => ['home' => true, 'title' => 'Admin', 'shortcuts' => ['billing', 'people', 'general']],
+```
+
+## Search words
+
+A section's `keywords` are extra words search finds it by, beyond its label, description and group, and are never shown: `settingsSection(…, keywords: ['mcp', 'oauth'])`. They are lower-cased and de-duplicated, and every word of a search must still match (`mcp billing` finds nothing when no section has both). The kit's own sections carry a few each: Agent Integration answers `mcp`, `api`, `token`, `oauth`, `claude` and `chatgpt`; People answers `members`, `invite`, `team` and `roles`. An app adds its own words to any section, the kit's included, with `placeSettingsSection(…, keywords: [...])`; they are added to the registered words, not put in their place:
+
+```php
+$registry->placeSettingsSection('workspace', 'people', keywords: ['staff', 'crew']);
 ```
 
 ## Section icons

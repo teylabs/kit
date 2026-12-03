@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue';
 import { Stack, Page, SectionIcon, SettingsFrame, Input, EmptyState, recentSettings } from '@kit/ui';
 // A settings landing page: the registered sections as cards, grouped and in the registry's order; each card is one link (icon, label, a line saying what it holds).
 // With `home` (kit.settings.home) it is the settings home instead: the settings sidebar, a search over the sections (the header palette's settings source
-// matches the same way: every word in the label, description or group), the sections recently opened on this device, and the app's shortcuts. On a phone the
+// matches the same way: every word in the label, description, group or search words), the sections recently opened on this device, and the app's shortcuts. On a phone the
 // sidebar folds behind "All sections", so the search and shortcuts come first.
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.SectionsViewModel>();
 // A landing with one group named like the page (Admin's Admin) doesn't repeat the title as its group heading.
@@ -18,7 +18,7 @@ const found = computed(() => {
     const words = term.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     return sections.value.filter((section) => {
-        const haystack = `${section.label} ${section.description} ${section.group}`.toLowerCase();
+        const haystack = `${section.label} ${section.description} ${section.group} ${section.keywords.join(' ')}`.toLowerCase();
         return words.every((word) => haystack.includes(word));
     });
 });

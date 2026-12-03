@@ -15,7 +15,7 @@ final class SettingsSections
 {
     /**
      * @param  ?Workspace  $workspace  the workspace whose context the caller has entered, or null for the personal scope
-     * @return list<array{key: string, label: string, description: string, group: string, icon: string, url: string}>
+     * @return list<array{key: string, label: string, description: string, group: string, icon: string, keywords: list<string>, url: string}>
      */
     public static function visible(string $scope, ?Workspace $workspace, Principal $principal, Request $request): array
     {
@@ -28,35 +28,35 @@ final class SettingsSections
             if ($section['ability'] !== null && ! self::may($section['ability'], $principal)) {
                 continue;
             }
-            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'] ?? 'settings', 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.$section['key'] : WorkspaceUrl::to($workspace, $section['link'] ?? 'settings/'.$section['key'], null, $request)];
+            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'] ?? 'settings', 'keywords' => $section['keywords'] ?? [], 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.$section['key'] : WorkspaceUrl::to($workspace, $section['link'] ?? 'settings/'.$section['key'], null, $request)];
         }
 
         return $visible;
     }
 
     /**
-     * @param  list<array{key: string, label: string, description: string, group: string, icon: string, url: string}>  $sections
-     * @return list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, url: string}>}> groups in the order they first appear
+     * @param  list<array{key: string, label: string, description: string, group: string, icon: string, keywords?: list<string>, url: string}>  $sections
+     * @return list<array{label: string, sections: list<array{key: string, label: string, description: string, icon: string, keywords: list<string>, url: string}>}> groups in the order they first appear
      */
     public static function grouped(array $sections): array
     {
         $groups = [];
         foreach ($sections as $section) {
-            $groups[$section['group']][] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'icon' => $section['icon'], 'badge' => $section['badge'] ?? null, 'url' => $section['url']] + (isset($section['current']) ? ['current' => $section['current']] : []);
+            $groups[$section['group']][] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'icon' => $section['icon'], 'keywords' => $section['keywords'] ?? [], 'badge' => $section['badge'] ?? null, 'url' => $section['url']] + (isset($section['current']) ? ['current' => $section['current']] : []);
         }
 
         return array_map(fn (string $label, array $items): array => ['label' => $label, 'sections' => $items], array_keys($groups), array_values($groups));
     }
 
     /**
-     * Whether a section answers a search: every word of the term appears in its label, description or group, ignoring case. The settings home's box
+     * Whether a section answers a search: every word of the term appears in its label, description, group or search words (Registry::settingsSection()'s `keywords`), ignoring case. The settings home's box
      * (Workspace/Sections/Index/Page.vue) applies the same rule to the same list, so it and the header palette (SettingsSearch) find the same sections.
      *
-     * @param  array{label: string, description: string, group: string}  $section
+     * @param  array{label: string, description: string, group: string, keywords?: list<string>}  $section
      */
     public static function matches(array $section, string $term): bool
     {
-        $haystack = mb_strtolower($section['label'].' '.$section['description'].' '.$section['group']);
+        $haystack = mb_strtolower($section['label'].' '.$section['description'].' '.$section['group'].' '.implode(' ', $section['keywords'] ?? []));
         $words = preg_split('/\s+/', mb_strtolower(trim($term)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
         return $words !== [] && array_filter($words, fn (string $word): bool => ! str_contains($haystack, $word)) === [];
