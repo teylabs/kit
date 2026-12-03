@@ -115,9 +115,9 @@ onBeforeUnmount(() => {
 <template>
     <Head v-if="ssr && props.documentTitle" :title="page.props.layout?.documentTitle" />
     <FocusShell v-if="focus" :shell="focus" :toaster="props.toaster"><slot /></FocusShell>
-    <div v-else :class="['flex flex-col bg-[var(--shell-ground,var(--color-background))] text-foreground', props.fill ? 'h-svh overflow-hidden' : 'min-h-svh']" :data-shell-fill="props.fill || undefined">
-        <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring">Skip to content</a>
-        <div v-if="app.user || props.guestHeader" class="sticky top-0 z-(--z-header)" ref="top" data-shell-top>
+    <div v-else :class="['flex flex-col bg-[var(--shell-ground,var(--color-background))] text-foreground', props.fill ? 'h-svh overflow-hidden print:h-auto print:overflow-visible' : 'min-h-svh print:min-h-0']" :data-shell-fill="props.fill || undefined">
+        <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring print:hidden">Skip to content</a>
+        <div v-if="app.user || props.guestHeader" class="sticky top-0 z-(--z-header) print:hidden" ref="top" data-shell-top>
             <!-- Outside production (the server decides; null there): a 2px edge in the environment's colour, with its name for a screen reader. It takes no space beyond its 2px. -->
             <div v-if="page.props.environment" class="h-0.5 w-full bg-(--kit-environment)" :style="{ '--kit-environment': page.props.environment.colour }" data-environment-edge><span class="sr-only">{{ page.props.environment.label }} environment</span></div>
             <header ref="bar" :class="['border-b border-shell-bar-border bg-shell-bar text-shell-bar-foreground [--avatar-ring:var(--shell-bar,var(--background))]', barBlur && 'backdrop-blur-(--shell-bar-blur)']" :data-shell-bar-blur="barBlur || undefined" data-shell-bar>
@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
             </div>
         </div>
         <!-- `subNav="strip"`: the active module's pages as a strip under the header that scrolls with the page, in the subbar's tones and the content measure. By default <Page> draws them as tabs. -->
-        <div v-if="props.subNav === 'strip' && app.user && app.subNavigation?.items.length" class="border-b border-shell-subbar-border bg-shell-subbar text-foreground">
+        <div v-if="props.subNav === 'strip' && app.user && app.subNavigation?.items.length" class="print:hidden border-b border-shell-subbar-border bg-shell-subbar text-foreground" data-shell-strip>
             <div :class="['mx-auto min-w-0 px-4 sm:px-6 lg:px-8', props.widthClass]">
                 <SubNav :label="app.subNavigation.label" :items="app.subNavigation.items" />
                 <!-- A nested module's pages (a section's module): a second strip under the first, while one of them is current. -->
@@ -191,20 +191,21 @@ onBeforeUnmount(() => {
             </div>
         </div>
         <!-- A nested page's way up one level (the page's `layout.navigationHeader`: a breakout page or an account page): a strip under the header that scrolls with the page, in place of the trail (or under it, when the breakout keeps its trail: `trail`), tinted from --shell-band. A labelled nav, so its link sits in a landmark. -->
-        <nav v-if="page.props.layout?.navigationHeader" aria-label="Back" class="border-b border-shell-band-border bg-shell-band text-shell-band-foreground" data-navigation-header>
+        <nav v-if="page.props.layout?.navigationHeader" aria-label="Back" class="print:hidden border-b border-shell-band-border bg-shell-band text-shell-band-foreground" data-navigation-header>
             <div :class="['mx-auto flex min-h-11 min-w-0 items-center px-4 sm:px-6 lg:px-8', props.widthClass]">
                 <Link :href="page.props.layout.navigationHeader.url" class="inline-flex min-h-9 min-w-0 items-center gap-2 rounded-md text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"><ArrowLeft class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ page.props.layout.navigationHeader.label }}</span></Link>
             </div>
         </nav>
-        <main id="main" :class="props.fill ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex-1'">
-            <div :class="props.fill ? ['mx-auto flex min-h-0 w-full flex-1 flex-col gap-6', props.widthClass] : ['mx-auto flex w-full flex-col gap-6 px-4 pt-4 pb-8 sm:px-6 sm:pt-5 sm:pb-10 lg:px-8', props.widthClass]" data-shell-content>
+        <main id="main" :class="props.fill ? 'flex min-h-0 flex-1 flex-col overflow-hidden print:overflow-visible' : 'flex-1'">
+            <div :class="props.fill ? ['mx-auto flex min-h-0 w-full flex-1 flex-col gap-6 print:max-w-none', props.widthClass] : ['mx-auto flex w-full flex-col gap-6 px-4 pt-4 pb-8 sm:px-6 sm:pt-5 sm:pb-10 lg:px-8 print:max-w-none print:p-0', props.widthClass]" data-shell-content>
                 <!-- After an invited sign-up, where the app has passkeys: "Add a passkey for next time" (session-ui's PasskeyOffer). -->
                 <!-- The content column gaps the offer and the page (gap-6): neither carries a margin. -->
                 <PasskeyOffer />
                 <slot />
             </div>
         </main>
-        <slot name="footer" />
+        <!-- The shell's chrome (header, trail, strips, footer) does not print: the page prints alone, full width. -->
+        <div v-if="$slots.footer" class="contents print:hidden"><slot name="footer" /></div>
         <!-- The one toast renderer: it shows what the server flashed, where kit.toasts.position puts it. `toaster` false: the host's own root shell mounts it. -->
         <Toaster v-if="props.toaster" />
     </div>

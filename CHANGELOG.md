@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.78.0
+
+Features affected: `shell` re-pinned `sha256:a9ed46a7…266dfc80` → `sha256:d8cebc43…052d80f5` (`pages/Workspace/Layout.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `shell`: printing a page leaves out the shell's chrome.
+
+### Changed
+
+- **The Workspace shell prints only the page.** In print, the header (with the environment edge), the breadcrumb bar, the `subNav="strip"` module strip (now `data-shell-strip`), the "Back" strip, the `footer` slot and the skip link are hidden, and the content column drops its width cap and side padding, so the page prints full width. A `fill` page no longer clips to one screen height when printed. `<Page>`'s module tabs are hidden in print too; tabs a page draws itself with its own `<PageTabs>` still print.
+
 ## v0.77.1
 
 Features affected: none re-pinned. No ViewModel changes shape.

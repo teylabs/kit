@@ -246,7 +246,7 @@ const size = computed(() =>
             <OwnTabs v-if="tabs.length"
                 ><div
                     v-if="childTabs.length"
-                    class="flex flex-col"
+                    class="flex flex-col print:hidden"
                     data-page-module-rows
                 >
                     <PageTabs
@@ -265,6 +265,7 @@ const size = computed(() =>
                 </div>
                 <PageTabs
                     v-else
+                    class="print:hidden"
                     :tabs="tabs"
                     :label="tabsLabel"
                     :variant="tabsVariant"
