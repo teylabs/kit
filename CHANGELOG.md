@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.77.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Confirm dialogs say "Cancel".** `DropdownConfirm` and `DropdownDelete` labelled their dismiss button "Nevermind"; it now says "Cancel", as every other kit dialog does.
+
 ## v0.77.0
 
 Features affected: `mcp` re-pinned `sha256:70cc9690…a3dbdcf` → `sha256:14c2f6d1…076fbe` (`pages/Mcp/Authorize/Page.vue`). `AuthorizeViewModel` does not change shape. One new package migration (`mcp`): run `php artisan migrate`.

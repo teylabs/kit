@@ -126,7 +126,7 @@ async function confirm() {
                             variant="secondary"
                             type="button"
                             :disabled="busy"
-                            >Nevermind</Button
+                            >Cancel</Button
                         ></AlertDialogCancel
                     >
                     <Button
