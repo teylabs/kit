@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.81.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **SettingsSection follows the card variant.** It always drew a 1px rule between its header, body and footer, so a theme set to the `open` card look (`--kit-card-rule: 0px`) still saw rules on every settings page. Its rules now take `--kit-card-rule` and its title `--kit-card-title`, as a Card's parts do, and it takes the same `variant` prop (`ruled` or `open`) to pick one for a single section. Unset, it looks as before.
+
 ## v0.80.0
 
 Features affected: `mcp` re-pinned `sha256:14c2f6d1…55076fbe` → `sha256:f94e9057…ad80e048` (`pages/Mcp/Authorize/Page.vue`); `workspace-ui` re-pinned `sha256:ca57d045…5093844b` → `sha256:d85fe4ce…7e44434f` (`pages/Welcome/WorkspaceTimezone/Page.vue`). No ViewModel changes shape.
