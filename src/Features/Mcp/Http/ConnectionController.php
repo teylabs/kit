@@ -49,7 +49,8 @@ class ConnectionController
         $manages = AuthorizationView::allows($principal->actorId, $workspace, WorkspaceConnection::manageAbility());
         $bound = DB::table('mcp_connections')->where('actor_id', $request->user()->getKey())->whereNull('revoked_at')->whereNotNull('oauth_token_id')->pluck('oauth_token_id')->all();
         $tokens = Token::query()->where('user_id', $request->user()->getKey())->where('revoked', false)->where('expires_at', '>', now())->whereNotIn('id', $bound)->get()->filter(fn ($token) => $token->can('mcp:use') && WorkspaceConnection::tokenCovers($token->scopes, $base) && $token->client && ! $token->client->revoked && $token->client->hasGrantType('authorization_code'));
-        $connections = DB::table('mcp_connections')->where('workspace_id', $workspace)->when(! $manages, fn ($query) => $query->where('actor_id', $request->user()->getKey()))->whereNotNull('oauth_token_id')->whereNull('revoked_at')->orderBy('id')->get();
+        // Every live connection that works here: its default workspace, or one it covers (0.76). Its scopes are this workspace's; other workspaces are not named.
+        $connections = DB::table('mcp_connections')->where(fn ($query) => $query->where('workspace_id', $workspace)->orWhereExists(fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspace)->whereNull('mcp_connection_workspaces.revoked_at')))->when(! $manages, fn ($query) => $query->where('actor_id', $request->user()->getKey()))->whereNotNull('oauth_token_id')->whereNull('revoked_at')->orderBy('id')->get();
         $names = Users::model()::query()->whereIn('id', $connections->pluck('actor_id')->unique()->all())->pluck('name', 'id');
         $scopes = array_intersect_key(app(Registry::class)->tokenScopes(), array_flip(WorkspaceConnection::grantableScopes()));
 
@@ -57,7 +58,7 @@ class ConnectionController
         $rows = $connections->map(function ($connection) use ($workspace, $names, $explicit): array {
             $token = Token::query()->with('client')->find($connection->oauth_token_id);
             // The explicit grants this connection holds, each removable on its own; the connection and its token stay.
-            $held = array_values(array_filter((array) json_decode($connection->scopes, true), fn (string $scope): bool => isset($explicit[$scope])));
+            $held = array_values(array_filter(WorkspaceConnection::coverage((int) $connection->id, (int) $connection->actor_id, $workspace) ?? [], fn (string $scope): bool => isset($explicit[$scope])));
             $assistant = $token?->client?->name ?? 'Agent';
             // Labels are verbs: "Remove", named "Remove <grant>" for assistive tech and described by the grant in the menu. The confirm title is short; the grant
             // and the assistant go in its body, where long names wrap.

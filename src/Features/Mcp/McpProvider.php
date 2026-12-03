@@ -45,7 +45,7 @@ final class McpProvider extends ServiceProvider implements Contributes
             ->connectionGuard(WorkspaceConnection::guard(...))
             ->capabilityToolCheck(Capability::check(...))
             // runs_read, for queued tools' runs: Registry::mcpTools() (so the server, calls, consent and an app's index) has it only while a queued tool is served.
-            ->tools([ReadRun::class])
+            ->tools([ReadRun::class, \Tey\Kit\Features\Mcp\Tools\ListWorkspaces::class])
             ->mcpResourceCheck(Capability::checkResource(...), fn (array $descriptor): DescriptorResource => new DescriptorResource($descriptor))
             ->explicitGrantsUsing(fn (string $tool): ?array => ($capability = Capability::of($tool)) !== null && $capability->explicit() && $capability->scope !== null ? ['scope' => $capability->scope, 'explains' => (string) $capability->explains] : null)
             ->errors(['connection_denied' => 403, 'connection_intent_conflict' => 409, 'connection_revoked' => 409, 'connection_active' => 409, 'confirmation_invalid' => 409, 'scope_required' => 403]);

@@ -159,6 +159,29 @@ class DeleteWorkspace
     }
 
     /**
+     * A workspace is being deleted: each connection whose default it is moves to its oldest other live workspace, or is deleted when it has none. Its rows for the
+     * workspace and the intents stored there go too; a connection that covers other workspaces keeps working in them.
+     *
+     * DB only: the workspaces feature does not depend on mcp. The 0.76 logic of WorkspaceConnection's per-workspace revoke, for a deleted workspace.
+     */
+    private static function forgetConnections(int $workspaceId): void
+    {
+        foreach (DB::table('mcp_connections')->where('workspace_id', $workspaceId)->get() as $connection) {
+            $next = DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->where('workspace_id', '!=', $workspaceId)->whereNull('revoked_at')->orderBy('id')->first();
+            if ($next !== null && $connection->revoked_at === null) {
+                DB::table('mcp_intents')->where('connection_id', $connection->id)->whereNull('workspace_id')->update(['workspace_id' => $workspaceId]);
+                DB::table('mcp_connections')->where('id', $connection->id)->update(['workspace_id' => $next->workspace_id, 'scopes' => $next->scopes]);
+            } else {
+                DB::table('mcp_intents')->where('connection_id', $connection->id)->delete();
+                DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->delete();
+                DB::table('mcp_connections')->where('id', $connection->id)->delete();
+            }
+        }
+        DB::table('mcp_intents')->where('workspace_id', $workspaceId)->delete();
+        DB::table('mcp_connection_workspaces')->where('workspace_id', $workspaceId)->delete();
+    }
+
+    /**
      * @internal The kit's and Concierge's rows for the workspace, children first (FinishWorkspaceDeletion's too). A table of a feature that is off is
      * skipped; a missing table of a feature that is on throws, so the deletion rolls back rather than leave that feature's rows behind (#967).
      */
@@ -182,7 +205,8 @@ class DeleteWorkspace
             return DB::table($table)->where($column, $id)->delete();
         };
         if (Kit::present('mcp', 'mcp_connections') && Kit::present('mcp', 'mcp_intents')) {
-            DB::table('mcp_intents')->whereIn('connection_id', DB::table('mcp_connections')->where('workspace_id', $id)->select('id'))->delete();
+            // A connection that also covers another workspace moves its default there and keeps working; one that covers only this workspace goes with its intents.
+            self::forgetConnections($id);
         }
         // Every installed feature's rows go here, explicitly, before the workspace row. On RESTRICT foreign keys: notes (`kit_note_intents`, `kit_notes`), mcp
         // (`mcp_connections`, whose `mcp_intents` cascade and were cleared above), settings (`settings_intents`) and access's commercial records

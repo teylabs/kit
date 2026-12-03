@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.76.0
+
+Features affected: none re-pinned. No ViewModel changes shape. One new package migration (`mcp`): run `php artisan migrate`.
+
+### Added
+
+- **One MCP connection across several workspaces** ([docs/mcp-workspaces.md](docs/mcp-workspaces.md)). A connection now covers its default workspace (the one picked at consent, as before) and any workspace added to it. A new table, `mcp_connection_workspaces`, holds one row per workspace with that workspace's scopes and its own revocation. The migration backfills one row for every existing connection, and `mcp_intents` gains `workspace_id`.
+- **A `workspace` argument on every tool call.** A slug names the workspace the call runs in, through `Workspaces::run()` (tenant context and RLS), as the person under their role there. Calls that name none run in the default. A workspace the connection does not cover (live), where the person is not an active member allowed the connection ability, or that `kit.mcp.allowed` keeps agents out of, is `not_found`, and nothing is entered. `WorkspaceServer` strips the argument before tools see it, so tools need no change.
+- **`workspaces_list`**: the covered workspaces with slug, name, the person's role there and which is the default. Listed only while the connection covers more than one workspace.
+- **tools/list is the union** for a multi-workspace connection: each tool usable in at least one covered workspace, with `_meta.workspaces`, a "Usable in:" note on its description and the optional `workspace` property. `kit.mcp.max_workspaces` (25) caps the workspaces gated for one list. The cached list is dropped when a workspace is added, revoked or narrowed.
+- **`WorkspaceConnection::extend($principal, $workspaceId)`** for a host tool that opens a workspace over MCP. Call it from inside the already-confirmed tool call, after the host's action. It never revives a workspace an owner revoked and never carries an explicit grant. It is audited as `workspace.connection.extended`.
+
+### Changed
+
+- **Revoke, remove grant and workspace deletion are per workspace.** Revoking in one workspace leaves the connection and its token working in the others, and moves the default when needed. Revoking the last workspace revokes the connection and its token, as before. Deleting a workspace keeps a connection that still covers another one.
+- **Confirmation and intents are per workspace.** A multi-workspace connection's summary names the workspace ("(in Beta)"). A `confirm_token` is bound to the workspace it was minted in. The same `intent_key` is its own in each workspace.
+- **Single-workspace connections are unchanged**: same list, calls, summaries and tokens.
+- `mcp_connection_workspaces` is added to the shipped `kit.tenancy.rls.except`; an app with its own `except` must list it ([docs/rls.md](docs/rls.md#shared-tables-except)).
+- **Tests.** New `test:mcp-workspaces`: cross-workspace isolation (another person's slug, an uncovered workspace, a deleted one, an unknown one), viewer in one workspace and owner in another through list notes and calls, `allowed` off in one workspace only and in the default only, revoke in one workspace and in the last one, deletion of the default (and the cached list dropping it), a default whose own row is revoked, a refused slug entering nothing, confirm tokens and intents per workspace, `extend()`, and the migration's backfill. `test:migrations` checks the backfill on an upgraded app and accepts tables in the shipped `rls.except`.
+
 ## v0.75.1
 
 Features affected: none re-pinned. No ViewModel changes shape.

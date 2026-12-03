@@ -37,7 +37,8 @@ class KitAuthorizationController extends AuthorizationController
         $user = $this->guard->user();
         $clientId = (string) $authRequest->getClient()->getIdentifier();
         $workspace = WorkspaceUrl::currentMemberId($request);
-        $connection = $workspace === null || $user === null ? null : DB::table('mcp_connections')->where('actor_id', $user->getAuthIdentifier())->where('oauth_client_id', $clientId)->where('workspace_id', $workspace)
+        $connection = $workspace === null || $user === null ? null : DB::table('mcp_connections')->where('actor_id', $user->getAuthIdentifier())->where('oauth_client_id', $clientId)->where(fn ($query) => $query->where('workspace_id', $workspace)
+            ->orWhereExists(fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspace)->whereNull('mcp_connection_workspaces.revoked_at')))
             ->whereNotNull('oauth_token_id')->whereNull('revoked_at')->where('expires_at', '>', now())->orderByDesc('id')->value('id');
         if ($connection !== null && McpProvider::allowed($workspace) && AuthorizationView::allows((int) $user->getAuthIdentifier(), $workspace)) {
             Cache::put(self::reuseKey($user->getAuthIdentifier(), $clientId), (int) $connection, BindConsentWorkspace::PENDING_TTL);

@@ -204,6 +204,7 @@ class DeleteAccount
         }
         if (Kit::present('mcp', 'mcp_connections') && Kit::present('mcp', 'mcp_intents')) {
             DB::table('mcp_intents')->whereIn('connection_id', DB::table('mcp_connections')->where('actor_id', $id)->select('id'))->delete();
+            DB::table('mcp_connection_workspaces')->whereIn('connection_id', DB::table('mcp_connections')->where('actor_id', $id)->select('id'))->delete();
             DB::table('mcp_connections')->where('actor_id', $id)->delete();
         }
         foreach (['model_has_roles', 'model_has_permissions'] as $key) {

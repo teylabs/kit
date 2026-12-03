@@ -70,7 +70,7 @@ Revoke (`DELETE settings/connections/{connection}`, `WorkspaceConnection::revoke
 - another member's needs `kit.mcp.manage_ability`, else `permission_denied` (403);
 - a connection in another workspace is a 404.
 
-Revoking marks the connection revoked and revokes its access token and that token's refresh token, unless another live connection still runs on the token. The connection's MCP address refuses at once (403), and so does the token.
+A connection that covers several workspaces is revoked in this workspace only, and keeps working in the others ([MCP workspaces › Revoking](mcp-workspaces.md#revoking)). Revoking its only workspace marks the connection revoked and revokes its access token and that token's refresh token, unless another live connection still runs on the token. The connection's MCP address refuses at once (403), and so does the token.
 
 ## Which workspaces agents may use
 

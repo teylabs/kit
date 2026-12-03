@@ -103,7 +103,13 @@ final class ConsentGate
         $given = $arguments['confirm_token'] ?? null;
         unset($arguments['confirm_token']);
         ksort($arguments);
-        $binding = hash('sha256', json_encode([$principal->actorId, $principal->connectionId, self::resolve($tool), $arguments, hash('sha256', $summary)], JSON_THROW_ON_ERROR));
+        // A connection that covers several workspaces names the one the call runs in, so the person sees it; the token is bound to it, so it is never spent in another.
+        $workspace = Workspaces::current();
+        if ($workspace !== null && $principal->connectionId !== null && count(Operations\WorkspaceConnection::workspaces($principal->connectionId)) > 1) {
+            $summary = rtrim($summary).' (in '.$workspace->name.')';
+        }
+        // Always bound to the workspace, the default too: after a revoke moves the default, a token from the old one is never spent in the new one.
+        $binding = hash('sha256', json_encode([$principal->actorId, $principal->connectionId, self::resolve($tool), $arguments, hash('sha256', $summary), $workspace === null ? null : (int) $workspace->getKey()], JSON_THROW_ON_ERROR));
         if ($given !== null) {
             if (! is_string($given) || $given === '' || Cache::pull('kit.mcp.confirm.'.hash('sha256', $given)) !== $binding) {
                 return Response::error('confirmation_invalid');
@@ -176,7 +182,7 @@ final class ConsentGate
         if (! is_string($arguments['intent_key'] ?? null) || $principal->connectionId === null) {
             return null;
         }
-        $stored = DB::table('mcp_intents')->where('actor_id', $principal->actorId)->where('connection_id', $principal->connectionId)->where('intent_key', $arguments['intent_key'])->where('expires_at', '>', now())->first();
+        $stored = self::intents($principal)->where('intent_key', $arguments['intent_key'])->where('expires_at', '>', now())->first();
         if ($stored === null) {
             return null;
         }
@@ -201,9 +207,13 @@ final class ConsentGate
         try {
             return DB::transaction(function () use ($tool, $principal, $arguments, $run): array {
                 $result = $run();
+                // A live intent stored meanwhile (one written without its workspace, before 0.76, too): this call's work rolls back and the stored one answers.
+                if (self::intents($principal)->where('intent_key', $arguments['intent_key'])->where('expires_at', '>', now())->exists()) {
+                    throw new UniqueConstraintViolationException('', '', [], new RuntimeException('intent_exists'));
+                }
                 // An expired intent counts as gone: its key starts over.
-                DB::table('mcp_intents')->where('actor_id', $principal->actorId)->where('connection_id', $principal->connectionId)->where('intent_key', $arguments['intent_key'])->where('expires_at', '<=', now())->delete();
-                DB::table('mcp_intents')->insert(['actor_id' => $principal->actorId, 'connection_id' => $principal->connectionId, 'intent_key' => $arguments['intent_key'],
+                self::intents($principal)->where('intent_key', $arguments['intent_key'])->where('expires_at', '<=', now())->delete();
+                DB::table('mcp_intents')->insert(['actor_id' => $principal->actorId, 'connection_id' => $principal->connectionId, 'workspace_id' => self::intentWorkspace(), 'intent_key' => $arguments['intent_key'],
                     'fingerprint' => self::fingerprint($tool, $arguments), 'result' => json_encode($result, JSON_THROW_ON_ERROR), 'created_at' => now(), 'expires_at' => now()->addSeconds(self::intentTtl())]);
 
                 return $result;
@@ -211,6 +221,24 @@ final class ConsentGate
         } catch (UniqueConstraintViolationException) {
             return $this->recall($tool, $principal, $arguments) ?? throw new RuntimeException('intent_conflict');
         }
+    }
+
+    /** The person's intents on this connection in the workspace the call runs in; in the connection's default workspace, those stored before 0.76 without one too. */
+    private static function intents(Principal $principal): \Illuminate\Database\Query\Builder
+    {
+        $workspace = self::intentWorkspace();
+        $default = (int) DB::table('mcp_connections')->where('id', $principal->connectionId)->value('workspace_id');
+
+        return DB::table('mcp_intents')->where('actor_id', $principal->actorId)->where('connection_id', $principal->connectionId)
+            ->where(fn ($query) => $query->where('workspace_id', $workspace)->when($workspace === $default, fn ($query) => $query->orWhereNull('workspace_id')));
+    }
+
+    /** The workspace an intent is stored under: the one the call runs in, so one intent_key is its own in each workspace a connection covers. */
+    private static function intentWorkspace(): ?int
+    {
+        $workspace = Workspaces::current();
+
+        return $workspace === null ? null : (int) $workspace->getKey();
     }
 
     /** How long a call's result is replayed for a retry with its intent_key, in seconds: `kit.mcp.intent_ttl` (24 hours by default), at least one. */

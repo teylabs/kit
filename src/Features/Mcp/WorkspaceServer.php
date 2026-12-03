@@ -48,6 +48,11 @@ final class WorkspaceServer extends Server
     /** A call's `inputResponses` and `requestState`, which laravel/mcp's Request leaves out, are the gate's while the method runs. */
     protected function runMethodHandle(JsonRpcRequest $request, ServerContext $context): iterable|JsonRpcResponse
     {
+        // `workspace` picked the workspace the call runs in (BindMcpConnection): it is taken out here, before laravel/mcp binds the tool's arguments, so a tool never
+        // sees it and still refuses any argument it does not name.
+        if ($request->method === 'tools/call' && is_array($request->params['arguments'] ?? null)) {
+            unset($request->params['arguments']['workspace']);
+        }
         $container = Container::getInstance();
         $container->instance(ConsentGate::RETRY, array_intersect_key($request->params, ['inputResponses' => true, 'requestState' => true]));
         try {
