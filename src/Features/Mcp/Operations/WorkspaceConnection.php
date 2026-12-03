@@ -65,7 +65,7 @@ class WorkspaceConnection
             if (DB::table('mcp_connections')->where('workspace_id', $workspace->id)->where('actor_id', $principal->actorId)->where('oauth_token_id', $token->id)->whereNull('revoked_at')->where('expires_at', '>', now())->exists()) {
                 throw new RuntimeException('connection_active');
             }
-            $id = DB::table('mcp_connections')->insertGetId(['workspace_id' => $workspace->id, 'actor_id' => $principal->actorId, 'oauth_token_id' => $token->id, 'scopes' => json_encode($data['scopes'], JSON_THROW_ON_ERROR), 'intent_key' => $data['intent_key'], 'fingerprint' => $fingerprint, 'expires_at' => $token->expires_at]);
+            $id = DB::table('mcp_connections')->insertGetId(['workspace_id' => $workspace->id, 'actor_id' => $principal->actorId, 'oauth_token_id' => $token->id, 'scopes' => json_encode($data['scopes'], JSON_THROW_ON_ERROR), 'intent_key' => $data['intent_key'], 'fingerprint' => $fingerprint, 'expires_at' => $token->expires_at, 'created_at' => now(), 'updated_at' => now()]);
             self::cover($id, (int) $workspace->id, $data['scopes'], 'consent');
 
             app(Audit::class)->write($principal->actorId, $workspace->id, 'workspace.connection.approved', ['connection_id' => $id, 'client_id' => $token->client_id, 'scopes' => $data['scopes']]);
@@ -120,6 +120,18 @@ class WorkspaceConnection
             ->orWhereExists(fn ($live) => $rows($live)->whereNull('mcp_connection_workspaces.revoked_at'))
             ->orWhere(fn ($every) => $every->whereNotNull('mcp_connections.all_workspaces')->whereNotExists($rows)
                 ->whereIn('mcp_connections.actor_id', \Tey\Concierge\Support\ConciergeModels::membership()::query()->where('workspace_id', $workspaceId)->where('status', \Tey\Concierge\Enums\MembershipStatus::Active)->select('user_id'))));
+    }
+
+    /**
+     * Limits a query on mcp_connections to live ones: not revoked, and bound to an access token that is unrevoked and unexpired, or whose refresh token is
+     * (the assistant can still refresh). A connection whose tokens have all lapsed, or still waiting for its token, is left out. Says nothing about
+     * workspaces: combine it with coveringWorkspace() for one workspace.
+     */
+    public static function live(\Illuminate\Database\Query\Builder $query): \Illuminate\Database\Query\Builder
+    {
+        return $query->whereNull('mcp_connections.revoked_at')->whereNotNull('mcp_connections.oauth_token_id')->where(fn ($tokens) => $tokens
+            ->whereExists(fn ($access) => $access->from('oauth_access_tokens')->whereColumn('oauth_access_tokens.id', 'mcp_connections.oauth_token_id')->where('oauth_access_tokens.revoked', false)->where('oauth_access_tokens.expires_at', '>', now()))
+            ->orWhereExists(fn ($refresh) => $refresh->from('oauth_refresh_tokens')->whereColumn('oauth_refresh_tokens.access_token_id', 'mcp_connections.oauth_token_id')->where('oauth_refresh_tokens.revoked', false)->where('oauth_refresh_tokens.expires_at', '>', now())));
     }
 
     /** Whether the person is an active member of the workspace, and it is not closing. */
@@ -191,6 +203,7 @@ class WorkspaceConnection
                 throw new RuntimeException('connection_denied');
             }
             self::cover((int) $connection->id, $workspaceId, $scopes, 'open');
+            DB::table('mcp_connections')->where('id', $connection->id)->update(['updated_at' => now()]);
             \Tey\Kit\Features\Mcp\Methods\ListTools::forget((int) $connection->id);
             app(Audit::class)->write($principal->actorId, $workspaceId, 'workspace.connection.extended', ['connection_id' => (int) $connection->id, 'scopes' => $scopes]);
 
@@ -279,9 +292,8 @@ class WorkspaceConnection
             $kept = array_values(array_filter($scopes, fn (string $held): bool => $held !== $scope));
             sort($kept);
             $json = json_encode($kept, JSON_THROW_ON_ERROR);
-            if ((int) $connection->workspace_id === (int) $workspace->id) {
-                DB::table('mcp_connections')->where('id', $connectionId)->update(['scopes' => $json]);
-            }
+            // The connection changed wherever the grant was removed; its own scopes only when this is its default.
+            DB::table('mcp_connections')->where('id', $connectionId)->update((int) $connection->workspace_id === (int) $workspace->id ? ['scopes' => $json, 'updated_at' => now()] : ['updated_at' => now()]);
             DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $workspace->id)->update(['scopes' => $json]);
             \Tey\Kit\Features\Mcp\Methods\ListTools::forget((int) $connectionId);
             app(Audit::class)->write($principal->actorId, $workspace->id, 'workspace.connection.grant_removed', ['connection_id' => $connectionId, 'scope' => $scope, 'scopes' => $kept]);
@@ -343,6 +355,7 @@ class WorkspaceConnection
                         self::revokeConnection($connection);
                     }
                 }
+                DB::table('mcp_connections')->where('id', $connectionId)->update(['updated_at' => now()]);
                 \Tey\Kit\Features\Mcp\Methods\ListTools::forget((int) $connectionId);
                 app(Audit::class)->write($principal->actorId, $here, 'workspace.connection.revoked', ['connection_id' => $connectionId, 'actor_id' => (int) $connection->actor_id]);
             }
@@ -355,13 +368,13 @@ class WorkspaceConnection
     private static function moveDefault(object $connection, object $next): void
     {
         DB::table('mcp_intents')->where('connection_id', $connection->id)->whereNull('workspace_id')->update(['workspace_id' => $connection->workspace_id]);
-        DB::table('mcp_connections')->where('id', $connection->id)->update(['workspace_id' => $next->workspace_id, 'scopes' => $next->scopes]);
+        DB::table('mcp_connections')->where('id', $connection->id)->update(['workspace_id' => $next->workspace_id, 'scopes' => $next->scopes, 'updated_at' => now()]);
     }
 
     /** Revokes the whole connection, and its token and the token's refresh tokens unless another live connection still runs on the token. */
     private static function revokeConnection(object $connection): void
     {
-        DB::table('mcp_connections')->where('id', $connection->id)->update(['revoked_at' => now()]);
+        DB::table('mcp_connections')->where('id', $connection->id)->update(['revoked_at' => now(), 'updated_at' => now()]);
         DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
         if ($connection->oauth_token_id !== null && ! DB::table('mcp_connections')->where('oauth_token_id', $connection->oauth_token_id)->whereNull('revoked_at')->exists()) {
             $token = Token::query()->find($connection->oauth_token_id);

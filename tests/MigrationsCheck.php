@@ -37,8 +37,8 @@ const RENAMES = [
 ];
 // 0.51's renames, one per feature, after the 0.18 ones.
 const RENAMES_051 = ['2026_11_27_000305_rename_entitlements_table', '2026_11_27_000606_rename_connections_table'];
-// 0.76: mcp_connection_workspaces, one row per workspace a connection covers, backfilled from each connection.
-const CONNECTION_WORKSPACES = ['2026_12_03_000607_create_mcp_connection_workspaces_table', '2026_12_03_000608_add_all_workspaces_to_mcp_connections'];
+// 0.76: mcp_connection_workspaces, one row per workspace a connection covers, backfilled from each connection. 0.77's all_workspaces and 0.82's timestamps after it.
+const CONNECTION_WORKSPACES = ['2026_12_03_000607_create_mcp_connection_workspaces_table', '2026_12_03_000608_add_all_workspaces_to_mcp_connections', '2026_12_03_000609_add_timestamps_to_mcp_connections'];
 // 0.23: session-ui's signed_in_devices, an infrastructure table created by the package alone (no app ever had a copy).
 const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '2026_11_14_000508_add_user_foreign_key_to_signed_in_devices_table'];
 // What `migrate` runs on an app upgraded from 0.17, in order: the renames and the devices pair.
@@ -260,18 +260,27 @@ try {
         seed($table);
         $seeded[$table] = rows($table);
     }
+    // 0.82 backfills mcp_connections.created_at from each connection's earliest approval audit entry: two for the first, none for the rest, one for a connection that is gone.
+    $approved = fn (int $connection, string $at) => unchecked(fn () => Schema::getConnection()->table('audit_events')->insert(['actor_id' => 1, 'workspace_id' => 1, 'event' => 'workspace.connection.approved', 'details' => json_encode(['connection_id' => $connection]), 'created_at' => $at]));
+    $firstConnection = (int) $seeded['connections'][0]['id'];
+    $approved($firstConnection, '2026-05-02 09:00:00');
+    $approved($firstConnection, '2026-04-01 08:00:00');
+    $approved(999999, '2026-03-01 08:00:00');
     check(count($seeded['kit_user_state']) === 3 && $seeded['kit_user_state'][0] !== $seeded['kit_user_state'][1], 'each old table holds three distinct synthetic rows');
     $ran = migrate($upgraded);
     check($ran === UPGRADE_MIGRATIONS, 'after the upgrade migrate runs only the renames and the signed_in_devices pair: no baseline runs twice ('.implode(', ', $ran).')');
     foreach (RENAMES as $from => $to) {
         // 0.76 adds mcp_intents.workspace_id (each intent takes its connection's workspace): compared without it, then checked on its own.
         // 0.77 adds mcp_connections.all_workspaces, null on every upgraded connection: compared without it, then checked on its own.
-        $added = ['mcp_intents' => 'workspace_id', 'mcp_connections' => 'all_workspaces'][$to] ?? null;
-        $after = $added === null ? rows($to) : array_map(fn (array $row): array => array_diff_key($row, [$added => true]), rows($to));
+        // 0.82 adds mcp_connections.created_at and updated_at: compared without them too, then checked on their own.
+        $added = ['mcp_intents' => ['workspace_id'], 'mcp_connections' => ['all_workspaces', 'created_at', 'updated_at']][$to] ?? [];
+        $after = array_map(fn (array $row): array => array_diff_key($row, array_flip($added)), rows($to));
         check(! Schema::hasTable($from) && $after === $seeded[$from], $from.' is now '.$to.', with the same '.count($seeded[$from]).' rows, column for column');
     }
     $connectionsOf = array_column(rows('mcp_connections'), 'workspace_id', 'id');
     check(array_filter(array_column(rows('mcp_connections'), 'all_workspaces')) === [], 'no upgraded connection covers every workspace: all_workspaces stays null');
+    $made = array_column(rows('mcp_connections'), 'created_at', 'id');
+    check(str_starts_with((string) $made[$firstConnection], '2026-04-01 08:00:00') && array_filter(array_diff_key($made, [$firstConnection => true])) === [] && array_filter(array_column(rows('mcp_connections'), 'updated_at')) === [], 'an upgraded connection takes created_at from its earliest approval audit entry; one with none, and every updated_at, stay null');
     $live = array_filter($connectionsOf, fn ($workspace): bool => in_array($workspace, array_column(rows('workspaces'), 'id'), true));
     check(array_filter(rows('mcp_intents'), fn (array $row): bool => $row['workspace_id'] !== ($connectionsOf[$row['connection_id']] ?? null)) === [], 'each upgraded intent takes its connection\'s workspace');
     check(count(rows('mcp_connection_workspaces')) === count($live) && array_filter(rows('mcp_connection_workspaces'), fn (array $row): bool => $row['workspace_id'] !== $connectionsOf[$row['connection_id']] || $row['added_via'] !== 'backfill') === [], 'each upgraded connection whose workspace exists backfills to exactly one row in it ('.count($live).' of '.count($connectionsOf).')');

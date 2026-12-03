@@ -170,7 +170,7 @@ class DeleteWorkspace
             $next = DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->where('workspace_id', '!=', $workspaceId)->whereNull('revoked_at')->orderBy('id')->first();
             if ($next !== null && $connection->revoked_at === null) {
                 DB::table('mcp_intents')->where('connection_id', $connection->id)->whereNull('workspace_id')->update(['workspace_id' => $workspaceId]);
-                DB::table('mcp_connections')->where('id', $connection->id)->update(['workspace_id' => $next->workspace_id, 'scopes' => $next->scopes]);
+                DB::table('mcp_connections')->where('id', $connection->id)->update(['workspace_id' => $next->workspace_id, 'scopes' => $next->scopes, 'updated_at' => now()]);
             } else {
                 DB::table('mcp_intents')->where('connection_id', $connection->id)->delete();
                 DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->delete();

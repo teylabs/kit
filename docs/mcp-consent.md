@@ -66,6 +66,10 @@ Passport sends the person straight back to the assistant after Approve, so there
 
 The AI assistants page (`Workspace/Settings/Connections/Page`, behind `kit.mcp.ui`) lists the workspace's live connections. A person sees their own. Someone Access grants `kit.mcp.manage_ability` sees every member's, with who connected each. That is the `connections.manage` ability by default, backed by the `workspace.connections.manage` permission, which owners and admins hold. It is its own permission, apart from `settings.write`. After an upgrade, run `php artisan kit:permissions:sync` so existing workspaces' roles get it.
 
+A connection is live when `WorkspaceConnection::live(Builder $query): Builder` keeps it: not revoked, and bound to an access token that is unrevoked and unexpired, or whose refresh token is unrevoked and unexpired (the agent can still refresh). It limits a query on `mcp_connections` and says nothing about workspaces, so combine it with `coveringWorkspace()`: `WorkspaceConnection::live(WorkspaceConnection::coveringWorkspace(DB::table('mcp_connections'), $workspaceId))`. The page lists live connections only: one whose tokens have all lapsed is left out, as a revoked one is, and the agent connects again through consent.
+
+Each connection records when it was made (`mcp_connections.created_at`, 0.82) and last changed (`updated_at`: a refresh, a moved default, a removed grant, a revoke). Its access token's `created_at` resets on every refresh, so the page's Connected column shows the connection's own time, falling back to the token's for a connection with none. Each row also carries `createdAt`, null when not recorded. The 0.82 migration fills `created_at` on existing connections from their earliest `workspace.connection.approved` audit entry; one with no such entry (approved by a host's own consent, or audited before audit_events existed) stays null.
+
 Revoke (`DELETE settings/connections/{connection}`, `WorkspaceConnection::revoke()`):
 
 - your own connection needs the connection ability;

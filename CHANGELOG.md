@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.82.0
+
+Features affected: none re-pinned (the Connections page stub is unchanged). `ConnectionsViewModel`'s table rows gain an optional `createdAt`: additive.
+
+- Run `php artisan migrate`: the package migration `2026_12_03_000609_add_timestamps_to_mcp_connections` adds two nullable columns to `mcp_connections`.
+
+### Added
+
+- **MCP connections record when they were made.** `mcp_connections` gains nullable `created_at` and `updated_at`, set when a connection is approved (consent page or Approve) and `updated_at` when it is refreshed, rebound, narrowed, moved or revoked. Existing connections take `created_at` from their earliest `workspace.connection.approved` audit entry, written in the same transaction as the connection; with none they stay null. Not from `mcp_connection_workspaces.created_at`: 0.76 backfilled those rows with the migration's time. Migration safety: expand-only, nothing dropped or renamed, no lock beyond adding nullable columns; the backfill reads audit entries in chunks and only fills nulls. Rolling back drops both columns.
+- **`WorkspaceConnection::live(Builder $query): Builder`.** Limits a query on `mcp_connections` to live connections: unrevoked, with an unrevoked unexpired access token or an unrevoked unexpired refresh token (docs/mcp-consent.md).
+
+### Changed
+
+- **The Agent Integration page lists live connections only.** One whose access and refresh tokens have all lapsed no longer shows as connected; it is left out, as a revoked one is. Connected shows the connection's own `created_at` (the token's before, which a refresh reset), and each row carries `createdAt`.
 ## v0.81.0
 
 Features affected: none re-pinned. No ViewModel changes shape.

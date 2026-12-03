@@ -89,13 +89,16 @@ class BindConsentWorkspace
         if (! in_array('mcp:use', $requested, true) || ! is_string($query['code'] ?? null)) {
             return $response;
         }
-        $id = DB::table('mcp_connections')->insertGetId(['workspace_id' => $workspace, 'actor_id' => (int) $user->getAuthIdentifier(), 'oauth_token_id' => null, 'oauth_client_id' => (string) $authRequest->getClient()->getIdentifier(),
-            'scopes' => json_encode($scopes, JSON_THROW_ON_ERROR), 'expires_at' => now()->addSeconds(self::PENDING_TTL), 'all_workspaces' => $every ? json_encode($base, JSON_THROW_ON_ERROR) : null]);
-        // One row per approved workspace with its scopes, the default first; each is audited in its own workspace, so its owners see it.
-        foreach ([$workspace, ...array_values(array_diff($chosen, [$workspace]))] as $covered) {
-            WorkspaceConnection::cover($id, $covered, $each[$covered], 'consent');
-            app(Audit::class)->write($userId, $covered, 'workspace.connection.approved', ['connection_id' => $id, 'client_id' => $authRequest->getClient()->getIdentifier(), 'scopes' => $each[$covered], 'grants' => array_values(array_intersect($granted, $each[$covered])), 'all_workspaces' => $every]);
-        }
+        // One unit: the connection, its workspaces and their approval audit entries (the entry is the connection's recorded creation for 0.82's backfill).
+        DB::transaction(function () use ($workspace, $user, $authRequest, $scopes, $every, $base, $chosen, $each, $userId, $granted): void {
+            $id = DB::table('mcp_connections')->insertGetId(['workspace_id' => $workspace, 'actor_id' => (int) $user->getAuthIdentifier(), 'oauth_token_id' => null, 'oauth_client_id' => (string) $authRequest->getClient()->getIdentifier(),
+                'scopes' => json_encode($scopes, JSON_THROW_ON_ERROR), 'expires_at' => now()->addSeconds(self::PENDING_TTL), 'all_workspaces' => $every ? json_encode($base, JSON_THROW_ON_ERROR) : null, 'created_at' => now(), 'updated_at' => now()]);
+            // One row per approved workspace with its scopes, the default first; each is audited in its own workspace, so its owners see it.
+            foreach ([$workspace, ...array_values(array_diff($chosen, [$workspace]))] as $covered) {
+                WorkspaceConnection::cover($id, $covered, $each[$covered], 'consent');
+                app(Audit::class)->write($userId, $covered, 'workspace.connection.approved', ['connection_id' => $id, 'client_id' => $authRequest->getClient()->getIdentifier(), 'scopes' => $each[$covered], 'grants' => array_values(array_intersect($granted, $each[$covered])), 'all_workspaces' => $every]);
+            }
+        });
 
         return $response;
     }
