@@ -436,6 +436,9 @@ jobs:
       - name: MCP server config
         timeout-minutes: 4
         run: composer test:mcp-server-config
+      - name: MCP workspaces
+        timeout-minutes: 4
+        run: composer test:mcp-workspaces
       - name: MCP limits
         timeout-minutes: 4
         run: composer test:mcp-limits

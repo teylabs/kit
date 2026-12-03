@@ -45,9 +45,9 @@ final class RunQueuedTool implements NotTenantAware, ShouldQueue
             if (! in_array($run->class, $registry->mcpTools(), true) || ! is_subclass_of($run->class, QueuedCapabilityTool::class)) {
                 throw new RuntimeException('capability_unavailable');
             }
-            $connection = DB::table('mcp_connections')->where('id', $run->connection_id)->where('actor_id', $run->actor_id)->where('workspace_id', $run->workspace_id)
-                ->whereNull('revoked_at')->first();
-            if ($connection === null || $run->ability === '' || ! WorkspaceConnection::covers((array) json_decode((string) $connection->scopes, true), (string) $run->ability)) {
+            // The connection must still cover the run's workspace, and the ability there.
+            $held = WorkspaceConnection::coverage((int) $run->connection_id, (int) $run->actor_id, (int) $run->workspace_id);
+            if ($held === null || $run->ability === '' || ! WorkspaceConnection::covers($held, (string) $run->ability)) {
                 throw new RuntimeException('connection_denied');
             }
             $tool = app($run->class);

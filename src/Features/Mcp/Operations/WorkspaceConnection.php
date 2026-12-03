@@ -66,11 +66,102 @@ class WorkspaceConnection
                 throw new RuntimeException('connection_active');
             }
             $id = DB::table('mcp_connections')->insertGetId(['workspace_id' => $workspace->id, 'actor_id' => $principal->actorId, 'oauth_token_id' => $token->id, 'scopes' => json_encode($data['scopes'], JSON_THROW_ON_ERROR), 'intent_key' => $data['intent_key'], 'fingerprint' => $fingerprint, 'expires_at' => $token->expires_at]);
+            self::cover($id, (int) $workspace->id, $data['scopes'], 'consent');
 
             app(Audit::class)->write($principal->actorId, $workspace->id, 'workspace.connection.approved', ['connection_id' => $id, 'client_id' => $token->client_id, 'scopes' => $data['scopes']]);
 
             return ['id' => $id, 'created' => true];
         });
+    }
+
+    /** Records that a connection covers a workspace, with that workspace's scopes. */
+    public static function cover(int $connectionId, int $workspaceId, array $scopes, string $via): void
+    {
+        DB::table('mcp_connection_workspaces')->insert(['connection_id' => $connectionId, 'workspace_id' => $workspaceId, 'scopes' => json_encode(array_values($scopes), JSON_THROW_ON_ERROR), 'added_via' => $via, 'created_at' => now()]);
+    }
+
+    /**
+     * The scopes a live connection of the person holds in a workspace, or null when it does not cover it. The connection's own workspace (mcp_connections.workspace_id,
+     * its default) is the connection row, as before 0.76; any other is its live mcp_connection_workspaces row. Revoking the default moves the default (revoke()), so
+     * the default is never a revoked row while the connection lives.
+     *
+     * @return list<string>|null
+     */
+    public static function coverage(int $connectionId, int $actorId, int $workspaceId): ?array
+    {
+        $connection = DB::table('mcp_connections')->where('id', $connectionId)->where('actor_id', $actorId)->whereNull('revoked_at')->first();
+        if ($connection === null) {
+            return null;
+        }
+        if ((int) $connection->workspace_id === $workspaceId) {
+            return (array) json_decode((string) $connection->scopes, true);
+        }
+        $scopes = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $workspaceId)->whereNull('revoked_at')->value('scopes');
+
+        return $scopes === null ? null : (array) json_decode((string) $scopes, true);
+    }
+
+    /** @return list<int> The workspaces a live connection covers: its default first, then the others in the order they were added. */
+    public static function workspaces(int $connectionId): array
+    {
+        $default = DB::table('mcp_connections')->where('id', $connectionId)->whereNull('revoked_at')->value('workspace_id');
+        if ($default === null) {
+            return [];
+        }
+        $others = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', '!=', $default)->whereNull('revoked_at')->orderBy('id')->pluck('workspace_id')->all();
+
+        return [(int) $default, ...array_map('intval', $others)];
+    }
+
+    /**
+     * Adds a workspace to the calling connection, for a host tool that opens a workspace for the person (a `workspace_open`). Call it from the tool only, after the
+     * host's own open succeeded: the tool's confirmation is the person's consent, so this asks nothing again. The person must be an active member allowed the
+     * connection ability there, and kit.mcp.allowed must let agents in; a workspace an owner revoked the connection from is refused, never revived. The new workspace
+     * gets the connection's non-explicit scopes the person may hold there (an explicit grant comes only from the consent checkbox). Audited in the added workspace.
+     *
+     * @return array{workspace_id: int, added: bool}
+     */
+    public function extend(Principal $principal, int $workspaceId): array
+    {
+        if ($principal->connectionId === null) {
+            throw new RuntimeException('connection_denied');
+        }
+
+        return DB::transaction(function () use ($principal, $workspaceId): array {
+            Workspaces::query()->whereKey($workspaceId)->lockForUpdate()->firstOrFail();
+            $connection = DB::table('mcp_connections')->where('id', $principal->connectionId)->where('actor_id', $principal->actorId)->whereNull('revoked_at')->lockForUpdate()->first();
+            if ($connection === null) {
+                throw new RuntimeException('connection_denied');
+            }
+            if (self::coverage((int) $connection->id, $principal->actorId, $workspaceId) !== null) {
+                return ['workspace_id' => $workspaceId, 'added' => false];
+            }
+            // An owner's revoke is final for that workspace.
+            if (DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->where('workspace_id', $workspaceId)->exists()) {
+                throw new RuntimeException('connection_denied');
+            }
+            if (! \Tey\Kit\Features\Mcp\McpProvider::allowed($workspaceId) || ! \Tey\Kit\Features\Mcp\Http\AuthorizationView::allows($principal->actorId, $workspaceId)) {
+                throw new RuntimeException('connection_denied');
+            }
+            $scopes = array_values(array_filter((array) json_decode((string) $connection->scopes, true), fn (string $scope): bool => ! self::explicit($scope)
+                && ($scope === self::ACTS_AS_ME || \Tey\Kit\Features\Mcp\Http\AuthorizationView::allows($principal->actorId, $workspaceId, $scope))));
+            sort($scopes);
+            if (! in_array(self::ACTS_AS_ME, $scopes, true) && ! in_array(self::baseAbility(), $scopes, true)) {
+                throw new RuntimeException('connection_denied');
+            }
+            self::cover((int) $connection->id, $workspaceId, $scopes, 'open');
+            \Tey\Kit\Features\Mcp\Methods\ListTools::forget((int) $connection->id);
+            app(Audit::class)->write($principal->actorId, $workspaceId, 'workspace.connection.extended', ['connection_id' => (int) $connection->id, 'scopes' => $scopes]);
+
+            return ['workspace_id' => $workspaceId, 'added' => true];
+        });
+    }
+
+    /** The connection in this workspace: one whose default it is, or that covers it through a row (live or revoked). Null otherwise. */
+    private static function inWorkspace(int $connectionId, int $workspaceId): ?object
+    {
+        return DB::table('mcp_connections')->where('id', $connectionId)->where(fn ($query) => $query->where('workspace_id', $workspaceId)
+            ->orWhereExists(fn ($rows) => $rows->from('mcp_connection_workspaces')->whereColumn('mcp_connection_workspaces.connection_id', 'mcp_connections.id')->where('mcp_connection_workspaces.workspace_id', $workspaceId)))->first();
     }
 
     /** The ability every connection must hold, and that opening or managing a connection checks. */
@@ -126,33 +217,39 @@ class WorkspaceConnection
 
     /**
      * Removes one explicit grant from a connection in this workspace, leaving the connection and its token in place: your own with the connection ability, another member's
-     * only with the manage ability. A scope the connection does not hold, or one that is not an explicit scope, is not found. Audited as `workspace.connection.grant_removed`.
+     * only with the manage ability. A scope the connection does not hold here, or one that is not an explicit scope, is not found. Only this workspace's scopes change: a
+     * connection that covers other workspaces keeps its grants there. Audited as `workspace.connection.grant_removed`.
      */
     public function removeGrant(Principal $principal, int $connectionId, string $scope): array
     {
         return DB::transaction(function () use ($principal, $connectionId, $scope): array {
             $workspace = app(Access::class)->authorize($principal, self::baseAbility());
             Workspaces::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
-            $connection = DB::table('mcp_connections')->where('id', $connectionId)->where('workspace_id', $workspace->id)->whereNull('revoked_at')->first();
-            $scopes = $connection === null ? [] : (array) json_decode($connection->scopes, true);
-            abort_unless($connection !== null && self::explicit($scope) && in_array($scope, $scopes, true), 404);
+            $connection = self::inWorkspace($connectionId, (int) $workspace->id);
+            $scopes = $connection === null ? null : self::coverage($connectionId, (int) $connection->actor_id, (int) $workspace->id);
+            abort_unless($scopes !== null && self::explicit($scope) && in_array($scope, $scopes, true), 404);
             if ((int) $connection->actor_id !== $principal->actorId) {
                 app(Access::class)->authorize($principal, self::manageAbility());
             }
             $kept = array_values(array_filter($scopes, fn (string $held): bool => $held !== $scope));
             sort($kept);
-            DB::table('mcp_connections')->where('id', $connectionId)->update(['scopes' => json_encode($kept, JSON_THROW_ON_ERROR)]);
+            $json = json_encode($kept, JSON_THROW_ON_ERROR);
+            if ((int) $connection->workspace_id === (int) $workspace->id) {
+                DB::table('mcp_connections')->where('id', $connectionId)->update(['scopes' => $json]);
+            }
+            DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $workspace->id)->update(['scopes' => $json]);
+            \Tey\Kit\Features\Mcp\Methods\ListTools::forget((int) $connectionId);
             app(Audit::class)->write($principal->actorId, $workspace->id, 'workspace.connection.grant_removed', ['connection_id' => $connectionId, 'scope' => $scope, 'scopes' => $kept]);
 
             return ['connection_id' => $connectionId, 'scopes' => $kept];
         });
     }
 
-    /** The connection guard Access calls for a delegated principal: the connection must be live, in this workspace, and cover the ability. */
+    /** The connection guard Access calls for a delegated principal: the connection must be live, cover this workspace, and cover the ability there. */
     public static function guard(Principal $principal, object $workspace, string $ability): void
     {
-        $connection = DB::table('mcp_connections')->where('id', $principal->connectionId)->where('actor_id', $principal->actorId)->where('workspace_id', $workspace->id)->whereNull('revoked_at')->first();
-        if (! $connection || ! self::covers((array) json_decode($connection->scopes, true), $ability)) {
+        $scopes = $principal->connectionId === null ? null : self::coverage($principal->connectionId, $principal->actorId, (int) $workspace->id);
+        if ($scopes === null || ! self::covers($scopes, $ability)) {
             throw new RuntimeException('connection_denied');
         }
     }
@@ -164,30 +261,62 @@ class WorkspaceConnection
     }
 
     /**
-     * Revokes a connection in this workspace: your own with the connection ability, another member's only with the manage ability (`permission_denied` otherwise). Its
-     * access token and that token's refresh tokens are revoked too, unless another live connection still runs on the token.
+     * Revokes a connection in this workspace: your own with the connection ability, another member's only with the manage ability (`permission_denied` otherwise).
+     * A connection that still covers another workspace keeps working there: only this workspace is revoked (its default moves to the oldest other one when it was this),
+     * and its token stays. Revoking its last workspace revokes the connection, and its access token and that token's refresh tokens too, unless another live connection
+     * still runs on the token. A workspace revoked here stays revoked: extend() never adds it back.
      */
     public function revoke(Principal $principal, int $connectionId): array
     {
         return DB::transaction(function () use ($principal, $connectionId): array {
             $workspace = app(Access::class)->authorize($principal, self::baseAbility());
             Workspaces::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
-            $connection = DB::table('mcp_connections')->where('id', $connectionId)->where('workspace_id', $workspace->id)->first();
+            $connection = self::inWorkspace($connectionId, (int) $workspace->id);
             abort_unless($connection, 404);
             if ((int) $connection->actor_id !== $principal->actorId) {
                 app(Access::class)->authorize($principal, self::manageAbility());
             }
-            if ($connection->revoked_at === null) {
-                DB::table('mcp_connections')->where('id', $connectionId)->update(['revoked_at' => now()]);
-                if ($connection->oauth_token_id !== null && ! DB::table('mcp_connections')->where('oauth_token_id', $connection->oauth_token_id)->whereNull('revoked_at')->exists()) {
-                    $token = Token::query()->find($connection->oauth_token_id);
-                    $token?->revoke();
-                    $token?->refreshToken?->revoke();
+            $here = (int) $workspace->id;
+            if ($connection->revoked_at === null && self::coverage($connectionId, (int) $connection->actor_id, $here) !== null) {
+                $row = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $here);
+                if ($row->exists()) {
+                    $row->update(['revoked_at' => now(), 'revoked_by' => $principal->actorId]);
+                } else {
+                    DB::table('mcp_connection_workspaces')->insert(['connection_id' => $connectionId, 'workspace_id' => $here, 'scopes' => $connection->scopes, 'added_via' => 'consent', 'created_at' => now(), 'revoked_at' => now(), 'revoked_by' => $principal->actorId]);
                 }
-                app(Audit::class)->write($principal->actorId, $workspace->id, 'workspace.connection.revoked', ['connection_id' => $connectionId, 'actor_id' => (int) $connection->actor_id]);
+                // Another workspace is the default: only this one goes. This one is: the oldest other live workspace becomes the default, or with none the connection goes.
+                if ((int) $connection->workspace_id === $here) {
+                    $next = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', '!=', $here)->whereNull('revoked_at')->orderBy('id')->first();
+                    if ($next !== null) {
+                        self::moveDefault($connection, $next);
+                    } else {
+                        self::revokeConnection($connection);
+                    }
+                }
+                \Tey\Kit\Features\Mcp\Methods\ListTools::forget((int) $connectionId);
+                app(Audit::class)->write($principal->actorId, $here, 'workspace.connection.revoked', ['connection_id' => $connectionId, 'actor_id' => (int) $connection->actor_id]);
             }
 
             return ['id' => $connectionId, 'revoked' => true];
         });
+    }
+
+    /** Makes another covered workspace the connection's default. Intents stored without a workspace (before 0.76) were the old default's, and are pinned to it first. */
+    private static function moveDefault(object $connection, object $next): void
+    {
+        DB::table('mcp_intents')->where('connection_id', $connection->id)->whereNull('workspace_id')->update(['workspace_id' => $connection->workspace_id]);
+        DB::table('mcp_connections')->where('id', $connection->id)->update(['workspace_id' => $next->workspace_id, 'scopes' => $next->scopes]);
+    }
+
+    /** Revokes the whole connection, and its token and the token's refresh tokens unless another live connection still runs on the token. */
+    private static function revokeConnection(object $connection): void
+    {
+        DB::table('mcp_connections')->where('id', $connection->id)->update(['revoked_at' => now()]);
+        DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        if ($connection->oauth_token_id !== null && ! DB::table('mcp_connections')->where('oauth_token_id', $connection->oauth_token_id)->whereNull('revoked_at')->exists()) {
+            $token = Token::query()->find($connection->oauth_token_id);
+            $token?->revoke();
+            $token?->refreshToken?->revoke();
+        }
     }
 }

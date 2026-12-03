@@ -38,16 +38,45 @@ class BindMcpConnection
             $connection = $live->where('id', $request->route('connection'))->first();
             abort_unless($connection, 403);
         }
-        // A workspace the app no longer lets agents into (kit.mcp.allowed): refused before the call runs, the connection kept so it can still be revoked.
-        abort_unless(McpProvider::allowed((int) $connection->workspace_id), 403, 'connection_denied');
         $principal = new Principal((int) $user->id, (int) $connection->id);
         $request->attributes->set('mcp.principal', $principal);
         $request->attributes->set('mcp.client', $fresh->client->name);
+        $target = (int) $connection->workspace_id;
+        // The workspaces the connection covers, default first, for tools/list (ListTools) to gate its tools in each.
+        $request->attributes->set('mcp.workspaces', WorkspaceConnection::workspaces((int) $connection->id));
+        // A tools/call naming a workspace (its slug) runs there: only one this connection covers (a live row), where the person is an active member allowed the
+        // connection ability and kit.mcp.allowed lets agents in. Anything else is not_found (CallTool answers it), and no other workspace is entered.
+        $named = self::named($request);
+        if ($named !== null) {
+            $id = Workspaces::query()->where('slug', $named)->value('id');
+            $id = $id === null ? null : (int) $id;
+            if ($id !== null && WorkspaceConnection::coverage((int) $connection->id, (int) $user->id, $id) !== null && McpProvider::allowed($id) && \Tey\Kit\Features\Mcp\Http\AuthorizationView::allows((int) $user->id, $id)) {
+                $target = $id;
+            } else {
+                $request->attributes->set('mcp.workspace_refused', 'not_found');
+            }
+        }
 
-        return Workspaces::run((int) $connection->workspace_id, function () use ($principal, $request, $next) {
+        // A workspace the app no longer lets agents into (kit.mcp.allowed): refused before the call runs, the connection kept so it can still be revoked. A call naming
+        // another covered workspace that is allowed runs there.
+        abort_unless($target !== (int) $connection->workspace_id || McpProvider::allowed($target), 403, 'connection_denied');
+
+        return Workspaces::run($target, function () use ($principal, $request, $next) {
             app(Access::class)->authorize($principal, WorkspaceConnection::baseAbility());
 
             return $next($request);
         });
+    }
+
+    /** The `workspace` a tools/call names in its arguments, or null when it names none. A non-string value names a workspace no connection covers. */
+    public static function named(Request $request): ?string
+    {
+        $body = json_decode((string) $request->getContent(), true);
+        if (! is_array($body) || ($body['method'] ?? null) !== 'tools/call' || ! is_array($body['params']['arguments'] ?? null) || ! array_key_exists('workspace', $body['params']['arguments'])) {
+            return null;
+        }
+        $named = $body['params']['arguments']['workspace'];
+
+        return is_string($named) ? $named : '';
     }
 }

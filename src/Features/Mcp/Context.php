@@ -23,8 +23,10 @@ final class Context
         }
 
         $connection = DB::table('mcp_connections')->where('id', $principal->connectionId)->where('actor_id', $principal->actorId)->where('oauth_token_id', $fresh->id)->whereNull('revoked_at')->where('expires_at', '>', now())->first();
-        // The connection must cover the ability too, so a narrow connection stays narrow whatever its token holds.
-        if (! $connection || ! WorkspaceConnection::covers((array) json_decode($connection->scopes, true), $scope)) {
+        // The connection must cover the current workspace and the ability there too, so a narrow connection stays narrow whatever its token holds.
+        $workspace = \Tey\Kit\Features\Workspaces\Workspaces::current();
+        $held = $connection && $workspace !== null ? WorkspaceConnection::coverage((int) $connection->id, $principal->actorId, (int) $workspace->getKey()) : null;
+        if ($held === null || ! WorkspaceConnection::covers($held, $scope)) {
             throw new RuntimeException('connection_denied');
         }
 

@@ -11,7 +11,7 @@ Two things decide whether a tool shows up, and they are kept apart:
 
 The capability is never derived from the tool's name or its ability.
 
-How an assistant gets its connection is in [MCP consent](mcp-consent.md): the consent page, the workspace it's bound to, when consent is skipped, the one server address `/mcp`, and revoking. How it gets its OAuth client, and what the discovery documents advertise, is in [MCP client registration](mcp-registration.md).
+How an assistant gets its connection is in [MCP consent](mcp-consent.md): the consent page, the workspace it's bound to, when consent is skipped, the one server address `/mcp`, and revoking. How it gets its OAuth client, and what the discovery documents advertise, is in [MCP client registration](mcp-registration.md). How one connection works across several workspaces (the `workspace` argument, `workspaces_list`, and `extend()` for a host's own workspace-opening tool) is in [MCP workspaces](mcp-workspaces.md).
 
 ## The server's name and instructions
 
@@ -184,7 +184,7 @@ A refused call returns a tool error whose text is one of these codes:
 | `permission_denied` | The person's role does not allow the tool's `ABILITY` (or the operation's own check refused it). |
 | `unknown_arguments` | An argument `rules()` does not name. |
 | `validation_failed` | An argument failed `rules()`. The response also carries the field errors as structured content: `{"error": "validation_failed", "errors": {"title": ["…"]}}`. |
-| `not_found` | The operation found no such record (`ModelNotFoundException`); a tool can override the code with `notFoundCode()`. |
+| `not_found` | The operation found no such record (`ModelNotFoundException`); a tool can override the code with `notFoundCode()`. Also a `workspace` argument the connection cannot run in ([MCP workspaces](mcp-workspaces.md)). |
 | `operation_failed` | Anything else. Details are never passed to the assistant; the exception is `report()`ed, so the host's exception handler logs it. Coded refusals, validation and not-found are not reported. |
 
 Codes the operation throws as a `RuntimeException` message pass through as they are when they are in `ConsentGate::CODES`: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `stale_settings`, `intent_conflict`, `entitlement_required` and `limit_reached`. The confirmation codes (`confirmation_invalid`, `confirmation_declined`) are the consent gate's ([Confirmation](#confirmation)). A coded `RuntimeException` always wins, whatever its subclass: a `ModelNotFoundException('workspace_not_found')` is `workspace_not_found`, not `not_found`.

@@ -42,7 +42,7 @@ return [
             'enabled' => filter_var(env('KIT_RLS', false), FILTER_VALIDATE_BOOL),
             'connection' => env('KIT_RLS_CONNECTION'),
             'admin_connection' => env('KIT_RLS_ADMIN_CONNECTION', 'pgsql_admin'),
-            'except' => ['memberships', 'membership_scopes', 'ownerships', 'invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions'],
+            'except' => ['memberships', 'membership_scopes', 'mcp_connection_workspaces', 'ownerships', 'invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions'],
         ],
     ],
 
@@ -367,6 +367,8 @@ return [
         'limits' => ['per_minute' => 120, 'per_token' => 4, 'total' => 0, 'retry_after' => 2, 'hold_seconds' => 30],
         // How long, in seconds, one connection's tools/list answer is reused (0 = never). A call still checks its tool's gate, so a stale list only lists.
         'list_cache_seconds' => 60,
+        // The most workspaces one tools/list gates its tools in, for a connection covering several (docs/mcp-workspaces.md).
+        'max_workspaces' => 25,
         // Whether agents may connect to a workspace: null allows every one, or a callable or invokable class-string `fn (int $workspaceId): bool` (a plan, a switch).
         // Asked on every consent, approval and /mcp request. Refused, consent and approval answer connection_denied and /mcp answers 403; the connections page still
         // lists and revokes, without the address or the cards.

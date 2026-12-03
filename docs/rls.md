@@ -69,7 +69,8 @@ Some tables have a `workspace_id` column but are read before a workspace is chos
 
 - Concierge's membership tables, which admission reads before the workspace transaction starts;
 - Concierge's support-session tables (`support_grants`, `support_sessions`, 0.14+), which an operator starts and ends a session from outside the workspace;
-- the permission tables (`roles`, `model_has_roles`, `model_has_permissions`), whose team column is `workspace_id` and which hold global roles.
+- the permission tables (`roles`, `model_has_roles`, `model_has_permissions`), whose team column is `workspace_id` and which hold global roles;
+- `mcp_connection_workspaces` (0.76), the workspaces each MCP connection covers, which `/mcp` reads to choose the workspace a call runs in before entering it ([MCP workspaces](mcp-workspaces.md)).
 
 The kit's other tables with a `workspace_id` column (`audit_events`, `kit_notes`, `workspace_entitlements`, `mcp_connections`, settings, MCP and delivery tables, and so on) have **not been verified under RLS**. Some are read outside a workspace, or keep rows whose `workspace_id` is null. Protect each one in your own migration once your app's paths are checked, or list it in `except`. The preflight lists every one you haven't decided on.
 

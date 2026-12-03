@@ -37,7 +37,9 @@ trait GatedByCapability
             $principal = request()->attributes->get('mcp.principal');
             $bound = $principal instanceof \Tey\Kit\Features\Core\Principal && $principal->connectionId !== null;
             // Read once per request (RequestMemo), not once per tool: a list or call weighs every registered tool. A revoke is a write, which empties the memo.
-            $held = $bound ? RequestMemo::instance()->get('connection-scopes:'.$principal->connectionId, fn (): array => (array) json_decode((string) \Illuminate\Support\Facades\DB::table('mcp_connections')->where('id', $principal->connectionId)->whereNull('revoked_at')->value('scopes'), true)) : [];
+            // Per workspace: a connection's scopes may differ in each workspace it covers (0.76).
+            $current = (int) Workspaces::current()?->getKey();
+            $held = $bound ? RequestMemo::instance()->get('connection-scopes:'.$principal->connectionId.':'.$current, fn (): array => \Tey\Kit\Features\Mcp\Operations\WorkspaceConnection::coverage($principal->connectionId, $principal->actorId, $current) ?? []) : [];
             $explicit = $attribute !== null && $attribute->explicit();
             // Outside a bound connection (the binding runs before any MCP list or call) there is nothing to be narrower than; an explicit tool still needs its grant named.
             if (($bound || $explicit) && ! \Tey\Kit\Features\Mcp\Operations\WorkspaceConnection::covers($held, $ability)) {

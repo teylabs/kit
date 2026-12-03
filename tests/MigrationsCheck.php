@@ -37,10 +37,12 @@ const RENAMES = [
 ];
 // 0.51's renames, one per feature, after the 0.18 ones.
 const RENAMES_051 = ['2026_11_27_000305_rename_entitlements_table', '2026_11_27_000606_rename_connections_table'];
+// 0.76: mcp_connection_workspaces, one row per workspace a connection covers, backfilled from each connection.
+const CONNECTION_WORKSPACES = ['2026_12_03_000607_create_mcp_connection_workspaces_table'];
 // 0.23: session-ui's signed_in_devices, an infrastructure table created by the package alone (no app ever had a copy).
 const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '2026_11_14_000508_add_user_foreign_key_to_signed_in_devices_table'];
 // What `migrate` runs on an app upgraded from 0.17, in order: the renames and the devices pair.
-const UPGRADE_MIGRATIONS = ['2026_11_14_000304_rename_access_tables', '2026_11_14_000506_rename_session_ui_tables', ...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051];
+const UPGRADE_MIGRATIONS = ['2026_11_14_000304_rename_access_tables', '2026_11_14_000506_rename_session_ui_tables', ...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES];
 // Kept as they are: the domain tables (app-owned in 0.19), app_meta and app_adoptions (kit_meta and kit_adoptions before 0.43).
 const UNTOUCHED = ['app_meta', 'app_adoptions', 'kit_security_events', 'complimentary_grants', 'workspaces'];
 
@@ -213,8 +215,10 @@ try {
         $final += array_combine($pairs[1], $pairs[2]);
     }
     $created = array_combine(array_map(fn (string $table): string => $final[$table] ?? $table, array_keys($created)), $created);
-    $bare = array_diff(array_keys($created), $protected, UNVERIFIED_RLS);
-    check(count($created) >= 20 && $bare === [], 'every kit table with a workspace_id is protected by a kit migration or on the frozen unverified list (bare: '.implode(', ', $bare).')');
+    // Shared by design (read before a workspace is chosen): the shipped kit.tenancy.rls.except, which docs/rls.md lists table by table.
+    $shared = (require __DIR__.'/../config/kit.php')['tenancy']['rls']['except'];
+    $bare = array_diff(array_keys($created), $protected, UNVERIFIED_RLS, $shared);
+    check(count($created) >= 20 && $bare === [], 'every kit table with a workspace_id is protected by a kit migration, shared in the shipped rls.except, or on the frozen unverified list (bare: '.implode(', ', $bare).')');
     check(array_diff(UNVERIFIED_RLS, array_keys($created)) === [] && array_intersect(UNVERIFIED_RLS, $protected) === [], 'the unverified list names only unprotected kit tables (drop a table from it once protected)');
     check(count(array_intersect(['kit_tags', 'kit_taggables', 'kit_flag_dismissals', 'tags', 'taggables', 'flag_dismissals'], array_unique($protected))) === 6, 'the flag and tag tables are protected');
     // The package baselines are the catalog's migration stubs: the same names kit:add gave its copies, the same bytes. Only new migrations are package-only.
@@ -231,7 +235,7 @@ try {
     check($stubs !== [] && $baselines === $stubs, 'every package baseline is a catalog stub at the same feature, name and bytes ('.count($stubs).')');
     $others = array_map(fn (string $path): string => basename($path, '.php'), array_keys(array_diff_key($package, $baselines)));
     sort($others);
-    check($others === UPGRADE_MIGRATIONS, 'the package\'s only other migrations are the 0.18 renames, one per feature, 0.23\'s signed_in_devices pair and 0.51\'s renames');
+    check($others === UPGRADE_MIGRATIONS, 'the package\'s only other migrations are the 0.18 renames, one per feature, 0.23\'s signed_in_devices pair, 0.51\'s renames and 0.76\'s connection workspaces');
 
     // A fresh app on 0.18 (no copies): the package's migrations run once each, and end at the new names.
     $fresh = host();
@@ -260,8 +264,14 @@ try {
     $ran = migrate($upgraded);
     check($ran === UPGRADE_MIGRATIONS, 'after the upgrade migrate runs only the renames and the signed_in_devices pair: no baseline runs twice ('.implode(', ', $ran).')');
     foreach (RENAMES as $from => $to) {
-        check(! Schema::hasTable($from) && rows($to) === $seeded[$from], $from.' is now '.$to.', with the same '.count($seeded[$from]).' rows, column for column');
+        // 0.76 adds mcp_intents.workspace_id (each intent takes its connection's workspace): compared without it, then checked on its own.
+        $after = $to === 'mcp_intents' ? array_map(fn (array $row): array => array_diff_key($row, ['workspace_id' => true]), rows($to)) : rows($to);
+        check(! Schema::hasTable($from) && $after === $seeded[$from], $from.' is now '.$to.', with the same '.count($seeded[$from]).' rows, column for column');
     }
+    $connectionsOf = array_column(rows('mcp_connections'), 'workspace_id', 'id');
+    $live = array_filter($connectionsOf, fn ($workspace): bool => in_array($workspace, array_column(rows('workspaces'), 'id'), true));
+    check(array_filter(rows('mcp_intents'), fn (array $row): bool => $row['workspace_id'] !== ($connectionsOf[$row['connection_id']] ?? null)) === [], 'each upgraded intent takes its connection\'s workspace');
+    check(count(rows('mcp_connection_workspaces')) === count($live) && array_filter(rows('mcp_connection_workspaces'), fn (array $row): bool => $row['workspace_id'] !== $connectionsOf[$row['connection_id']] || $row['added_via'] !== 'backfill') === [], 'each upgraded connection whose workspace exists backfills to exactly one row in it ('.count($live).' of '.count($connectionsOf).')');
     $id = unchecked(fn (): int => Schema::getConnection()->table('user_state')->insertGetId(['user_id' => $seeded['kit_user_state'][0]['user_id'], 'workspace_id' => 0, 'key' => 'after-rename', 'value' => 'v']));
     check($id > 0 && ! in_array($id, array_column($seeded['kit_user_state'], 'id'), true), 'a renamed table still numbers new rows itself (its id sequence came along)');
     $names = $upgraded['db']->table('migrations')->pluck('migration')->all();
@@ -319,11 +329,12 @@ try {
     $newNamesOnly = fn (): bool => array_filter(RENAMES, fn (string $to, string $from): bool => Schema::hasTable($from) || ! Schema::hasTable($to), ARRAY_FILTER_USE_BOTH) === [];
     seed('mcp_runs');
     $kernel = $late->make(Kernel::class);
-    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 1]) === 0 && ! Schema::hasTable('mcp_runs') && ! Schema::hasTable('kit_mcp_runs') && Schema::hasTable('mcp_intents'), 'rolling back the last late copy drops the table it created, under its new name, and leaves the rest renamed');
-    check(migrate($late) === ['2026_12_01_000000_000604_create_kit_mcp_runs_table'] && $newNamesOnly(), 'migrating it again creates it, and the database ends with the new names only');
+    // 0.76's package migration (dated after these copies) is the newest, so it rolls back first, with the last late copy after it.
+    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 1 + count(CONNECTION_WORKSPACES)]) === 0 && ! Schema::hasTable('mcp_connection_workspaces') && ! Schema::hasTable('mcp_runs') && ! Schema::hasTable('kit_mcp_runs') && Schema::hasTable('mcp_intents'), 'rolling back the last late copy drops the table it created, under its new name, and leaves the rest renamed');
+    check(migrate($late) === ['2026_12_01_000000_000604_create_kit_mcp_runs_table', ...CONNECTION_WORKSPACES] && $newNamesOnly(), 'migrating it again creates it, and the database ends with the new names only');
     // Every late copy of the features with renames (the newest migrations here), rolled back: not migrate:reset, since on PostgreSQL the audit key
     // onto workspaces blocks dropping it (README, Rolling back).
-    $steps = count(preg_grep('#/kit/(access|session-ui|mcp)/#', array_keys(copies('2026_12_01_000000'))));
+    $steps = count(preg_grep('#/kit/(access|session-ui|mcp)/#', array_keys(copies('2026_12_01_000000')))) + count(CONNECTION_WORKSPACES);
     check($kernel->call('migrate:rollback', ['--force' => true, '--step' => $steps]) === 0 && array_filter([...array_keys(RENAMES), ...RENAMES], fn (string $table): bool => Schema::hasTable($table)) === [], 'rolling back every late access, session-ui and mcp copy ('.$steps.') runs each down, and leaves no renamed table under either name');
     check(count(migrate($late)) === $steps && $newNamesOnly(), 'migrating them again ends with the new names only');
 
@@ -431,8 +442,8 @@ try {
     check(Schema::getColumnListing('signed_in_devices') === ['id', 'user_id', 'session_hash', 'session_id', 'browser', 'platform', 'ip_prefix', 'country', 'remembered', 'created_at', 'last_seen_at'], 'a fresh app creates signed_in_devices with its eleven columns, and none for a full IP, a user agent or a workspace');
     check($indexes === [[['last_seen_at'], false], [['session_hash'], true], [['user_id', 'last_seen_at'], false]] && array_column(Schema::getForeignKeys('signed_in_devices'), 'foreign_table') === ['users'] && array_column(Schema::getForeignKeys('signed_in_devices'), 'on_delete') === ['cascade'], 'with the session hash unique, the list and prune indexes, and a cascading foreign key to users'.json_encode($indexes));
     $kernel = $devices->make(Kernel::class);
-    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 5]) === 0 && ! Schema::hasTable('signed_in_devices') && Schema::hasTable('kit_mcp_runs') && Schema::hasTable('connections') && Schema::hasTable('entitlements'), 'rolling back the last five (the mcp rename, the devices pair and 0.51\'s renames) drops signed_in_devices');
-    check(migrate($devices) === [...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051] && Schema::hasTable('signed_in_devices') && Schema::getForeignKeys('signed_in_devices') !== [], 'migrating again creates it once more, with its foreign key');
+    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 5 + count(CONNECTION_WORKSPACES)]) === 0 && ! Schema::hasTable('signed_in_devices') && ! Schema::hasTable('mcp_connection_workspaces') && Schema::hasTable('kit_mcp_runs') && Schema::hasTable('connections') && Schema::hasTable('entitlements'), 'rolling back the last six (the mcp rename, the devices pair, 0.51\'s renames and 0.76\'s connection workspaces) drops signed_in_devices');
+    check(migrate($devices) === [...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES] && Schema::hasTable('signed_in_devices') && Schema::getForeignKeys('signed_in_devices') !== [], 'migrating again creates it once more, with its foreign key');
     $own = host(['database/migrations/0001_01_01_000001_create_signed_in_devices_table.php' => "<?php\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration\n{\n    public function up(): void\n    {\n        Illuminate\\Support\\Facades\\Schema::create('signed_in_devices', function (\$t) { \$t->id(); \$t->string('push_token'); });\n    }\n};\n"]);
     $refusal = null;
     try {
