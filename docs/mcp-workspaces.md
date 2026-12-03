@@ -36,7 +36,7 @@ A call still checks its tool's gate in the workspace it runs in, so a tool usabl
 
 ## `workspaces_list`
 
-A read-only kit tool, listed while the connection covers more than one workspace (and callable always). It returns each workspace the connection can work in right now, with the slug to pass as `workspace`:
+A read-only kit tool, listed, and callable, while the connection covers more than one workspace. It returns each workspace the connection can work in right now, with the slug to pass as `workspace`:
 
 ```json
 {"workspaces": [{"slug": "acme", "name": "Acme", "role": "member", "default": true}, {"slug": "beta", "name": "Beta", "role": "owner", "default": false}]}

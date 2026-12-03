@@ -243,7 +243,7 @@ try {
     $package = array_filter($migrating['migrator']->getMigrationFiles($paths), fn (string $file): bool => ! str_starts_with($file, $temp.'/'));
     starterCheck(count($package) === 5 && array_filter($package, fn (string $file): bool => ! str_contains($file, '_rename_') && ! str_contains($file, '_create_mcp_connection_workspaces_')) === [], 'the migrator lists, of the package\'s migrations, only those the app has no copy of: the renames (0.18 and 0.51) and 0.76\'s connection workspaces');
     starterCheck($kernel->call('migrate', ['--force' => true]) === 0, 'migrate runs the host and kit migrations on synthetic SQLite memory');
-    $tables = ['users', 'workspaces', 'operators', 'audit_events', 'workspace_entitlements', 'complimentary_grants', 'plan_entitlements', 'settings', 'settings_intents', 'mcp_connections', 'mcp_intents', 'mcp_runs', 'roles', 'permissions'];
+    $tables = ['users', 'workspaces', 'operators', 'audit_events', 'workspace_entitlements', 'complimentary_grants', 'plan_entitlements', 'settings', 'settings_intents', 'mcp_connections', 'mcp_connection_workspaces', 'mcp_intents', 'mcp_runs', 'roles', 'permissions'];
     starterCheck(array_filter($tables, fn (string $table): bool => ! Schema::hasTable($table)) === [], 'every kit table exists after migrate');
     starterCheck(Schema::hasColumn('workspaces', 'slug'), 'workspaces carry a slug');
     $ran = $migrating['db']->table('migrations')->pluck('migration')->all();

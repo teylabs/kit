@@ -53,7 +53,10 @@ class BindMcpConnection
             if ($id !== null && WorkspaceConnection::coverage((int) $connection->id, (int) $user->id, $id) !== null && McpProvider::allowed($id) && \Tey\Kit\Features\Mcp\Http\AuthorizationView::allows((int) $user->id, $id)) {
                 $target = $id;
             } else {
+                // Refused: no workspace is entered, and CallTool answers not_found before any tool runs.
                 $request->attributes->set('mcp.workspace_refused', 'not_found');
+
+                return $next($request);
             }
         }
 

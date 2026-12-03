@@ -41,6 +41,11 @@ final class ListTools extends BaseListTools
         // A change to the workspaces a connection covers (extend, revoke, a removed grant) moves its version on (forget()), so the next list is rebuilt.
         $version = (int) Cache::get(self::versionKey($principal->connectionId), 0);
         $key = 'kit-mcp-tools|'.$principal->connectionId.($version === 0 ? '' : '|v'.$version).'|'.md5(json_encode([$request->cursor(), $request->get('per_page')]));
+        // The covered set, read fresh each request: a workspace deleted (which the workspaces feature does without calling forget()) or added changes the key.
+        $covered = (array) request()->attributes->get('mcp.workspaces', []);
+        if (count($covered) > 1) {
+            $key .= '|'.md5(json_encode($covered));
+        }
         // Cached as the JSON the client receives, not the PHP result: a tool's inputSchema holds schema objects, which a store that unserializes without
         // allowed classes (cache.serializable_classes false) would turn into __PHP_Incomplete_Class. Decoded as objects, so an empty `properties` stays {}.
         $json = Cache::remember($key, $seconds, fn (): string => json_encode($build(), JSON_THROW_ON_ERROR));

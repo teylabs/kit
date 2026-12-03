@@ -21,7 +21,7 @@ use Throwable;
 /**
  * `workspaces_list`: the workspaces this connection works in, each with its slug (what a tool's `workspace` argument takes), name, the person's role there, and
  * whether it is the default (the one a call naming no workspace runs in). Only covered workspaces where the person is an active member allowed the connection ability
- * and kit.mcp.allowed lets agents in. Listed while the connection covers more than one workspace, so a one-workspace connection's list is unchanged; callable always.
+ * and kit.mcp.allowed lets agents in. Listed, and callable, while the connection covers more than one workspace, so a one-workspace connection's list is unchanged.
  */
 #[IsReadOnly]
 final class ListWorkspaces extends Tool implements ServedBeside

@@ -94,7 +94,10 @@ class WorkspaceConnection
             return null;
         }
         if ((int) $connection->workspace_id === $workspaceId) {
-            return (array) json_decode((string) $connection->scopes, true);
+            // Fail closed: a default whose own row is revoked covers nothing.
+            $revoked = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $workspaceId)->whereNotNull('revoked_at')->exists();
+
+            return $revoked ? null : (array) json_decode((string) $connection->scopes, true);
         }
         $scopes = DB::table('mcp_connection_workspaces')->where('connection_id', $connectionId)->where('workspace_id', $workspaceId)->whereNull('revoked_at')->value('scopes');
 
@@ -225,6 +228,8 @@ class WorkspaceConnection
         return DB::transaction(function () use ($principal, $connectionId, $scope): array {
             $workspace = app(Access::class)->authorize($principal, self::baseAbility());
             Workspaces::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
+            // The connection row too: a revoke in another workspace may move its default at the same time.
+            DB::table('mcp_connections')->where('id', $connectionId)->lockForUpdate()->first();
             $connection = self::inWorkspace($connectionId, (int) $workspace->id);
             $scopes = $connection === null ? null : self::coverage($connectionId, (int) $connection->actor_id, (int) $workspace->id);
             abort_unless($scopes !== null && self::explicit($scope) && in_array($scope, $scopes, true), 404);
@@ -271,6 +276,8 @@ class WorkspaceConnection
         return DB::transaction(function () use ($principal, $connectionId): array {
             $workspace = app(Access::class)->authorize($principal, self::baseAbility());
             Workspaces::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
+            // The connection row too: a revoke in another workspace may move its default at the same time.
+            DB::table('mcp_connections')->where('id', $connectionId)->lockForUpdate()->first();
             $connection = self::inWorkspace($connectionId, (int) $workspace->id);
             abort_unless($connection, 404);
             if ((int) $connection->actor_id !== $principal->actorId) {

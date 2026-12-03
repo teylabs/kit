@@ -395,6 +395,7 @@ try {
     $config->set('kit.mcp.allowed', null);
     $config->set('kit.mcp.allowed', fn (int $id): bool => $id !== (int) $a->id);
     httpCheck($call('where_am_i') === ['status', 403] && $call('where_am_i', ['workspace' => 'beta'])[1]['workspace'] === (int) $b->id, 'with agents kept out of the default only, a call naming nothing keeps its 403, and Beta still works');
+    httpCheck($call('where_am_i', ['workspace' => 'delta']) === ['error', 'not_found'], 'and a refused slug is still not_found, not the default\'s 403: nothing is entered');
     $config->set('kit.mcp.allowed', null);
     httpCheck($call('where_am_i', ['workspace' => 'echo']) === ['error', 'not_found'], 'a workspace pat belongs to but never added stays not_found');
 
@@ -416,10 +417,18 @@ try {
 
     // Deleting a workspace keeps the connection in the others.
     $app->make(WorkspaceConnection::class)->extend($patPrincipal, (int) $e->id);
+    httpCheck(in_array('cedar', $list()['where_am_i']['_meta']['workspaces'] ?? [], true), 'before the deletion the (now cached) list notes Cedar');
     $app->make(DeleteWorkspace::class)->deleteRows((int) $c->id);
     $c->delete();
     httpCheck(DB::table('mcp_connections')->where('id', $conn)->whereNull('revoked_at')->exists() && $call('where_am_i')[1]['workspace'] === (int) $e->id, 'deleting the default workspace keeps the connection, now in Echo');
+    $noted = $list()['where_am_i']['_meta']['workspaces'] ?? [];
+    httpCheck(! in_array('cedar', $noted, true), 'tools/list stops noting the deleted workspace at once, though the workspaces feature never touches the list cache ('.json_encode($noted).')');
     httpCheck(DB::table('mcp_connection_workspaces')->where('workspace_id', $c->id)->doesntExist() && DB::table('mcp_intents')->where('workspace_id', $c->id)->doesntExist() && $call('where_am_i', ['workspace' => 'cedar']) === ['error', 'not_found'], 'and its rows and intents there are gone; naming it is not_found');
+
+    // A revoke race's outcome (the default moved onto a row revoked at the same moment): the default covers nothing.
+    DB::table('mcp_connection_workspaces')->where('connection_id', $conn)->where('workspace_id', $e->id)->update(['revoked_at' => now()]);
+    httpCheck(WorkspaceConnection::coverage($conn, (int) $people['pat']->id, (int) $e->id) === null && $refused(fn () => $call('where_am_i')) === 'connection_denied', 'a default whose own row is revoked covers nothing: calls there are refused (connection_denied, 403)');
+    DB::table('mcp_connection_workspaces')->where('connection_id', $conn)->where('workspace_id', $e->id)->update(['revoked_at' => null]);
 
     // Revoking the last workspace revokes the connection and its token.
     Workspaces::run((int) $e->id, fn () => $app->make(WorkspaceConnection::class)->revoke($patPrincipal, $conn));
