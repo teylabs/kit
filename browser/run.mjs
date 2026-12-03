@@ -7086,8 +7086,8 @@ test('the dashboard setup card at 1280 and 375, light and dark: personal steps i
                 const layout = await dashLayout(tab);
                 assert.deepEqual(layout.regions.aside.cards, ['kit.you', 'kit.people', 'kit.setup'], `${width} ${mode}: the setup card is last in the aside`);
                 if (width < 768) assert.equal(layout.order.at(-1), 'kit.setup', 'stacked, it is the last card on the page');
-                assert.equal(await tab.locator('[data-widget="kit.you"] [data-widget-you-setup] li').count(), 2, 'You lists the person\'s own steps');
-                assert.equal(await tab.locator('[data-widget="kit.setup"] li').count(), 2, 'the setup card lists the workspace\'s steps');
+                assert.equal(await tab.locator('[data-widget="kit.you"] [data-widget-you-setup] li').count(), 1, 'You lists the person\'s open step, its done one folded');
+                assert.equal(await tab.locator('[data-widget="kit.setup"] li').count(), 3, 'the setup card lists the workspace\'s open and skipped steps');
                 assert.equal(await tab.locator('[data-widget-you-setup] a[href="/welcome/photo"]').count(), 1, 'a personal step links to its welcome step');
                 assert.equal(layout.page, 0, `${width} ${mode}: no horizontal page scroll`);
                 assert.deepEqual(layout.overflowing, [], `${width} ${mode}: nothing in the grid overflows its box`);
@@ -7098,6 +7098,37 @@ test('the dashboard setup card at 1280 and 375, light and dark: personal steps i
                 await context.close();
             }
         }
+    }
+});
+
+// ── The setup list (dashboard.html?setup, Checklist variant="setup"): each open step is one whole-row link named by its label, no step carries a button,
+// the next required step leads and is aria-current, optional steps follow it, skipped ones come last, done steps fold into one "Done:" line, and a progress
+// bar carries its text ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('the setup list: one link per step, no per-step buttons, optional steps after required ones, done steps folded into one Done line', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${authUrl}dashboard.html?setup`);
+        await tab.waitForSelector('[data-widget="kit.setup"] [data-widget-setup]');
+        const card = tab.locator('[data-widget="kit.setup"] [data-widget-setup]');
+        const rows = card.locator('[data-checklist-item]');
+        assert.deepEqual(await rows.evaluateAll(els => els.map(el => el.dataset.state + ':' + (el.dataset.required ? 'required' : 'optional'))), ['pending:required', 'pending:optional', 'skipped:optional'], 'required first, then optional, then skipped');
+        for (const row of await rows.all()) {
+            assert.equal(await row.locator('a').count(), 1, 'each row is one link');
+            assert.equal(await row.locator('button, [data-slot="button"]').count(), 0, 'no step carries a button');
+        }
+        assert.equal(await card.getByRole('link', { name: /^Workspace timezone/ }).getAttribute('href'), '/welcome/workspace-timezone', 'the row link is named by its step');
+        assert.equal(await card.locator('[aria-current="step"]').count(), 1, 'one next step');
+        assert.match(await card.locator('[aria-current="step"]').innerText(), /Workspace timezone/, 'the next step is the first required open one');
+        assert.equal(await card.locator('[data-checklist-done]').innerText(), 'Done: Workspace name', 'done steps fold into one line');
+        assert.equal(await card.locator('[data-checklist-item][data-state="done"]').count(), 0, 'no done row');
+        assert.equal(await card.getByRole('progressbar').getAttribute('aria-valuetext'), '1 of 2 done', 'progress counts required steps and done ones');
+        assert.equal(await tab.locator('[data-widget="kit.setup"]').getByRole('link', { name: 'Step by step' }).count(), 1, 'Step by step in the header');
+        const you = tab.locator('[data-widget-you-setup]');
+        assert.equal(await you.locator('button').count(), 0, 'You draws no per-step button');
+        assert.equal(await you.locator('[data-checklist-done]').innerText(), 'Done: Your timezone');
+    } finally {
+        await context.close();
     }
 });
 
