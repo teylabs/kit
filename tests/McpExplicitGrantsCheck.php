@@ -477,12 +477,12 @@ try {
     DB::table('mcp_connections')->whereNull('revoked_at')->update(['revoked_at' => now()]);
     $recorded = json_decode((string) file_get_contents(dirname(__DIR__).'/tests/fixtures/form-payloads/consent.json'), true, flags: JSON_THROW_ON_ERROR);
     $fromFixture = function (array $props) use ($recorded, $workspace): array {
-        $values = ['_token' => $props['csrf_token'] ?? '', 'auth_token' => $props['auth_token'] ?? '', 'workspace' => (string) $workspace->id, 'grants[]' => 'presentations:publish'];
+        $values = ['_token' => $props['csrf_token'] ?? '', 'auth_token' => $props['auth_token'] ?? '', 'workspace' => (string) $workspace->id, 'workspaces[]' => (string) $workspace->id, 'grants[]' => 'presentations:publish'];
         parse_str(implode('&', array_map(fn (array $field): string => rawurlencode($field[0]).'='.rawurlencode($values[$field[0]] ?? $field[1]), $recorded)), $input);
 
         return $input;
     };
-    httpCheck(array_column($recorded, 0) === ['_token', 'auth_token', 'workspace', 'grants[]'], 'the recorded Approve posts the CSRF token, the auth token, the workspace and the ticked grant');
+    httpCheck(array_column($recorded, 0) === ['_token', 'auth_token', 'workspace', 'workspaces[]', 'workspaces[]', 'grants[]'], 'the recorded Approve posts the CSRF token, the auth token, the default and ticked workspaces (0.77), and the ticked grant');
     $viaFixture = $connectOnce([], [], $fromFixture);
     httpCheck($viaFixture['status'] === 'connected' && $viaFixture['scopes'] === ['mcp:act', 'presentations:publish'] && $viaFixture['connection']->workspace_id === $workspace->id, 'the recorded Approve, posted to Passport\'s approve, redirects with a code and binds a connection in the chosen workspace holding the ticked grant');
 } catch (Throwable $error) {
