@@ -591,6 +591,39 @@ try {
     [$status, $legacy] = $consent(['workspace' => $workspace->id]);
     httpCheck($legacy !== null && $rows($legacy) === [$workspace->id => ['mcp:act']], 'a page posting only `workspace` (one workspace, as before) still approves that one');
 
+    // 0.82: a connection records when it was made, on the consent page and on the page's Approve.
+    httpCheck(DB::table('mcp_connections')->where('id', $legacy)->value('created_at') !== null && DB::table('mcp_connections')->where('id', $legacy)->value('updated_at') !== null, 'a connection approved on the consent page records created_at and updated_at');
+    $before = (int) DB::table('mcp_connections')->max('id');
+    httpCheck($store($waiting()) === 'ok' && DB::table('mcp_connections')->where('id', '>', $before)->whereNull('created_at')->doesntExist() && DB::table('mcp_connections')->where('id', '>', $before)->exists(), 'a connection approved on the Agent Integration page records created_at');
+    // 0.82: WorkspaceConnection::live(): unrevoked, with an unexpired access token or an unrevoked, unexpired refresh token.
+    $lapsing = function (bool $accessLive, ?bool $refreshLive, bool $revoked = false) use ($client, $workspace, $people): int {
+        $token = Token::query()->forceCreate(['id' => bin2hex(random_bytes(40)), 'user_id' => $people['owner']->id, 'client_id' => $client->id, 'name' => null, 'scopes' => ['mcp:use'], 'revoked' => false, 'expires_at' => $accessLive ? now()->addHour() : now()->subMinute()]);
+        if ($refreshLive !== null) {
+            DB::table('oauth_refresh_tokens')->insert(['id' => bin2hex(random_bytes(40)), 'access_token_id' => $token->id, 'revoked' => false, 'expires_at' => $refreshLive ? now()->addDays(30) : now()->subMinute()]);
+        }
+
+        return DB::table('mcp_connections')->insertGetId(['workspace_id' => $workspace->id, 'actor_id' => $people['owner']->id, 'oauth_token_id' => $token->id, 'oauth_client_id' => (string) $client->id, 'scopes' => json_encode(['mcp:act']), 'expires_at' => $token->expires_at, 'revoked_at' => $revoked ? now() : null, 'created_at' => now()]);
+    };
+    $isLive = fn (int $id): bool => WorkspaceConnection::live(DB::table('mcp_connections'))->where('mcp_connections.id', $id)->exists();
+    $accessOnly = $lapsing(true, null);
+    $refreshOnly = $lapsing(false, true);
+    $revokedLive = $lapsing(true, true, true);
+    $lapsed = $lapsing(false, false);
+    httpCheck($isLive($accessOnly), 'live(): a connection with an unexpired access token is live');
+    httpCheck($isLive($refreshOnly), 'live(): a connection whose access token expired but whose refresh token is live is live');
+    httpCheck(! $isLive($revokedLive), 'live(): a revoked connection is not live, whatever its tokens');
+    httpCheck(! $isLive($lapsed), 'live(): a connection whose access and refresh tokens have both lapsed is not live');
+    $shownIds = array_keys($listed($people['owner']));
+    httpCheck(in_array($refreshOnly, $shownIds, true) && in_array($accessOnly, $shownIds, true) && ! in_array($lapsed, $shownIds, true) && ! in_array($revokedLive, $shownIds, true), 'the Agent Integration page lists live connections and leaves out one whose tokens have all lapsed');
+    $row = collect($connectionsProps()['table']['rows'] ?? [])->firstWhere('id', $accessOnly) ?? collect((function () use ($app, $workspace, $people): array {
+        $request = Request::create('https://kit.test/workspaces/'.$workspace->id.'/settings/connections', 'GET', [], [], [], ['HTTP_ACCEPT' => 'application/json']);
+        $app->instance('request', $request);
+        $request->setUserResolver(fn () => $people['owner']);
+
+        return json_decode((string) Tey\Kit\Features\Workspaces\Workspaces::run($workspace->id, fn () => $app->make(Tey\Kit\Features\Mcp\Http\ConnectionController::class)->index($request, $workspace->id))->getContent(), true)['table']['rows'];
+    })())->firstWhere('id', $accessOnly);
+    httpCheck(is_string($row['createdAt'] ?? null) && $row['connected'] === $row['createdAt'], 'each row carries the connection\'s createdAt, and Connected shows it');
+
     echo "MCP authorize checks on SQLite memory through Passport's real authorize, approve, deny and token routes (session, CSRF), with the kit's Inertia consent page as JSON; no browser render, no consumer app, no MCP transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

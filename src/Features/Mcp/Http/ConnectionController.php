@@ -50,7 +50,8 @@ class ConnectionController
         $bound = DB::table('mcp_connections')->where('actor_id', $request->user()->getKey())->whereNull('revoked_at')->whereNotNull('oauth_token_id')->pluck('oauth_token_id')->all();
         $tokens = Token::query()->where('user_id', $request->user()->getKey())->where('revoked', false)->where('expires_at', '>', now())->whereNotIn('id', $bound)->get()->filter(fn ($token) => $token->can('mcp:use') && WorkspaceConnection::tokenCovers($token->scopes, $base) && $token->client && ! $token->client->revoked && $token->client->hasGrantType('authorization_code'));
         // Every live connection that works here: its default workspace, one it covers (0.76), or every workspace with its person a member (0.77). Its scopes are this workspace's; other workspaces are not named.
-        $connections = WorkspaceConnection::coveringWorkspace(DB::table('mcp_connections'), $workspace)->when(! $manages, fn ($query) => $query->where('actor_id', $request->user()->getKey()))->whereNotNull('oauth_token_id')->whereNull('revoked_at')->orderBy('id')->get();
+        // Live only (WorkspaceConnection::live()): one whose access and refresh tokens have all lapsed is no longer connected, and is left out like a revoked one.
+        $connections = WorkspaceConnection::live(WorkspaceConnection::coveringWorkspace(DB::table('mcp_connections'), $workspace))->when(! $manages, fn ($query) => $query->where('actor_id', $request->user()->getKey()))->orderBy('id')->get();
         $names = Users::model()::query()->whereIn('id', $connections->pluck('actor_id')->unique()->all())->pluck('name', 'id');
         $scopes = array_intersect_key(app(Registry::class)->tokenScopes(), array_flip(WorkspaceConnection::grantableScopes()));
 
@@ -69,7 +70,10 @@ class ConnectionController
                 'id' => (int) $connection->id,
                 'assistant' => $assistant,
                 'connectedBy' => (string) ($names[$connection->actor_id] ?? ''),
-                'connected' => $token?->created_at?->toIso8601String(),
+                // When the connection was made (0.82); before it, and on a connection with no recorded time, its current token's, which a refresh resets.
+                'connected' => $connection->created_at === null ? $token?->created_at?->toIso8601String() : Carbon::parse($connection->created_at, (string) (config('app.timezone') ?: 'UTC'))->toIso8601String(),
+                // The connection's own created_at, null on one made before 0.82 with no approval audited.
+                'createdAt' => $connection->created_at === null ? null : Carbon::parse($connection->created_at, (string) (config('app.timezone') ?: 'UTC'))->toIso8601String(),
                 'expires' => $connection->expires_at === null ? null : Carbon::parse($connection->expires_at, (string) (config('app.timezone') ?: 'UTC'))->toIso8601String(),
                 'grants' => $held === [] ? '' : implode(', ', array_map(fn (string $scope): string => $explicit[$scope]['label'], $held)),
                 'actions' => [...$removals, new Action('Revoke', WorkspaceUrl::to($workspace, 'settings/connections/'.$connection->id, 'mcp'), 'delete', confirm: ['title' => 'Revoke this agent?', 'description' => 'It loses access to this workspace straight away. You can approve it again later.', 'label' => 'Revoke access'], key: 'revoke', destructive: true)],
