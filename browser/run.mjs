@@ -1956,6 +1956,20 @@ test('Register, an invite that creates the invitee\'s workspace: the address is 
     }, '&flow=workspace');
 });
 
+test('with applyFormDefaults, a sign-in that lands on another page raises no unhandled rejection (Inertia reads the unmounted form for its defaults)', async () => {
+    await authPage('Login', async ({ tab, submit, count }) => {
+        const errors = [];
+        tab.on('pageerror', (error) => errors.push(error.message));
+        await tab.fill('input[name=email]', 'ada@example.com');
+        await tab.fill('input[name=password]', 'a-password');
+        await submit({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ component: 'Dashboard/Page', url: '/dashboard', version: null, flash: {}, clearHistory: false, encryptHistory: false, props: { errors: {}, status: 'Signed in.' } }) });
+        await tab.waitForSelector('[data-elsewhere]');
+        assert.equal(await count('input[name=password]'), 0, 'the sign-in form is gone');
+        await tab.waitForTimeout(200);
+        assert.deepEqual(errors, [], 'no FormData error from the unmounted form');
+    }, '&form-defaults');
+});
+
 test('Register, an invitation revoked mid-form: the server\'s redirect back to the invitation page is followed, with its flashed message', async () => {
     await authPage('Register', async ({ tab, submit, count }) => {
         await tab.fill('input[name=name]', 'Ada');

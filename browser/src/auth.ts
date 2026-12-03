@@ -2,6 +2,7 @@ import { createInertiaApp } from '@inertiajs/vue3';
 import { createApp, h } from 'vue';
 import './app.css';
 import PasskeyOffer from '@/components/Kit/Feedback/PasskeyOffer.vue';
+import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
 
 // session-ui's guest pages on the real @inertiajs/vue3 (auth.html?auth=Login and so on; vite.auth.config.js), so <Form>'s props, options and Inertia's own
 // error modal behave as in an app. The test answers each request with Playwright's page.route: an Inertia response (X-Inertia, with `errors`), or a plain
@@ -85,6 +86,8 @@ const props = {
     kitUi: { form: { throttled: 'Too many requests. Try again in a moment.', throttled_retry: 'Too many requests. Try again in :seconds seconds.' } },
 };
 (window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: name.includes('/') ? `${name}/Page` : `Auth/${name}/Page`, props, url: urls[name] ?? '/', version: null, flash: {}, clearHistory: false, encryptHistory: false };
+// `&form-defaults`: the app's entry calls applyFormDefaults(), as bridgeInertiaUIToasts() does.
+if (query.has('form-defaults')) applyFormDefaults();
 createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: (component: string) => component === 'Auth/PasskeyOffer/Page' ? offerPage : component === 'Auth/Invitation/Show/Page' && name === 'Auth/Invitation/Show' ? invitationPage : pages[Object.keys(pages).find((path) => path.endsWith(`/${component}.vue`)) as string] ?? elsewhere,

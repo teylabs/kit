@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.78.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **A form that submits to another page no longer throws.** With `applyFormDefaults()` (which `bridgeInertiaUIToasts()` runs), a `<Form>` whose successful submit lands on another page, such as sign-in, made Inertia take the new defaults from the unmounted form: `new FormData(null)` rejected with "Failed to construct 'FormData'". Users saw nothing, but browser tests that record unhandled rejections failed. A `<Form>` now turns its own `setDefaultsOnSuccess` off as it unmounts. The bug is in Inertia's `<Form>` (3.x, up to 3.11.0).
+
 ## v0.78.0
 
 Features affected: `shell` re-pinned `sha256:a9ed46a7…266dfc80` → `sha256:d8cebc43…052d80f5` (`pages/Workspace/Layout.vue`). No ViewModel changes shape.
