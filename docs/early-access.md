@@ -57,6 +57,7 @@ The page's CSP must allow `https://challenges.cloudflare.com` (script and frame)
 - `site_key` (default `0x4AAAAAAE8GJhB4mSxoxMpk`, the shared widget), `turnstile_action` (default `notify-subscribe`), `verify_url` (default `https://teylabs.com/api/turnstile/verify`) and `verify_timeout` (seconds) set up the check.
 - `updates` holds the label and description of the "send me updates" box. The box is always unticked when the form loads.
 - `submit` is the button's label, and `thanks` the heading and body shown once a request is sent.
+- `thanks_url` (null by default) sends the guest to the app's own thanks page instead of thanking them in place of the form, which a phone may show below the fold. Every outcome a guest sees as thanks goes there alike. The page reads `EarlyAccessForm::thanks()`: `{heading, body, sent, updates}`, where `sent` is false when the page is opened directly and `updates` says the box was ticked (a bot's tick too, so nothing tells it apart). The flags are the session's `kit_early_access_sent` and `kit_early_access_updates`.
 - `mail` is the thank-you: `subject`, `preheader`, `greeting` and `paragraphs` (`:app` and `:first` are replaced), and `signature.name` (null: mail.from's name) with `signature.company`. Replies go to `reply_to`, else mail.from.
 
 ## What happens on a submit

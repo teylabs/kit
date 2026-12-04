@@ -248,6 +248,8 @@ return [
         ],
         'submit' => 'Request early access',
         'thanks' => ['heading' => 'Thanks, you\'re on the list.', 'body' => 'We\'ll be in touch personally to show you around.'],
+        // A page to send the guest to after sending (EarlyAccessForm::thanks() gives it the wording and flags); null thanks them in place of the form.
+        'thanks_url' => null,
         'reply_to' => env('KIT_EARLY_ACCESS_REPLY_TO'),
         'mail' => [
             'subject' => 'Thanks for asking about :app',
