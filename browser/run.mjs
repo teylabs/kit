@@ -8714,6 +8714,52 @@ test('the error page has exactly one h1, its title, in the public, guest and app
     }
 });
 
+// The lockup's wordmark on a phone (error.html with `&lockup=<name>`): the PublicShell's and the GuestShell's headers show the product name beside the mark at
+// 320 and 390px (and 1280), and a long name truncates instead of overflowing; the signed-in bar still hides it below sm. `KIT_WORDMARK_SCREENSHOT=<path prefix>` saves each.
+test('the public and guest headers show the lockup\'s wordmark at 320 and 390px without overflow; the signed-in bar keeps it from sm up', async () => {
+    const long = 'Northwind Community Garden Allotment Booking and Volunteer Rota';
+    for (const width of [320, 390, 1280]) {
+        const context = await browser.newContext({ viewport: { width, height: 700 } });
+        try {
+            for (const [shell, name] of [['public', 'Northwind'], ['public', long], ['guest', long], ['app', 'Northwind']]) {
+                const scheme = `${shell} ${width} ${name.length}`;
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', error => errors.push(error.message));
+                await tab.goto(`${authUrl}error.html?shell=${shell}&lockup=${encodeURIComponent(name)}`);
+                await tab.getByRole('alert').waitFor();
+                const box = await tab.evaluate(() => {
+                    const lockup = document.querySelector('[data-shell-lockup]');
+                    const header = lockup.closest('header');
+                    const text = lockup.querySelector('span');
+                    const rect = lockup.getBoundingClientRect();
+                    const outside = [...header.querySelectorAll('*')].filter(node => { const r = node.getBoundingClientRect(); return r.width > 0 && (r.right > window.innerWidth + 0.5 || r.left < -0.5); }).length;
+                    const cta = document.querySelector('[data-public-cta]')?.getBoundingClientRect();
+                    return { row: cta ? Math.abs((cta.top + cta.bottom) / 2 - (rect.top + rect.bottom) / 2) : 0, display: getComputedStyle(lockup).display, width: rect.width, mark: lockup.previousElementSibling.getBoundingClientRect().width, text: text?.textContent.trim(), clipped: text ? text.scrollWidth > text.clientWidth : false, outside, page: document.documentElement.scrollWidth - window.innerWidth };
+                });
+                if (shell === 'app') {
+                    if (width < 640) assert.equal(box.display, 'none', `${scheme}: the signed-in bar hides the lockup's wordmark below sm, as before`);
+                    else assert.notEqual(box.display, 'none', `${scheme}: the signed-in bar shows the lockup's wordmark from sm up, as before`);
+                } else {
+                    assert.ok(box.display !== 'none' && box.width > 20, `${scheme}: the header shows the lockup's wordmark (${box.display}, ${box.width}px)`);
+                    assert.equal(box.text, name, `${scheme}: the wordmark is the product name`);
+                    assert.ok(box.row <= 4, `${scheme}: Sign in stays on the wordmark's row (${box.row}px apart)`);
+                    assert.ok(box.mark >= 23.5, `${scheme}: the mark keeps its size beside a long name (${box.mark}px)`);
+                    if (name === long && width < 640) assert.ok(box.clipped, `${scheme}: the long name truncates on a phone`);
+                    else if (name !== long) assert.ok(!box.clipped, `${scheme}: a short name shows whole`);
+                }
+                assert.equal(box.outside, 0, `${scheme}: nothing in the header runs past the viewport`);
+                assert.ok(box.page <= 0, `${scheme}: the page does not scroll sideways (${box.page}px)`);
+                if (process.env.KIT_WORDMARK_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_WORDMARK_SCREENSHOT}-${shell}-${width}-${name === long ? 'long' : 'short'}.png` });
+                assert.deepEqual(errors, [], scheme);
+                await tab.close();
+            }
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // The first-deploy pages (rui.html): each passes axe with colour contrast, light and dark, at 1280 and 390px, with no page error. Each empty state is the
 // kit's EmptyState, a quiet page has no filled destructive button, and every primary step is a button. `KIT_RUI_SCREENSHOTS=<dir>` saves each page.
 const ruiPages = ['error', 'error-app', 'no-workspace', 'search-blank', 'search-none', 'people', 'security', 'invitation', 'login', 'dashboard', 'placeholder'];

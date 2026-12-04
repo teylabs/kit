@@ -27,7 +27,7 @@ provide('kit.shell.titled', computed(() => Boolean(props.title)));
     <div class="flex min-h-svh flex-col bg-background text-foreground" data-guest-shell>
         <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring">Skip to content</a>
         <header :class="['mx-auto flex h-16 w-full min-w-0 items-center gap-2 px-4 sm:px-6 lg:px-8', props.width === 'wide' ? 'max-w-7xl' : 'max-w-md sm:max-w-lg']">
-            <Wordmark v-if="product" :product="product" tone="page"><template v-if="$slots.mark" #default><slot name="mark" /></template></Wordmark>
+            <Wordmark v-if="product" :product="product" every-width tone="page"><template v-if="$slots.mark" #default><slot name="mark" /></template></Wordmark>
             <div class="ml-auto flex shrink-0 items-center gap-1">
                 <Link v-if="props.backUrl" :href="props.backUrl" class="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-guest-back><ArrowLeft class="size-4 shrink-0" aria-hidden="true" />{{ props.backLabel }}</Link>
                 <AppearanceToggle v-if="props.appearance" class="text-foreground" />
