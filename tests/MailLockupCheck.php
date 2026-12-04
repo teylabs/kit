@@ -80,10 +80,17 @@ try {
 
     $email = (new Email)->from('updates@acme.test')->to('ada@acme.test')->subject('Hi')->html($html)->text('Body');
     InlineBrandImages::embed($email);
-    $parts = array_values(array_filter($email->getAttachments(), fn ($part) => $part->getFilename() === 'kit-lockup'));
+    $parts = array_values(array_filter($email->getAttachments(), fn ($part) => str_starts_with($part->getContentId(), 'kit-lockup@')));
     lockupCheck(count($parts) === 1 && $parts[0]->getMediaType().'/'.$parts[0]->getMediaSubtype() === 'image/png' && str_contains((string) $email->getHtmlBody(), 'src="cid:kit-lockup@acme.test"') && ! str_contains((string) $email->getHtmlBody(), 'kit-lockup:'), 'sending embeds the lockup as an inline PNG part and points the header at its cid');
     // What an API transport (Resend, Postmark) receives: getHtmlBody() as written and each inline part's getContentId(), with no SMTP preparation to rewrite a `cid:`.
     lockupCheck(preg_match('/src="cid:([^"]+)"/', (string) $email->getHtmlBody(), $cid) === 1 && $parts[0]->hasContentId() && $cid[1] === $parts[0]->getContentId() && $parts[0]->getPreparedHeaders()->getHeaderBody('Content-Disposition') === 'inline', 'before any SMTP preparation, the html references the inline part by its own Content-ID ('.$parts[0]->getContentId().'), so an API transport sends a matching reference');
+    // A client that lists the inline part (Gmail on iPhone) shows its filename: the brand's, with the extension, never "kit-lockup".
+    lockupCheck($parts[0]->getFilename() === 'Northwind Farms logo.png' && $parts[0]->getContentId() === 'kit-lockup@acme.test' && $cid[1] === $parts[0]->getContentId() && str_contains($parts[0]->getPreparedHeaders()->toString(), 'filename="Northwind Farms logo.png"'), 'the lockup part is named "Northwind Farms logo.png", and keeps the Content-ID kit-lockup@acme.test the html references');
+    $odd = (new Email)->from('updates@acme.test')->to('ada@acme.test')->html('<img src="kit-lockup:">');
+    InlineBrandImages::embed($odd, ['name' => " Ada \"Q\"/Co\r\n: ", 'lockup' => ['file' => $root.'/public/mail-lockup.png']]);
+    $blank = (new Email)->from('updates@acme.test')->to('ada@acme.test')->html('<img src="kit-lockup:">');
+    InlineBrandImages::embed($blank, ['name' => ' ', 'lockup' => ['file' => $root.'/public/mail-lockup.png']]);
+    lockupCheck($odd->getAttachments()[0]->getFilename() === 'Ada Q Co logo.png' && $blank->getAttachments()[0]->getFilename() === 'Northwind Farms logo.png', 'quotes, slashes, colons and line breaks are stripped from the filename, and a blank brand name falls back to app.name');
     $raw = $email->toString();
     lockupCheck(preg_match('/Content-ID: <([^>]+)>/', $raw, $cid) === 1 && str_contains($raw, 'Content-Disposition: inline') && str_contains(quoted_printable_decode($raw), 'src="cid:'.$cid[1].'"'), 'the sent message carries the lockup as an inline part whose Content-ID the html references');
 
