@@ -11,6 +11,9 @@ final class EarlyAccessForm
     /** The session flag the controller sets once a request is taken, so the page shows the thanks in place of the form. */
     public const SENT = 'kit_early_access_sent';
 
+    /** The session flag for whether the person ticked the updates box, so a thanks page can say a confirmation email is on its way. */
+    public const UPDATES = 'kit_early_access_updates';
+
     /** The POST's path as registered, under any `kit.routes.early-access` prefix and name prefix. */
     public static function action(): string
     {
@@ -44,5 +47,19 @@ final class EarlyAccessForm
             'thanks' => ['heading' => (string) ($config['thanks']['heading'] ?? 'Thanks, you\'re on the list.'), 'body' => (string) ($config['thanks']['body'] ?? '')],
             'sent' => session(self::SENT) === true,
         ];
+    }
+
+    /**
+     * For an app's own thanks page (`kit.early_access.thanks_url`): the configured wording, whether a request was just sent (false when the page is
+     * reached directly) and whether the updates box was ticked.
+     *
+     * @return array{heading: string, body: string, sent: bool, updates: bool}
+     */
+    public static function thanks(): array
+    {
+        $thanks = (array) config('kit.early_access.thanks', []);
+
+        return ['heading' => (string) ($thanks['heading'] ?? 'Thanks, you\'re on the list.'), 'body' => (string) ($thanks['body'] ?? ''),
+            'sent' => session(self::SENT) === true, 'updates' => session(self::UPDATES) === true];
     }
 }

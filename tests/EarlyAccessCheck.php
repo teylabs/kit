@@ -283,7 +283,7 @@ try {
             $response = $app->make(ExceptionHandler::class)->render($request, $error);
         }
 
-        return [$response->getStatusCode(), json_decode((string) $response->getContent(), true)];
+        return [$response->getStatusCode(), json_decode((string) $response->getContent(), true), $response->headers->get('Location')];
     };
     $good = ['name' => 'Robin Vale', 'email' => ' Robin@Example.TEST ', 'company' => 'Vale Decks', 'trade' => 'Decks', 'crew_size' => '2 to 5', 'phone' => '(555) 010-2000', 'notes' => '', 'token' => 'tok', 'source' => '/pricing'];
 
@@ -322,6 +322,17 @@ try {
     $app['session']->driver()->forget(EarlyAccessForm::SENT);
     [$status] = $post(['website' => 'https://spam.test', 'name' => 'x'], false);
     check($status === 302 && $app['session']->driver()->get(EarlyAccessForm::SENT) === true && EarlyAccessRequest::query()->count() === 0 && $verifier->calls === [], 'a filled trap with no token or email gets the same thanks too, before any rule');
+
+    // ── A thanks page (kit.early_access.thanks_url) ───────────────────────────────────────────────────────────
+    $config->set('kit.early_access.thanks_url', '/early-access/thanks');
+    $app['session']->driver()->forget([EarlyAccessForm::SENT, EarlyAccessForm::UPDATES]);
+    $thanks = EarlyAccessForm::thanks();
+    check($thanks['sent'] === false && $thanks['updates'] === false && $thanks['heading'] === $kitConfig['early_access']['thanks']['heading'], 'reached directly, the thanks page reads the wording with nothing sent');
+    [$status, , $location] = $post([...$good, 'website' => 'https://spam.test', 'wants_updates' => '1'], false);
+    $thanks = EarlyAccessForm::thanks();
+    check($status === 302 && $location === 'https://early.example.test/early-access/thanks' && $thanks['sent'] === true && $thanks['updates'] === true && EarlyAccessRequest::query()->count() === 0, 'a bot that ticked updates is thanked on the page with updates true, as a person would be');
+    $app['session']->driver()->forget([EarlyAccessForm::SENT, EarlyAccessForm::UPDATES]);
+    $config->set('kit.early_access.thanks_url', null);
 
     // ── Stored answers, the operator notice and the thank-you ─────────────────────────────────────────────────
     [$status] = $post($good, false);

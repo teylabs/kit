@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.89.0
+
+Features affected: early-access (no re-pin). No ViewModel changes shape.
+
+### Added
+
+- **`kit.early_access.thanks_url`, a thanks page of the app's own.** When set, every outcome a guest sees as thanks (a kept request, a bot, a refused or unreachable check) redirects there with `kit_early_access_sent` flashed, plus `kit_early_access_updates` for a ticked updates box (a bot's tick too). `EarlyAccessForm::thanks()` gives the page `{heading, body, sent, updates}` from the same config. Null keeps the thanks in place of the form.
+  Features affected: early-access
+
 ## v0.88.2
 
 Features affected: early-access (no re-pin). No ViewModel changes shape.
