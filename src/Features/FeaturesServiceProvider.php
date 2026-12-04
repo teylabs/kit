@@ -189,6 +189,19 @@ final class FeaturesServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(dirname(__DIR__, 2).'/config/kit.php', 'kit');
+        // mergeConfigFrom is one level deep, so an app's own `early_access` block would drop the kit's site key, verify URL and wording. Keys
+        // the app leaves out or sets to null take the kit's, through every keyed level; a list (fields, mail paragraphs) the app gives replaces the kit's whole.
+        $config = $this->app->make('config');
+        if (is_array($earlyAccess = $config->get('kit.early_access'))) {
+            $fill = function (array $kit, array $app) use (&$fill): array {
+                foreach ($app as $key => $value) {
+                    $kit[$key] = $value === null && isset($kit[$key]) ? $kit[$key] : (is_array($value) && is_array($kit[$key] ?? null) && ! array_is_list($value) && ! array_is_list($kit[$key]) ? $fill($kit[$key], $value) : $value);
+                }
+
+                return $kit;
+            };
+            $config->set('kit.early_access', $fill((require dirname(__DIR__, 2).'/config/kit.php')['early_access'], $earlyAccess));
+        }
         // The brand resolves now, before any provider boots: config/brand.php, then the kit default (a KIT_BRAND_* variable still set is ignored and logged). An invalid colour throws
         // in local and testing, except under kit:brand:migrate (the way out of it), and anywhere else is logged and takes the
         // default. The log lines wait for boot.

@@ -184,7 +184,8 @@ try {
     $app->singleton(ExceptionHandler::class, Handler::class);
     $app->instance('env', 'testing');
     $kitConfig = require dirname(__DIR__).'/config/kit.php';
-    $earlyAccess = array_replace($kitConfig['early_access'], ['fields' => FIELDS, 'per_minute' => 1000, 'reply_to' => 'founder@example.test', 'site_key' => '0xSHARED']);
+    // The app's own block, as a published config/kit.php holds it: only what it changes, and a verify URL left null (an unset env).
+    $earlyAccess = ['fields' => FIELDS, 'per_minute' => 1000, 'reply_to' => 'founder@example.test', 'site_key' => '0xSHARED', 'verify_url' => null, 'messages' => ['name.required' => 'Your name, please.']];
     $earlyAccess['mail']['signature'] = ['name' => 'Ada Founder', 'company' => 'Example Labs Inc.'];
     $connections = ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]];
     if (getenv('DB_CONNECTION') === 'pgsql') {
@@ -215,6 +216,8 @@ try {
     }
     $app->make(Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class]]);
     $app->boot();
+    $merged = $config->get('kit.early_access');
+    check($merged['site_key'] === '0xSHARED' && $merged['verify_url'] === $kitConfig['early_access']['verify_url'] && $merged['messages']['name.required'] === 'Your name, please.' && $merged['messages']['token'] === $kitConfig['early_access']['messages']['token'] && $merged['mail']['subject'] === $kitConfig['early_access']['mail']['subject'] && $merged['mail']['signature']['name'] === 'Ada Founder' && $merged['fields'] === FIELDS, 'an app\'s own early_access block keeps its keys and takes the kit\'s for the rest, at every keyed level (a null verify_url too)');
     // The host's alias, as Laravel's own HTTP kernel gives it.
     $app['router']->aliasMiddleware('throttle', ThrottleRequests::class);
     app('mail.manager')->extend('boom', fn () => new EarlyBoomTransport);
