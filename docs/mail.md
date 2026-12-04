@@ -33,7 +33,14 @@ return [
 - **Size.** It's shown 220px wide, with the height kept to the image's aspect ratio (a 1152x208 PNG shows at 220x55 on its plate, below). Use 2x that width or more so it's sharp on a high-density screen. Draw it for a light background.
 - **Dark mode.** The lockup is sent on its own white plate, baked into the image, so dark ink reads on a dark header in every client. The Gmail apps ignore `prefers-color-scheme` and recolour the message but never an image's pixels, so a second dark image would not show there. The plate needs GD; without it the lockup is sent as drawn.
 - **Alt text** is the product's name (`APP_NAME`).
+- **Every transport.** The lockup part carries a fixed Content-ID, `kit-lockup@{app.url's host}`, and the html names it as written (`src="cid:kit-lockup@acme.test"`). Symfony rewrites a `cid:` only when it builds the MIME itself (SMTP); an API transport such as Resend or Postmark sends the html as written with the part's own Content-ID, so the two must already agree, or the client lists the image as an attachment. An app no longer needs a `MessageSending` listener that rewrites the reference.
 - **With no lockup** (unset, a missing file, or a file that isn't a PNG), the header is the product's name, centred, as in Laravel's default. It's never a broken image.
+
+## The plain-text part
+
+The text part opens with the message. Laravel's text header prints `{name}: {url}` as its first line, which inbox previews show, so the kit's text header prints nothing; the html header is unchanged. A host's own `resources/views/vendor/mail/text/header.blade.php` still wins, and one that only blanked the line can be dropped.
+
+`composer test:mail-lockup` checks both on synthetic mail: that `getHtmlBody()`'s `cid:` equals the inline part's `getContentId()` before any SMTP preparation (what an API transport receives), and that the text part starts with the message. No transport, provider or mail client is part of the check.
 
 ## Dark mode and the button
 
