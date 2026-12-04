@@ -79,7 +79,7 @@ The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout a
 `auto` resolves in this order:
 
 1. Under `sm`: `bottom-center`, above the registered sticky bars and the safe-area inset. This applies to every position, not only `auto`.
-2. Otherwise: `top-center`, just below the shell's header, clear of form footers and Save buttons.
+2. Otherwise: `bottom-right`, above the registered sticky bars, so it never covers the page's title or its first card.
 
 ### One toast elsewhere
 

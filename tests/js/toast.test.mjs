@@ -17,12 +17,13 @@ test('auto: under sm bottom-center, above the sticky bars', () => {
     assert.deepEqual(toastPlacement('auto', shell({ small: true, bars: bar, headerActions: true })), { position: 'bottom-center', offset: 16 + 56 + 8 });
     assert.equal(resolvePosition('top-right', shell({ small: true })), 'bottom-center', 'an explicit position still yields to phones');
 });
-test('auto: on desktop top-center, under the header, whatever the bars and header hold', () => {
-    for (const state of [{}, { headerActions: true }, { bars: bar }, { bars: bar, headerActions: true }]) assert.deepEqual(toastPlacement('auto', shell(state)), { position: 'top-center', offset: 16 });
+test('auto: on desktop bottom-right, above the sticky bars, never over the page\'s top', () => {
+    for (const state of [{}, { headerActions: true }]) assert.deepEqual(toastPlacement('auto', shell(state)), { position: 'bottom-right', offset: 16 });
+    for (const state of [{ bars: bar }, { bars: bar, headerActions: true }]) assert.deepEqual(toastPlacement('auto', shell(state)), { position: 'bottom-right', offset: 16 + 56 + 8 });
 });
 test('an explicit position is kept; an unknown one is auto', () => {
     for (const position of ['top-center', 'top-right', 'bottom-right', 'bottom-center']) assert.equal(resolvePosition(position, shell({ bars: bar, headerActions: true })), position);
-    assert.equal(resolvePosition('top-left', shell()), 'top-center');
+    assert.equal(resolvePosition('top-left', shell()), 'bottom-right');
     assert.deepEqual(toastPlacement('bottom-right', shell({ bars: bar })), { position: 'bottom-right', offset: 80 });
 });
 test('a toast\'s own position wins over the app\'s on desktop, never on phones; an unknown one is the app\'s', () => {

@@ -32,8 +32,8 @@ final class WorkspaceUrl
     public static function to(int|Workspace $workspace, string $path = '', ?string $feature = null, ?Request $request = null): string
     {
         $path = ltrim($path, '/');
-        // The workspace's root (its dashboard) is "/" in the short form.
-        if (self::short($request ?? request())) {
+        // The short form drops `@slug`, except at the workspace's root (its dashboard): "/" only redirects there, so the root keeps the full form.
+        if (self::short($request ?? request()) && ($path !== '' || self::prefix($feature) !== '')) {
             return self::join(self::prefix($feature), $path);
         }
 
@@ -46,14 +46,15 @@ final class WorkspaceUrl
         return self::join(self::prefix($feature), '@'.self::slug($workspace), $path);
     }
 
-    /** A full-form URL as the session should link to it: its path, without the `@slug` segment for a user with one workspace. */
+    /** A full-form URL as the session should link to it: its path, without the `@slug` segment for a user with one workspace (except the workspace's root). */
     public static function localise(string $url, ?Request $request = null): string
     {
         $parts = parse_url($url);
         $path = $parts['path'] ?? '/';
         if (self::short($request ?? request())) {
-            $path = preg_replace('#/@'.Slugs::PATTERN.'(?=/|$)#', '', $path, 1);
-            $path = $path === '' ? '/' : $path;
+            $short = preg_replace('#/@'.Slugs::PATTERN.'(?=/|$)#', '', $path, 1);
+            // The workspace's root stays `/@slug`: "/" only redirects there.
+            $path = $short === '' || $short === '/' ? $path : $short;
         }
 
         return $path.(isset($parts['query']) ? '?'.$parts['query'] : '');
