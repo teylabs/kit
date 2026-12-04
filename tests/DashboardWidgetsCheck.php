@@ -588,19 +588,20 @@ try {
 
     [$status, $owner] = $page('owner');
     check($status === 200, 'the dashboard answers 200 with a widget that throws');
-    // "/" for a member of one workspace is that workspace's dashboard: a personal route, so ResolveWorkspace does not run, and HomeController switches itself.
+    // "/" for a member of one workspace redirects to that workspace's dashboard, /@acme, which builds it inside the workspace (ResolveWorkspace).
+    check($request('member', 'GET', '/')[0] === 302, 'GET / for a member of one workspace redirects to its dashboard');
     // The shared `shell` prop is a closure the response resolves lazily (a host's ShellSource builds it): record the workspace it is built in.
     $app->extend(Tey\Kit\Features\Shell\ShellSource::class, fn (Tey\Kit\Features\Shell\ShellSource $inner) => new RecordingShell($inner));
     QueueWidget::$builtIn = [];
     Tey\Kit\Features\Workspaces\Workspaces::model()::forgetCurrent();
-    [$status, $body] = $request('member', 'GET', '/');
+    [$status, $body] = $request('member', 'GET', '/@acme');
     $home = json_decode($body, true);
-    check($status === 200 && ($home['component'] ?? null) === $owner['component'] && QueueWidget::$builtIn === [$workspace->id] && Tey\Kit\Features\Workspaces\Workspaces::current() === null, 'GET / for a member of one workspace builds its dashboard with that workspace current, and none is current after');
-    check(RecordingShell::$builtIn === [$workspace->id], 'the lazily shared shell prop on / is built inside the workspace');
+    check($status === 200 && ($home['component'] ?? null) === $owner['component'] && QueueWidget::$builtIn === [$workspace->id] && Tey\Kit\Features\Workspaces\Workspaces::current() === null, 'GET /@acme for a member of one workspace builds its dashboard with that workspace current, and none is current after');
+    check(RecordingShell::$builtIn === [$workspace->id], 'the lazily shared shell prop on /@acme is built inside the workspace');
     RecordingShell::$builtIn = [];
-    [$status, $body] = $request('member', 'GET', '/', headers: ['HTTP_X_INERTIA_PARTIAL_COMPONENT' => $home['component'], 'HTTP_X_INERTIA_PARTIAL_DATA' => 'shell']);
+    [$status, $body] = $request('member', 'GET', '/@acme', headers: ['HTTP_X_INERTIA_PARTIAL_COMPONENT' => $home['component'], 'HTTP_X_INERTIA_PARTIAL_DATA' => 'shell']);
     $partial = json_decode($body, true);
-    check($status === 200 && array_key_exists('shell', $partial['props'] ?? []), 'a partial reload of / for the shell answers it');
+    check($status === 200 && array_key_exists('shell', $partial['props'] ?? []), 'a partial reload of /@acme for the shell answers it');
     check(RecordingShell::$builtIn === [$workspace->id] && Tey\Kit\Features\Workspaces\Workspaces::current() === null, 'and builds it inside the workspace too, with none current after');
     check(array_column($owner['props']['actions'], 'key') === ['booking', 'mail', 'where'] && $owner['props']['actions'][0]['priority'] === 'primary' && $owner['props']['actions'][2]['label'] === 'In '.$workspace->name, 'Registry::dashboardActions() reaches the page as its header actions, in order, built inside the workspace');
     check((function (): bool {

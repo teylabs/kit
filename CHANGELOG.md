@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.90.0
+
+Features affected: workspace-ui (no re-pin). No ViewModel changes shape.
+
+- To adopt it: set `kit.home_guest` to your marketing page's invokable class (an app that serves `/` itself, such as a SiteHomeController, can drop its own guest branch). A one-workspace person's dashboard now lives at `/@{workspace}`, not `/`.
+
+### Changed
+
+- **The kit's home follows the house's app addresses.** A guest at `/` gets `kit.home_guest` (new; null sends them to sign in, no longer through `/me/workspaces`). Anyone signed in is redirected with a 302 marked `no-store` and `Vary: Cookie`: a person with one workspace to `/@{workspace}` (no longer its dashboard rendered at `/`), else to their last-used workspace, else to `/me` (was `/me/workspaces`).
+  Features affected: workspace-ui
+
 ## v0.89.0
 
 Features affected: early-access (no re-pin). No ViewModel changes shape.

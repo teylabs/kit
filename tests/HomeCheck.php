@@ -222,11 +222,22 @@ try {
         return [$response->getStatusCode(), $response->headers->get('Location'), json_decode((string) $response->getContent(), true)['component'] ?? null, $request->hasSession() ? $request->session()->getId() : null];
     };
     $home = fn (?object $user, array $session = []): array => array_slice($send($user, 'GET', '/', $session), 0, 3);
-    $list = [302, 'https://kit.test/me/workspaces', null];
+    // Anyone signed in with no workspace to go to lands on /me.
+    $list = [302, 'https://kit.test/me', null];
 
-    // One workspace: "/" is its dashboard, as before.
-    [$status, , $component] = $home($solo);
-    httpCheck($status === 200 && $component === 'Workspace/Dashboard/Page', 'one workspace: "/" renders its dashboard ('.$status.' '.$component.')');
+    // One workspace: "/" redirects to its dashboard in the full form, temporary and never cached (it varies by session).
+    httpCheck($home($solo) === [302, 'https://kit.test/@northwind', null], 'one workspace: "/" redirects to /@northwind ('.json_encode($home($solo)).')');
+    $headers = (function () use ($app, $solo): array {
+        Auth::guard('web')->setUser($solo);
+        $request = Request::create('https://kit.test/');
+        $request->setLaravelSession($app['session']->driver());
+        $app->instance('request', $request);
+        $response = $app['router']->dispatch($request);
+        Auth::guard('web')->logout();
+
+        return [str_contains((string) $response->headers->get('Cache-Control'), 'no-store'), str_contains((string) $response->headers->get('Vary'), 'Cookie')];
+    })();
+    httpCheck($headers === [true, true], 'the signed-in redirect is no-store and varies by Cookie ('.json_encode($headers).')');
 
     // Several, with a current one: "/" sends the person to it.
     httpCheck($home($many, ['kit' => ['workspace' => $acme->id]]) === [302, 'https://kit.test/@acme', null], 'several workspaces with Acme Travel current: "/" redirects to /@acme ('.json_encode($home($many, ['kit' => ['workspace' => $acme->id]])).')');
@@ -236,7 +247,7 @@ try {
     httpCheck($opened[0] === 200 && $handler->read($opened[3]) !== '' && data_get(unserialize($handler->read($opened[3])), 'kit.workspace') === $acme->id, 'opening /@acme makes it the session\'s current workspace (kit.workspace)');
 
     // Several, none current: the list.
-    httpCheck($home($many) === $list, 'several workspaces, none current: "/" redirects to /me/workspaces');
+    httpCheck($home($many) === $list, 'several workspaces, none current: "/" redirects to /me');
 
     // A workspace the person is not a member of, named in the session: never followed.
     $other = $provision('Other Org', 'other-org');
@@ -273,8 +284,12 @@ try {
         app(Capabilities::class)->setForWorkspace('workspace.dashboard', $acme, null);
     }
 
-    // A guest signs in first, as before.
-    httpCheck($home(null)[0] === 302 && $home(null)[1] === 'https://kit.test/me/workspaces', 'a guest at "/" is redirected to /me/workspaces ('.json_encode($home(null)).')');
+    // A guest: sign-in when the app has no marketing page, else that page, served at "/" and varying by Cookie.
+    httpCheck($home(null)[0] === 302 && $home(null)[1] === 'https://kit.test/login', 'with no kit.home_guest, a guest at "/" is sent to sign in ('.json_encode($home(null)).')');
+    config(['kit.home_guest' => HomeMarketingPage::class]);
+    $marketing = $app['router']->dispatch(tap(Request::create('https://kit.test/'), fn ($r) => $r->setLaravelSession($app['session']->driver())));
+    config(['kit.home_guest' => null]);
+    httpCheck($marketing->getStatusCode() === 200 && $marketing->getContent() === 'marketing' && str_contains((string) $marketing->headers->get('Vary'), 'Cookie'), 'with kit.home_guest, a guest at "/" gets the app\'s marketing page, varying by Cookie');
 
     // Sign-in lands on kit.home, which sends the person to the workspace they last used.
     httpCheck(Fortify::redirects('login') === '/' && config('fortify.home') === config('kit.home'), 'with workspace-ui, Fortify\'s home is kit.home');
@@ -292,7 +307,7 @@ try {
         return [$status, $location];
     };
     $solo->forceFill(['password' => Hash::make('a long passphrase')])->save();
-    httpCheck($signIn('solo@example.test') === [302, 'https://kit.test'], 'one workspace: sign-in lands on kit.home, which is its dashboard ('.json_encode($signIn('solo@example.test')).')');
+    httpCheck($signIn('solo@example.test') === [302, 'https://kit.test/@northwind'], 'one workspace: sign-in lands on its dashboard in one hop ('.json_encode($signIn('solo@example.test')).')');
     httpCheck($signIn('many@example.test', ['url' => ['intended' => 'https://kit.test/me/profile']]) === [302, 'https://kit.test/me/profile'], 'an intended URL still wins over the workspace');
     httpCheck($signIn('many@example.test') === [302, 'https://kit.test/me/workspaces'], 'several workspaces, none last used: sign-in lands on the list');
     $none = HttpUser::create(['name' => 'No Workspace', 'email' => 'none@example.test', 'email_verified_at' => now(), 'password' => Hash::make('a long passphrase')]);
@@ -304,7 +319,7 @@ try {
     $acme->forceFill(['admitted' => true])->save();
     $membership()->update(['status' => MembershipStatus::Suspended]);
     $suspended = $signIn('many@example.test', ['kit' => ['workspace' => $acme->id]]);
-    httpCheck($suspended === [302, 'https://kit.test'], 'a last-used workspace with a suspended membership is not chosen: the one active workspace, at kit.home ('.json_encode($suspended).')');
+    httpCheck($suspended === [302, 'https://kit.test/@northwind'], 'a last-used workspace with a suspended membership is not chosen: the one active workspace, /@northwind ('.json_encode($suspended).')');
     $membership()->update(['status' => MembershipStatus::Active]);
     $many->forceFill(['email_verified_at' => null])->save();
     $unverified = $signIn('many@example.test', ['kit' => ['workspace' => $acme->id]]);
@@ -395,4 +410,13 @@ try {
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);
+}
+
+/** A synthetic app's marketing page, for kit.home_guest. */
+final class HomeMarketingPage
+{
+    public function __invoke(\Illuminate\Http\Request $request): \Illuminate\Http\Response
+    {
+        return new \Illuminate\Http\Response('marketing');
+    }
 }
