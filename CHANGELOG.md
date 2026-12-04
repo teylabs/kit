@@ -2,7 +2,7 @@
 
 ## v0.88.0
 
-New features: early-access. Features affected: none re-pinned (early-access is new, `sha256:11d040d6…01cb400`; the catalog base moves `sha256:596e1701…5b79e39` → `sha256:a46257db…3925b47` for its migration block). No ViewModel changes shape.
+New features: early-access. Features affected: none re-pinned (early-access is new, `sha256:1331a3f6…2b784634`; the catalog base moves `sha256:596e1701…5b79e39` → `sha256:a46257db…3925b47` for its migration block). No ViewModel changes shape.
 
 - To adopt it: add `early-access` to `kit.features`, migrate, run `kit:early-access:hostname` once with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, have the teylabs.com lead add the app to `config/notify.php`, then place `EarlyAccessForm` with `EarlyAccessForm::props()` on a public page (docs/early-access.md).
 

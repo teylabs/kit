@@ -26,7 +26,7 @@ final readonly class Catalog
         'notes' => 'sha256:9c1c18a6c967b6059b7281d803fae1fcd7614ddbabcf07974cd0f9f69c3ebe65',
         'finalize' => 'sha256:c121af94b55eeb2b20cef7b60d28b7887c3916e7eda8b7d437c80e2ea8e445d6',
         'deliver' => 'sha256:261e32989010829837938a479b88fc0dcb29385b69450898b2b2d2fb9483b6ea',
-        'early-access' => 'sha256:11d040d63cd558e255af116fb850e555c7b6f2ef7aea5c1fb37737b5c01cb400',
+        'early-access' => 'sha256:1331a3f657217770514b07bbaaf6854ed27b1abfe1f8eb42d041c8182b784634',
     ];
 
     private const BASE = 'sha256:a46257db09ec2a76faadbd2e6b7d6d8282f62c6477a459a5f7a6fd99a3925b47';

@@ -21,6 +21,8 @@
    'earlyAccess' => \Tey\Kit\Features\EarlyAccess\EarlyAccessForm::props(),
    ```
 
+   The form posts to the named route `kit.early-access.store`, so a `kit.routes.early-access` prefix or name prefix moves it too.
+
    ```vue
    <script setup lang="ts">
    import EarlyAccessForm from '@/components/Kit/EarlyAccess/EarlyAccessForm.vue';
@@ -59,7 +61,7 @@ The page's CSP must allow `https://challenges.cloudflare.com` (script and frame)
 
 ## What happens on a submit
 
-- **A filled `website` field (the hidden bot trap):** nothing is kept, sent or verified, and the guest sees the same thanks.
+- **A filled `website` field (the hidden bot trap):** checked before any rule, so a bot that sends no token is answered the same; nothing is kept, sent or verified, and the guest sees the same thanks.
 - **The email** is trimmed and lowercased.
 - **The check:** the token goes to teylabs.com (below), and the kit acts on the answer like this:
 
@@ -73,7 +75,7 @@ The page's CSP must allow `https://challenges.cloudflare.com` (script and frame)
 
   A 422 with no `ok` key is Laravel validation JSON, which means a bug in the kit's request: it is reported with `report()` and the request is kept unverified.
 - **Stored:** `name`, `email`, `answers` (json, non-empty answers only), `wants_updates`, `source` (the page's path, which the form posts and the server accepts only as a path on this site) and `verified`.
-- **Mail:** each operator (a row in `operators`) gets their own notice listing every answer, whether they asked for updates, the check and the page. The person gets the thank-you, which promises no date. A failed send is reported, never shown to the guest, and never loses the request.
+- **Mail:** each effective operator (a row in `operators` on a verified, active account, as the `concierge.manage-tenants` Gate has it) gets their own notice, sent to the account's email address (the user model need not be Notifiable), listing every answer, whether they asked for updates, the check and the page. The person gets the thank-you, which promises no date. A failed send is reported, never shown to the guest, and never loses the request.
 
 ## The verify endpoint
 
@@ -108,7 +110,7 @@ The kit talks to it through `Tey\Kit\Features\EarlyAccess\Turnstile\TurnstileVer
 If `early_access_requests` exists (an app's own, with `company`, `trade`, `crew_size`, `phone` and `notes`), the migration only expands it:
 
 - It adds `answers`, `wants_updates`, `source` and `verified` where missing. An existing `wants_updates` is kept.
-- It makes the legacy columns and `email` nullable, and copies each non-empty legacy value into `answers`. The columns keep their values.
+- It makes the legacy columns and `email` nullable in their own type and length (never narrowed: `DROP NOT NULL` on PostgreSQL, `MODIFY` with the column's type on MySQL), and copies each non-empty legacy value into `answers`. The columns keep their values.
 - It drops `notify_id`, and its unique index, only when the column is there and null on every row. Otherwise it stays.
 - It can run again safely, and `down()` leaves the table alone.
 

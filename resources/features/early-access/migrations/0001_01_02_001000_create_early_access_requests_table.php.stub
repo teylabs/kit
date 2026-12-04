@@ -45,14 +45,12 @@ return new class extends Migration
                 $t->boolean('verified')->default(false);
             }
         });
-        // The legacy columns stay; they are made nullable so new rows (which fill answers instead) can be written.
+        // The legacy columns stay; each is made nullable in its own type and length (read from the database, never narrowed) so new rows, which fill
+        // answers instead, can be written.
         $legacy = array_values(array_filter(self::LEGACY, fn (string $column): bool => Schema::hasColumn('early_access_requests', $column)));
-        Schema::table('early_access_requests', function (Blueprint $t) use ($legacy): void {
-            foreach ($legacy as $column) {
-                in_array($column, ['notes'], true) ? $t->text($column)->nullable()->change() : $t->string($column, 160)->nullable()->change();
-            }
-            $t->string('email', 255)->nullable()->change();
-        });
+        foreach ([...$legacy, 'email'] as $column) {
+            $this->nullable($column);
+        }
         if ($legacy !== []) {
             DB::table('early_access_requests')->orderBy('id')->chunkById(200, function ($rows) use ($legacy): void {
                 foreach ($rows as $row) {
@@ -75,6 +73,24 @@ return new class extends Migration
             Schema::table('early_access_requests', function (Blueprint $t): void {
                 $t->dropColumn('notify_id');
             });
+        }
+    }
+
+    /** Drops NOT NULL from one column, keeping its type: ALTER on PostgreSQL and MySQL; on SQLite through the schema builder with the column's own type. */
+    private function nullable(string $column): void
+    {
+        $info = collect(Schema::getColumns('early_access_requests'))->firstWhere('name', $column);
+        if ($info === null || $info['nullable']) {
+            return;
+        }
+        $driver = DB::connection()->getDriverName();
+        if ($driver === 'pgsql') {
+            DB::statement('ALTER TABLE early_access_requests ALTER COLUMN '.$column.' DROP NOT NULL');
+        } elseif (in_array($driver, ['mysql', 'mariadb'], true)) {
+            DB::statement('ALTER TABLE early_access_requests MODIFY '.$column.' '.$info['type'].' NULL');
+        } else {
+            // SQLite stores any length in any text column, so a text column narrows nothing.
+            Schema::table('early_access_requests', fn (Blueprint $t) => $t->text($column)->nullable()->change());
         }
     }
 

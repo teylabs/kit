@@ -14,6 +14,11 @@ class EarlyAccessController
 {
     public function store(Request $request, RequestEarlyAccess $requestEarlyAccess): RedirectResponse
     {
+        // The bot trap first: a filled `website` is thanked as anyone, before any rule (a bot that sends no token is still answered the same).
+        $trap = $request->input('website');
+        if ($trap !== null && (! is_string($trap) || trim($trap) !== '')) {
+            return back()->with(EarlyAccessForm::SENT, true);
+        }
         $data = $request->all();
         if (is_string($data['email'] ?? null)) {
             $data['email'] = strtolower(trim($data['email']));

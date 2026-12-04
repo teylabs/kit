@@ -25,11 +25,11 @@ use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Mail\MailServiceProvider;
-use Illuminate\Notifications\Notifiable;
 use Illuminate\Notifications\NotificationServiceProvider;
 use Illuminate\Pipeline\PipelineServiceProvider;
 use Illuminate\Queue\QueueServiceProvider;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Routing\RouteCollection;
 use Illuminate\Routing\RoutingServiceProvider;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\SessionServiceProvider;
@@ -42,10 +42,13 @@ use Illuminate\Translation\TranslationServiceProvider;
 use Illuminate\Validation\ValidationServiceProvider;
 use Illuminate\View\ViewServiceProvider;
 use Monolog\Handler\TestHandler;
+use Spatie\Permission\PermissionServiceProvider;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
+use Tey\Concierge\ConciergeServiceProvider;
+use Tey\Concierge\Contracts\Member;
 use Tey\Kit\Features\EarlyAccess\Console\HostnameCommand;
 use Tey\Kit\Features\EarlyAccess\EarlyAccessFields;
 use Tey\Kit\Features\EarlyAccess\EarlyAccessForm;
@@ -55,18 +58,23 @@ use Tey\Kit\Features\EarlyAccess\Turnstile\HttpTurnstileVerifier;
 use Tey\Kit\Features\EarlyAccess\Turnstile\TurnstileVerifier;
 use Tey\Kit\Features\EarlyAccess\Turnstile\Verdict;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
+use Tey\Mod\ModServiceProvider;
 
 $loader = require $argv[1];
 $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
 
-final class EarlyUser extends Authenticatable
+// A host user as the kit requires it (Member, HasWorkspaces), and deliberately not Notifiable: operator mail is routed by address.
+final class EarlyUser extends Authenticatable implements Member
 {
-    use Notifiable;
+    use HasWorkspaces;
 
     protected $table = 'users';
 
     protected $guarded = [];
 }
+
+class_alias(EarlyUser::class, 'App\Models\User');
 
 // A transport whose provider never answers.
 final class EarlyBoomTransport extends AbstractTransport
@@ -109,8 +117,8 @@ function legacyTable(string $connection): void
     $schema->create('early_access_requests', function (Blueprint $t): void {
         $t->id();
         $t->string('name', 120);
-        $t->string('company', 160)->nullable();
-        $t->string('trade', 80)->nullable();
+        $t->string('company', 300)->nullable();
+        $t->string('trade', 80);
         $t->string('crew_size', 20)->nullable();
         $t->string('email', 255)->nullable();
         $t->string('phone', 40)->nullable();
@@ -132,7 +140,7 @@ function legacyChecks(string $connection, string $label): void
         $db = DB::connection($connection);
         $db->table('early_access_requests')->insert([
             ['name' => 'Robin Vale', 'company' => 'Vale Decks', 'trade' => 'Decks', 'crew_size' => '2 to 5', 'email' => 'robin@example.test', 'phone' => '555 010 2000', 'notes' => 'Busy spring.', 'notify_id' => null, 'wants_updates' => false, 'created_at' => now(), 'updated_at' => now()],
-            ['name' => 'Sam Lee', 'company' => null, 'trade' => null, 'crew_size' => null, 'email' => 'sam@example.test', 'phone' => null, 'notes' => null, 'notify_id' => null, 'wants_updates' => false, 'created_at' => now(), 'updated_at' => now()],
+            ['name' => 'Sam Lee', 'company' => str_repeat('Long Company ', 20), 'trade' => '', 'crew_size' => null, 'email' => 'sam@example.test', 'phone' => null, 'notes' => null, 'notify_id' => null, 'wants_updates' => false, 'created_at' => now(), 'updated_at' => now()],
         ]);
         (require MIGRATION)->up();
         $columns = Schema::connection($connection)->getColumnListing('early_access_requests');
@@ -140,7 +148,9 @@ function legacyChecks(string $connection, string $label): void
         check(! in_array('notify_id', $columns, true), $label.': notify_id, null on every row, is dropped');
         $rows = $db->table('early_access_requests')->orderBy('id')->get();
         check(json_decode((string) $rows[0]->answers, true) === ['company' => 'Vale Decks', 'trade' => 'Decks', 'crew_size' => '2 to 5', 'phone' => '555 010 2000', 'notes' => 'Busy spring.'] && $rows[0]->company === 'Vale Decks', $label.': company, trade, crew_size, phone and notes are copied into answers and stay in their columns');
-        check(json_decode((string) $rows[1]->answers, true) === [] && (bool) $rows[1]->verified === false && (bool) $rows[1]->wants_updates === false, $label.': a row with nothing to move gets empty answers, verified false, wants_updates kept');
+        check($rows[1]->company === str_repeat('Long Company ', 20), $label.': a legacy column wider than the kit would make keeps its width and its long value');
+        check(collect(Schema::connection($connection)->getColumns('early_access_requests'))->firstWhere('name', 'trade')['nullable'] === true, $label.': a NOT NULL legacy column is made nullable');
+        check(json_decode((string) $rows[1]->answers, true) === ['company' => trim(str_repeat('Long Company ', 20))] && (bool) $rows[1]->verified === false && (bool) $rows[1]->wants_updates === false, $label.': a row with nothing to move gets empty answers, verified false, wants_updates kept');
         // A new row, written the kit's way, fits the widened table.
         $db->table('early_access_requests')->insert(['name' => 'New', 'email' => 'new@example.test', 'answers' => '{}', 'wants_updates' => true, 'verified' => true, 'created_at' => now(), 'updated_at' => now()]);
         check($db->table('early_access_requests')->count() === 3, $label.': a new row without the legacy columns is accepted');
@@ -149,7 +159,7 @@ function legacyChecks(string $connection, string $label): void
 
         // A notify_id that holds a value is data: it stays.
         legacyTable($connection);
-        $db->table('early_access_requests')->insert(['name' => 'Held', 'email' => 'held@example.test', 'notify_id' => '0b6f5f0e-6a42-4b6e-9a43-111111111111', 'wants_updates' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('early_access_requests')->insert(['name' => 'Held', 'email' => 'held@example.test', 'trade' => 'Roofing', 'notify_id' => '0b6f5f0e-6a42-4b6e-9a43-111111111111', 'wants_updates' => true, 'created_at' => now(), 'updated_at' => now()]);
         (require MIGRATION)->up();
         check(Schema::connection($connection)->hasColumn('early_access_requests', 'notify_id') && $db->table('early_access_requests')->value('notify_id') === '0b6f5f0e-6a42-4b6e-9a43-111111111111' && (bool) $db->table('early_access_requests')->value('wants_updates') === true, $label.': a notify_id with a value is kept, as is wants_updates');
 
@@ -199,7 +209,7 @@ try {
         EventServiceProvider::class, FilesystemServiceProvider::class, CacheServiceProvider::class, DatabaseServiceProvider::class, RoutingServiceProvider::class,
         AuthServiceProvider::class, SessionServiceProvider::class, ViewServiceProvider::class, TranslationServiceProvider::class, ValidationServiceProvider::class,
         EncryptionServiceProvider::class, CookieServiceProvider::class, BusServiceProvider::class, MailServiceProvider::class, NotificationServiceProvider::class,
-        HashServiceProvider::class, PipelineServiceProvider::class, QueueServiceProvider::class, FeaturesServiceProvider::class,
+        HashServiceProvider::class, PipelineServiceProvider::class, QueueServiceProvider::class, ModServiceProvider::class, PermissionServiceProvider::class, FeaturesServiceProvider::class, ConciergeServiceProvider::class,
     ] as $provider) {
         $app->register($provider);
     }
@@ -217,13 +227,18 @@ try {
         $t->id();
         $t->string('name');
         $t->string('email')->unique();
+        $t->timestamp('email_verified_at')->nullable();
         $t->timestamps();
     });
+    foreach (glob(dirname(__DIR__).'/vendor/tey/concierge/database/migrations/*.php') as $file) {
+        (require $file)->up();
+    }
     (require dirname(__DIR__).'/database/migrations/workspaces/0001_01_02_000202_create_kit_operators_table.php')->up();
     (require MIGRATION)->up();
     $app['router']->getRoutes()->refreshNameLookups();
-    foreach (['Olive Operator' => 'olive@example.test', 'Omar Operator' => 'omar@example.test', 'Nia Member' => 'nia@example.test'] as $name => $email) {
-        $user = EarlyUser::create(['name' => $name, 'email' => $email]);
+    // Una is listed in operators but never verified her email: a stale row, so she hears nothing.
+    foreach (['Olive Operator' => 'olive@example.test', 'Omar Operator' => 'omar@example.test', 'Una Operator' => 'una@example.test', 'Nia Member' => 'nia@example.test'] as $name => $email) {
+        $user = EarlyUser::create(['name' => $name, 'email' => $email, 'email_verified_at' => str_starts_with($name, 'Una') ? null : now()]);
         if (str_contains($name, 'Operator')) {
             DB::table('operators')->insert(['actor_id' => $user->id]);
         }
@@ -283,6 +298,17 @@ try {
     $flush();
     [$status, $body] = $post([...$good, 'source' => '//evil.test/x']);
     check($status === 422 && isset($body['errors']['source']), 'the page must be a path on this site, never another address');
+    check(EarlyAccessForm::action() === '/early-access', 'the form posts to the named route');
+    $routes = $app['router']->getRoutes();
+    $app['router']->setRoutes(new RouteCollection);
+    $app['router']->prefix('public')->name('site.')->group(dirname(__DIR__).'/src/Features/EarlyAccess/routes/early-access.php');
+    $app['router']->getRoutes()->refreshNameLookups();
+    $app['url']->setRoutes($app['router']->getRoutes());
+    $config->set('kit.routes.early-access.name', 'site.');
+    check(EarlyAccessForm::action() === '/public/early-access', 'under a kit.routes prefix and name prefix, the form posts where the route is');
+    $config->set('kit.routes.early-access.name', '');
+    $app['router']->setRoutes($routes);
+    $app['url']->setRoutes($routes);
     check(in_array('throttle:1000,1', $app['router']->getRoutes()->getByName('kit.early-access.store')->gatherMiddleware(), true), 'the POST route is rate limited from kit.early_access.per_minute');
 
     // ── The bot trap ──────────────────────────────────────────────────────────────────────────────────────────
@@ -290,6 +316,9 @@ try {
     [$status] = $post([...$good, 'website' => 'https://spam.test'], false);
     check($status === 302 && $app['session']->driver()->get(EarlyAccessForm::SENT) === true, 'a filled trap gets the same redirect and thanks');
     check(EarlyAccessRequest::query()->count() === 0 && $sent() === [] && $verifier->calls === [], 'and nothing is kept, sent or verified');
+    $app['session']->driver()->forget(EarlyAccessForm::SENT);
+    [$status] = $post(['website' => 'https://spam.test', 'name' => 'x'], false);
+    check($status === 302 && $app['session']->driver()->get(EarlyAccessForm::SENT) === true && EarlyAccessRequest::query()->count() === 0 && $verifier->calls === [], 'a filled trap with no token or email gets the same thanks too, before any rule');
 
     // ── Stored answers, the operator notice and the thank-you ─────────────────────────────────────────────────
     [$status] = $post($good, false);
@@ -299,7 +328,7 @@ try {
     $messages = $sent();
     $to = fn ($message): string => $message->getOriginalMessage()->getTo()[0]->getAddress();
     $notices = array_values(array_filter($messages, fn ($m): bool => str_starts_with((string) $m->getOriginalMessage()->getSubject(), 'Early access:')));
-    check(count($messages) === 3 && array_map($to, $notices) === ['olive@example.test', 'omar@example.test'], 'each operator gets one notice of their own, the member none');
+    check(count($messages) === 3 && array_map($to, $notices) === ['olive@example.test', 'omar@example.test'], 'each effective operator gets one notice of their own; the unverified operator and the member none');
     $notice = (string) $notices[0]->getOriginalMessage()->getHtmlBody();
     foreach (['Robin Vale', 'robin@example.test', 'Vale Decks', 'Your trade', 'Decks', 'Crew size', '2 to 5', '(555) 010-2000', 'Anything we should know?', 'Not given', '/pricing', 'Didn'] as $needle) {
         check(str_contains(html_entity_decode($notice), $needle), 'the notice lists '.$needle);

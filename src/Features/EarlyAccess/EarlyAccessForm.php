@@ -11,6 +11,14 @@ final class EarlyAccessForm
     /** The session flag the controller sets once a request is taken, so the page shows the thanks in place of the form. */
     public const SENT = 'kit_early_access_sent';
 
+    /** The POST's path as registered, under any `kit.routes.early-access` prefix and name prefix. */
+    public static function action(): string
+    {
+        $name = (string) config('kit.routes.early-access.name', '').'kit.early-access.store';
+
+        return route($name, absolute: false);
+    }
+
     /** @return array{action: string, fields: list<array<string, mixed>>, siteKey: string, turnstileAction: string, updates: array{label: string, description: ?string}, submit: string, thanks: array{heading: string, body: string}, sent: bool} */
     public static function props(): array
     {
@@ -26,7 +34,7 @@ final class EarlyAccessForm
         }
 
         return [
-            'action' => '/'.ltrim((string) ($config['path'] ?? 'early-access'), '/'),
+            'action' => self::action(),
             'fields' => $fields,
             'siteKey' => (string) ($config['site_key'] ?? ''),
             'turnstileAction' => (string) ($config['turnstile_action'] ?? 'notify-subscribe'),

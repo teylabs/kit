@@ -11,6 +11,7 @@ use Tey\Kit\Features\EarlyAccess\Models\EarlyAccessRequest;
 use Tey\Kit\Features\EarlyAccess\Notifications\EarlyAccessReceivedMail;
 use Tey\Kit\Features\EarlyAccess\Notifications\EarlyAccessThanksMail;
 use Tey\Kit\Features\EarlyAccess\Turnstile\TurnstileVerifier;
+use Tey\Kit\Features\Workspaces\Operators;
 use Throwable;
 
 /**
@@ -52,10 +53,15 @@ class RequestEarlyAccess
         $request = EarlyAccessRequest::query()->create(['name' => $name, 'email' => $email, 'answers' => $answers, 'wants_updates' => $wantsUpdates,
             'source' => $source === null ? null : mb_substr($source, 0, 255), 'verified' => $verdict->ok]);
 
-        // One send per operator, so one mailbox that fails doesn't keep the rest from hearing.
+        // One send per operator, so one mailbox that fails doesn't keep the rest from hearing. Only an effective operator (a verified, active account,
+        // as the Gate has it) hears: a stale row gets no applicant's details. Routed by address, since the host's user model need not be Notifiable.
         foreach (Users::model()::query()->whereIn('id', DB::table('operators')->select('actor_id'))->get() as $operator) {
+            $address = trim((string) ($operator->getAttribute('email') ?? ''));
+            if ($address === '' || Operators::refusal($operator) !== null) {
+                continue;
+            }
             try {
-                $operator->notify(new EarlyAccessReceivedMail($request));
+                Notification::route('mail', $address)->notify(new EarlyAccessReceivedMail($request));
             } catch (Throwable $exception) {
                 report($exception);
             }
