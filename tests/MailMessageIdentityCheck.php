@@ -109,7 +109,7 @@ try {
     identityCheck(str_contains((string) $a->getTextBody(), 'Alder Studio') && ! str_contains((string) $a->getTextBody(), 'Product Ltd'), 'the text part carries the tenant\'s footer too');
 
     identityCheck($lockup($product) === file_get_contents($root.'/public/product.png') && $lockup($a) === file_get_contents($root.'/public/tenant-a.png') && $lockup($b) === file_get_contents($root.'/public/tenant-b.png'), 'each mail embeds its own lockup inline, once');
-    identityCheck(count(array_filter($a->getAttachments(), fn ($part) => $part->getFilename() === 'kit-lockup')) === 1 && str_contains($html($a), 'src="cid:kit-lockup"') && preg_match('~width="220" height="50"~', $html($a)) === 1 && preg_match('~width="220" height="60"~', $html($b)) === 1, 'each lockup is sized from its own file');
+    identityCheck(count(array_filter($a->getAttachments(), fn ($part) => $part->getFilename() === 'kit-lockup')) === 1 && str_contains($html($a), 'src="cid:kit-lockup@') && preg_match('~width="220" height="50"~', $html($a)) === 1 && preg_match('~width="220" height="60"~', $html($b)) === 1, 'each lockup is sized from its own file');
 
     identityCheck(json_encode([config('mail.from'), config('mail.reply_to'), config('mail.brand'), config('kit.brand'), config('app.name')]) === $before, 'mail.from, mail.reply_to, mail.brand, kit.brand and app.name are unchanged');
     $after = (string) (new FluentMailMessage)->subject('After')->paragraph('Body')->button('Open', 'https://product.test/c')->render();

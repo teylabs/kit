@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.87.0
+
+Features affected: none re-pinned (InlineBrandImages and the kit's mail views are library code, not stubs). No ViewModel changes shape.
+
+- An app that rewrote the lockup's `cid:` in a `MessageSending` listener, or blanked the text header with its own `resources/views/vendor/mail/text/header.blade.php`, can drop either.
+
+### Fixed
+
+- **Branded mail references its inline images on every transport.** The lockup was embedded as `kit-lockup` with `src="cid:kit-lockup"`, which Symfony rewrites to the part's generated Content-ID only when it builds the MIME (SMTP). An API transport such as Resend sends the html as written with the generated Content-ID, so the reference never matched and Gmail showed a "kit-lockup" attachment. The part now carries a fixed Content-ID, `kit-lockup@{app.url's host}`, and the html references it, so both agree on any transport.
+- **The plain-text part no longer opens with "{name}: {url}".** The kit's text header prints nothing, so inbox previews start with the message. HTML mail is unchanged.
+
 ## v0.86.0
 
 Features affected: `shell` re-pinned `sha256:d8cebc43…052d80f5` → `sha256:1beab3a2…6cb86f` (`pages/Workspace/Partials/Wordmark.vue`, `pages/Workspace/Partials/PublicShell.vue`, `pages/Workspace/Partials/GuestShell.vue`). No ViewModel changes shape.
