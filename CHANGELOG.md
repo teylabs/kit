@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.91.0
+
+Features affected: shell (WorkspaceSwitcher); re-pinned `shell` `sha256:1beab3a2…6cb86f` → `sha256:47882a7a…ab07a4`. workspaces, session-ui and the Toaster change without a re-pin. ShellData's `workspace` gains `create`.
+
+- To adopt it: take the switcher with `php artisan kit:scaffold shell --diff --only=resources/js/pages/Workspace/Partials/WorkspaceSwitcher.vue`. To decide who may start a workspace at runtime, call `Registry::workspaceCreateUsing(fn (Request $request): bool => ...)`. An app that set `kit.toasts.position` to `bottom-right` to get this default can drop it.
+
+### Added
+
+- **New workspace in the workspace switcher.** The switcher shows the same "New workspace" action as the workspace list (Plus icon), under the same rule: `kit.workspaces.provisioning` = `self_serve` and the host's `/me/workspaces/create` route.
+  Features affected: shell, session-ui
+- **`Registry::workspaceCreateUsing()`**, a runtime rule on top of that config for the list, the no-workspace page and the switcher alike. A rule that throws is a no. Without one, the config rule alone decides, as before.
+  Features affected: workspaces
+
+### Changed
+
+- **Toasts no longer cover page content on desktop.** `auto` resolves to `bottom-right`, above any sticky bar, instead of `top-center`, which could sit over a settings page's first card. Phones stay bottom-centre. An explicit position is unchanged.
+  Features affected: none (Toaster)
+
+### Fixed
+
+- **A one-workspace person's dashboard links straight to `/@{workspace}`.** Since v0.90.0, `/` only redirects, so the dashboard's nav link, its breadcrumb and links built with `WorkspaceUrl::to()` or `localise()` for the workspace's root now keep the full form instead of `/`. Other pages keep the short form.
+  Features affected: workspaces
+
 ## v0.90.0
 
 Features affected: workspace-ui (no re-pin). No ViewModel changes shape.

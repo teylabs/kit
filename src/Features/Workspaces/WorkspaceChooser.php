@@ -9,6 +9,7 @@ use Tey\Concierge\Enums\MembershipStatus;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\Roles;
 use Tey\Kit\Features\Core\Data\Action;
+use Tey\Kit\Features\Core\Registry;
 
 /**
  * What the workspace list (`/me/workspaces`) and the no-workspace page read about the signed-in person, outside any workspace: their role in and the member count of
@@ -20,10 +21,12 @@ final class WorkspaceChooser
     /**
      * Start a workspace: only with `kit.workspaces.provisioning` = `self_serve` (never `invite_only` or anything unknown) and only while the host registers a GET
      * route at `/me/workspaces/create`. The kit ships no creation flow, so without the host's own route there is nothing to offer (fail closed: never a link to a 404).
+     * A host rule (Registry::workspaceCreateUsing) decides on top, for the current request. The list, the no-workspace page and the switcher all ask here.
      */
     public static function createAction(string $label = 'Create a workspace'): ?Action
     {
-        if (config('kit.workspaces.provisioning') !== 'self_serve' || ! isset(app('router')->getRoutes()->getRoutesByMethod()['GET']['me/workspaces/create'])) {
+        if (config('kit.workspaces.provisioning') !== 'self_serve' || ! isset(app('router')->getRoutes()->getRoutesByMethod()['GET']['me/workspaces/create'])
+            || ! app(Registry::class)->mayCreateWorkspace(request())) {
             return null;
         }
 

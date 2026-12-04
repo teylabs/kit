@@ -25,6 +25,7 @@ use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Providers\FoundationServiceProvider;
 use Illuminate\Hashing\HashServiceProvider;
 use Illuminate\Http\Request;
+use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 use Illuminate\Mail\MailServiceProvider;
 use Illuminate\Notifications\NotificationServiceProvider;
 use Illuminate\Pipeline\PipelineServiceProvider;
@@ -227,6 +228,18 @@ try {
 
     // One workspace: "/" redirects to its dashboard in the full form, temporary and never cached (it varies by session).
     httpCheck($home($solo) === [302, 'https://kit.test/@northwind', null], 'one workspace: "/" redirects to /@northwind ('.json_encode($home($solo)).')');
+    // Its links to the dashboard point there too, not at "/" (one redirect per click); other pages keep the short form.
+    $links = (function () use ($app, $solo, $northwind): array {
+        Auth::guard('web')->setUser($solo);
+        $request = Request::create('https://kit.test/projects');
+        $request->setUserResolver(fn () => $solo);
+        $app->instance('request', $request);
+        $links = [WorkspaceUrl::to($northwind->id, '', null, $request), WorkspaceUrl::localise('https://kit.test/@northwind', $request), WorkspaceUrl::to($northwind->id, 'projects', null, $request), WorkspaceUrl::localise('/@northwind/projects?x=1', $request)];
+        Auth::guard('web')->logout();
+
+        return $links;
+    })();
+    httpCheck($links === ['/@northwind', '/@northwind', '/projects', '/projects?x=1'], 'one workspace: the dashboard\'s link is /@northwind, other pages stay short ('.json_encode($links).')');
     $headers = (function () use ($app, $solo): array {
         Auth::guard('web')->setUser($solo);
         $request = Request::create('https://kit.test/');

@@ -105,6 +105,9 @@ final class Registry
     /** @var ?callable(): array{identity: string, credit: string, links: list<array{label: string, url: string}>} */
     private $webFooter = null;
 
+    /** @var (callable(\Illuminate\Http\Request): bool)|null */
+    private $workspaceCreate = null;
+
     /** @var list<callable> */
     private array $requestHooks = [];
 
@@ -947,6 +950,30 @@ final class Registry
     {
         foreach ($this->requestHooks as $hook) {
             $hook($request);
+        }
+    }
+
+    /**
+     * Who may start a workspace, decided at runtime (`fn (Request $request): bool`), on top of `kit.workspaces.provisioning` = `self_serve` and the host's
+     * `/me/workspaces/create` route. Without it, the config rule alone decides. A throwing rule is a no (fail closed).
+     */
+    public function workspaceCreateUsing(callable $rule): self
+    {
+        $this->workspaceCreate = $rule;
+
+        return $this;
+    }
+
+    /** Whether the host's rule (workspaceCreateUsing) lets this request start a workspace; true without a rule. */
+    public function mayCreateWorkspace(\Illuminate\Http\Request $request): bool
+    {
+        if ($this->workspaceCreate === null) {
+            return true;
+        }
+        try {
+            return ($this->workspaceCreate)($request) === true;
+        } catch (\Throwable) {
+            return false;
         }
     }
 

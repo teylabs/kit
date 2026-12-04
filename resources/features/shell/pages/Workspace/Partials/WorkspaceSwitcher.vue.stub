@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
-import { Check, ChevronsUpDown } from '@lucide/vue';
+import { Check, ChevronsUpDown, Plus } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@kit/ui';
 import { loadWorkspaceLandings, workspaceLanding } from './workspaceLandings';
@@ -54,6 +54,13 @@ const opened = (open: boolean) => {
                 <DropdownMenuItem v-else-if="landing(choice.id) === undefined" disabled aria-busy="true" data-shell-switcher-loading>{{ choice.name }}</DropdownMenuItem>
                 <DropdownMenuItem v-else disabled>{{ choice.name }} · unavailable</DropdownMenuItem>
             </template>
+            <!-- New workspace: the server's `create` action, there only while the app lets this person start one. -->
+            <DropdownMenuItem v-if="workspace?.create" as-child>
+                <Link :href="workspace.create.url" class="flex min-h-9 w-full items-center gap-2" data-shell-create-workspace>
+                    <Plus class="size-4" aria-hidden="true" />
+                    <span>{{ workspace.create.label }}</span>
+                </Link>
+            </DropdownMenuItem>
             <template v-if="workspace?.settings || leave">
                 <DropdownMenuSeparator />
                 <DropdownMenuItem v-if="workspace?.settings" as-child>

@@ -2,7 +2,8 @@
  * Where the shell's Toaster sits and how a flashed toast meets its trigger. INTERNAL to Toaster; pure, so it is tested without a browser.
  *
  * Position: the shell's `kit.toasts.position` (shared as `kitToasts`): auto, top-center, top-right, bottom-right or bottom-center; an unknown value is auto.
- * Below `sm` it is always bottom-center, lifted above the registered sticky bars (the safe-area inset is added in CSS). Otherwise `auto` is top-center.
+ * Below `sm` it is always bottom-center, lifted above the registered sticky bars (the safe-area inset is added in CSS). Otherwise `auto` is bottom-right, lifted
+ * the same way, so a toast never covers the page's title or its first card.
  * A toast may carry its own position (Toast::position()); it wins over the app's except on phones, where every toast is one bottom-center stack. A top position's offset
  * is the gap below the shell's pinned stack: the Toaster adds the shell's live `--shell-top` in CSS, so it never sits over the bar and follows it as it resizes.
  *
@@ -35,7 +36,7 @@ export function resolvePosition(
     if (shell.small) return 'bottom-center';
     if (POSITIONS.includes(position as ResolvedPosition))
         return position as ResolvedPosition;
-    return 'top-center';
+    return 'bottom-right';
 }
 
 /** One toast's position: phones always bottom-center; else the position the server set on the toast (Toast::position()), else the app's. */

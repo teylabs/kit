@@ -290,6 +290,21 @@ try {
     $app['router']->getRoutes()->refreshNameLookups();
     [, $page] = $send($ada, '/me/workspaces');
     httpCheck(($page['props']['create']['label'] ?? null) === 'New workspace' && ($page['props']['create']['url'] ?? null) === '/me/workspaces/create', 'self_serve: New workspace is offered');
+    // The switcher offers it too, and the host's runtime rule (Registry::workspaceCreateUsing) decides for the list and the switcher alike; a throwing rule is a no.
+    $offered = function () use ($send, $ada, $acme): array {
+        [, $page] = $send($ada, '/me/workspaces', ['kit' => ['workspace' => $acme->id]]);
+
+        return [$page['props']['create']['url'] ?? null, $page['props']['shell']['workspace']['create']['url'] ?? null];
+    };
+    httpCheck($offered() === ['/me/workspaces/create', '/me/workspaces/create'], 'the switcher offers New workspace as the list does ('.json_encode($offered()).')');
+    $registry = app(\Tey\Kit\Features\Core\Registry::class);
+    $registry->workspaceCreateUsing(fn (Request $request): bool => $request->user()?->email === 'nobody@example.test');
+    httpCheck($offered() === [null, null], 'a host rule that says no hides it in the list and the switcher');
+    $registry->workspaceCreateUsing(fn (): bool => throw new RuntimeException('down'));
+    httpCheck($offered() === [null, null], 'a host rule that throws hides it (fail closed)');
+    $registry->workspaceCreateUsing(fn (Request $request): bool => $request->user()?->email === 'ada@example.test');
+    httpCheck($offered() === ['/me/workspaces/create', '/me/workspaces/create'], 'a host rule that says yes offers it');
+    $registry->workspaceCreateUsing(fn (): bool => true);
     $config->set('kit.workspaces.provisioning', 'something_else');
     [, $page] = $send($ada, '/me/workspaces');
     httpCheck($page['props']['create'] === null, 'an unknown provisioning value offers nothing (fail closed)');

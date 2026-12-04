@@ -845,7 +845,7 @@ try {
     SortedWidget::$default = 'touched';
 
     [$status, $location] = $put('owner', $control['url'], ['sort' => 'due']);
-    check($status === 303 && in_array($location, ['https://kit.test', 'https://kit.test/'], true) && $stored('owner', $workspace->id) === 'due', 'choosing an order saves it for the viewer in this workspace and returns to the dashboard (303)');
+    check($status === 303 && $location === 'https://kit.test/@acme' && $stored('owner', $workspace->id) === 'due', 'choosing an order saves it for the viewer in this workspace and returns to the dashboard (303)');
     // The reload after a choice names it in the request itself (X-Kit-Sort: the frame's token and the order, as CollectionSection sends it and the PUT's
     // redirect carries it). It builds only that widget, merged into the page's widgets by key, while the viewer still sees the widgets the page was drawn
     // with and the widget shows that order; otherwise every widget is sent. Nothing is kept between requests.
