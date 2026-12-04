@@ -81,9 +81,11 @@ final class PageShell implements ShellSource
     public function forRequest(Request $request): ShellData|GuestShellData|FocusShellData
     {
         $user = $request->user('web');
-        $links = ['home' => Landing::to('/me/workspaces'), 'switcher' => Landing::to('/me/workspaces'), 'sign_in' => '/login', 'sign_out' => null];
+        // Home is the kit's home (kit.home) for guests too: a public page's logo must not send a guest through /me/workspaces to /login.
+        $home = Landing::to((string) config('kit.home', '/'));
+        $links = ['home' => $home, 'switcher' => Landing::to('/me/workspaces'), 'sign_in' => '/login', 'sign_out' => null];
         // The platform's identity: APP_NAME and its logomark. The workspace is separate (`switcher.current`) and never the mark.
-        $product = ['name' => (string) config('app.name'), 'url' => Landing::to('/me/workspaces'), 'logomark' => config('kit.brand.logomark') ?: null, 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
+        $product = ['name' => (string) config('app.name'), 'url' => $home, 'logomark' => config('kit.brand.logomark') ?: null, 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
         if (! Users::is($user)) {
             return new GuestShellData($product, app(Registry::class)->webFooter());
         }

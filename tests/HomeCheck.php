@@ -390,7 +390,7 @@ try {
     httpCheck($shell['product']['url'] === '/app' && $shell['links']['home'] === '/app', 'with kit.home at /app, the logo and links.home follow it');
     $config->set('kit.home', '/');
     $guest = $shellFor(null);
-    httpCheck(($guest['kind'] ?? null) === 'guest' && $guest['product']['url'] === '/me/workspaces', 'a guest\'s shell is unaffected: its product links /me/workspaces as before ('.($guest['product']['url'] ?? 'none').')');
+    httpCheck(($guest['kind'] ?? null) === 'guest' && $guest['product']['url'] === '/', 'a guest\'s shell links the product to kit.home ("/"), not /me/workspaces, which sends a guest to sign in ('.($guest['product']['url'] ?? 'none').')');
     echo "Home checks on SQLite memory with real Concierge, Fortify and Inertia. No browser.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

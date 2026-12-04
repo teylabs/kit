@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.88.1
+
+Features affected: session-ui (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A guest's logo links home.** The guest shell linked the product and `home` to `/me/workspaces`, so a guest clicking the logo on a public page was sent to sign in. Both now use `kit.home`, as the signed-in shell does; the switcher link is unchanged.
+  Features affected: session-ui
+
 ## v0.88.0
 
 New features: early-access. Features affected: none re-pinned (early-access is new, `sha256:1331a3f6…2b784634`; the catalog base moves `sha256:596e1701…5b79e39` → `sha256:a46257db…3925b47` for its migration block). No ViewModel changes shape.
