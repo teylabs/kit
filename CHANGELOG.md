@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.87.1
+
+Features affected: none re-pinned (InlineBrandImages is library code, not a stub). No ViewModel changes shape.
+
+### Fixed
+
+- **Branded mail names its images after the brand.** A client that lists an inline image as an attachment (Gmail on iPhone, sometimes) showed "kit-lockup" with no extension. The lockup is now `{brand name} logo.png` and the mark `{brand name} mark.png` (the extension follows the file's type), from the brand's name, else `app.name`, with characters that break a MIME header stripped. The Content-ID (`kit-lockup@{host}`) and the html's `cid:` reference are unchanged.
+
 ## v0.87.0
 
 Features affected: none re-pinned (InlineBrandImages and the kit's mail views are library code, not stubs). No ViewModel changes shape.

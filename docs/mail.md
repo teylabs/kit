@@ -34,6 +34,7 @@ return [
 - **Dark mode.** The lockup is sent on its own white plate, baked into the image, so dark ink reads on a dark header in every client. The Gmail apps ignore `prefers-color-scheme` and recolour the message but never an image's pixels, so a second dark image would not show there. The plate needs GD; without it the lockup is sent as drawn.
 - **Alt text** is the product's name (`APP_NAME`).
 - **Every transport.** The lockup part carries a fixed Content-ID, `kit-lockup@{app.url's host}`, and the html names it as written (`src="cid:kit-lockup@acme.test"`). Symfony rewrites a `cid:` only when it builds the MIME itself (SMTP); an API transport such as Resend or Postmark sends the html as written with the part's own Content-ID, so the two must already agree, or the client lists the image as an attachment. An app no longer needs a `MessageSending` listener that rewrites the reference.
+- **Its filename.** A client that lists the inline part (Gmail on iPhone does, sometimes) shows its filename, so the lockup is named `{brand name} logo.png` and the mark `{brand name} mark.png`, with the extension of the file's actual type. The name is `mail.brand`'s (a tenant's under `as()`), else `app.name`; quotes, slashes, colons and control characters are dropped. The Content-ID and the html's `cid:` are unchanged.
 - **With no lockup** (unset, a missing file, or a file that isn't a PNG), the header is the product's name, centred, as in Laravel's default. It's never a broken image.
 
 ## The plain-text part
