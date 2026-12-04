@@ -349,6 +349,10 @@ return [
     // Without workspace-ui (session-ui alone, the sign-in) the kit serves nothing here: it is the app's own page, where sign-in lands (fortify.home).
     'home' => env('KIT_HOME', '/'),
 
+    // What a guest sees at the kit's home: the app's marketing page, as an invokable class (taking the Request) the container builds. Null sends a guest to sign in.
+    // Anyone signed in is always redirected (302, no-store) to their workspace, else /me.
+    'home_guest' => null,
+
     // The home route's name: "home" by default. An app that already names its own landing page `home` sets another ("app.home"); the kit's breadcrumbs follow it.
     'home_name' => env('KIT_HOME_NAME', 'home'),
 
