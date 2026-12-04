@@ -1188,6 +1188,36 @@
       }
     },
     {
+      "id": "early-access.form",
+      "layer": "ui",
+      "group": "form",
+      "label": "Early-access form on a public page (fields from config, Turnstile, operator notice, thank-you)",
+      "feature": "early-access",
+      "applies": "has-public-pages",
+      "uses": {
+        "components": [
+          "EarlyAccessForm"
+        ],
+        "classes": [
+          "Tey\\Kit\\Features\\EarlyAccess\\EarlyAccessForm",
+          "Tey\\Kit\\Features\\EarlyAccess\\RequestEarlyAccess"
+        ],
+        "config": [
+          "kit.early_access.fields"
+        ]
+      },
+      "handRolled": [],
+      "docs": "docs/early-access.md",
+      "status": "new",
+      "since": "0.88.0",
+      "replaces": {
+        "components": [
+          "*EarlyAccess*",
+          "*Waitlist*"
+        ]
+      }
+    },
+    {
       "id": "layout.page",
       "layer": "ui",
       "group": "layout",

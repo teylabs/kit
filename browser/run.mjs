@@ -15910,3 +15910,61 @@ test('WidgetRow, StatusBar and StatPair: two-line rows with capped badges, a zer
         }
     }
 });
+
+// ── The early-access form (early-access.html): fields from config, the unticked updates box, an error by its field, the rate-limit message on the form,
+// the posted payload (token, source, the trap) and the thanks in place of the form, at 1280 and 390px, light and dark. KIT_EARLY_ACCESS_SCREENSHOT=<prefix>.
+async function earlyAccessForm(width, scheme) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        let answer = null;
+        const posted = [];
+        await tab.route(/\/early-access$/, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            posted.push(route.request().postDataJSON());
+            const page = await tab.evaluate(() => window.kitInitialPage);
+            await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, props: { ...page.props, errors: answer } }) });
+        });
+        await tab.goto(`${authUrl}early-access.html${scheme === 'dark' ? '?dark' : ''}`);
+        await tab.waitForSelector('[data-early-access-form]');
+        const shot = async (state) => { if (process.env.KIT_EARLY_ACCESS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_EARLY_ACCESS_SCREENSHOT}-${state}-${width}-${scheme}.png`, fullPage: true }); };
+        assert.deepEqual(await tab.$$eval('[data-early-access-field]', els => els.map(el => el.getAttribute('data-early-access-field'))), ['name', 'email', 'company', 'team_size', 'phone', 'notes'], 'the fields the server sends, in order');
+        assert.equal(await tab.isChecked('[data-early-access-updates] [role=checkbox], [data-early-access-updates] input[type=checkbox], button[role=checkbox]'), false, 'the updates box starts unticked');
+        assert.equal(await tab.evaluate(() => window.kitTurnstileAction), 'notify-subscribe', 'the widget renders with the notify-subscribe action');
+        assert.deepEqual(await tab.$eval('input[name=website]', el => [el.closest('[aria-hidden=true]')?.classList.contains('sr-only') ?? false, el.tabIndex]), [true, -1], 'the bot trap is hidden from people and out of the Tab order');
+        await tab.fill('input[name=name]', 'Robin Vale');
+        await tab.fill('input[name=email]', 'robin@example.test');
+        await shot('form');
+        answer = { company: 'This one is needed.' };
+        await tab.click('[data-early-access-submit]');
+        await tab.waitForSelector('[data-early-access-field="company"] [role=alert]');
+        assert.match(await tab.textContent('[data-early-access-field="company"]'), /This one is needed\./, 'the error shows by its field');
+        assert.equal(posted[0].token, 'test-token', 'the token is posted');
+        assert.equal(posted[0].source, '/early-access.html', 'the page path is posted as source');
+        assert.equal(posted[0].website, '', 'the trap is posted empty');
+        assert.equal(posted[0].wants_updates, false, 'unticked, wants_updates is false');
+        await shot('error');
+        answer = { form: 'Too many requests just now. Try again in a minute.' };
+        await tab.fill('input[name=company]', 'Vale Decks');
+        await tab.click('[data-early-access-submit]');
+        await tab.waitForSelector('[data-early-access-error]');
+        assert.match(await tab.textContent('[data-early-access-error]'), /Try again in a minute/, 'the rate-limit message shows on the form');
+        answer = {};
+        await tab.click('[data-early-access-submit]');
+        await tab.waitForSelector('[data-early-access-sent]');
+        assert.equal(await tab.$$eval('[data-early-access-form]', els => els.length), 0, 'the thanks replaces the form');
+        assert.match(await tab.textContent('[data-early-access-sent]'), /Thanks, you’re on the list\./);
+        assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'nothing overflows the viewport');
+        await shot('thanks');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+
+test('the early-access form: config fields, an error, the rate-limit message and the thanks (1280px, light)', () => earlyAccessForm(1280, 'light'));
+test('the early-access form: config fields, an error, the rate-limit message and the thanks (1280px, dark)', () => earlyAccessForm(1280, 'dark'));
+test('the early-access form: config fields, an error, the rate-limit message and the thanks (390px, light)', () => earlyAccessForm(390, 'light'));
+test('the early-access form: config fields, an error, the rate-limit message and the thanks (390px, dark)', () => earlyAccessForm(390, 'dark'));

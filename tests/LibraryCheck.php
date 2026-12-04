@@ -33,6 +33,7 @@ const REQUIRES = [
     'Notes' => ['Workspaces', 'Access', 'WorkspaceUi'],
     'Finalize' => ['Workspaces', 'Access'],
     'Deliver' => ['Workspaces', 'Access', 'Finalize'],
+    'EarlyAccess' => ['Workspaces'],
 ];
 /**
  * SessionUi files that may use workspaces and access (workspace-ui's closure). Since the splits session-ui needs only core and shell, but these classes keep
@@ -77,7 +78,7 @@ const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/SettingsSections.php',
     'SessionUi/Welcome/Onboarding.php',
 ];
-const IDS = ['core' => 'Core', 'workspaces' => 'Workspaces', 'access' => 'Access', 'settings' => 'Settings', 'shell' => 'Shell', 'session-ui' => 'SessionUi', 'workspace-ui' => 'WorkspaceUi', 'mcp' => 'Mcp', 'notes' => 'Notes', 'finalize' => 'Finalize', 'deliver' => 'Deliver'];
+const IDS = ['core' => 'Core', 'workspaces' => 'Workspaces', 'access' => 'Access', 'settings' => 'Settings', 'shell' => 'Shell', 'session-ui' => 'SessionUi', 'workspace-ui' => 'WorkspaceUi', 'mcp' => 'Mcp', 'notes' => 'Notes', 'finalize' => 'Finalize', 'deliver' => 'Deliver', 'early-access' => 'EarlyAccess'];
 const ROOT = __DIR__.'/../src/Features';
 
 function libraryCheck(bool $ok, string $message): void
@@ -277,8 +278,8 @@ try {
 
     // The whole selection contributes exactly what the starter's FeatureProvider did.
     $all = registryFor(array_keys(IDS));
-    libraryCheck(array_map(fn (array $route): array => [basename($route['file']), $route['group']], $all->routeFiles()) === [['workspaces.php', 'web'], ['connections.php', 'web'], ['mcp.php', null], ['settings.php', 'web'], ['session.php', 'web'], ['workspace.php', 'web'], ['notes.php', 'web'], ['finalize.php', 'web'], ['deliver.php', 'web'], ['deliver-guest.php', 'web']], 'route files load in the starter order (session-ui\'s split in two, the sign-in then the workspace pages), then notes, then finalize, then deliver');
-    libraryCheck(array_map(fn (array $route): bool => is_file($route['file']), $all->routeFiles()) === array_fill(0, 10, true), 'every route file ships in the library');
+    libraryCheck(array_map(fn (array $route): array => [basename($route['file']), $route['group']], $all->routeFiles()) === [['workspaces.php', 'web'], ['connections.php', 'web'], ['mcp.php', null], ['settings.php', 'web'], ['session.php', 'web'], ['workspace.php', 'web'], ['notes.php', 'web'], ['finalize.php', 'web'], ['deliver.php', 'web'], ['deliver-guest.php', 'web'], ['early-access.php', 'web']], 'route files load in the starter order (session-ui\'s split in two, the sign-in then the workspace pages), then notes, then finalize, then deliver');
+    libraryCheck(array_map(fn (array $route): bool => is_file($route['file']), $all->routeFiles()) === array_fill(0, 11, true), 'every route file ships in the library');
     libraryCheck(array_map(fn (string $tool): string => class_basename($tool), $all->configuredMcpTools()) === ['ReadRun', 'ListWorkspaces', 'ReadSettings', 'UpdateSettings', 'ReadMailIdentity', 'ReadSetup', 'ListNotes', 'ReadNote', 'WriteNote', 'DeleteNote', 'ReadFinalizeGate', 'ConfirmFinalizeStep', 'FinalizeSubject', 'UnfinalizeSubject', 'ReadDeliveries', 'PreviewDelivery', 'SendDelivery', 'ResendDelivery', 'CancelDelivery', 'RevokeDeliveryLink', 'ReadDashboard', 'SearchWorkspace'], 'MCP tools are runs_read (listed only while a queued tool is), workspaces_list (listed only for a multi-workspace connection), the starter tools in order, then the notes tools, then the finalize tools, then the dashboard and search read tools the composition root adds');
     libraryCheck($all->navigationLinks() === [['ability' => 'dashboard.read', 'label' => 'Dashboard', 'suffix' => '', 'group' => 'workspace', 'order' => -10, 'active' => '', 'slot' => 'primary'], ['ability' => 'notes.read', 'label' => 'Notes', 'suffix' => 'notes', 'group' => 'workspace', 'order' => 10, 'active' => null, 'slot' => 'primary']], 'the nav is the Dashboard, then Notes: settings is a landing page, not a nav slot');
     libraryCheck(array_map(fn (array $section): string => $section['key'].'/'.$section['group'], $all->settingsSections('workspace')) === ['general/Workspace', 'email/Workspace', 'people/Workspace', 'setup/Workspace', 'delete/Danger zone'] && array_column($all->settingsSections('workspace'), 'icon') === ['sliders-horizontal', 'mail', 'users', 'gauge', null] && array_column($all->settingsSections('personal'), 'key') === ['profile', 'password', 'security', 'workspaces', 'delete'], 'the settings sections register by scope, in order, in a Workspace group then the Danger zone, with icons (the AI assistants page is hidden by default)');
