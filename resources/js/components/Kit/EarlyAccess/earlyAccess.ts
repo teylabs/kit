@@ -1,6 +1,7 @@
 // The early-access form's props as the server sends them (Tey\Kit\Features\EarlyAccess\EarlyAccessForm::props(), docs/early-access.md).
 
-export type EarlyAccessFieldType = 'text' | 'email' | 'textarea' | 'select' | 'phone';
+export type EarlyAccessFieldType =
+    'text' | 'email' | 'textarea' | 'select' | 'phone';
 
 export type EarlyAccessField = {
     key: string;
@@ -33,7 +34,8 @@ type Turnstile = {
     remove?: (id?: string) => void;
 };
 
-const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const SCRIPT =
+    'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 let loading: Promise<Turnstile> | null = null;
 
 /** Cloudflare's Turnstile script, loaded once per page (explicit render), or the `window.turnstile` already there. */
@@ -45,7 +47,8 @@ export function loadTurnstile(): Promise<Turnstile> {
         script.src = SCRIPT;
         script.async = true;
         script.onload = () => {
-            const loaded = (window as unknown as { turnstile?: Turnstile }).turnstile;
+            const loaded = (window as unknown as { turnstile?: Turnstile })
+                .turnstile;
             if (loaded) resolve(loaded);
             else reject(new Error('Turnstile did not load.'));
         };

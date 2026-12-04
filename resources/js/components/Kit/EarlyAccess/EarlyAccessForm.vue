@@ -17,7 +17,12 @@ import { loadTurnstile, type EarlyAccessFormView } from './earlyAccess';
  */
 const props = defineProps<{ form: EarlyAccessFormView }>();
 const uid = useId();
-const initial: Record<string, string | boolean> = { website: '', token: '', wants_updates: false, source: '' };
+const initial: Record<string, string | boolean> = {
+    website: '',
+    token: '',
+    wants_updates: false,
+    source: '',
+};
 for (const field of props.form.fields) initial[field.key] = '';
 const request = useForm(initial);
 // The same reactive form, typed for v-model: text answers, and the updates box.
@@ -30,7 +35,9 @@ let widgetId: string | undefined;
 let reset: (() => void) | null = null;
 let remove: (() => void) | null = null;
 onBeforeUnmount(() => remove?.());
-const errors = computed(() => request.errors as Record<string, string | undefined>);
+const errors = computed(
+    () => request.errors as Record<string, string | undefined>,
+);
 const formError = computed(() => errors.value.form ?? errors.value.token);
 
 onMounted(async () => {
@@ -71,18 +78,18 @@ function submit() {
 <template>
     <div
         v-if="sent"
-        class="grid content-start gap-2 rounded-xl border border-border bg-card p-6 text-card-foreground shadow-sm"
+        class="border-border bg-card text-card-foreground grid content-start gap-2 rounded-xl border p-6 shadow-sm"
         role="status"
         data-early-access-sent
     >
         <h3 class="text-lg font-semibold">{{ form.thanks.heading }}</h3>
-        <p v-if="form.thanks.body" class="leading-7 text-muted-foreground">
+        <p v-if="form.thanks.body" class="text-muted-foreground leading-7">
             {{ form.thanks.body }}
         </p>
     </div>
     <form
         v-else
-        class="grid gap-5 rounded-xl border border-border bg-card p-6 text-card-foreground shadow-sm sm:grid-cols-6"
+        class="border-border bg-card text-card-foreground grid gap-5 rounded-xl border p-6 shadow-sm sm:grid-cols-6"
         novalidate
         data-early-access-form
         @submit.prevent="submit"
@@ -94,7 +101,9 @@ function submit() {
             :name="field.key"
             :label="field.label"
             :error="errors[field.key]"
-            :class="field.type === 'textarea' ? 'sm:col-span-6' : 'sm:col-span-3'"
+            :class="
+                field.type === 'textarea' ? 'sm:col-span-6' : 'sm:col-span-3'
+            "
             :data-early-access-field="field.key"
         >
             <Textarea
@@ -123,7 +132,13 @@ function submit() {
                 :id="`${uid}-${field.key}`"
                 v-model="text[field.key]"
                 :name="field.key"
-                :type="field.type === 'phone' ? 'tel' : field.type === 'email' ? 'email' : 'text'"
+                :type="
+                    field.type === 'phone'
+                        ? 'tel'
+                        : field.type === 'email'
+                          ? 'email'
+                          : 'text'
+                "
                 :maxlength="field.max"
                 :placeholder="field.placeholder ?? undefined"
                 :autocomplete="field.autocomplete ?? undefined"
@@ -163,9 +178,12 @@ function submit() {
             >{{ formError }}</Alert
         >
         <div class="sm:col-span-6">
-            <Button type="submit" :disabled="request.processing" data-early-access-submit>{{
-                request.processing ? 'Sending…' : form.submit
-            }}</Button>
+            <Button
+                type="submit"
+                :disabled="request.processing"
+                data-early-access-submit
+                >{{ request.processing ? 'Sending…' : form.submit }}</Button
+            >
         </div>
     </form>
 </template>
