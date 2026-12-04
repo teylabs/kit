@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.88.2
+
+Features affected: early-access (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **An app's own `early_access` block no longer drops the kit's defaults.** Laravel merges package config one level deep, so a published `config/kit.php` with an `early_access` block lost the shared site key, the verify URL and the kit's wording. Keys the app leaves out or sets to null now take the kit's, at every keyed level; a list the app gives (`fields`, `mail.paragraphs`) still replaces the kit's.
+  Features affected: early-access
+
 ## v0.88.1
 
 Features affected: session-ui (no re-pin). No ViewModel changes shape.
