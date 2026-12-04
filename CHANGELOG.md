@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.86.0
+
+Features affected: `shell` re-pinned `sha256:d8cebc43…052d80f5` → `sha256:1beab3a2…6cb86f` (`pages/Workspace/Partials/Wordmark.vue`, `pages/Workspace/Partials/PublicShell.vue`, `pages/Workspace/Partials/GuestShell.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `shell`. A host that forced the lockup on a phone with its own CSS (`[data-public-header] [data-shell-lockup] { display: flex; }`) can drop it.
+
+### Changed
+
+- **The public header shows the wordmark on a phone.** With the brand lockup on, the lockup's wordmark (or the product's name) showed only from `sm` up, so on a phone the PublicShell and the GuestShell showed the logomark alone. Wordmark takes `every-width`, and both shells pass it: the wordmark now shows at every width. A long name truncates beside Sign in and the appearance switch at 320px instead of overflowing or pushing them onto a second row, and the mark keeps its size. The signed-in Workspace bar is unchanged: it still shows the wordmark from `sm` up.
+
 ## v0.85.1
 
 Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.

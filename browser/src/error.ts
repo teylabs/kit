@@ -8,11 +8,12 @@ import PublicShell from '@/pages/Workspace/Partials/PublicShell.vue';
 
 // workspace-ui's error page (error.html, built with the auth pages by vite.auth.config.js) on the real @inertiajs/vue3, in each shell a host's layout
 // callback may pick: `?shell=public` (a guest's error, the PublicShell), `guest` (the GuestShell with no title), `guest-titled` (the GuestShell given the
-// page's title, as a host may pass it) and `app` (the signed-in Workspace Layout, whose <Page> draws the layout's title). Invented names only.
+// page's title, as a host may pass it) and `app` (the signed-in Workspace Layout, whose <Page> draws the layout's title). `&lockup=<name>` turns the brand
+// lockup on with that product name (no wordmark image, so the name is text). Invented names only.
 const query = new URLSearchParams(window.location.search);
 const kind = query.get('shell') ?? 'public';
 const title = 'Page not found';
-const product = { name: 'Example Product', url: '/', logomark: null, logomark_dark: null, wordmark: null, wordmark_dark: null, lockup: false };
+const product = { name: query.get('lockup') || 'Example Product', url: '/', logomark: null, logomark_dark: null, wordmark: null, wordmark_dark: null, lockup: query.has('lockup') };
 const app = {
     kind: 'app',
     account: { label: 'Account', url: '/account', current: false },
