@@ -42,7 +42,7 @@ return [
             'enabled' => filter_var(env('KIT_RLS', false), FILTER_VALIDATE_BOOL),
             'connection' => env('KIT_RLS_CONNECTION'),
             'admin_connection' => env('KIT_RLS_ADMIN_CONNECTION', 'pgsql_admin'),
-            'except' => ['memberships', 'membership_scopes', 'mcp_connection_workspaces', 'ownerships', 'invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions'],
+            'except' => ['memberships', 'membership_scopes', 'mcp_connection_workspaces', 'ownerships', 'invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions', 'early_access_requests'],
         ],
     ],
 
@@ -214,6 +214,53 @@ return [
         'colours' => [['key' => 'yellow', 'label' => 'Yellow'], ['key' => 'pink', 'label' => 'Pink'], ['key' => 'blue', 'label' => 'Blue'], ['key' => 'green', 'label' => 'Green']],
         'placeholder' => 'Write a note…',
         'media' => ['disk' => env('KIT_NOTES_DISK', 'local'), 'accept' => ['image/png', 'image/jpeg', 'application/pdf'], 'max_files' => 5, 'max_kb' => (int) env('KIT_NOTES_MAX_KB', 10240)],
+    ],
+
+    // The early-access feature (docs/early-access.md): a public form any page places (EarlyAccessForm), kept in early_access_requests, told to every operator
+    // and answered with a thank-you. Name and email are always asked. `fields`: the app's own questions, each ['key', 'label', 'type' (text, textarea,
+    // select with 'options', phone), 'required' (default false), 'order' (default: listed order), and optional 'max', 'placeholder', 'autocomplete',
+    // 'message']. `messages`: the default error per rule. Every request is checked by teylabs.com's shared Turnstile widget (`site_key`) through
+    // `verify_url`; the app holds no secret. `updates`: the unticked "send me updates" box and its consent wording. `thanks`: what the page shows once
+    // sent. `mail`: the thank-you's wording (:app, :first), its signature and who replies reach (`reply_to`, null: mail.from).
+    'early_access' => [
+        'fields' => [],
+        'messages' => [
+            'name.required' => 'Tell us your name.',
+            'email.required' => 'Give us an email so we can reach you.',
+            'email.email' => 'That doesn\'t look like an email address.',
+            'required' => 'This one is needed.',
+            'phone' => 'That doesn\'t look like a phone number.',
+            'select' => 'Pick one of the choices.',
+            'token' => 'Wait a moment for the security check to finish, then send again.',
+            'rate_limited' => 'Too many requests just now. Try again in a minute.',
+        ],
+        'phone_pattern' => '/^[\d\s().+-]*\d{3}[\d\s().+-]*$/',
+        'path' => 'early-access',
+        'per_minute' => 5,
+        'site_key' => env('KIT_EARLY_ACCESS_SITE_KEY', '0x4AAAAAAE8GJhB4mSxoxMpk'),
+        'verify_url' => env('KIT_EARLY_ACCESS_VERIFY_URL', 'https://teylabs.com/api/turnstile/verify'),
+        'verify_timeout' => 5,
+        // The widget's action, which the verify endpoint checks exactly.
+        'turnstile_action' => 'notify-subscribe',
+        'updates' => [
+            'label' => 'Send me occasional updates about :app by email.',
+            'description' => 'We\'ll ask you to confirm by email first, and you can unsubscribe at any time.',
+        ],
+        'submit' => 'Request early access',
+        'thanks' => ['heading' => 'Thanks, you\'re on the list.', 'body' => 'We\'ll be in touch personally to show you around.'],
+        'reply_to' => env('KIT_EARLY_ACCESS_REPLY_TO'),
+        'mail' => [
+            'subject' => 'Thanks for asking about :app',
+            'preheader' => 'Thanks for asking about :app. I\'ll be in touch with you personally.',
+            'greeting' => 'Hi :first,',
+            'paragraphs' => [
+                'Thanks for requesting early access to :app. I\'m building it for teams like yours, so the busywork stops eating into your evenings.',
+                'I\'ll be in touch with you personally to show you around and hear how you run things.',
+                'In the meantime, if you hit reply and tell me what slows you down most, I\'ll read it myself.',
+            ],
+            // The signature's lines: the name (null: mail.from's name) and the company under it (null: none).
+            'signature' => ['name' => env('KIT_EARLY_ACCESS_SIGNATURE'), 'company' => null],
+        ],
     ],
 
     // Settings → Setup's queue rows (docs/deploy.md › Queues). `worker_timeout`: the worker's --timeout, compared with the connection's retry_after (or

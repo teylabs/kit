@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.88.0
+
+New features: early-access. Features affected: none re-pinned (early-access is new, `sha256:1331a3f6…2b784634`; the catalog base moves `sha256:596e1701…5b79e39` → `sha256:a46257db…3925b47` for its migration block). No ViewModel changes shape.
+
+- To adopt it: add `early-access` to `kit.features`, migrate, run `kit:early-access:hostname` once with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, have the teylabs.com lead add the app to `config/notify.php`, then place `EarlyAccessForm` with `EarlyAccessForm::props()` on a public page (docs/early-access.md).
+
+### Added
+
+- **Early access, as a kit feature.** A public form whose extra fields, rules and messages come from `kit.early_access.fields`, with a hidden bot trap (`website`), an unticked "send me updates" box and the thanks shown in place of the form. Each request is checked through teylabs.com's shared Turnstile widget (`verify_url`; the app holds no secret), kept in `early_access_requests` (answers as json, the page's path, `verified`), told to every operator one send at a time and answered with a branded thank-you whose wording, signature and Reply-To are config. A failed mail never loses a request. An unreachable check keeps it unverified; a refused token is treated as a bot; a rate-limited check asks the guest to try again.
+  Features affected: early-access
+- **`kit:early-access:hostname`** adds the app's hostname to the shared Turnstile widget through Cloudflare's API, keeping every other field and hostname.
+  Features affected: early-access
+- **An existing `early_access_requests` table is widened, never narrowed.** Missing columns are added, `company`, `trade`, `crew_size`, `phone` and `notes` are copied into `answers`, and `notify_id` is dropped only when it is null on every row.
+  Features affected: early-access
+- `early_access_requests` is in the shipped `kit.tenancy.rls.except` (no `workspace_id`).
+  Features affected: none
+
 ## v0.87.1
 
 Features affected: none re-pinned (InlineBrandImages is library code, not a stub). No ViewModel changes shape.

@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "id": "early-access",
+  "owns": [
+    "database/migrations/kit/early-access"
+  ],
+  "files": {},
+  "files_from": {
+    "stubs": "migrations",
+    "target": "database/migrations/kit/early-access"
+  },
+  "requires": {
+    "features": [
+      "workspaces"
+    ],
+    "packages": {}
+  },
+  "conflicts": [],
+  "host_owned": [],
+  "host_steps": {}
+}

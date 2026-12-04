@@ -38,6 +38,7 @@ use Tey\Kit\Features\Core\ViewModels\PlainPageLayouts;
 use Tey\Kit\Features\Core\Workbench\NullWorkbenchPreferences;
 use Tey\Kit\Features\Core\Workbench\WorkbenchPreferences;
 use Tey\Kit\Features\Deliver\DeliverProvider;
+use Tey\Kit\Features\EarlyAccess\EarlyAccessProvider;
 use Tey\Kit\Features\Finalize\FinalizeProvider;
 use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\Notes\NotesProvider;
@@ -83,10 +84,11 @@ final class FeaturesServiceProvider extends ServiceProvider
         'notes' => [NotesProvider::class, ['workspaces', 'access', 'workspace-ui']],
         'finalize' => [FinalizeProvider::class, ['workspaces', 'access']],
         'deliver' => [DeliverProvider::class, ['workspaces', 'access', 'finalize']],
+        'early-access' => [EarlyAccessProvider::class, ['workspaces']],
     ];
 
     /** The order features contribute in, which orders their routes, tools and navigation; kept from the starter. */
-    private const CONTRIBUTIONS = ['core', 'workspaces', 'access', 'mcp', 'settings', 'shell', 'session-ui', 'workspace-ui', 'notes', 'finalize', 'deliver'];
+    private const CONTRIBUTIONS = ['core', 'workspaces', 'access', 'mcp', 'settings', 'shell', 'session-ui', 'workspace-ui', 'notes', 'finalize', 'deliver', 'early-access'];
 
     /**
      * The adopted features in canonical order. Unknown ids, duplicates and missing requirements are refused.
