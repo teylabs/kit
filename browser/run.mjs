@@ -13861,6 +13861,25 @@ test('Small pieces: EmailMessage leaves out empty rows and cuts with limit; Busy
         assert.equal(await first.locator('h2').textContent(), 'What came in');
         assert.equal(await first.locator('[data-email-attachments] li').count(), 1);
         assert.equal(await tab.locator('#limited [data-slot="text-long"]').count(), 1, 'limit uses TextLong');
+        // A reply: the sender's name leads, the address muted; HTML first in a frame that runs and loads nothing; the Text view folds the quote.
+        const reply = tab.locator('#reply');
+        assert.equal(await reply.locator('[data-email-sender-name]').textContent(), 'Ana Lopez');
+        assert.equal(await reply.locator('[data-email-sender-address]').textContent(), 'ana@example.test');
+        const frame = reply.locator('iframe[data-email-html]');
+        assert.equal(await frame.getAttribute('sandbox'), '', 'the HTML frame runs no script');
+        assert.match(await frame.getAttribute('srcdoc'), /default-src 'none'; img-src data:/, 'and loads nothing remote');
+        await reply.locator('[data-email-view="text"]').click();
+        assert.equal(await reply.locator('[data-email-view="text"]').getAttribute('aria-pressed'), 'true');
+        assert.equal((await reply.locator('[data-email-text]').textContent()).trim(), 'Sounds good, Tuesday works.', 'the reply reads as prose, its quote folded away');
+        const quote = reply.locator('[data-email-quote] [data-collapsible-trigger]');
+        assert.equal((await quote.textContent()).trim(), 'Earlier message from Robin Vale');
+        assert.equal(await quote.getAttribute('aria-expanded'), 'false');
+        const file = reply.locator('[data-email-attachments] a');
+        assert.equal(await file.getAttribute('href'), '/files/quote.pdf');
+        assert.equal(await file.locator('[data-email-attachment-size]').textContent(), '240 KB');
+        assert.equal(await reply.locator('[data-email-attachments] li').count(), 2, 'a plain name still shows');
+        assert.equal(await tab.locator('#machine [data-email-text]').count(), 0, 'variant code keeps the Message box');
+        assert.equal(await tab.locator('#machine [data-email-sender-name]').textContent(), 'Desk', '"Name <email>" splits too');
         assert.equal(await tab.locator('svg[data-busy-indicator]').getAttribute('aria-hidden'), 'true');
         assert.match(await tab.locator('svg[data-busy-indicator]').getAttribute('class'), /text-primary/, '$attrs land on the svg');
         assert.equal(await tab.locator('[data-slot="busy-indicator"]').textContent(), 'Saving…');

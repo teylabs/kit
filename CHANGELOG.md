@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.92.0
+
+Features affected: none (EmailMessage, a kit component). No ViewModel changes shape.
+
+- To adopt it: nothing to change. An EmailMessage without `limit` now reads as prose; pass `variant="code"` to keep the monospace Message box for machine mail.
+
+### Added
+
+- **EmailMessage reads like a mail client.** A reply's quoted tail (`On … wrote:` and its `> ` lines) folds into a collapsed "Earlier message"; `html` shows the HTML part in a sandboxed frame (no script, nothing remote) with an HTML / Text switch; `from` takes `{name, email}` and shows the name, then the address muted (a `Name <email>` string splits too); attachments take `{name, url, size, type}` alongside plain names, linking out with their size. `splitQuotes()` is in `Kit/Text/emailQuotes.ts`.
+  Features affected: none
+
+### Changed
+
+- **EmailMessage's body is prose by default** (`variant="prose"`), text as written. `variant="code"` keeps the TextCode Message box.
+  Features affected: none
+
 ## v0.91.0
 
 Features affected: shell (WorkspaceSwitcher); re-pinned `shell` `sha256:1beab3a2…6cb86f` → `sha256:47882a7a…ab07a4`. workspaces, session-ui and the Toaster change without a re-pin. ShellData's `workspace` gains `create`.

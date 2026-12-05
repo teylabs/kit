@@ -118,7 +118,13 @@ Tests: `tests/js/text.test.mjs` (`composer test:js`) covers `copyText` with and 
 
 ## EmailMessage
 
-`<EmailMessage>` shows one email as a mail client does: the From, To, Cc, Reply-To, Date and Subject rows (a row with no value is left out), then the body, then the attachments by name. The body is a TextCode card ("Message", with Copy and Wrap, scrolling inside itself); with `limit` it is a TextLong cut with Show more instead. `title` adds a heading of `level` (2) above the rows. More goes in the default slot, in its own band.
+`<EmailMessage>` shows one email as a mail client does: the From, To, Cc, Reply-To, Date and Subject rows (a row with no value is left out), then the body, then the attachments. `title` adds a heading of `level` (2) above the rows. More goes in the default slot, in its own band.
+
+- **Sender:** `from` takes `{name, email}` or a string. The name leads and the address follows, muted; a string `Name <email>` is split the same way, and a bare address shows as itself.
+- **Body:** `variant="prose"` (the default) shows the text as written, for mail from people. `variant="code"` shows the TextCode card ("Message", with Copy and Wrap, scrolling inside itself), for machine mail. With `limit`, either is a TextLong cut with Show more.
+- **HTML:** `html` shows the HTML part first, in a sandboxed frame that runs no script and loads nothing remote (inline styles and `data:` images only; a blocked remote image is hidden). With `body` too, an HTML / Text switch shows above it; without `body`, the HTML alone.
+- **Quoted replies:** a reply's quoted tail (an `On … wrote:` line, which may wrap over two lines, and the `> ` lines after it, or a final run of `> ` lines alone) folds into a collapsed "Earlier message from Robin Vale" (or "Earlier message"), shown with one `> ` level removed. A `> ` line followed by new text (an inline reply) is left alone. `:quoted="false"` turns this off; `splitQuotes(text)` in `Kit/Text/emailQuotes.ts` gives the parts.
+- **Attachments:** names, or `{name, url, size, type}`: a `url` links out in a new tab, `size` (bytes, or the server's own wording) shows beside the name, and `type` is the chip's tooltip. The two forms mix.
 
 ```vue
 <EmailMessage title="What came in" :from="mail.from" :to="mail.to" :date="mail.date" :subject="mail.subject" :body="mail.text" :attachments="mail.files" />
@@ -128,7 +134,7 @@ Tests: `tests/js/text.test.mjs` (`composer test:js`) covers `copyText` with and 
 
 By default the body is split at forwarded-message blocks: Gmail's `---------- Forwarded message ---------`, Apple Mail's `Begin forwarded message:`, and Outlook's `From: … Sent: … To: … Subject:` run (after an optional `-----Original Message-----` or `_____` rule). The text above the first block stays the body. Each forward becomes a collapsed disclosure, "Forwarded from Ana Lopez, Mon, Nov 9, 2026 at 3:14 PM" (the sender's display name, or the address, and the date as written), that opens on its header lines; its own text stays visible below it as "Message from Ana Lopez". A forward of a forward is the next block, outermost first. A body with no forward renders as before; `:forwarded="false"` turns the split off. With `limit`, each part is its own TextLong. The splitting is `splitForwards(text)` in `Kit/Text/emailForwards.ts` (plain TypeScript), for a host that wants the parts itself.
 
-Hooks: `data-email-message`, `data-email-row="from|to|cc|reply-to|date|subject"`, `data-email-body`, `data-email-attachments`, `data-email-forward="<depth>"`, `data-email-forward-headers`, `data-email-forward-body`.
+Hooks: `data-email-message`, `data-email-row="from|to|cc|reply-to|date|subject"`, `data-email-sender-name`, `data-email-sender-address`, `data-email-body`, `data-email-text`, `data-email-html`, `data-email-view="html|text"`, `data-email-quote`, `data-email-attachments`, `data-email-attachment-size`, `data-email-forward="<depth>"`, `data-email-forward-headers`, `data-email-forward-body`.
 
 ## BusyIndicator (Spinner)
 
