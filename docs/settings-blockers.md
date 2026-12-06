@@ -13,7 +13,7 @@ $registry->setupRow('Mail', 'mail.key', fn () => SetupRow::of('Sending key', $ke
 `->fix(string $key, string $label, ?string $form, ?callable $props, string $ability, string $level = 'blocker')`:
 
 - `label` is a verb per setting: "Add a key", "Verify the domain", never "Fix" or "Settings".
-- `form` is an Inertia partial that renders the section's own form **without** a Card or FormCard frame. Null makes a link-only fix: its button goes to the row's link.
+- `form` is an Inertia partial that renders the section's own form **without** a Card or FormCard frame. Null makes a link-only fix: its button goes to the row's link, and it has no separate "Open settings" (`link` is null), since the fix already is the link.
 - `props` is `fn (Workspace $w): array`, built per request inside the workspace, never at registration. Include `action`, the section's save URL.
 - `ability` is who may fix it, checked inside the workspace on the principal's own grant.
 - `level` is `blocker` or `suggestion` (below).
@@ -25,7 +25,7 @@ $registry->setupRow('Mail', 'mail.key', fn () => SetupRow::of('Sending key', $ke
 'suggestions' => Suggestions::for(['brand.logo'], $principal),
 ```
 
-Both run only the rows named, in the current workspace, and return the rows not ok now, keyed by key. Put them in the page's ViewModel data so the MCP read of
+Both run only the rows named, in the current workspace, and return the rows that are not `ok`, `info` or `na` now, keyed by key: an info row never stops or slows work, so it is neither. Put them in the page's ViewModel data so the MCP read of
 the same page carries them too (there is no write tool for them). Each item is `{key, detail, state, level, dismissible, fix, link, who, dismiss}`: `fix` and
 `link` are kit Action descriptors only for someone with the ability; otherwise `who` says "An owner or admin can set this up in Settings → X". Suggestions also
 leave out what this person dismissed.
@@ -40,6 +40,14 @@ leave out what this person dismissed.
 **The form's name.** Inertia's modal resolves a page component, so the form must be a page your app's page glob finds (with the template's `pages/**/Page.vue`, name it `Settings/Email/Key/Page`, not a `Partials/` file). It renders the form without a Card; the section page can render the same component inside its own card.
 
 **A page's own wording.** `<SettingBlocker :blocker detail="…">` and `<SettingSuggestion :suggestion detail="…">` take an optional `detail` that replaces the row's text on that page, to say what it means there ("Replies use your templates. Set up Agent Integration to draft each one from the customer's email."). The row's text stays the default everywhere else.
+
+**Email sending's reply-to.** The kit ships one fix form: `Workspace/Settings/Email/ReplyTo/Page` (published with settings) with its props builder:
+
+```php
+->fix('messaging.replies', 'Set a reply-to address', 'Workspace/Settings/Email/ReplyTo/Page', [MailIdentityController::class, 'replyToFix'], 'settings.write')
+```
+
+It saves through Settings → Email sending's own PUT, with the rest of the identity as stored and the same version check, and returns to the page.
 
 **Breadcrumb tests.** The fix route's controller is `SettingFixModalController`, so an app test that skips modal routes by a `ModalController` action name skips it too.
 

@@ -288,6 +288,13 @@ try {
     httpCheck($row !== null && $row->from_mode === 'domain' && $row->domain === 'northwind.example' && $row->from_local === 'news', 'Email sending, the domain itself: stored as domain, with no send. prefix');
     httpCheck($fake->calls === [['create', 'northwind.example']], 'Email sending, the domain itself: the bare domain is added at the (fake) provider once');
 
+    // Email sending, the reply-to fix form (a settings fix modal) over the saved root identity: only the reply-to changes, and the save returns to the page.
+    $fake->calls = [];
+    $result = $save($root, 'settings/email', $fixture('email-reply-to'));
+    httpCheck($saved($result, 'https://kit.test/@acme/requests/7'), 'Email sending, reply-to fix: the recorded payload saves and goes back to the page it came from (FixReturn)'.$describe($result));
+    $row = DB::table('workspace_mail_identities')->where('workspace_id', $root->id)->first();
+    httpCheck($row !== null && $row->domain === 'northwind.example' && $row->from_local === 'news' && $row->sender_name === 'Northwind Support' && $row->reply_to_mode === 'custom' && $row->reply_to_address === 'help@northwind.example' && $fake->calls === [], 'Email sending, reply-to fix: the reply-to is stored and the from address is untouched, with no provider call');
+
     // Email sending, back to the platform address (the RadioCardGroup's other choice) with an emptied sender name.
     $platform = $fresh('platform');
     $result = $save($platform, 'settings/email', $fixture('email-platform'));
