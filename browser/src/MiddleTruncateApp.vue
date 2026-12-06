@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import MiddleTruncate from '@/components/Kit/Data/MiddleTruncate.vue';
+import Breadcrumbs from '@/components/Kit/Layout/Breadcrumbs.vue';
 
 // MiddleTruncate in boxes run.mjs resizes (?middle-truncate): a file name as a link, a URL, a path, a short name, an RTL name, an emoji name and a
 // minTail, each in a [data-box] whose width the test sets, and a row whose value [data-swap] replaces. ?middle-truncate=dark under .dark.
@@ -18,6 +19,7 @@ const rows = [
 <template>
     <main class="min-h-screen bg-background p-4 text-sm text-foreground">
         <h1>Attachments</h1>
+        <div data-crumb-test><Breadcrumbs :crumbs="[{ label: 'Jobs', url: '/jobs' }, { label: '#441 Rose Apothecary bathroom renovation, phase two', url: '/jobs/441' }, { label: 'INV-0042', url: '/inv/42', current: true }]" /></div>
         <ul class="space-y-2">
             <li v-for="row in rows" :key="row.key" :data-row="row.key" data-box class="w-80 rounded-md border border-border p-2">
                 <a v-if="row.key === 'file'" href="#file" class="block underline"><MiddleTruncate :value="row.value" :kind="row.kind" /></a>
