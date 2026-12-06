@@ -25,7 +25,7 @@ $registry->setupRow('Mail', 'mail.key', fn () => SetupRow::of('Sending key', $ke
 'suggestions' => Suggestions::for(['brand.logo'], $principal),
 ```
 
-Both run only the rows named, in the current workspace, and return the rows that are not `ok`, `info` or `na` now, keyed by key: an info row never stops or slows work, so it is neither. Put them in the page's ViewModel data so the MCP read of
+Both run only the rows named, in the current workspace, and return the rows that are not `ok` or `na` now, keyed by key. `Blockers::for` also leaves out `info` rows, since they never stop work; `Suggestions::for` keeps them ("Assumed Mon–Fri until you confirm"). Put them in the page's ViewModel data so the MCP read of
 the same page carries them too (there is no write tool for them). Each item is `{key, detail, state, level, dismissible, fix, link, who, dismiss}`: `fix` and
 `link` are kit Action descriptors only for someone with the ability; otherwise `who` says "An owner or admin can set this up in Settings → X". Suggestions also
 leave out what this person dismissed.
