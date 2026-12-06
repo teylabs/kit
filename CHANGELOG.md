@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.92.1
+
+Features affected: none (FormActions, a kit component). No ViewModel changes shape.
+
+### Fixed
+
+- **A form's status no longer wraps beside the buttons on a phone.** Below `sm`, FormActions puts a non-empty status ("Unsaved changes", "Saved", an error line) on its own row above Cancel and Save, always on one line (truncated if it must be). Wider screens are unchanged.
+  Features affected: none
+
 ## v0.92.0
 
 Features affected: none (EmailMessage, a kit component). No ViewModel changes shape.

@@ -22,7 +22,8 @@ import {
 } from './formFrame';
 
 /*
- * The bar at the foot of a form: the form's status, then Cancel, then the submit button, right-aligned. It reads the form from Inertia's <Form> context
+ * The bar at the foot of a form: the form's status, then Cancel, then the submit button, right-aligned. The status is one line; below `sm` it takes its
+ * own row above the buttons, so the buttons never squeeze it into two lines. It reads the form from Inertia's <Form> context
  * (or the `form` prop, a useForm() or useSubmitForm() result, which wins). Status, one at a time: busy, errors, unsaved changes (neutral), saved. Sticky by default: pinned to
  * the viewport while the form's end is off-screen (tinted only then, measured with an IntersectionObserver sentinel), released at the form's end.
  * While the page is unsaved (the form dirty, or pending work such as an upload), leaving asks first (an Inertia visit, Back and Forward, and closing the tab;
@@ -236,7 +237,11 @@ onBeforeUnmount(() => {
         </div>
         <slot name="status" :state="state">
             <span
-                :class="['min-h-5 flex-1 text-right text-sm', statusClass]"
+                :class="[
+                    'min-h-5 min-w-0 flex-1 truncate text-right text-sm whitespace-nowrap',
+                    statusText && 'max-sm:basis-full',
+                    statusClass,
+                ]"
                 data-form-status
                 :data-state="state"
                 >{{ statusText }}</span

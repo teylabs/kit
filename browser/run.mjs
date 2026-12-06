@@ -2442,6 +2442,26 @@ test('a top toast clears a layout\'s own header bar (no --shell-top, as on a pub
     }
 });
 
+test('at 390px the pinned bar keeps "Unsaved changes" on one line, on its own row above Cancel and Save', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?sticky-toast&form-card`);
+        await tab.waitForSelector('[data-form-actions][data-pinned="true"]');
+        await tab.locator('[data-form-actions]').evaluate(el => el.closest('form').querySelector('input:not([type=hidden])').focus());
+        await tab.keyboard.type('x');
+        await tab.waitForSelector('[data-form-status][data-state="dirty"]');
+        const box = await tab.$eval('[data-form-actions]', bar => {
+            const r = el => bar.querySelector(el).getBoundingClientRect();
+            const status = r('[data-form-status]');
+            return { lines: Math.round(status.height / parseFloat(getComputedStyle(bar.querySelector('[data-form-status]')).lineHeight)), above: status.bottom <= r('[data-form-submit]').top + 1 };
+        });
+        assert.deepEqual(box, { lines: 1, above: true });
+    } finally {
+        await context.close();
+    }
+});
+
 test('on a long FormCard, a toast does not cover the pinned Save bar', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
     try {
