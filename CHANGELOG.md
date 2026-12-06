@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.95.2
+
+Features affected: settings (re-pinned `sha256:6f042824…6954` → `sha256:2d8d77ed…02cf`). No ViewModel changes shape.
+
+- To adopt it: run `kit:update plan|apply` for `settings`. An app that framed the reply-to form in its own Modal page can register the kit's page directly again.
+
+### Fixed
+
+- **The reply-to fix form opens as a dialog.** The settings fix route renders its form page as the modal itself, so `Workspace/Settings/Email/ReplyTo/Page` now draws the kit's `<Modal>` (the fix's verb as its title, Cancel and Save in the footer) instead of a bare form appended below the page.
+  Features affected: settings
+- docs/settings-blockers.md says a fix form page renders `<Modal>` itself, like People's modals.
+  Features affected: none
+
 ## v0.95.1
 
 Features affected: settings (no re-pin). No ViewModel changes shape.
