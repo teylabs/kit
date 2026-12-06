@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.94.0
+
+Features affected: settings (Setup Page, Setup, SetupRow, routes), workspace-ui (SetupWidget), session-ui (SetupBanner); re-pinned `settings` `sha256:85d9a3c0…a5ae5c` → `sha256:1c0305b7…0b3b74` and `workspace-ui` `sha256:12e46cb7…0270b7` → `sha256:0d7681ec…2a8f10`. `SetupRow` gains `fixAction`; the banner's `alert` gains `fix`.
+
+- To adopt it: run `kit:update` for the settings and workspace-ui stubs. Register `->fix()` on the setup rows whose missing setting stops work, put `Blockers::for` / `Suggestions::for` in the ViewModels where it matters and draw `<SettingBlockers>`; have each section's save redirect through `FixReturn::to($request, $default)`.
+
+### Added
+
+- **Settings blockers and suggestions.** `Registry::fix($key, $label, $form, $props, $ability, $level)` on a setup row: a verb, a frameless form opened in a modal at `GET /@{workspace}/settings/fix/{key}` (404 unknown or fixless, 403 refused) with props built per request and a same-origin `return`, who may fix it, and `blocker` or `suggestion`. `Blockers::for` and `Suggestions::for` give the rows not ok now, with the fix only for those who may and otherwise who can. `DELETE /@{workspace}/settings/suggestions/{key}` dismisses a suggestion per person, workspace and key. Kit components `SettingBlocker`, `SettingSuggestion` and `SettingBlockers`. Settings → Setup shows the verb on each row with a fix; the dashboard banner's alert carries a blocker's fix, and suggestion rows never raise it. docs/settings-blockers.md.
+  Features affected: settings, workspace-ui, session-ui
+- **A dismissed suggestion is confirmed by a toast** saying where it still lives (Settings → Setup). `docs/settings-blockers.md` records Jasper's patterns: where a suggestion shows, Dismiss placement and feedback, who sees the fix, and short labels.
+  Features affected: settings
+
 ## v0.93.0
 
 Features affected: workspace-ui (Dashboard Page, SetupWidget, YouWidget); re-pinned `workspace-ui` `sha256:d85fe4ce…44434f` → `sha256:12e46cb7…0270b7`. session-ui and settings change without a re-pin. `SetupWidget` drops `checklist` and gains `banner`.

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
-import { ActionGroup, Alert, Button, Surface } from '@kit/ui';
+import { ActionGroup, Alert, Button, SettingFixButton, Surface } from '@kit/ui';
 import { computed } from 'vue';
 import type { WidgetFrame } from './types';
 
 // The dashboard's setup banner (SetupWidget): one slim line the dashboard page draws above the grid. Progress reads "N of M set up · next: …" beside a
-// progress ring; an alert names the workspace setup row that started failing after a dismiss. Both actions sit together on the right, Dismiss first and the
+// progress ring; an alert names the workspace setup row that started failing after a dismiss, with its fix's verb when the viewer may use it. Both actions sit together on the right, Dismiss first and the
 // main action last: never a lone text link on the far edge.
 export type SetupBanner = {
     mode: 'progress' | 'alert';
@@ -13,7 +13,7 @@ export type SetupBanner = {
     total: number;
     next: string | null;
     continue_url: string;
-    alert: { label: string; detail: string | null; url: string } | null;
+    alert: { label: string; detail: string | null; url: string; fix: { label: string; url: string; method: string; intent?: string | null } | null } | null;
     dismiss_url: string;
 };
 const props = defineProps<{ widget: WidgetFrame & { banner: SetupBanner } }>();
@@ -27,7 +27,8 @@ const dismiss = () => router.delete(banner.value.dismiss_url, { preserveScroll: 
         <template #actions>
             <ActionGroup>
                 <Button variant="ghost" size="sm" data-setup-banner-dismiss @click="dismiss">Dismiss</Button>
-                <Button size="sm" :href="banner.alert.url" data-setup-banner-continue>Fix it</Button>
+                <SettingFixButton v-if="banner.alert.fix" :action="banner.alert.fix" data-setup-banner-continue />
+                <Button v-else size="sm" :href="banner.alert.url" data-setup-banner-continue>Fix it</Button>
             </ActionGroup>
         </template>
     </Alert>

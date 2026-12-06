@@ -88,3 +88,4 @@ export { default as FilterPopover } from '@/components/Kit/Table/FilterPopover.v
 export { default as DataTable } from '@/components/Kit/Table/DataTable.vue';
 export { default as PageEnd } from '@/components/Kit/Layout/PageEnd.vue';
 export { default as Placeholder } from '@/components/Kit/Feedback/Placeholder.vue';
+export { default as SettingFixButton } from '@/components/Kit/Settings/SettingFixButton.vue';

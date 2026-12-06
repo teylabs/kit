@@ -632,3 +632,9 @@ export type { InlineDropdownItem } from './Menu/inlineDropdown';
 export { default as WidgetRow } from './Layout/WidgetRow.vue';
 export { default as StatusBar } from './Layout/StatusBar.vue';
 export { default as StatPair } from './Layout/StatPair.vue';
+// Settings blockers and suggestions where they apply (docs/settings-blockers.md).
+export { default as SettingBlocker } from './Settings/SettingBlocker.vue';
+export { default as SettingSuggestion } from './Settings/SettingSuggestion.vue';
+export { default as SettingBlockers } from './Settings/SettingBlockers.vue';
+export { default as SettingFixButton } from './Settings/SettingFixButton.vue';
+export type { SettingFixAction, SettingFixItem } from './Settings/types';

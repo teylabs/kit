@@ -620,6 +620,54 @@ final class Registry
         return $this;
     }
 
+    /** @var array<string, array{key: string, label: string, form: ?string, props: ?callable, ability: string, level: string}> */
+    private array $setupFixes = [];
+
+    /**
+     * The inline fix of a registered setup row (docs/settings-blockers.md). `label` is the verb on its button ("Add a key"); `form` an Inertia partial that
+     * renders the section's own form without a card around it, opened in a modal at `settings/fix/<key>` (null: the fix is the row's link); `props` builds
+     * that form's props per request inside the workspace (`fn (Workspace $w): array`, with an `action` the section's save URL); `ability` who may fix it.
+     * `level` is `blocker` (work stops: an alert, and it may bring the dashboard's setup banner back) or `suggestion` (work goes on, less well: a quiet line).
+     *
+     * @param  ?callable(\Tey\Concierge\Contracts\Workspace): array<string, mixed>  $props
+     */
+    public function fix(string $key, string $label, ?string $form, ?callable $props, string $ability, string $level = 'blocker'): self
+    {
+        if (! in_array($key, array_column($this->setupRows, 'key'), true)) {
+            throw new RuntimeException('A fix needs a registered setup row: '.$key);
+        }
+        if (! in_array($level, ['blocker', 'suggestion'], true)) {
+            throw new RuntimeException('Unknown fix level: '.$level);
+        }
+        if (trim($label) === '' || ($form === null && $props !== null)) {
+            throw new RuntimeException('Invalid fix for setup row: '.$key);
+        }
+        if (isset($this->setupFixes[$key])) {
+            throw new RuntimeException('Fix registered twice: '.$key);
+        }
+        $this->setupFixes[$key] = ['key' => $key, 'label' => $label, 'form' => $form, 'props' => $props, 'ability' => $ability, 'level' => $level];
+
+        return $this;
+    }
+
+    /** @return ?array{key: string, label: string, form: ?string, props: ?callable, ability: string, level: string} */
+    public function setupFix(string $key): ?array
+    {
+        return $this->setupFixes[$key] ?? null;
+    }
+
+    /** @return ?array{group: string, key: string, check: callable, scope: string, order: int} */
+    public function setupRowFor(string $key): ?array
+    {
+        foreach ($this->setupRows as $row) {
+            if ($row['key'] === $key) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
     /** @return list<array{group: string, key: string, check: callable, scope: string, order: int}> the setup rows, grouped (groups in first-registration order) and ordered */
     public function setupRows(): array
     {

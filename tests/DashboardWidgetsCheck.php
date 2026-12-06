@@ -444,7 +444,7 @@ try {
         Illuminate\Validation\ValidationServiceProvider::class, Illuminate\Encryption\EncryptionServiceProvider::class, Illuminate\Cookie\CookieServiceProvider::class,
         Illuminate\Bus\BusServiceProvider::class, Illuminate\Hashing\HashServiceProvider::class, Illuminate\Pipeline\PipelineServiceProvider::class, Illuminate\Queue\QueueServiceProvider::class,
         Tey\Mod\ModServiceProvider::class, Spatie\Permission\PermissionServiceProvider::class, Spatie\Multitenancy\MultitenancyServiceProvider::class, Spatie\LaravelSettings\LaravelSettingsServiceProvider::class, Spatie\LaravelData\LaravelDataServiceProvider::class,
-        Laravel\Pennant\PennantServiceProvider::class, Tey\Kit\Features\FeaturesServiceProvider::class, Tey\Concierge\ConciergeServiceProvider::class, Laravel\Passport\PassportServiceProvider::class, Laravel\Fortify\FortifyServiceProvider::class, Inertia\ServiceProvider::class,
+        Laravel\Pennant\PennantServiceProvider::class, Tey\Kit\Features\FeaturesServiceProvider::class, Tey\Concierge\ConciergeServiceProvider::class, Laravel\Passport\PassportServiceProvider::class, Laravel\Fortify\FortifyServiceProvider::class, Inertia\ServiceProvider::class, InertiaUI\Modal\ModalServiceProvider::class,
     ] as $provider) {
         $app->register($provider);
     }
@@ -768,6 +768,78 @@ try {
     check(! isset(array_column($again['props']['widgets'], null, 'key')['kit.setup']), 'Dismiss on the alert sets that row aside too');
     $failingRow = false;
     DB::table('user_state')->where('key', 'setup.banner.dismissed')->delete();
+    // Settings blockers (Registry::fix, docs/settings-blockers.md): one definition on the setup rows, shown where work needs it, with an inline fix.
+    $refusedFix = function (callable $register): bool {
+        try {
+            $register();
+        } catch (RuntimeException) {
+            return true;
+        }
+
+        return false;
+    };
+    check($refusedFix(fn () => (new Registry)->fix('nope', 'Add', null, null, 'settings.write')), 'a fix needs a registered setup row');
+    check($refusedFix(fn () => (new Registry)->setupRow('G', 'a', fn () => null)->fix('a', 'Add', null, null, 'settings.write', 'nag')), 'an unknown fix level is refused');
+    check($refusedFix(fn () => (new Registry)->setupRow('G', 'a', fn () => null)->fix('a', 'Add', null, null, 'settings.write')->fix('a', 'Add', null, null, 'settings.write')), 'a fix registered twice is refused');
+    $blockState = 'failing';
+    $propsBuilt = 0;
+    $registry->setupRow('Mail', 'blocker.key', function () use (&$blockState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Sending key', $blockState, 'No sending key.', 'Mail stops until a key is added.', Tey\Kit\Features\Settings\Setup\SetupRow::link('Open settings', 'settings/email')); }, 'workspace')
+        ->fix('blocker.key', 'Add a key', 'Workspace/Settings/Email/Partials/KeyForm', function ($w) use (&$propsBuilt): array { $propsBuilt++; return ['action' => '/settings/email', 'workspace' => (string) $w->name]; }, 'settings.write');
+    $registry->setupRow('Branding', 'suggest.logo', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Logo', 'failing', 'No logo.', 'Add a logo so invoices carry your brand.'), 'workspace')
+        ->fix('suggest.logo', 'Add a logo', null, null, 'settings.write', 'suggestion');
+    $registry->setupRow('Mail', 'blocker.linkonly', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Domain', 'failing', 'Unverified.'), 'workspace')->fix('blocker.linkonly', 'Verify', null, null, 'settings.write');
+    check($propsBuilt === 0, 'a fix\'s props are never built at registration');
+    $in = fn (callable $call) => $workspace->execute($call);
+    $ownerP = new Principal($owner_id);
+    $memberP = new Principal((int) $people['member']->id);
+    $blocks = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key', 'suggest.logo', 'banner.probe'], $ownerP));
+    check(array_keys($blocks) === ['blocker.key'] && $blocks['blocker.key']->level === 'blocker' && $blocks['blocker.key']->state === 'failing' && $blocks['blocker.key']->detail === 'Mail stops until a key is added.' && $blocks['blocker.key']->dismissible === false, 'Blockers::for returns only blocker-level rows not ok, keyed by key');
+    check($blocks['blocker.key']->fix?->label === 'Add a key' && $blocks['blocker.key']->fix->url === '/settings/fix/blocker.key' && $blocks['blocker.key']->link?->url === '/settings/email' && $blocks['blocker.key']->who === null, 'an owner gets the verb opening the fix modal and the settings link, no who line');
+    $memberBlocks = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $memberP));
+    check($memberBlocks['blocker.key']->fix === null && $memberBlocks['blocker.key']->link === null && $memberBlocks['blocker.key']->who === 'An owner or admin can set this up in Settings → Mail.', 'without the ability there is no fix, only the who line');
+    $blockState = 'ok';
+    check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $ownerP)) === [], 'a blocker whose row is ok is gone');
+    $blockState = 'failing';
+    $sugg = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['blocker.key', 'suggest.logo'], $ownerP));
+    check(array_keys($sugg) === ['suggest.logo'] && $sugg['suggest.logo']->level === 'suggestion' && $sugg['suggest.logo']->dismissible === true && $sugg['suggest.logo']->fix === null, 'Suggestions::for returns only suggestion-level rows not ok, dismissible; a link-only fix with no link has no verb');
+    // The fix route: 404 unknown or fixless, 403 refused, else the form in a modal with its props and where to return.
+    [$unknown] = $request('owner', 'GET', '/settings/fix/no.such');
+    [$fixless] = $request('owner', 'GET', '/settings/fix/blocker.linkonly');
+    [$refusedStatus] = $request('member', 'GET', '/settings/fix/blocker.key');
+    check($unknown === 404 && $fixless === 404 && $refusedStatus === 403 && $propsBuilt === 0, 'the fix route is 404 for an unknown key or a row without a form fix, 403 when the ability is refused, and builds no props then');
+    [$okStatus, $body] = $request('owner', 'GET', '/settings/fix/blocker.key?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm1']);
+    $modal = json_decode($body, true);
+    check($okStatus === 200 && ($modal['component'] ?? null) === 'Workspace/Settings/Email/Partials/KeyForm' && $modal['props']['action'] === '/settings/email' && $modal['props']['workspace'] === 'Acme' && $modal['props']['return'] === '/notes' && $propsBuilt === 1, 'the fix route renders the partial in a modal with its props (built in the workspace), action and the return page');
+    [, $foreignBody] = $request('owner', 'GET', '/settings/fix/blocker.key?return=https://evil.test/x', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm2']);
+    check((json_decode($foreignBody, true)['props']['return'] ?? null) === '/settings/setup', 'a foreign return falls back to Settings → Setup');
+    $registry->setupRow('Mail', 'blocker.bare', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Bare', 'failing', 'Bare.'), 'workspace')->fix('blocker.bare', 'Set it', 'Workspace/Bare', null, 'settings.write');
+    [$bareStatus, $bareBody] = $request('owner', 'GET', '/settings/fix/blocker.bare?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm3']);
+    $bare = json_decode($bareBody, true)['props'] ?? [];
+    check($bareStatus === 200 && $bare['action'] === null && $bare['return'] === '/notes' && $bare['title'] === 'Set it', 'a form fix with no props renders with only its title, action and return');
+    $ret = fn (array $input) => Tey\Kit\Features\Settings\Integrations\SessionUi\FixReturn::to(Request::create('https://kit.test/settings/email', 'PUT', $input), '/settings/email');
+    check($ret(['return' => '/notes?x=1']) === '/notes?x=1' && $ret(['return' => 'https://kit.test/a']) === 'https://kit.test/a' && $ret(['return' => 'https://evil.test/a']) === '/settings/email' && $ret(['return' => '//evil.test']) === '/settings/email' && $ret([]) === '/settings/email', 'FixReturn::to accepts a same-origin return and falls back to the section\'s own redirect otherwise');
+    // Dismiss a suggestion: per person, per workspace, per key; a blocker is never dismissed.
+    [$dismissStatus] = $request('member', 'DELETE', '/settings/suggestions/suggest.logo');
+    $dismissToast = json_encode(Inertia\Inertia::getFlashed($app['request']), JSON_UNESCAPED_UNICODE);
+    check(str_contains($dismissToast, 'It stays in Settings → Setup'), 'a dismissed suggestion is confirmed by a toast that says where it still lives ('.$dismissToast.')');
+    [$blockerDismiss] = $request('owner', 'DELETE', '/settings/suggestions/blocker.key');
+    check($dismissStatus === 303 && $blockerDismiss === 404 && DB::table('user_state')->where(['user_id' => $people['member']->id, 'workspace_id' => $workspace->id, 'key' => 'settings.suggestion.dismissed.suggest.logo'])->exists(), 'Dismiss stores the suggestion per person per workspace per key; a blocker cannot be dismissed');
+    check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.logo'], $memberP)) === [] && count($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.logo'], $ownerP))) === 1, 'a dismissed suggestion is gone for that person only');
+    // The banner: a blocker row brings the alert with its Fix; a suggestion row never raises it.
+    $registry->setupRow('Mail', 'blocker.later', function () use (&$laterState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Later', $laterState, 'Later.'); }, 'workspace')->fix('blocker.later', 'Fix later', 'Workspace/Later', fn () => ['action' => '/x'], 'settings.write');
+    $registry->setupRow('Branding', 'suggest.later', function () use (&$laterState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Suggest later', $laterState, 'Later.'); }, 'workspace')->fix('suggest.later', 'Tweak', null, null, 'settings.write', 'suggestion');
+    $laterState = 'ok';
+    $request('owner', 'DELETE', '/setup/banner');
+    $laterState = 'failing';
+    [, $fixAlert] = $page('owner');
+    $fixBanner = array_column($fixAlert['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($fixBanner['alert']['label'] ?? null) === 'Later' && ($fixBanner['alert']['fix']['label'] ?? null) === 'Fix later' && $fixBanner['alert']['fix']['url'] === '/settings/fix/blocker.later', 'a newly failing blocker row\'s alert carries its Fix');
+    $request('owner', 'DELETE', '/setup/banner');
+    $stored = json_decode((string) DB::table('user_state')->where(['user_id' => $owner_id, 'workspace_id' => $workspace->id, 'key' => 'setup.banner.dismissed'])->value('value'), true);
+    check(! in_array('suggest.later', $stored, true) && ! in_array('suggest.logo', $stored, true), 'suggestion rows never count as failing for the banner, so they never raise its alert');
+    $laterState = 'ok';
+    DB::table('user_state')->where('key', 'like', 'settings.suggestion.%')->orWhere('key', 'setup.banner.dismissed')->delete();
+    $blockState = 'ok';
     // The dashboard carries its workspace into the welcome flow its rows open, and a workspace step's skip holds for that workspace alone.
     check($app['session.store']->get(Tey\Kit\Features\SessionUi\Http\WelcomeController::SESSION_WORKSPACE) === $workspace->id, 'the dashboard hands its workspace to the welcome flow its checklist links open');
     Onboarding::context($owner_id, $workspace->id);

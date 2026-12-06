@@ -16011,3 +16011,68 @@ test('the early-access form: config fields, an error, the rate-limit message and
 test('the early-access form: config fields, an error, the rate-limit message and the thanks (1280px, dark)', () => earlyAccessForm(1280, 'dark'));
 test('the early-access form: config fields, an error, the rate-limit message and the thanks (390px, light)', () => earlyAccessForm(390, 'light'));
 test('the early-access form: config fields, an error, the rate-limit message and the thanks (390px, dark)', () => earlyAccessForm(390, 'dark'));
+
+// ── Setting blockers and suggestions (?setting-blockers): a blocker is an alert with its verb and "Open settings" (or the who line), a suggestion one quiet
+// line, never an alert, with its verb and Dismiss together on the right; Dismiss visits DELETE at the suggestion's URL. Nothing overflows; axe with contrast.
+// KIT_SETTING_BLOCKERS_SCREENSHOTS=<dir> saves the page per width.
+async function settingBlockers(width) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', (error) => errors.push(String(error)));
+    try {
+        await tab.goto(`${url}?setting-blockers`);
+        await tab.waitForSelector('[data-setting-blocker="mail.key"]');
+        const blocker = tab.locator('[data-setting-blocker="mail.key"]');
+        assert.equal(await blocker.locator('[data-setting-fix]').textContent(), 'Add a key', 'the blocker\'s verb');
+        assert.equal(await blocker.locator('[data-setting-fix]').getAttribute('href'), '/settings/fix/mail.key', 'the verb opens the fix modal route');
+        assert.equal((await blocker.locator('[data-setting-link]').textContent()).trim(), 'Open settings');
+        const refused = tab.locator('[data-setting-blocker="mail.key-refused"]');
+        assert.equal(await refused.locator('[data-setting-fix]').count(), 0, 'no verb without the ability');
+        assert.match(await refused.locator('[data-setting-who]').textContent(), /An owner or admin can set this up in Settings → Mail\./);
+        const suggestion = tab.locator('[data-setting-suggestion="brand.logo"]');
+        assert.equal(await suggestion.locator('[data-slot="alert"], [role="alert"]').count(), 0, 'a suggestion is never an alert');
+        assert.equal(await suggestion.evaluate((el) => el.closest('[data-slot="alert"]')), null);
+        const [dismiss, fix] = await Promise.all([suggestion.locator('[data-setting-dismiss]').boundingBox(), suggestion.locator('[data-setting-fix]').boundingBox()]);
+        assert.ok(dismiss.x + dismiss.width <= fix.x, 'Dismiss sits directly left of the verb, the main action last');
+        if (width >= 1280) {
+            const line = await suggestion.boundingBox();
+            assert.ok(line.height <= 40, `a suggestion is one line at ${width}px (${line.height}px)`);
+        }
+        assert.equal(await tab.locator('[data-setting-suggestion="brand.colour"] [data-setting-fix]').count(), 0, 'Dismiss alone for someone who may not fix it');
+        assert.equal(await tab.locator('[data-setting-suggestion="brand.colour"] [data-setting-dismiss]').count(), 1, 'Dismiss for everyone');
+        assert.equal(await tab.locator('[data-setting-blockers] [data-setting-blocker="list.blocker"] + [data-setting-suggestion="list.suggestion"]').count(), 1, 'the list draws blockers first, then suggestions');
+        assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'nothing overflows the viewport');
+        assert.deepEqual(await axeWithContrast(tab), []);
+        const shots = process.env.KIT_SETTING_BLOCKERS_SCREENSHOTS;
+        if (shots) await tab.screenshot({ path: `${shots}/setting-blockers-${width}.png`, fullPage: true });
+        await suggestion.locator('[data-setting-dismiss]').click();
+        assert.deepEqual(await tab.evaluate(() => window.kitVisits?.map((visit) => [visit.method, visit.url])), [['delete', '/settings/suggestions/brand.logo']], 'Dismiss sends DELETE to the suggestion\'s URL');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+
+test('a form fix opens its modal from Settings → Setup\'s row and from the dashboard banner\'s alert (the modal link, never a plain GET)', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', (error) => errors.push(String(error)));
+    try {
+        await tab.goto(`${url}?setting-blockers=surfaces`);
+        await tab.waitForSelector('[data-setup-row="mail.key"]');
+        const row = tab.locator('[data-setup-row="mail.key"] [data-fix-action]');
+        const alert = tab.locator('[data-setup-banner="alert"] [data-setup-banner-continue]');
+        for (const [where, fix] of [['the Setup row', row], ['the banner alert', alert]]) {
+            assert.equal((await fix.textContent()).trim(), 'Add a key', `${where}: the fix's verb`);
+            assert.equal(await fix.getAttribute('href'), '/settings/fix/mail.key', `${where}: it goes to the fix route`);
+            assert.equal(await fix.getAttribute('data-modal-link'), '', `${where}: through the modal link, so the fix opens in its modal`);
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+test('setting blockers and suggestions: layout, axe and Dismiss (1280px)', () => settingBlockers(1280));
+test('setting blockers and suggestions: layout, axe and Dismiss (390px)', () => settingBlockers(390));
