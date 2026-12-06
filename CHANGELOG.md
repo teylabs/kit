@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.95.0
+
+Features affected: settings (re-pinned `sha256:1c0305b7…3b74` → `sha256:6f042824…6954`). No ViewModel changes shape.
+
+- To adopt it: run `kit:update plan|apply` for `settings` to publish `Workspace/Settings/Email/ReplyTo/Page`. An app that nulled a link-only fix's `link`, or filtered `Blockers::for` by state, can drop that.
+
+### Added
+
+- **A reply-to fix form.** `Workspace/Settings/Email/ReplyTo/Page` renders Email sending's reply-to without a Card, for a settings fix modal; `MailIdentityController::replyToFix` builds its props. It posts the identity as stored with the new reply-to, so only the reply-to changes.
+  Features affected: settings
+- **Saving Email sending returns to the page a fix came from** (`FixReturn::to`), else to Settings → Email sending as before.
+  Features affected: settings
+
+### Changed
+
+- **A link-only fix has no second "Open settings"**: its verb is the link, so `link` is null.
+  Features affected: settings
+- **`Blockers::for` and `Suggestions::for` leave out `info` and `na` rows** as well as `ok` ones; those never stop or slow work.
+  Features affected: settings
+
 ## v0.94.1
 
 Features affected: settings (no re-pin). No ViewModel changes shape.

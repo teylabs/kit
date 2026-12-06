@@ -9845,7 +9845,7 @@ const payloadFixture = (name, payload) => {
     assert.deepEqual(payload, JSON.parse(readFileSync(file, 'utf8')), `the ${name} payload matches tests/fixtures/form-payloads/${name}.json`);
 };
 const formsInertia = { 'Content-Type': 'application/json', 'X-Inertia': 'true', Vary: 'X-Inertia' };
-async function formsPage({ form, component, save, page: render, accept, check }, run) {
+async function formsPage({ form, component, save, page: render, accept, check, ready = '[data-form-card]' }, run) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
         const tab = await context.newPage();
@@ -9874,13 +9874,13 @@ async function formsPage({ form, component, save, page: render, accept, check },
             });
         }
         await tab.goto(`${authUrl}forms.html?form=${form}`);
-        await tab.waitForSelector('[data-form-card]');
+        await tab.waitForSelector(ready);
         const toast = async (message) => {
             const shown = tab.locator('[data-sonner-toast]', { hasText: message });
             await shown.first().waitFor({ timeout: 5000 });
             return shown.count();
         };
-        await run({ tab, posts, toast, reload: async () => { await tab.reload(); await tab.waitForSelector('[data-form-card]'); } });
+        await run({ tab, posts, toast, reload: async () => { await tab.reload(); await tab.waitForSelector(ready); } });
         assert.equal(await tab.locator('dialog, iframe').count(), 0, 'no error page (Inertia\'s error modal) appeared');
         assert.deepEqual(pageErrors, []);
     } finally {
@@ -10053,6 +10053,30 @@ test('Email sending: a person picks Your own domain (recommended), fills the dom
             if (when === 'after the redirect') await reload();
         }
         if (formsShots) await tab.screenshot({ path: `${formsShots}/email-saved-1280.png`, fullPage: true });
+    });
+});
+
+test('Email sending, the reply-to fix form (a settings fix modal): it posts the identity as it stands with the new reply-to and the page to return to', async () => {
+    const email = emailForm({ domain: 'northwind.example', status: 'verified' });
+    Object.assign(email.store, { sender_name: 'Northwind Support', from_local: 'news', version: 2 });
+    const fix = {
+        ...email,
+        form: 'EmailReplyTo',
+        component: 'Workspace/Settings/Email/ReplyTo/Page',
+        ready: '[data-reply-to-fix]',
+        page: () => ({ action: '/@acme/settings/email', return: '/@acme/requests/7', identity: email.page().identity }),
+    };
+    await formsPage(fix, async ({ tab, posts, toast }) => {
+        assert.equal(await tab.locator('[data-form-card]').count(), 0, 'no Card: the modal is the frame');
+        await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('Another address').click();
+        await tab.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('help@northwind.example');
+        await tab.getByRole('button', { name: 'Save' }).click();
+        assert.equal(await toast('Email sending saved.'), 1);
+        assert.equal(posts.length, 1, 'one save');
+        assert.equal(posts[0].method, 'PUT');
+        assert.deepEqual({ ...posts[0].body }, { expected_version: '2', sender_name: 'Northwind Support', from_mode: 'root', domain: 'northwind.example', from_local: 'news', return: '/@acme/requests/7', reply_to_mode: 'custom', reply_to_address: 'help@northwind.example' }, 'the from address goes back as stored, so the save changes only the reply-to');
+        assert.equal(email.store.domain, 'northwind.example');
+        payloadFixture('email-reply-to', posts[0].body);
     });
 });
 

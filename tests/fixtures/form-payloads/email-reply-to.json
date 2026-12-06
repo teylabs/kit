@@ -1,0 +1,10 @@
+{
+    "expected_version": "2",
+    "sender_name": "Northwind Support",
+    "from_mode": "root",
+    "domain": "northwind.example",
+    "from_local": "news",
+    "return": "/@acme/requests/7",
+    "reply_to_mode": "custom",
+    "reply_to_address": "help@northwind.example"
+}

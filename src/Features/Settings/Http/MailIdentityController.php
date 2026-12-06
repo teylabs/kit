@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features\Settings\Http;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -14,6 +15,7 @@ use Tey\Kit\Features\Core\Toast;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\Settings\Adapters\SettingsUi;
 use Tey\Kit\Features\Settings\Data\MailIdentityView;
+use Tey\Kit\Features\Settings\Integrations\SessionUi\FixReturn;
 use Tey\Kit\Features\Settings\ViewModels\EditMailIdentityViewModel;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
@@ -58,6 +60,22 @@ class MailIdentityController
         }
         Toast::success('Email sending saved.')->from('save');
 
-        return redirect(WorkspaceUrl::to($workspace, 'settings/email', 'settings'));
+        return redirect(FixReturn::to($request, WorkspaceUrl::to($workspace, 'settings/email', 'settings')));
+    }
+
+    /**
+     * Props for the reply-to fix form (`Workspace/Settings/Email/ReplyTo/Page`), for `->fix(…, 'Workspace/Settings/Email/ReplyTo/Page', [MailIdentityController::class, 'replyToFix'], 'settings.write')`.
+     * Built per request in the workspace, for the signed-in person.
+     *
+     * @return array{action: string, identity: MailIdentityView}
+     */
+    public static function replyToFix(Model $workspace): array
+    {
+        $id = (int) $workspace->getKey();
+
+        return [
+            'action' => WorkspaceUrl::to($id, 'settings/email', 'settings'),
+            'identity' => MailIdentityView::from(app(SettingsUi::class)->mailIdentity(new Principal((int) auth()->id()), $id)),
+        ];
     }
 }

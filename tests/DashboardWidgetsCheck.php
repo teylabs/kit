@@ -797,6 +797,13 @@ try {
     check($blocks['blocker.key']->fix?->label === 'Add a key' && $blocks['blocker.key']->fix->url === '/settings/fix/blocker.key' && $blocks['blocker.key']->link?->url === '/settings/email' && $blocks['blocker.key']->who === null, 'an owner gets the verb opening the fix modal and the settings link, no who line');
     $memberBlocks = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $memberP));
     check($memberBlocks['blocker.key']->fix === null && $memberBlocks['blocker.key']->link === null && $memberBlocks['blocker.key']->who === 'An owner or admin can set this up in Settings → Mail.', 'without the ability there is no fix, only the who line');
+    $registry->setupRow('Mail', 'blocker.linked', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Reply-to', 'missing', 'No reply-to.', 'Replies go nowhere.', Tey\Kit\Features\Settings\Setup\SetupRow::link('Open settings', 'settings/email')), 'workspace')->fix('blocker.linked', 'Set a reply-to address', null, null, 'settings.write');
+    $linked = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.linked'], $ownerP))['blocker.linked'] ?? null;
+    check($linked?->fix?->label === 'Set a reply-to address' && $linked->fix->url === '/settings/email' && $linked->link === null, 'a link-only fix is the link, with no second Open settings to the same page');
+    foreach (['info', 'na'] as $quiet) {
+        $blockState = $quiet;
+        check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $ownerP)) === [], "a row in state {$quiet} is never a blocker");
+    }
     $blockState = 'ok';
     check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $ownerP)) === [], 'a blocker whose row is ok is gone');
     $blockState = 'failing';

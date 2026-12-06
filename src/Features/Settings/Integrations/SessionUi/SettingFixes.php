@@ -32,7 +32,8 @@ final class SettingFixes
         }
         $items = [];
         foreach (app(Setup::class)->only($keys) as $key => $row) {
-            if ($row->state === 'ok') {
+            // ok, info and na never stop or slow work, so they are never a blocker or a suggestion.
+            if (in_array($row->state, ['ok', 'info', 'na'], true)) {
                 continue;
             }
             $items[$key] = self::item($registry->setupFix($key), $row, $principal);
@@ -80,7 +81,8 @@ final class SettingFixes
             $fix['level'],
             $suggestion,
             $may ? self::action($fix, $row->link) : null,
-            $may && $row->link !== null ? new Action('Open settings', $row->link['url'], 'get', key: 'link') : null,
+            // A link-only fix already is the link; a second button to the same page would repeat it.
+            $may && $row->link !== null && $fix['form'] !== null ? new Action('Open settings', $row->link['url'], 'get', key: 'link') : null,
             $may ? null : 'An owner or admin can set this up in Settings → '.$row->group.'.',
             $suggestion ? new Action('Dismiss', WorkspaceUrl::to($workspace, 'settings/suggestions/'.$fix['key'], 'settings'), 'delete', key: 'dismiss') : null,
         );
