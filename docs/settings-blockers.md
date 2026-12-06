@@ -7,7 +7,7 @@ Settings → Setup, on the dashboard's setup banner, and wherever the app's work
 
 ```php
 $registry->setupRow('Mail', 'mail.key', fn () => SetupRow::of('Sending key', $key ? 'ok' : 'missing', 'No sending key.', 'Mail stops until a key is added.', SetupRow::link('Open settings', 'settings/email')), 'workspace')
-    ->fix('mail.key', 'Add a key', 'Workspace/Settings/Email/Partials/KeyForm', fn (Workspace $w): array => ['action' => WorkspaceUrl::to($w, 'settings/email'), 'key' => null], 'settings.write');
+    ->fix('mail.key', 'Add a key', 'Settings/Email/Key/Page', fn (Workspace $w): array => ['action' => WorkspaceUrl::to($w, 'settings/email'), 'key' => null], 'settings.write');
 ```
 
 `->fix(string $key, string $label, ?string $form, ?callable $props, string $ability, string $level = 'blocker')`:
@@ -36,6 +36,12 @@ leave out what this person dismissed.
 <SettingBlocker :blocker="blockers['mail.key']" />
 <SettingSuggestion :suggestion="suggestions['brand.logo']" />
 ```
+
+**The form's name.** Inertia's modal resolves a page component, so the form must be a page your app's page glob finds (with the template's `pages/**/Page.vue`, name it `Settings/Email/Key/Page`, not a `Partials/` file). It renders the form without a Card; the section page can render the same component inside its own card.
+
+**A page's own wording.** `<SettingBlocker :blocker detail="…">` and `<SettingSuggestion :suggestion detail="…">` take an optional `detail` that replaces the row's text on that page, to say what it means there ("Replies use your templates. Set up Agent Integration to draft each one from the customer's email."). The row's text stays the default everywhere else.
+
+**Breadcrumb tests.** The fix route's controller is `SettingFixModalController`, so an app test that skips modal routes by a `ModalController` action name skips it too.
 
 ## The fix modal and returning
 

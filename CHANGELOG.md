@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.94.1
+
+Features affected: settings (no re-pin). No ViewModel changes shape.
+
+- To adopt it: name a fix's form after a page your app's page glob finds (`Settings/Email/Key/Page`), and drop any test exclusion added for `SettingFixController`.
+
+### Fixed
+
+- **A suggestion's Dismiss and verb stay on the right** when they wrap below the text on a phone.
+  Features affected: none (SettingSuggestion)
+- **The fix route's controller is `SettingFixModalController`**, so app tests that skip modal routes by a `ModalController` action name skip it as they do People and Transfer. Only the class name changes.
+  Features affected: settings
+
+### Added
+
+- **A page's own wording:** `SettingBlocker` and `SettingSuggestion` take an optional `detail` that replaces the row's text on that page.
+  Features affected: none
+- docs/settings-blockers.md says a fix's form must be a page the app's page glob resolves, since Inertia's modal renders a page.
+  Features affected: none
+
 ## v0.94.0
 
 Features affected: settings (Setup Page, Setup, SetupRow, routes), workspace-ui (SetupWidget), session-ui (SetupBanner); re-pinned `settings` `sha256:85d9a3c0…a5ae5c` → `sha256:1c0305b7…0b3b74` and `workspace-ui` `sha256:12e46cb7…0270b7` → `sha256:0d7681ec…2a8f10`. `SetupRow` gains `fixAction`; the banner's `alert` gains `fix`.

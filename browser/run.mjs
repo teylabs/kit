@@ -16035,8 +16035,9 @@ async function settingBlockers(width) {
         assert.equal(await suggestion.evaluate((el) => el.closest('[data-slot="alert"]')), null);
         const [dismiss, fix] = await Promise.all([suggestion.locator('[data-setting-dismiss]').boundingBox(), suggestion.locator('[data-setting-fix]').boundingBox()]);
         assert.ok(dismiss.x + dismiss.width <= fix.x, 'Dismiss sits directly left of the verb, the main action last');
+        const line = await suggestion.boundingBox();
+        assert.ok(Math.abs(line.x + line.width - (fix.x + fix.width)) <= 1, `the actions end at the right edge at ${width}px, also when they wrap`);
         if (width >= 1280) {
-            const line = await suggestion.boundingBox();
             assert.ok(line.height <= 40, `a suggestion is one line at ${width}px (${line.height}px)`);
         }
         assert.equal(await tab.locator('[data-setting-suggestion="brand.colour"] [data-setting-fix]').count(), 0, 'Dismiss alone for someone who may not fix it');

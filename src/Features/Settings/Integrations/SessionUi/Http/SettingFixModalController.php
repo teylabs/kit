@@ -20,7 +20,7 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
  * Authorised here, inside the workspace, by the fix's own ability.
  */
 #[AuthorizedBy(SettingFixes::class)]
-class SettingFixController
+class SettingFixModalController
 {
     use Toastable;
 
