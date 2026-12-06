@@ -13428,6 +13428,24 @@ const setBox = (tab, row, width) => tab.evaluate(([row, width]) => {
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }, [row, width]);
 
+test('Breadcrumbs: a long record crumb is cut in the middle, keeping its tail, stays a plain link (no tap to reveal) and keeps its title', async () => {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 700 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?middle-truncate`);
+        await tab.waitForSelector('[data-crumb-test] [data-slot="middle-truncate"][data-truncated]');
+        const crumb = tab.locator('[data-crumb-test] a[href="/jobs/441"]');
+        assert.equal(await crumb.getAttribute('title'), '#441 Rose Apothecary bathroom renovation, phase two');
+        const inner = crumb.locator('[data-slot="middle-truncate"]');
+        assert.equal(await inner.getAttribute('role'), null, 'plain inside the link');
+        const shown = await inner.evaluate((el) => [...el.childNodes].map((n) => n.nodeType === 3 ? n.textContent : n.nodeType !== 1 || n.matches('[data-cut]') ? '' : n.matches('[data-ellipsis]') ? '…' : n.textContent).join(''));
+        assert.match(shown, /^#441 .*….*phase two$/, shown);
+        assert.equal(await inner.textContent(), '#441 Rose Apothecary bathroom renovation, phase two', 'the whole label is the link name');
+    } finally {
+        await context.close();
+    }
+});
+
 test('MiddleTruncate: tap to reveal: a cut value is a button that shows the whole value inline and cuts it again on a second tap, Escape or a tap elsewhere; an uncut value or one inside a link is not', async () => {
     await middleTruncate('middle-truncate', async (tab) => {
         const url = tab.locator(truncateRow('url'));

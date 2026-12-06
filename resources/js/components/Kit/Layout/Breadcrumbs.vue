@@ -2,6 +2,7 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import { ChevronRight, House } from '@lucide/vue';
 import { computed } from 'vue';
+import MiddleTruncate from '@/components/Kit/Data/MiddleTruncate.vue';
 
 /*
  * The trail to the page, a small line above its heading (as GOV.UK and Polaris place it): the page's ancestors from its `layout.breadcrumbs` (gretel's trail, mapped
@@ -69,8 +70,8 @@ const ancestors = computed(() =>
                     :class="crumb.current && 'text-foreground'"
                     class="hover:text-foreground focus-visible:ring-ring block max-w-48 min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
                     :title="crumb.title || crumb.label"
-                    >{{ crumb.label }}</Link
-                >
+                    ><MiddleTruncate :value="crumb.label" :min-tail="12"
+                /></Link>
             </li>
         </ol>
     </nav>

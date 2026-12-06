@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.99.0
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape.
+
+### Changed
+
+- **Breadcrumbs cut a long crumb in the middle.** A non-current crumb renders through MiddleTruncate (at least 12 characters of tail), so "#441 Rose Apothecary bathroom" keeps its end. The max width, the `title` and the link's whole-label name stay; inside the link it is plain text, with no tap to reveal.
+  Features affected: none
+
 ## v0.98.0
 
 Features affected: none (core UI component; no re-pin). No ViewModel changes shape; `value`, `kind` and `minTail` are unchanged.
