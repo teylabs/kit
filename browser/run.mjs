@@ -9845,7 +9845,7 @@ const payloadFixture = (name, payload) => {
     assert.deepEqual(payload, JSON.parse(readFileSync(file, 'utf8')), `the ${name} payload matches tests/fixtures/form-payloads/${name}.json`);
 };
 const formsInertia = { 'Content-Type': 'application/json', 'X-Inertia': 'true', Vary: 'X-Inertia' };
-async function formsPage({ form, component, save, page: render, accept, check, ready = '[data-form-card]' }, run) {
+async function formsPage({ form, component, save, page: render, accept, check }, run) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
         const tab = await context.newPage();
@@ -9874,13 +9874,13 @@ async function formsPage({ form, component, save, page: render, accept, check, r
             });
         }
         await tab.goto(`${authUrl}forms.html?form=${form}`);
-        await tab.waitForSelector(ready);
+        await tab.waitForSelector('[data-form-card]');
         const toast = async (message) => {
             const shown = tab.locator('[data-sonner-toast]', { hasText: message });
             await shown.first().waitFor({ timeout: 5000 });
             return shown.count();
         };
-        await run({ tab, posts, toast, reload: async () => { await tab.reload(); await tab.waitForSelector(ready); } });
+        await run({ tab, posts, toast, reload: async () => { await tab.reload(); await tab.waitForSelector('[data-form-card]'); } });
         assert.equal(await tab.locator('dialog, iframe').count(), 0, 'no error page (Inertia\'s error modal) appeared');
         assert.deepEqual(pageErrors, []);
     } finally {
@@ -10053,30 +10053,6 @@ test('Email sending: a person picks Your own domain (recommended), fills the dom
             if (when === 'after the redirect') await reload();
         }
         if (formsShots) await tab.screenshot({ path: `${formsShots}/email-saved-1280.png`, fullPage: true });
-    });
-});
-
-test('Email sending, the reply-to fix form (a settings fix modal): it posts the identity as it stands with the new reply-to and the page to return to', async () => {
-    const email = emailForm({ domain: 'northwind.example', status: 'verified' });
-    Object.assign(email.store, { sender_name: 'Northwind Support', from_local: 'news', version: 2 });
-    const fix = {
-        ...email,
-        form: 'EmailReplyTo',
-        component: 'Workspace/Settings/Email/ReplyTo/Page',
-        ready: '[data-reply-to-fix]',
-        page: () => ({ action: '/@acme/settings/email', return: '/@acme/requests/7', identity: email.page().identity }),
-    };
-    await formsPage(fix, async ({ tab, posts, toast }) => {
-        assert.equal(await tab.locator('[data-form-card]').count(), 0, 'no Card: the modal is the frame');
-        await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('Another address').click();
-        await tab.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('help@northwind.example');
-        await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Email sending saved.'), 1);
-        assert.equal(posts.length, 1, 'one save');
-        assert.equal(posts[0].method, 'PUT');
-        assert.deepEqual({ ...posts[0].body }, { expected_version: '2', sender_name: 'Northwind Support', from_mode: 'root', domain: 'northwind.example', from_local: 'news', return: '/@acme/requests/7', reply_to_mode: 'custom', reply_to_address: 'help@northwind.example' }, 'the from address goes back as stored, so the save changes only the reply-to');
-        assert.equal(email.store.domain, 'northwind.example');
-        payloadFixture('email-reply-to', posts[0].body);
     });
 });
 
@@ -11518,6 +11494,7 @@ function peopleServe(store, method, at, body, posts) {
             const m = member(match[1]);
             return { component: 'Workspace/Settings/People/Transfer/Page', props: { title: `Transfer ownership to ${m.name}`, membership: m.id, recipient: m.name, workspace_name: peopleWorkspace, demoted_to: 'Admin', submit: { label: 'Transfer ownership', url: '/@northwind/settings/ownership', method: 'put' } } };
         }
+        if (at.pathname === '/@northwind/settings/fix/messaging.replies') return { component: 'Workspace/Settings/Email/ReplyTo/Page', props: { title: 'Set a reply-to address', action: '/@northwind/settings/email', return: peopleAt(), identity: store.identity } };
         if (at.pathname === '/@northwind/settings/delete') return { component: 'Workspace/Settings/Delete/Page', props: { title: 'Delete workspace', layout: { title: 'Delete workspace' }, workspace_name: peopleWorkspace, members: store.members.filter((m) => m.status === 'active').length, submit: { label: 'Delete workspace', url: '/@northwind/settings/delete', method: 'delete', destructive: true }, confirms_password: true, removes: ['settings', 'invitations'] } };
         if (at.pathname === '/me/workspaces') return { component: 'Workspace/Index/Page', props: { shell: { switcher: { current: null, choices: [{ id: 2, name: 'Globex Labs', url: '/@globex', current: false }] } }, title: 'Your workspaces', layout: { title: 'Your workspaces' }, workspaces: [{ id: 2, name: 'Globex Labs', initials: 'GL', role: 'Member', members: 4, current: false, leave: null }, ...(store.deleted ? [] : [{ id: 1, name: peopleWorkspace, initials: 'NF', role: 'Owner', members: store.members.length, current: true, leave: null }])], invitations: [], create: null } };
         throw new Error(`no page at ${at.pathname}`);
@@ -11525,6 +11502,10 @@ function peopleServe(store, method, at, body, posts) {
     posts.push({ url: at.pathname, method, body });
     // back(): inertiaui/modal's Redirector, the modal's base page when the request names one, else the page it was sent from.
     const back = 'back';
+    if (at.pathname === '/@northwind/settings/email' && method === 'PUT') {
+        Object.assign(store.identity, { reply_to_mode: body.reply_to_mode, reply_to_address: body.reply_to_mode === 'custom' ? body.reply_to_address : null, version: store.identity.version + 1 });
+        return ok(body.return ?? back, { toast: { id: 'rt-1', type: 'success', message: 'Email sending saved.', from: 'save', style: 'pulse', duration: 4000 } });
+    }
     if ((match = at.pathname.match(/^\/@northwind\/settings\/people\/members\/(\d+)(\/suspend|\/reinstate)?$/))) {
         const m = member(match[1]);
         if (match[2] === '/suspend') m.status = 'suspended';
@@ -11575,7 +11556,7 @@ function peopleServe(store, method, at, body, posts) {
     }
     throw new Error(`no write at ${method} ${at.pathname}`);
 }
-const peopleModals = ['Workspace/Settings/People/ChangeRole/Page', 'Workspace/Settings/People/Invite/Page', 'Workspace/Settings/People/Transfer/Page'];
+const peopleModals = ['Workspace/Settings/Email/ReplyTo/Page', 'Workspace/Settings/People/ChangeRole/Page', 'Workspace/Settings/People/Invite/Page', 'Workspace/Settings/People/Transfer/Page'];
 async function peoplePage(store, start, run) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
@@ -11593,7 +11574,7 @@ async function peoplePage(store, start, run) {
         const landed = (at, headers, errors = {}, flash = {}) => {
             const { component, props } = peopleServe(store, 'GET', at, null, posts);
             const url = at.pathname + at.search;
-            const base = headers['x-inertiaui-modal-base-url'];
+            const base = headers['x-inertiaui-modal-base-url'] ?? (component === 'Workspace/Settings/Email/ReplyTo/Page' && !headers['x-inertiaui-modal'] ? new URL(props.return, at).href : undefined);
             if (peopleModals.includes(component) && !headers['x-inertiaui-modal'] && base) {
                 const page = peopleServe(store, 'GET', new URL(base), null, posts);
                 return pageObject(page.component, { ...page.props, _inertiaui_modal: { component, props: { ...props, errors }, url, version: null, id: null, baseUrl: base } }, url, errors, flash);
@@ -11962,6 +11943,25 @@ test('People, Invite member: a person opens Invite member, fills the address, ro
             if (when === 'after the redirect') await reload();
         }
         assert.equal(await tab.locator('[data-invite-link]').count(), 0, 'the link is shown once, not again after a reload');
+    });
+});
+
+test('Settings fix, Email sending\'s reply-to: the form opens as the kit\'s Modal over the page it came from, with Cancel and Save; Save posts the identity as stored with the new reply-to and the page to return to, and the modal closes', async () => {
+    const store = peopleStore();
+    store.identity = { workspace_id: 1, sender_name: 'Northwind Support', sender_name_default: 'Northwind Farms', from_mode: 'domain', domain: 'northwind.example', from_local: 'news', domain_status: 'verified', checked_at: null, dns_records: [], platform_address: 'northwind@mail.example.com', fixed_reply_to: 'support@example.com', effective_from: 'news@northwind.example', reply_to_mode: 'member', reply_to_address: null, version: 2 };
+    await peoplePage(store, '/@northwind/settings/fix/messaging.replies', async ({ tab, posts, toast }) => {
+        const modal = tab.getByRole('dialog', { name: 'Set a reply-to address' });
+        await modal.waitFor();
+        assert.ok(await peopleRow(tab, 'Ana Lopez').count() >= 1, 'the page it came from (People) is behind the modal');
+        assert.equal(await modal.getByRole('button', { name: 'Cancel' }).count(), 1, 'Cancel beside Save, as in the kit\'s other modal forms');
+        await modal.getByRole('radiogroup', { name: 'Replies go to' }).getByText('Another address').click();
+        await modal.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('help@northwind.example');
+        await modal.getByRole('button', { name: 'Save' }).click();
+        await modal.waitFor({ state: 'detached' });
+        assert.equal(await toast('Email sending saved.'), 1);
+        assert.deepEqual(posts.map(({ url, method }) => [url, method]), [['/@northwind/settings/email', 'PUT']]);
+        assert.deepEqual({ ...posts[0].body }, { expected_version: '2', sender_name: 'Northwind Support', from_mode: 'root', domain: 'northwind.example', from_local: 'news', return: peopleAt(), reply_to_mode: 'custom', reply_to_address: 'help@northwind.example' }, 'the from address goes back as stored, so the save changes only the reply-to');
+        payloadFixture('email-reply-to', { ...posts[0].body, return: '/@acme/requests/7' });
     });
 });
 

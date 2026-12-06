@@ -13,7 +13,7 @@ $registry->setupRow('Mail', 'mail.key', fn () => SetupRow::of('Sending key', $ke
 `->fix(string $key, string $label, ?string $form, ?callable $props, string $ability, string $level = 'blocker')`:
 
 - `label` is a verb per setting: "Add a key", "Verify the domain", never "Fix" or "Settings".
-- `form` is an Inertia partial that renders the section's own form **without** a Card or FormCard frame. Null makes a link-only fix: its button goes to the row's link, and it has no separate "Open settings" (`link` is null), since the fix already is the link.
+- `form` is an Inertia page that renders the section's fields inside the kit's `<Modal>` (its `title` prop, a description, and `:submit` with the section's save action, which gives it Cancel and Save), like People's modals. Null makes a link-only fix: its button goes to the row's link, and it has no separate "Open settings" (`link` is null), since the fix already is the link.
 - `props` is `fn (Workspace $w): array`, built per request inside the workspace, never at registration. Include `action`, the section's save URL.
 - `ability` is who may fix it, checked inside the workspace on the principal's own grant.
 - `level` is `blocker` or `suggestion` (below).
@@ -37,7 +37,7 @@ leave out what this person dismissed.
 <SettingSuggestion :suggestion="suggestions['brand.logo']" />
 ```
 
-**The form's name.** Inertia's modal resolves a page component, so the form must be a page your app's page glob finds (with the template's `pages/**/Page.vue`, name it `Settings/Email/Key/Page`, not a `Partials/` file). It renders the form without a Card; the section page can render the same component inside its own card.
+**The form's name.** Inertia's modal resolves a page component, so the form must be a page your app's page glob finds (with the template's `pages/**/Page.vue`, name it `Settings/Email/Key/Page`, not a `Partials/` file). The fix route renders it as the modal itself, so the page must draw `<Modal>`; a frameless form would append below the page with no dialog.
 
 **A page's own wording.** `<SettingBlocker :blocker detail="…">` and `<SettingSuggestion :suggestion detail="…">` take an optional `detail` that replaces the row's text on that page, to say what it means there ("Replies use your templates. Set up Agent Integration to draft each one from the customer's email."). The row's text stays the default everywhere else.
 

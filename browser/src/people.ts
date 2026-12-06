@@ -8,6 +8,7 @@ import ChangeRole from '@/pages/Workspace/Settings/People/ChangeRole/Page.vue';
 import Invite from '@/pages/Workspace/Settings/People/Invite/Page.vue';
 import Transfer from '@/pages/Workspace/Settings/People/Transfer/Page.vue';
 import Delete from '@/pages/Workspace/Settings/Delete/Page.vue';
+import EmailReplyTo from '@/pages/Workspace/Settings/Email/ReplyTo/Page.vue';
 import Index from '@/pages/Workspace/Index/Page.vue';
 
 // People's forms (people.html, vite.people.config.js) on the real @inertiajs/vue3 and the real @inertiaui/modal-vue, mounted as an app mounts them
@@ -20,6 +21,7 @@ const pages: Record<string, object> = {
     'Workspace/Settings/People/Invite/Page': Invite,
     'Workspace/Settings/People/Transfer/Page': Transfer,
     'Workspace/Settings/Delete/Page': Delete,
+    'Workspace/Settings/Email/ReplyTo/Page': EmailReplyTo,
     'Workspace/Index/Page': Index,
 };
 const response = await fetch(window.location.href, { headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' } });
