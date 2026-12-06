@@ -13446,6 +13446,27 @@ test('Breadcrumbs: a long record crumb is cut in the middle, keeping its tail, s
     }
 });
 
+test('Breadcrumbs: with room, short labels are never cut and the current crumb stays plain; at 390 a cut is never doubled by an end ellipsis (0.99.0 regression)', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 700 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?middle-truncate`);
+            await tab.waitForSelector('[data-crumb-test] [data-slot="middle-truncate"][data-truncated]');
+            await tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+            const crumbs = await tab.locator('[data-crumb-short] li a:not([href="/jobs/441"])').evaluateAll((as) => as.map((a) => { const mt = a.querySelector('[data-slot="middle-truncate"]'); const r = document.createRange(); if (mt) r.selectNodeContents(mt); return { text: a.innerText.trim(), cut: !!a.querySelector('[data-truncated]'), mt: !!mt, double: !!mt && r.getBoundingClientRect().width > mt.getBoundingClientRect().width + 0.5 }; }));
+            assert.ok(crumbs.every((c) => !c.double), `${width}px: never an end ellipsis on top of a middle cut (${JSON.stringify(crumbs)})`);
+            if (width < 1280) continue;
+            assert.deepEqual(crumbs.map((c) => c.text), ['Settings', 'Public site', 'Add a project'], `${width}px: ${JSON.stringify(crumbs)}`);
+            assert.ok(crumbs.every((c) => !c.cut), `${width}px: nothing cut`);
+            assert.equal(crumbs[2].mt, false, 'the current crumb is plain');
+            assert.ok(crumbs.every((c) => !c.mt), 'short labels are plain, end-cut only when they must be');
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 test('MiddleTruncate: tap to reveal: a cut value is a button that shows the whole value inline and cuts it again on a second tap, Escape or a tap elsewhere; an uncut value or one inside a link is not', async () => {
     await middleTruncate('middle-truncate', async (tab) => {
         const url = tab.locator(truncateRow('url'));

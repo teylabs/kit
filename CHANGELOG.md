@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.99.1
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Breadcrumbs no longer cut short crumbs (v0.99.0 regression).** The crumb link sized to its own content, so a cut narrowed the box and cut again, down to the first letter; a short crumb in a narrow row also got an end ellipsis on top of a middle cut. Now only a long label (over 24 characters, a record name) is cut in the middle, in a link held at the whole label's width by a hidden sizer, with its kept tail capped at half the label. Short labels and the current crumb are end-cut only when they must be, as in v0.98.
+  Features affected: none
+
 ## v0.99.0
 
 Features affected: none (core UI component; no re-pin). No ViewModel changes shape.

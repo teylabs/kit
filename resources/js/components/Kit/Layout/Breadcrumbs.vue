@@ -64,13 +64,30 @@ const ancestors = computed(() =>
                     ><House class="size-4" aria-hidden="true"
                 /></Link>
                 <Link
-                    v-else
+                    v-else-if="crumb.current || crumb.label.length <= 24"
                     :href="crumb.url ?? '#'"
                     :aria-current="crumb.current ? 'page' : undefined"
                     :class="crumb.current && 'text-foreground'"
                     class="hover:text-foreground focus-visible:ring-ring block max-w-48 min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
                     :title="crumb.title || crumb.label"
-                    ><MiddleTruncate :value="crumb.label" :min-tail="12"
+                    >{{ crumb.label }}</Link
+                >
+                <!-- A long label (a record name) is cut in the middle so it keeps its end; a short one is end-cut as before, since no middle cut fits a narrow box. A hidden sizer holds the link at the whole label's width plus 2px for sub-pixel rounding (up to max-w-48), so a cut never narrows its own box. -->
+                <Link
+                    v-else
+                    :href="crumb.url ?? '#'"
+                    class="hover:text-foreground focus-visible:ring-ring grid max-w-48 min-w-0 rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                    :title="crumb.title || crumb.label"
+                    ><span
+                        aria-hidden="true"
+                        class="col-start-1 row-start-1 h-0 overflow-hidden pe-0.5 whitespace-nowrap select-none"
+                        >{{ crumb.label }}</span
+                    ><MiddleTruncate
+                        class="col-start-1 row-start-1"
+                        :value="crumb.label"
+                        :min-tail="
+                            Math.min(12, Math.floor(crumb.label.length / 2))
+                        "
                 /></Link>
             </li>
         </ol>
