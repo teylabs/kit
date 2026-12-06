@@ -804,6 +804,11 @@ try {
         $blockState = $quiet;
         check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $ownerP)) === [], "a row in state {$quiet} is never a blocker");
     }
+    $registry->setupRow('Schedule', 'suggest.info', function () use (&$infoState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Work days', $infoState, 'Assumed Mon–Fri until you confirm.'); }, 'workspace')->fix('suggest.info', 'Confirm', null, null, 'settings.write', 'suggestion');
+    $infoState = 'info';
+    check(array_keys($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.info'], $ownerP))) === ['suggest.info'], 'an info row is still a suggestion');
+    $infoState = 'na';
+    check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.info'], $ownerP)) === [], 'an na row is never a suggestion');
     $blockState = 'ok';
     check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $ownerP)) === [], 'a blocker whose row is ok is gone');
     $blockState = 'failing';

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.95.1
+
+Features affected: settings (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **`Suggestions::for` keeps `info` rows again**: v0.95.0 left them out of both lists, but only `Blockers::for` should. Suggestions leave out `ok` and `na`; blockers leave out `ok`, `info` and `na`.
+  Features affected: settings
+
 ## v0.95.0
 
 Features affected: settings (re-pinned `sha256:1c0305b7…3b74` → `sha256:6f042824…6954`). No ViewModel changes shape.

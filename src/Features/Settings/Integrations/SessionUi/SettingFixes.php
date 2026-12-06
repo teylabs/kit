@@ -32,8 +32,8 @@ final class SettingFixes
         }
         $items = [];
         foreach (app(Setup::class)->only($keys) as $key => $row) {
-            // ok, info and na never stop or slow work, so they are never a blocker or a suggestion.
-            if (in_array($row->state, ['ok', 'info', 'na'], true)) {
+            // ok and na are never shown; info never stops work, so it is a suggestion's state but never a blocker's.
+            if (in_array($row->state, $level === 'blocker' ? ['ok', 'info', 'na'] : ['ok', 'na'], true)) {
                 continue;
             }
             $items[$key] = self::item($registry->setupFix($key), $row, $principal);
