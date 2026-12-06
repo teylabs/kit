@@ -633,6 +633,7 @@ alert: {
 label: string,
 detail: string | null,
 url: string,
+fix: Tey.Kit.Features.Core.Data.Action | null,
 } | null,
 dismiss_url: string,
 } | null,
@@ -1095,6 +1096,17 @@ clock: 'auto' | '12h' | '24h' | null,
 };
 }
 export namespace Setup {
+export type SettingFix = {
+key: string,
+detail: string,
+state: 'ok' | 'info' | 'warning' | 'failing' | 'missing' | 'held' | 'overridden' | 'manual' | 'na',
+level: 'blocker' | 'suggestion',
+dismissible: boolean,
+fix: Tey.Kit.Features.Core.Data.Action | null,
+link: Tey.Kit.Features.Core.Data.Action | null,
+who: string | null,
+dismiss: Tey.Kit.Features.Core.Data.Action | null,
+};
 export type SetupRow = {
 key: string,
 group: string,
@@ -1104,6 +1116,7 @@ detail: string,
 fix: string | null,
 link: { label: string; url: string } | null,
 action: Tey.Kit.Features.Core.Data.Action | null,
+fixAction: Tey.Kit.Features.Core.Data.Action | null,
 };
 }
 export namespace ViewModels {

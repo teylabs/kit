@@ -3436,6 +3436,32 @@
       }
     },
     {
+      "id": "settings.blockers",
+      "layer": "ui",
+      "group": "workspace",
+      "label": "Setting blockers and suggestions where work needs them, with an inline fix",
+      "feature": "settings",
+      "applies": "has-workspaces",
+      "uses": {
+        "imports": [
+          "@/components/Kit:SettingBlocker",
+          "@/components/Kit:SettingSuggestion",
+          "@/components/Kit:SettingBlockers",
+          "@/components/Kit:SettingFixButton"
+        ]
+      },
+      "handRolled": [],
+      "docs": "docs/settings-blockers.md",
+      "status": "new",
+      "since": "0.94.0",
+      "replaces": {
+        "components": [
+          "*SetupWarning*",
+          "*ConfigWarning*"
+        ]
+      }
+    },
+    {
       "id": "text.email-message",
       "layer": "ui",
       "group": "content",

@@ -198,8 +198,8 @@ jobs:
     name: Kit components in a browser (Playwright)
     runs-on: ubuntu-latest
     # The Playwright install (apt packages for Chromium) has taken over 9 minutes on a slow mirror, cancelling the whole job before a test ran.
-    # Install gets its own bound, the tests keep theirs (10: the suite passed 6 minutes at 452 tests), and the job allows both.
-    timeout-minutes: 24
+    # Install gets its own bound, the tests keep theirs (15: the suite took about 8 minutes at 572 tests and 9.5 on a slow runner), and the job allows both.
+    timeout-minutes: 29
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -212,7 +212,7 @@ jobs:
         working-directory: browser
       - run: node count-check.mjs
         working-directory: browser
-      - timeout-minutes: 10
+      - timeout-minutes: 15
         run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=browser-tap.txt run.mjs
         working-directory: browser
       - run: node count-check.mjs browser-tap.txt

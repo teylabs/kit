@@ -49,7 +49,7 @@ final class SetupWidget extends Widget
         return $this->banner() !== null;
     }
 
-    /** @return array{mode: 'progress'|'alert', done: int, total: int, next: string|null, continue_url: string, alert: array{label: string, detail: string|null, url: string}|null, dismiss_url: string}|null */
+    /** @return array{mode: 'progress'|'alert', done: int, total: int, next: string|null, continue_url: string, alert: array{label: string, detail: string|null, url: string, fix: \Tey\Kit\Features\Core\Data\Action|null}|null, dismiss_url: string}|null */
     public function banner(): ?array
     {
         if ($this->state === false) {

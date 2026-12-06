@@ -4,6 +4,7 @@ namespace Tey\Kit\Features\SessionUi\Dashboard;
 
 use RuntimeException;
 use Tey\Kit\Features\Access\Access;
+use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\SessionUi\SessionUiRoutes;
@@ -21,7 +22,7 @@ final class SetupBanner
 {
     public const DISMISSED = 'setup.banner.dismissed';
 
-    /** @return array{mode: 'progress'|'alert', done: int, total: int, next: string|null, continue_url: string, alert: array{label: string, detail: string|null, url: string}|null}|null */
+    /** @return array{mode: 'progress'|'alert', done: int, total: int, next: string|null, continue_url: string, alert: array{label: string, detail: string|null, url: string, fix: \Tey\Kit\Features\Core\Data\Action|null}|null}|null */
     public static function for(Principal $principal, int $workspace): ?array
     {
         // With the welcome flow off there is nowhere to continue: no banner, not even an alert (checked before anything else is read).
@@ -37,7 +38,7 @@ final class SetupBanner
         $alert = array_values(array_filter($failing, fn (object $row): bool => ! in_array($row->key, $seen, true)))[0] ?? null;
         if ($alert !== null) {
             return ['mode' => 'alert', 'done' => 0, 'total' => 0, 'next' => null, 'continue_url' => '/welcome',
-                'alert' => ['label' => $alert->label, 'detail' => $alert->fix ?? $alert->detail, 'url' => $alert->link['url'] ?? WorkspaceUrl::to($workspace, 'settings/setup', 'settings')]];
+                'alert' => ['label' => $alert->label, 'detail' => $alert->fix ?? $alert->detail, 'url' => $alert->link['url'] ?? WorkspaceUrl::to($workspace, 'settings/setup', 'settings'), 'fix' => self::fix($principal, $workspace, $alert)]];
         }
         if ($state !== null) {
             return null;
@@ -94,6 +95,32 @@ final class SetupBanner
             return [];
         }
 
-        return array_values(array_filter(app('Tey\\Kit\\Features\\Settings\\Setup\\Setup')->read($principal, appRows: false)['rows'], fn (object $row): bool => $row->state === 'failing'));
+        // A row whose fix is only a suggestion (Registry::fix, level suggestion) never brings the banner back: work goes on without it.
+        $registry = app(Registry::class);
+
+        return array_values(array_filter(app('Tey\\Kit\\Features\\Settings\\Setup\\Setup')->read($principal, appRows: false)['rows'], fn (object $row): bool => $row->state === 'failing' && ($registry->setupFix($row->key)['level'] ?? null) !== 'suggestion'));
+    }
+
+    /** The alert's Fix: the row's blocker-level fix (its modal, or else its link) when this principal holds the fix's ability; null otherwise. */
+    private static function fix(Principal $principal, int $workspace, object $row): ?Action
+    {
+        $fix = app(Registry::class)->setupFix($row->key);
+        if (($fix['level'] ?? null) !== 'blocker') {
+            return null;
+        }
+        try {
+            app(Access::class)->authorize($principal, $fix['ability']);
+        } catch (RuntimeException $refused) {
+            if (! in_array($refused->getMessage(), ['permission_denied', 'connection_denied', 'capability_unavailable', 'entitlement_unavailable', 'entitlement_required'], true)) {
+                throw $refused;
+            }
+
+            return null;
+        }
+        if ($fix['form'] !== null) {
+            return new Action($fix['label'], WorkspaceUrl::to($workspace, 'settings/fix/'.$row->key, 'settings'), 'get', key: 'fix', intent: 'dialog');
+        }
+
+        return $row->link === null ? null : new Action($fix['label'], $row->link['url'], 'get', key: 'fix');
     }
 }

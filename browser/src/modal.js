@@ -20,6 +20,7 @@ export const Modal = defineComponent({
     },
 });
 export const visitModal = (target, options) => named.get(String(target).replace(/^#/, ''))?.show(options);
-export const ModalLink = defineComponent({ props: ['href'], setup: (p, { slots }) => () => h('a', { href: p.href }, slots.default?.({ loading: false })) });
+// It marks its link `data-modal-link`, so a check can tell a modal opener from a plain link.
+export const ModalLink = defineComponent({ props: ['href'], setup: (p, { slots }) => () => h('a', { href: p.href, 'data-modal-link': '' }, slots.default?.({ loading: false })) });
 // No modal is ever open here, so the Workbench's actions bar is never inert.
 export const useModalStack = () => ({ stack: ref([]) });

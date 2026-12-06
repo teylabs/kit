@@ -10,7 +10,7 @@ use Tey\Kit\Features\Core\Data\Action;
 /**
  * One row of Settings → Setup. `state`: `ok`; `info` (nothing to do, but worth knowing); `warning`; `failing`; `missing` (not set up yet); `held` (set
  * up, and deliberately held back: mail only to an allow-list, a domain waiting for DNS); `overridden` (an environment variable decides it); `manual`
- * (a step only a person can do, at the link); `na` (only matters in production, and this app is local or iterating). `fix` says what to do, `link` where; `action` is something the viewer can run from the row.
+ * (a step only a person can do, at the link); `na` (only matters in production, and this app is local or iterating). `fix` says what to do, `link` where; `action` is something the viewer can run from the row; `fixAction` the row's inline fix (Registry::fix), for a viewer who may use it.
  */
 #[TypeScript]
 final class SetupRow extends Data
@@ -29,6 +29,7 @@ final class SetupRow extends Data
         #[LiteralTypeScriptType('{ label: string; url: string } | null')]
         public ?array $link = null,
         public ?Action $action = null,
+        public ?Action $fixAction = null,
     ) {
         if (! in_array($state, self::STATES, true)) {
             throw new \RuntimeException('Unknown setup row state: '.$state);
