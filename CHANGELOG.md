@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.96.0
+
+Features affected: session-ui (no re-pin). No ViewModel changes shape.
+
+- To adopt it: nothing to run. An app that added its own flash-keeping middleware (KeepFlashForThePage) can remove it.
+
+### Fixed
+
+- **A visit's toast waits for its page.** Laravel's flash lives for one more request, so a background request on the same session (polling, a heartbeat, another tab) between a write's redirect and the page's GET used it up, and the toast never showed. `KeepFlashForThePage`, appended to `web` after the Inertia middleware, reflashes on a browser fetch or XHR (`Sec-Fetch-Dest: empty` without `X-Inertia`). An Inertia visit (partial reloads included) or a document load uses the flash; a request without `Sec-Fetch-Dest` behaves as before.
+  Features affected: session-ui
+
 ## v0.95.2
 
 Features affected: settings (re-pinned `sha256:6f042824…6954` → `sha256:2d8d77ed…02cf`). No ViewModel changes shape.

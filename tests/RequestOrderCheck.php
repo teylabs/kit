@@ -196,6 +196,24 @@ try {
     $page('/page');
     orderCheck((HostTenantResolver::$seen[0]['active'] ?? null) === true && array_key_exists('active', HostTenantResolver::$seen[1] ?? []) && HostTenantResolver::$seen[1]['active'] === null, 'no leak: a membership removed between two requests (no Eloquent event) is gone on the second, not answered from the first\'s memo ('.json_encode(HostTenantResolver::$seen).')');
 
+    // 5. A visit's flash waits for the page: a background fetch between the redirect and the page's GET passes it on; the page uses it.
+    $inertiaAt = array_key_last(array_filter($group, fn (mixed $m): bool => is_string($m) && str_ends_with($m, 'HandleInertiaRequests')));
+    orderCheck(in_array(Tey\Kit\Features\SessionUi\Http\Middleware\KeepFlashForThePage::class, $group, true) && $inertiaAt !== false && array_search(Tey\Kit\Features\SessionUi\Http\Middleware\KeepFlashForThePage::class, $group, true) > $inertiaAt, 'KeepFlashForThePage is in `web`, after the Inertia middleware');
+    $keep = new Tey\Kit\Features\SessionUi\Http\Middleware\KeepFlashForThePage;
+    $flashAfter = function (array $server) use ($keep): ?string {
+        $session = new Illuminate\Session\Store('kit', new Illuminate\Session\ArraySessionHandler(10));
+        $session->flash('toast', 'Saved.');
+        $session->ageFlashData();
+        $between = Request::create('https://kit.test/state', server: $server);
+        $between->setLaravelSession($session);
+        $keep->handle($between, fn () => new Illuminate\Http\Response(''));
+        $session->ageFlashData();
+
+        return $session->get('toast');
+    };
+    orderCheck($flashAfter(['HTTP_SEC_FETCH_DEST' => 'empty']) === 'Saved.', 'flash: a background fetch (Sec-Fetch-Dest: empty, no X-Inertia) leaves the toast for the page');
+    orderCheck($flashAfter(['HTTP_SEC_FETCH_DEST' => 'empty', 'HTTP_X_INERTIA' => 'true']) === null && $flashAfter(['HTTP_SEC_FETCH_DEST' => 'document']) === null && $flashAfter([]) === null, 'flash: an Inertia visit, a document load or a request without Sec-Fetch-Dest uses it, as before');
+
     echo "Request order: a synthetic host through the real HTTP kernel on SQLite memory. No Octane worker, browser or consumer acceptance.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
