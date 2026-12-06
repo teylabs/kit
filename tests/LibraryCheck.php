@@ -43,6 +43,8 @@ const REQUIRES = [
  */
 const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/Dashboard/PeopleList.php',
+    'SessionUi/Dashboard/SetupBanner.php',
+    'SessionUi/Dashboard/SetupWidget.php',
     'SessionUi/Dashboard/PeopleWidget.php',
     'SessionUi/Dashboard/SaveWidgetSort.php',
     'SessionUi/Dashboard/Widget.php',
@@ -61,6 +63,7 @@ const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/Http/PeopleModalController.php',
     'SessionUi/Http/PlaceholderController.php',
     'SessionUi/Http/SearchController.php',
+    'SessionUi/Http/SetupBannerController.php',
     'SessionUi/Http/TransferOwnershipModalController.php',
     'SessionUi/Http/WidgetSortController.php',
     'SessionUi/Http/WorkspaceDeletionController.php',

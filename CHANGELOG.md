@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.93.0
+
+Features affected: workspace-ui (Dashboard Page, SetupWidget, YouWidget); re-pinned `workspace-ui` `sha256:d85fe4ce…44434f` → `sha256:12e46cb7…0270b7`. session-ui and settings change without a re-pin. `SetupWidget` drops `checklist` and gains `banner`.
+
+- To adopt it: run `kit:update` for the workspace-ui stubs. An app that replaced `kit.setup` or draws `widget.checklist` from it reads `widget.banner` instead; an app's own dashboard component should draw `kit.setup` above its `<WidgetGrid>` (as the kit's Page does) rather than in it.
+
+### Added
+
+- **One dashboard setup banner.** "N of M set up · next: X" with a progress ring, Dismiss directly left of Continue setup, above the widget grid. It counts the workspace's onboarding steps for managers (`settings.write` on the principal's own grant) and the viewer's own steps for everyone. `DELETE /@{workspace}/setup/banner` dismisses it per person per workspace (`user_state` `setup.banner.dismissed`, with the workspace setup rows failing then). After that it returns only as an alert, for managers, when a new row starts failing. The MCP dashboard read carries it.
+  Features affected: workspace-ui, session-ui
+
+### Changed
+
+- **`kit.setup` is gated on `dashboard.read`**, not `settings.write`. It is headless and carries `banner`, not `checklist`. The "Set up this workspace" card and the You card's "Finish setting up" section are gone.
+  Features affected: workspace-ui
+- **`Setup::read()` takes `appRows: false`** to leave out the app's rows even for an operator.
+  Features affected: settings
+
 ## v0.92.1
 
 Features affected: none (FormActions, a kit component). No ViewModel changes shape.

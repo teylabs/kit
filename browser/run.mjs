@@ -7078,8 +7078,8 @@ for (const width of [1440, 768, 767]) {
     });
 }
 
-// ── The dashboard's setup placement (dashboard.html?setup): the person's own steps in You, the "Set up this workspace" card last in the aside, at 1280 and
-// 375, light and dark, axe-clean with nothing overflowing; alone (?solo) it takes the grid's full width; `?wide` is the 7/5 `main-aside-wide` preset ─────────
+// ── The dashboard's setup banner (dashboard.html?setup, `&alert`): one slim line above the widget grid, not a card in it; Dismiss directly left of the main
+// action, which is last (never a lone link on the far edge); at 1280 and 390, light and dark, axe-clean with nothing overflowing ─────────────────────────
 const dashShots = process.env.KIT_DASHBOARD_SCREENSHOTS;
 const dashLayout = (tab) => tab.evaluate(() => {
     const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; };
@@ -7087,68 +7087,55 @@ const dashLayout = (tab) => tab.evaluate(() => {
         grid: box(document.querySelector('[data-widget-grid]')),
         regions: Object.fromEntries([...document.querySelectorAll('[data-widget-region]')].map(c => [c.dataset.widgetRegion, { box: box(c), cards: [...c.querySelectorAll(':scope > [data-widget]')].map(card => card.dataset.widget) }])),
         order: [...document.querySelectorAll('[data-widget]')].map(e => e.dataset.widget),
-        setup: document.querySelector('[data-widget="kit.setup"]') ? box(document.querySelector('[data-widget="kit.setup"]')) : null,
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         overflowing: [...document.querySelectorAll('[data-widget-grid], [data-widget-grid] *')].filter(el => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible').map(el => el.tagName),
     };
 });
-test('the dashboard setup card at 1280 and 375, light and dark: personal steps in You, the setup card last in the aside, axe passes, nothing overflows', async () => {
-    for (const width of [1280, 375]) {
+test('the dashboard setup banner at 1280 and 390, progress and alert: one line above the grid, Dismiss directly left of Continue setup, Continue last, axe passes', async () => {
+    for (const width of [1280, 390]) {
         for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
-            const context = await browser.newContext({ viewport: { width, height: 900 } });
-            try {
-                const tab = await context.newPage();
-                const errors = [];
-                tab.on('pageerror', error => errors.push(error.message));
-                await tab.goto(`${authUrl}dashboard.html?setup${dark}`);
-                await tab.waitForSelector('[data-widget="kit.people"] [data-scroll-list="people"]');
-                await tab.waitForSelector('[data-widget="kit.setup"] [data-widget-setup]');
-                const layout = await dashLayout(tab);
-                assert.deepEqual(layout.regions.aside.cards, ['kit.you', 'kit.people', 'kit.setup'], `${width} ${mode}: the setup card is last in the aside`);
-                if (width < 768) assert.equal(layout.order.at(-1), 'kit.setup', 'stacked, it is the last card on the page');
-                assert.equal(await tab.locator('[data-widget="kit.you"] [data-widget-you-setup] li').count(), 1, 'You lists the person\'s open step, its done one folded');
-                assert.equal(await tab.locator('[data-widget="kit.setup"] li').count(), 3, 'the setup card lists the workspace\'s open and skipped steps');
-                assert.equal(await tab.locator('[data-widget-you-setup] a[href="/welcome/photo"]').count(), 1, 'a personal step links to its welcome step');
-                assert.equal(layout.page, 0, `${width} ${mode}: no horizontal page scroll`);
-                assert.deepEqual(layout.overflowing, [], `${width} ${mode}: nothing in the grid overflows its box`);
-                assert.deepEqual(await notesAxe(tab), [], `${width} ${mode}: axe`);
-                assert.deepEqual(errors, []);
-                if (dashShots) await tab.screenshot({ path: `${dashShots}/dash-setup-${width}-${mode}.png`, fullPage: true });
-            } finally {
-                await context.close();
+            for (const kind of ['progress', 'alert']) {
+                const context = await browser.newContext({ viewport: { width, height: 900 } });
+                try {
+                    const tab = await context.newPage();
+                    const errors = [];
+                    tab.on('pageerror', error => errors.push(error.message));
+                    await tab.goto(`${authUrl}dashboard.html?setup${kind === 'alert' ? '&alert' : ''}${dark}`);
+                    await tab.waitForSelector(`[data-setup-banner="${kind}"]`);
+                    await tab.waitForSelector('[data-widget="kit.people"] [data-scroll-list="people"]');
+                    const banner = tab.locator(`[data-setup-banner="${kind}"]`);
+                    const layout = await dashLayout(tab);
+                    assert.equal(layout.order.includes('kit.setup'), false, `${width} ${mode} ${kind}: the banner is not a card in the grid`);
+                    assert.ok((await banner.boundingBox()).y + (await banner.boundingBox()).height <= layout.grid.top + 1, `${width} ${mode} ${kind}: the banner sits above the grid`);
+                    assert.equal(await tab.locator('[data-widget-you-setup]').count(), 0, 'You draws no checklist of its own');
+                    if (kind === 'progress') assert.equal((await banner.locator('[data-setup-banner-count]').innerText()).trim(), '1 of 4 set up');
+                    if (kind === 'progress') assert.match(await banner.innerText(), /next: Workspace branding/);
+                    const buttons = await banner.locator('a, button').evaluateAll(els => els.map(el => ({ text: el.textContent.trim(), dismiss: el.hasAttribute('data-setup-banner-dismiss'), cont: el.hasAttribute('data-setup-banner-continue'), left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right, top: el.getBoundingClientRect().top })));
+                    assert.deepEqual(buttons.map(b => b.text), ['Dismiss', kind === 'alert' ? 'Fix it' : 'Continue setup'], `${width} ${mode} ${kind}: two actions, Dismiss then the main action`);
+                    const [dismiss, cont] = buttons;
+                    assert.ok(dismiss.dismiss && cont.cont, 'the hooks name them');
+                    assert.ok(Math.abs(dismiss.top - cont.top) < 2 && dismiss.right <= cont.left && cont.left - dismiss.right <= 16, `${width} ${mode} ${kind}: Dismiss sits directly left of the main action, on its row`);
+                    const edge = await banner.evaluate(el => el.getBoundingClientRect().right);
+                    // The alert's actions sit inline on the right from sm, and below its text on a phone (Alert's actions-placement="inline"), still Dismiss then Fix it.
+                    if (kind === 'progress' || width >= 640) assert.ok(edge - cont.right <= 40, `${width} ${mode} ${kind}: the main action is last, at the banner's right edge`);
+                    assert.equal(await banner.locator('[data-setup-banner-continue]').getAttribute('href'), kind === 'alert' ? '/@acme/settings/mail' : '/welcome');
+                    assert.equal(layout.page, 0, `${width} ${mode} ${kind}: no horizontal page scroll`);
+                    assert.deepEqual(layout.overflowing, [], `${width} ${mode} ${kind}: nothing in the grid overflows its box`);
+                    assert.deepEqual(await notesAxe(tab), [], `${width} ${mode} ${kind}: axe`);
+                    assert.deepEqual(errors, []);
+                    if (dashShots && mode === 'light') await tab.screenshot({ path: `${dashShots}/setup-banner-${kind}-${width}.png` });
+                    if (kind === 'progress' && mode === 'light' && width === 1280) {
+                        const sent = [];
+                        await tab.route('**/@acme/setup/banner', route => { sent.push(route.request().method()); return route.fulfill({ status: 200, body: '' }); });
+                        await banner.locator('[data-setup-banner-dismiss]').click();
+                        await tab.waitForTimeout(300);
+                        assert.deepEqual(sent, ['DELETE'], 'Dismiss sends DELETE to the banner\'s dismiss_url');
+                    }
+                } finally {
+                    await context.close();
+                }
             }
         }
-    }
-});
-
-// ── The setup list (dashboard.html?setup, Checklist variant="setup"): each open step is one whole-row link named by its label, no step carries a button,
-// the next required step leads and is aria-current, optional steps follow it, skipped ones come last, done steps fold into one "Done:" line, and a progress
-// bar carries its text ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('the setup list: one link per step, no per-step buttons, optional steps after required ones, done steps folded into one Done line', async () => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    try {
-        const tab = await context.newPage();
-        await tab.goto(`${authUrl}dashboard.html?setup`);
-        await tab.waitForSelector('[data-widget="kit.setup"] [data-widget-setup]');
-        const card = tab.locator('[data-widget="kit.setup"] [data-widget-setup]');
-        const rows = card.locator('[data-checklist-item]');
-        assert.deepEqual(await rows.evaluateAll(els => els.map(el => el.dataset.state + ':' + (el.dataset.required ? 'required' : 'optional'))), ['pending:required', 'pending:optional', 'skipped:optional'], 'required first, then optional, then skipped');
-        for (const row of await rows.all()) {
-            assert.equal(await row.locator('a').count(), 1, 'each row is one link');
-            assert.equal(await row.locator('button, [data-slot="button"]').count(), 0, 'no step carries a button');
-        }
-        assert.equal(await card.getByRole('link', { name: /^Workspace timezone/ }).getAttribute('href'), '/welcome/workspace-timezone', 'the row link is named by its step');
-        assert.equal(await card.locator('[aria-current="step"]').count(), 1, 'one next step');
-        assert.match(await card.locator('[aria-current="step"]').innerText(), /Workspace timezone/, 'the next step is the first required open one');
-        assert.equal(await card.locator('[data-checklist-done]').innerText(), 'Done: Workspace name', 'done steps fold into one line');
-        assert.equal(await card.locator('[data-checklist-item][data-state="done"]').count(), 0, 'no done row');
-        assert.equal(await card.getByRole('progressbar').getAttribute('aria-valuetext'), '1 of 2 done', 'progress counts required steps and done ones');
-        assert.equal(await tab.locator('[data-widget="kit.setup"]').getByRole('link', { name: 'Step by step' }).count(), 1, 'Step by step in the header');
-        const you = tab.locator('[data-widget-you-setup]');
-        assert.equal(await you.locator('button').count(), 0, 'You draws no per-step button');
-        assert.equal(await you.locator('[data-checklist-done]').innerText(), 'Done: Your timezone');
-    } finally {
-        await context.close();
     }
 });
 
@@ -7480,7 +7467,7 @@ test('the You card at 1280 and 375, light and dark: no "You" title, name, local 
                 const tab = await context.newPage();
                 const errors = [];
                 tab.on('pageerror', error => errors.push(error.message));
-                for (const [query, open] of [['?setup', true], ['?setup&done', false]]) {
+                for (const [query, open] of [['?setup', false], ['?setup&done', false]]) {
                     await tab.goto(`${authUrl}dashboard.html${query}${dark}`);
                     await tab.waitForSelector('[data-widget="kit.you"] [data-widget-you]');
                     await tab.waitForSelector('[data-widget="kit.people"] [data-scroll-list="people"]');
@@ -7511,14 +7498,13 @@ test('the You card at 1280 and 375, light and dark: no "You" title, name, local 
                     assert.equal(await edit.getAttribute('href'), '/me/profile');
                     assert.ok((await edit.boundingBox()).height >= 44, 'Edit is a 44px touch target');
                     assert.equal((await edit.evaluate(el => el.firstChild.textContent)).trim(), 'Edit', 'the link reads Edit');
-                    assert.equal(await card.locator('[data-widget-you-setup]').count(), open ? 1 : 0, open ? 'the checklist shows while a step is open' : 'no checklist once every step is done');
-                    if (open) assert.equal(await card.locator('[data-widget-you-setup] a[href="/welcome/photo"]').count(), 1, 'the open step links to its welcome step');
+                    assert.equal(await card.locator('[data-widget-you-setup]').count(), 0, 'You draws no checklist: the person\'s steps count in the setup banner');
                     const layout = await dashLayout(tab);
                     assert.equal(layout.page, 0, `${width} ${mode}: no horizontal page scroll`);
                     assert.deepEqual(layout.overflowing, [], `${width} ${mode}: nothing in the grid overflows its box`);
                     assert.deepEqual(await notesAxe(tab), [], `${width} ${mode}: axe`);
-                    if (youShots) await card.screenshot({ path: `${youShots}/youcard-${width}-${mode}-${open ? 'open' : 'done'}.png` });
-                    if (youShots && open) await tab.screenshot({ path: `${youShots}/youcard-${width}-${mode}-page.png`, fullPage: true });
+                    if (youShots) await card.screenshot({ path: `${youShots}/youcard-${width}-${mode}-${query === '?setup' ? 'open' : 'done'}.png` });
+                    if (youShots && query === '?setup') await tab.screenshot({ path: `${youShots}/youcard-${width}-${mode}-page.png`, fullPage: true });
                 }
                 assert.deepEqual(errors, []);
             } finally {
@@ -7528,17 +7514,35 @@ test('the You card at 1280 and 375, light and dark: no "You" title, name, local 
     }
 });
 
-test('the dashboard with no other widget: the setup card alone takes the grid\'s full width, at 1280 and 375, light and dark, axe passes', async () => {
+test('a kit.setup error frame (no banner) stays in the grid as the widget error card, with no page error', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${authUrl}dashboard.html?setup&failed`);
+        await tab.waitForSelector('[data-widget="kit.setup"]');
+        assert.equal(await tab.locator('[data-setup-banner]').count(), 0, 'no banner is drawn from an error frame');
+        assert.match(await tab.locator('[data-widget="kit.setup"]').innerText(), /couldn.t load/, 'the error card shows its message');
+        assert.equal((await dashLayout(tab)).order.includes('kit.setup'), true, 'the error card is in the grid');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
+test('the dashboard with no other widget: the setup frame alone (an app\'s own page that sends every frame to WidgetGrid) takes the grid\'s full width, at 1280 and 375, light and dark, axe passes', async () => {
     for (const width of [1280, 375]) {
         for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
             const context = await browser.newContext({ viewport: { width, height: 900 } });
             try {
                 const tab = await context.newPage();
                 await tab.goto(`${authUrl}dashboard.html?solo${dark}`);
-                await tab.waitForSelector('[data-widget="kit.setup"] [data-widget-setup]');
+                await tab.waitForSelector('[data-widget="kit.setup"] [data-setup-banner]');
                 const layout = await dashLayout(tab);
                 assert.deepEqual(layout.order, ['kit.setup']);
-                assert.ok(Math.abs(layout.setup.left - layout.grid.left) < 1 && Math.abs(layout.setup.width - layout.grid.width) < 1, `${width} ${mode}: the setup card spans the grid`);
+                const setupBox = await tab.locator('[data-widget="kit.setup"]').boundingBox();
+                assert.ok(Math.abs(setupBox.x - layout.grid.left) < 1 && Math.abs(setupBox.width - layout.grid.width) < 1, `${width} ${mode}: the setup card spans the grid`);
                 assert.equal(layout.page, 0);
                 assert.deepEqual(layout.overflowing, []);
                 assert.deepEqual(await notesAxe(tab), [], `${width} ${mode}: axe`);
@@ -7557,7 +7561,7 @@ test('the dashboard\'s wide aside (main-aside-wide): main and aside about 58/42 
             const tab = await context.newPage();
             const share = async (query) => {
                 await tab.goto(`${authUrl}dashboard.html?setup${query}${dark}`);
-                await tab.waitForSelector('[data-widget="kit.setup"] [data-widget-setup]');
+                await tab.waitForSelector('[data-setup-banner]');
                 const { regions: { main, aside }, page, overflowing } = await dashLayout(tab);
                 assert.equal(page, 0);
                 assert.deepEqual(overflowing, []);

@@ -5,8 +5,8 @@ import DashboardPage from '@/pages/Workspace/Dashboard/Page.vue';
 import WidgetGrid from '@/pages/Workspace/Dashboard/Partials/WidgetGrid.vue';
 
 // The dashboard's widget grid with every kit widget on (dashboard.html, built with the auth pages by vite.auth.config.js), on the real @inertiajs/vue3, so the
-// People widget's ScrollList reads its list prop as in an app. `?dark` paints the dark tokens; `?setup` adds the You card's personal steps (a required one done, an optional
-// one open) and the "Set up this workspace" card (an optional step before a required one, one done, one skipped, with "Step by step" in its header); `?solo` sends the setup card alone; `?wide` sets the wide aside; `&done` (with `?setup`) marks every personal step done; `?sorted` adds an
+// People widget's ScrollList reads its list prop as in an app. `?dark` paints the dark tokens; `?setup` renders the whole dashboard Page with the setup banner
+// (`kit.setup`, "1 of 4 set up · next: Workspace branding") above the grid; `&alert` makes it the alert a newly failing setup row brings back; `?solo` sends the setup frame alone; `?wide` sets the wide aside; `&done` (with `?setup`) marks every personal step done; `?sorted` adds an
 // "Ongoing items" card first in main with a Sort by control ("Last touched" by default), whose rows `window.kitOngoing(order)` builds (`kitOngoing(order, key, title, set)` for
 // another such card; with `&two`, a "Follow-ups" one follows it; with `&see-all`, the "Open cases" list card follows them; each card's Sort by token names it and
 // the widgets the page was drawn with, `set=drawn`); `window.kitPage` is the live Inertia page, so a check can see which props a visit kept; `?tall` gives Recent activity a `loadingHeight` of 18rem; `?see-all` adds an
@@ -19,7 +19,13 @@ if (query.has('dark')) document.documentElement.classList.add('dark');
 const frame = (key: string, title: string, component: string, region: 'main' | 'aside') => ({ key, title, component, kind: region === 'main' ? 'feed' : 'status', region, span: { md: 6, lg: 6 }, state: 'ready', empty: null, error: null, actions: [] as object[] });
 const person = (id: string, title: string, description: string) => ({ id, title, url: null, description, meta: [], badges: [], variant: null, group: null, actions: [] });
 const step = (key: string, label: string, state: string, detail: string, required = false) => ({ key, label, state, detail, reason: null, required, action: state === 'done' ? null : { label: 'Set up', url: `/welcome/${key}`, name: key } });
-const setup = { ...frame('kit.setup', 'Set up this workspace', 'setup', 'aside'), kind: 'setup', actions: [{ label: 'Step by step', url: '/welcome', method: 'get', key: 'guided' }], checklist: [step('branding', 'Workspace branding', 'pending', 'Add the logo and colours'), step('workspace-timezone', 'Workspace timezone', 'pending', 'Confirm the timezone this workspace works in', true), step('workspace-name', 'Workspace name', 'done', 'Name the workspace', true), step('domain', 'Custom domain', 'skipped', 'Serve the workspace from your own domain')] };
+const banner = query.has('alert')
+    ? { mode: 'alert', done: 0, total: 0, next: null, continue_url: '/welcome', alert: { label: 'Sending domain', detail: 'Check its DNS records, then Check now.', url: '/@acme/settings/mail' }, dismiss_url: '/@acme/setup/banner' }
+    : { mode: 'progress', done: 1, total: 4, next: 'Workspace branding', continue_url: '/welcome', alert: null, dismiss_url: '/@acme/setup/banner' };
+// `&failed` sends kit.setup as the error frame a throwing widget becomes (FailedWidget): no banner, so the page leaves it in the grid as an error card.
+const setup = query.has('failed')
+    ? { ...frame('kit.setup', 'Set up this workspace', 'setup', 'aside'), kind: 'setup', state: 'error', error: { message: "This couldn't load.", retry: { label: 'Retry', url: '/@acme', method: 'get', key: 'kit.setup' } } }
+    : { ...frame('kit.setup', 'Set up this workspace', 'setup', 'aside'), kind: 'setup', headless: true, banner };
 // `&avatar=photo` gives the You card a photo; `&avatar=broken` a photo URL that fails to load (the initials must show instead).
 const youAvatar = query.get('avatar') === 'photo' ? { url: '/kit-avatar.png', url_2x: '/kit-avatar.png' } : query.get('avatar') === 'broken' ? { url: '/missing-avatar.png', url_2x: '/missing-avatar.png' } : null;
 const all = [
@@ -48,8 +54,8 @@ const welcome = { title: 'Welcome to Acme, Ada.', body: 'Your workspace is ready
 // `?actions`: the whole dashboard Page with header actions as `Registry::dashboardActions()` sends them: New booking (primary), Log mail, New sale and two more.
 const act = (key: string, label: string, priority: string | null = null) => ({ key, label, url: `/@acme/${key}`, method: 'get', priority, disabled: false, reason: null, confirm: null, destructive: false });
 const headerActions = [act('booking', 'New booking', 'primary'), act('mail', 'Log mail'), act('sale', 'New sale'), act('guest', 'Add guest'), act('export', 'Export day')];
-const Page = query.has('actions')
-    ? { props: ['widgets'], render(this: { widgets: object[] }) { return h(DashboardPage as never, { title: 'Dashboard', workspace: 'Acme', next_label: 'Open settings', next_url: '/settings', greeting: 'Good morning, Ada', widgets: this.widgets, aside: 'narrow', actions: headerActions }); } }
+const Page = query.has('actions') || query.has('setup')
+    ? { props: ['widgets'], setup() { (window as unknown as { kitPage: unknown }).kitPage = usePage(); }, render(this: { widgets: object[] }) { return h(DashboardPage as never, { title: 'Dashboard', workspace: 'Acme', next_label: 'Open settings', next_url: '/settings', greeting: 'Good morning, Ada', widgets: this.widgets, aside: query.has('wide') ? 'wide' : 'narrow', actions: query.has('actions') ? headerActions : [] }); } }
     : query.has('legacy')
     ? { props: ['widgets'], render(this: { widgets: object[] }) { return h(DashboardPage as never, { title: 'Dashboard', workspace: 'Acme', next_label: 'Open settings', next_url: '/settings', greeting: 'Good morning, Ada', welcome, widgets: this.widgets, aside: 'narrow' }); } }
     : { props: ['widgets'], setup() { (window as unknown as { kitPage: unknown }).kitPage = usePage(); }, render(this: { widgets: object[] }) { return h(WidgetGrid, { widgets: this.widgets, aside: query.has('wide') ? 'wide' : 'narrow' }); } };

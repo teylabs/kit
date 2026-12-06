@@ -19,11 +19,14 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
  */
 final class Setup
 {
-    /** @return array{rows: list<SetupRow>, app_rows: bool} */
-    public function read(Principal $principal): array
+    /**
+     * @param  bool  $appRows  false: the workspace's rows only, even for an operator (the dashboard's setup banner, which never runs the app's checks)
+     * @return array{rows: list<SetupRow>, app_rows: bool}
+     */
+    public function read(Principal $principal, bool $appRows = true): array
     {
         $workspace = app(Access::class)->authorize($principal, 'settings.write');
-        $operator = Operators::allows(RequestMemo::user($principal->actorId));
+        $operator = $appRows && Operators::allows(RequestMemo::user($principal->actorId));
         $rows = [];
         foreach (app(Registry::class)->setupRows() as $entry) {
             if ($entry['scope'] === 'app' && ! $operator) {

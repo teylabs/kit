@@ -538,7 +538,7 @@ try {
     check($refused(fn (Registry $r) => $r->widget('a', NotAWidget::class)), 'a class that is not a Widget is refused');
     check(array_column((new Registry)->widget('c', QueueWidget::class, 1)->widget('a', QueueWidget::class, 0)->widget('b', QueueWidget::class, 1)->widgets(), 'key') === ['a', 'c', 'b'], 'widgets sort by order, then registration');
     check(array_column($registry->widgets(), 'key') === ['app.queue', 'kit.you', 'kit.activity', 'kit.people', 'app.broken', 'app.admin', 'app.sideways', 'app.oddkind', 'app.tall', 'app.stretchy', 'app.ownheight', 'app.cases', 'app.case-stats', 'app.legacy-cases', 'app.limbo', 'kit.setup'], 'the kit registers you, activity, people and setup around the app\'s own');
-    check(array_column($registry->widgets(), 'ability', 'key')['kit.setup'] === 'settings.write', 'the setup card is gated on the workspace settings ability (settings.write)');
+    check(array_column($registry->widgets(), 'ability', 'key')['kit.setup'] === 'dashboard.read', 'the setup banner is for everyone who reads the dashboard (dashboard.read), since it counts their own steps');
     // An app replaces or suppresses a widget by key, whichever registers first.
     $replaced = (new Registry)->replaceWidget('kit.activity', QueueWidget::class)->widget('kit.you', BrokenWidget::class, -30)->widget('kit.activity', BrokenWidget::class, -20, 'members.manage')->widgets();
     check(array_map(fn (array $entry) => [$entry['key'], $entry['widget'], $entry['order'], $entry['ability']], $replaced) === [['kit.you', BrokenWidget::class, -30, 'dashboard.read'], ['kit.activity', QueueWidget::class, -20, 'members.manage']], 'a replacement registered before the kit takes the slot, keeping its key, order and ability');
@@ -713,25 +713,63 @@ try {
     check($widgets['kit.people']['list'] === 'dashboard_people' && array_key_exists('dashboard_people', $owner['props']) === false && in_array('dashboard_people', $owner['deferredProps']['lists'] ?? [], true), 'the people list is a deferred prop, not loaded with the page');
     check(array_column($widgets['kit.people']['actions'], 'key') === ['people'], 'someone who manages people gets the card\'s Manage people action');
 
-    // Personal steps are in You; workspace steps are in the setup card, a setup kind in the aside, last there.
-    check(array_column($widgets['kit.you']['checklist'], 'key') === ['profile'] && $widgets['kit.you']['checklist'][0]['state'] === 'pending' && $widgets['kit.you']['checklist'][0]['action']['url'] === '/welcome/profile', 'the You card lists the viewer\'s personal steps, each linking to its welcome step');
-    check($widgets['kit.setup']['title'] === 'Set up this workspace' && $widgets['kit.setup']['kind'] === 'setup' && $widgets['kit.setup']['region'] === 'aside' && array_column($widgets['kit.setup']['checklist'], 'key') === ['branding'], 'the setup card is a setup kind in the aside, listing only the workspace steps');
+    // One setup banner: the workspace's steps (for managers) and the viewer's own, counted together; You draws no checklist of its own any more.
+    $banner = $widgets['kit.setup']['banner'];
+    check($widgets['kit.setup']['kind'] === 'setup' && $widgets['kit.setup']['headless'] === true && ! array_key_exists('checklist', $widgets['kit.setup']), 'the setup widget is a headless setup kind carrying a banner, not a checklist card');
+    check($banner['mode'] === 'progress' && $banner['done'] === 0 && $banner['total'] === 2 && $banner['next'] === 'Workspace branding' && $banner['continue_url'] === '/welcome' && $banner['alert'] === null && $banner['dismiss_url'] === '/setup/banner', 'a manager\'s banner counts the workspace step and their own, the open workspace step next, and continues in the welcome flow');
+    $owner_id = (int) $people['owner']->id;
+    Onboarding::context($owner_id, $workspace->id);
+    Onboarding::skip($owner_id, 'branding');
+    [, $skipped] = $page('owner');
+    $skippedBanner = array_column($skipped['props']['widgets'], null, 'key')['kit.setup']['banner'];
+    check($skippedBanner['next'] === 'Your profile' && $skippedBanner['done'] === 0, 'open workspace steps come first, then the person\'s own, then the skipped workspace steps');
+    DB::table('user_state')->where('user_id', $owner_id)->where('key', 'like', 'onboarding.skipped.%')->delete();
     $aside = array_values(array_filter($owner['props']['widgets'], fn (array $widget) => $widget['region'] === 'aside'));
-    check(end($aside)['key'] === 'kit.setup', 'the setup card is last in the aside');
+    check(end($aside)['key'] === 'kit.setup', 'the setup frame is still last among the frames');
     [, $admin] = $page('admin');
-    check(in_array('kit.setup', array_column($admin['props']['widgets'], 'key'), true), 'an admin, who manages the workspace settings, sees the setup card too');
-    // A workspace step done hides the card; a personal step done hides You's checklist, not the card.
+    check(array_column($admin['props']['widgets'], null, 'key')['kit.setup']['banner']['total'] === 2, 'an admin, who manages the workspace settings, counts the workspace step too');
     SetupFlags::$workspace = true;
     [, $done] = $page('owner');
-    $doneWidgets = array_column($done['props']['widgets'], null, 'key');
-    check(! isset($doneWidgets['kit.setup']) && $doneWidgets['kit.you']['checklist'] !== [], 'the setup card disappears once every workspace step is done');
+    $doneBanner = array_column($done['props']['widgets'], null, 'key')['kit.setup']['banner'];
+    check($doneBanner['total'] === 1 && $doneBanner['next'] === 'Your profile', 'once every workspace step is done that scope drops out (Onboarding::checklist), and the person\'s own is next');
     SetupFlags::$person = true;
     [, $done] = $page('owner');
-    check(array_column($done['props']['widgets'], null, 'key')['kit.you']['checklist'] === [], 'You lists no steps once every personal step is done');
+    check(! isset(array_column($done['props']['widgets'], null, 'key')['kit.setup']), 'the banner disappears once every step is done');
     SetupFlags::$person = SetupFlags::$workspace = false;
+    // Dismiss: stored per person and workspace with the rows failing then, and the banner is gone for that person only.
+    $app['router']->aliasMiddleware('throttle', Illuminate\Routing\Middleware\ThrottleRequests::class);
+    $failingRow = false;
+    $registry->setupRow('Banner', 'banner.probe', function () use (&$failingRow) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Probe', $failingRow ? 'failing' : 'ok', 'Synthetic row.', 'Fix the probe.', Tey\Kit\Features\Settings\Setup\SetupRow::link('Fix', 'settings/probe')); }, 'workspace');
+    $registry->setupRow('Banner', 'banner.old', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Old', 'failing', 'Already failing.'), 'workspace');
+    // A manager who never dismissed sees progress, even with a row failing: only a dismiss makes failing rows matter.
+    [, $neverDismissed] = $page('owner');
+    check((array_column($neverDismissed['props']['widgets'], null, 'key')['kit.setup']['banner']['mode'] ?? null) === 'progress', 'a never-dismissed manager with a failing row sees progress, not an alert');
+    [$status] = $request('owner', 'DELETE', '/setup/banner');
+    $dismissed = DB::table('user_state')->where(['user_id' => $owner_id, 'workspace_id' => $workspace->id, 'key' => 'setup.banner.dismissed'])->value('value');
+    check($status === 303 && json_decode((string) $dismissed, true) === ['banner.old'], 'Dismiss stores the keys of the workspace rows failing at that moment, for this person in this workspace');
+    [, $after] = $page('owner');
+    [, $adminAfter] = $page('admin');
+    check(! isset(array_column($after['props']['widgets'], null, 'key')['kit.setup']) && isset(array_column($adminAfter['props']['widgets'], null, 'key')['kit.setup']), 'a dismissed banner is hidden for that person, and still shown to another');
+    // A row that starts failing after the dismiss brings it back as an alert, to managers only, with its own Dismiss.
+    $failingRow = true;
+    [, $alerted] = $page('owner');
+    $alert = array_column($alerted['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($alert['mode'] ?? null) === 'alert' && $alert['alert']['label'] === 'Probe' && $alert['alert']['detail'] === 'Fix the probe.' && $alert['alert']['url'] === '/settings/probe', 'a newly failing row brings the banner back as an alert naming it, with its fix and link');
+    // With the welcome route group off there is no banner at all, not even that alert.
+    $config->set('kit.routes.session-ui.welcome', false);
+    [, $welcomeOff] = $page('owner');
+    $config->set('kit.routes.session-ui.welcome', true);
+    check(! isset(array_column($welcomeOff['props']['widgets'], null, 'key')['kit.setup']), 'with the welcome route group off a pending alert does not show either');
+    $request('member', 'DELETE', '/setup/banner');
+    [, $memberAlert] = $page('member');
+    check(! isset(array_column($memberAlert['props']['widgets'], null, 'key')['kit.setup']), 'a member who dismissed it never gets the alert: failing rows are for managers');
+    $request('owner', 'DELETE', '/setup/banner');
+    [, $again] = $page('owner');
+    check(! isset(array_column($again['props']['widgets'], null, 'key')['kit.setup']), 'Dismiss on the alert sets that row aside too');
+    $failingRow = false;
+    DB::table('user_state')->where('key', 'setup.banner.dismissed')->delete();
     // The dashboard carries its workspace into the welcome flow its rows open, and a workspace step's skip holds for that workspace alone.
     check($app['session.store']->get(Tey\Kit\Features\SessionUi\Http\WelcomeController::SESSION_WORKSPACE) === $workspace->id, 'the dashboard hands its workspace to the welcome flow its checklist links open');
-    $owner_id = (int) $people['owner']->id;
     Onboarding::context($owner_id, $workspace->id);
     Onboarding::skip($owner_id, 'branding');
     Onboarding::skip($owner_id, 'profile');
@@ -770,8 +808,8 @@ try {
     $config->set('kit.dashboard.aside', 'narrow');
 
     [, $member] = $page('member');
-    check(! in_array('kit.setup', array_column($member['props']['widgets'], 'key'), true), 'a member, who cannot manage workspace settings, never gets the setup card');
-    check(array_column(array_column($member['props']['widgets'], null, 'key')['kit.you']['checklist'], 'key') === ['profile'], 'a member still sees their own personal steps in You');
+    $memberBanner = array_column($member['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($memberBanner['total'] ?? null) === 1 && $memberBanner['next'] === 'Your profile' && $memberBanner['continue_url'] === '/welcome/profile', 'a member\'s banner counts only their own steps and continues at their first open one');
     $memberKeys = array_column($member['props']['widgets'], 'key');
     check(! in_array('kit.activity', $memberKeys, true) && ! in_array('app.admin', $memberKeys, true) && in_array('kit.you', $memberKeys, true), 'a member does not see widgets gated by an ability they lack');
     check(array_column($member['props']['widgets'], null, 'key')['kit.people']['actions'] === [], 'a member gets no Manage people action');
@@ -801,6 +839,19 @@ try {
     $result = Tey\Kit\Features\Workspaces\Workspaces::run($workspace->id, function () use ($call, $people, $workspace) { return $call->invoke(new ReadDashboard, new Principal((int) $people['member']->id), $workspace->id, []); });
     check($result['workspace']['name'] === 'Acme' && ! in_array('kit.activity', array_column($result['widgets'], 'key'), true) && in_array('kit.people', array_column($result['widgets'], 'key'), true), 'the read tool returns the member\'s own widgets, gated the same way');
 
+    // Over MCP the owner's connection granted dashboard.read alone carries the banner, counting only the person's own steps: no workspace step, no failing row.
+    $guard = new ReflectionProperty(Registry::class, 'connectionGuard');
+    $kept = $guard->getValue($registry);
+    $guard->setValue($registry, function (Principal $principal, object $space, string $ability): void {
+        if ($ability !== 'dashboard.read') {
+            throw new RuntimeException('connection_denied');
+        }
+    });
+    $request->setUserResolver(fn () => $people['owner']);
+    $viaMcp = Tey\Kit\Features\Workspaces\Workspaces::run($workspace->id, function () use ($call, $people, $workspace) { return $call->invoke(new ReadDashboard, new Principal((int) $people['owner']->id, 77), $workspace->id, []); });
+    $guard->setValue($registry, $kept);
+    $mcpBanner = array_column($viaMcp['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($mcpBanner['mode'] ?? null) === 'progress' && $mcpBanner['total'] === 1 && $mcpBanner['next'] === 'Your profile' && $mcpBanner['continue_url'] === '/welcome/profile', 'the dashboard read over a connection granted dashboard.read alone carries the banner with only the person\'s own steps');
     // An app with its own dashboard or search turns the kit's tool off by name: it is no longer listed or callable (the server, tools/call and the consent gate all read mcpTools()), and the other stays.
     config(['kit.mcp.tools' => ['workspace_dashboard' => false]]);
     $tools = $registry->mcpTools();
