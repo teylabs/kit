@@ -784,7 +784,7 @@ try {
     $blockState = 'failing';
     $propsBuilt = 0;
     $registry->setupRow('Mail', 'blocker.key', function () use (&$blockState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Sending key', $blockState, 'No sending key.', 'Mail stops until a key is added.', Tey\Kit\Features\Settings\Setup\SetupRow::link('Open settings', 'settings/email')); }, 'workspace')
-        ->fix('blocker.key', 'Add a key', 'Workspace/Settings/Email/Partials/KeyForm', function ($w) use (&$propsBuilt): array { $propsBuilt++; return ['action' => '/settings/email', 'workspace' => (string) $w->name]; }, 'settings.write');
+        ->fix('blocker.key', 'Add a key', 'Settings/Email/Key/Page', function ($w) use (&$propsBuilt): array { $propsBuilt++; return ['action' => '/settings/email', 'workspace' => (string) $w->name]; }, 'settings.write');
     $registry->setupRow('Branding', 'suggest.logo', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Logo', 'failing', 'No logo.', 'Add a logo so invoices carry your brand.'), 'workspace')
         ->fix('suggest.logo', 'Add a logo', null, null, 'settings.write', 'suggestion');
     $registry->setupRow('Mail', 'blocker.linkonly', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Domain', 'failing', 'Unverified.'), 'workspace')->fix('blocker.linkonly', 'Verify', null, null, 'settings.write');
@@ -809,7 +809,7 @@ try {
     check($unknown === 404 && $fixless === 404 && $refusedStatus === 403 && $propsBuilt === 0, 'the fix route is 404 for an unknown key or a row without a form fix, 403 when the ability is refused, and builds no props then');
     [$okStatus, $body] = $request('owner', 'GET', '/settings/fix/blocker.key?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm1']);
     $modal = json_decode($body, true);
-    check($okStatus === 200 && ($modal['component'] ?? null) === 'Workspace/Settings/Email/Partials/KeyForm' && $modal['props']['action'] === '/settings/email' && $modal['props']['workspace'] === 'Acme' && $modal['props']['return'] === '/notes' && $propsBuilt === 1, 'the fix route renders the partial in a modal with its props (built in the workspace), action and the return page');
+    check($okStatus === 200 && ($modal['component'] ?? null) === 'Settings/Email/Key/Page' && $modal['props']['action'] === '/settings/email' && $modal['props']['workspace'] === 'Acme' && $modal['props']['return'] === '/notes' && $propsBuilt === 1, 'the fix route renders the partial in a modal with its props (built in the workspace), action and the return page');
     [, $foreignBody] = $request('owner', 'GET', '/settings/fix/blocker.key?return=https://evil.test/x', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm2']);
     check((json_decode($foreignBody, true)['props']['return'] ?? null) === '/settings/setup', 'a foreign return falls back to Settings → Setup');
     $registry->setupRow('Mail', 'blocker.bare', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Bare', 'failing', 'Bare.'), 'workspace')->fix('blocker.bare', 'Set it', 'Workspace/Bare', null, 'settings.write');

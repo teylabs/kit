@@ -7,7 +7,7 @@ use Tey\Kit\Features\Settings\Http\MailIdentityController;
 use Tey\Kit\Features\Settings\Http\SettingsController;
 use Tey\Kit\Features\Settings\Http\SetupController;
 use Tey\Kit\Features\Settings\Http\SetupTestMailController;
-use Tey\Kit\Features\Settings\Integrations\SessionUi\Http\SettingFixController;
+use Tey\Kit\Features\Settings\Integrations\SessionUi\Http\SettingFixModalController;
 use Tey\Kit\Features\Workspaces\WorkspaceRoutes;
 
 // The General section of a workspace's settings; the landing page that lists the sections is session-ui's.
@@ -31,7 +31,7 @@ WorkspaceRoutes::define(function (bool $full): void {
     });
     // A setup row's inline fix in a modal over the page it was opened from, and Dismiss on a suggestion (docs/settings-blockers.md); with session-ui only.
     if (app(Registry::class)->adopts('session-ui')) {
-        Route::controller(SettingFixController::class)->group(function (): void {
+        Route::controller(SettingFixModalController::class)->group(function (): void {
             Route::get('settings/fix/{key}', 'edit')->where('key', '[a-z0-9]+(?:[.-][a-z0-9]+)*');
             Route::delete('settings/suggestions/{key}', 'destroy')->where('key', '[a-z0-9]+(?:[.-][a-z0-9]+)*')->middleware('throttle:30,1');
         });

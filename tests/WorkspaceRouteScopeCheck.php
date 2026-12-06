@@ -109,7 +109,7 @@ const UNSWITCHED_CONTROLLERS = [
     DashboardController::class,
     WidgetSortController::class,
     Tey\Kit\Features\SessionUi\Http\SetupBannerController::class,
-    Tey\Kit\Features\Settings\Integrations\SessionUi\Http\SettingFixController::class,
+    Tey\Kit\Features\Settings\Integrations\SessionUi\Http\SettingFixModalController::class,
     MemberController::class,
     OwnershipController::class,
     PeopleController::class,

@@ -6,7 +6,8 @@ import type { SettingFixItem } from './types';
 
 // A setting that stops work here (Blockers::for): a warning Alert with the detail, the fix's verb (its modal) and "Open settings", or, for someone who may
 // not fix it, the line naming who can. Never dismissible: it goes when the setting is fixed. docs/settings-blockers.md.
-defineProps<{ blocker: SettingFixItem }>();
+// `detail` overrides the row's text where a page says what it means there.
+defineProps<{ blocker: SettingFixItem; detail?: string }>();
 </script>
 <template>
     <Alert
@@ -14,7 +15,7 @@ defineProps<{ blocker: SettingFixItem }>();
         actions-placement="inline"
         :data-setting-blocker="blocker.key"
     >
-        {{ blocker.detail }}
+        {{ detail ?? blocker.detail }}
         <p
             v-if="blocker.who"
             class="text-muted-foreground mt-1"
