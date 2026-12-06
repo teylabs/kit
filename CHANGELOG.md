@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.98.0
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape; `value`, `kind` and `minTail` are unchanged.
+
+### Added
+
+- **MiddleTruncate: tap to reveal.** While cut, a tap, click, Enter or Space shows the whole value inline, wrapped, on touch screens too; another tap, Escape or a tap elsewhere cuts it again. It is a button with `aria-expanded` only while cut, and never inside a link, button, menu, option or tab.
+  Features affected: none
+
 ## v0.97.0
 
 Features affected: none (core UI component; no re-pin). No ViewModel changes shape.
