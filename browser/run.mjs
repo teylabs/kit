@@ -13428,6 +13428,34 @@ const setBox = (tab, row, width) => tab.evaluate(([row, width]) => {
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }, [row, width]);
 
+test('MiddleTruncate: tap to reveal: a cut value is a button that shows the whole value inline and cuts it again on a second tap, Escape or a tap elsewhere; an uncut value or one inside a link is not', async () => {
+    await middleTruncate('middle-truncate', async (tab) => {
+        const url = tab.locator(truncateRow('url'));
+        assert.equal(await url.getAttribute('role'), 'button');
+        assert.equal(await url.getAttribute('aria-expanded'), 'false');
+        assert.equal(await tab.locator(truncateRow('short')).getAttribute('role'), null, 'an uncut value is plain text');
+        assert.equal(await tab.locator(truncateRow('file')).getAttribute('role'), null, 'inside a link the click stays the link\'s');
+        await url.click();
+        assert.equal(await url.getAttribute('aria-expanded'), 'true');
+        assert.equal((await truncateState(tab, 'url')).shown, 'https://cdn.paraframe.studio/clients/acme/2026/brand/guidelines/final-v3.pdf?download=1', 'the whole value shows');
+        assert.ok((await url.boundingBox()).height > 30, 'it wraps onto more lines');
+        if (process.env.KIT_MT_SHOTS) await tab.locator('main').screenshot({ path: `${process.env.KIT_MT_SHOTS}/middle-truncate-open.png` });
+        await url.click();
+        assert.equal(await url.getAttribute('aria-expanded'), 'false');
+        assert.equal((await truncateState(tab, 'url')).truncated, true, 'a second tap cuts it again');
+        await url.focus();
+        await tab.keyboard.press('Enter');
+        assert.equal(await url.getAttribute('aria-expanded'), 'true', 'Enter opens it');
+        await tab.keyboard.press('Escape');
+        assert.equal(await url.getAttribute('aria-expanded'), 'false', 'Escape closes it');
+        await tab.keyboard.press('Space');
+        assert.equal(await url.getAttribute('aria-expanded'), 'true', 'Space opens it');
+        await tab.mouse.click(1000, 780);
+        assert.equal(await url.getAttribute('aria-expanded'), 'false', 'a tap elsewhere closes it');
+        assert.equal(await url.getAttribute('title'), 'https://cdn.paraframe.studio/clients/acme/2026/brand/guidelines/final-v3.pdf?download=1', 'the hover title stays');
+    });
+});
+
 test('MiddleTruncate: cuts the middle to fit, keeps the start and the extension, and refits as its box narrows and widens', async () => {
     await middleTruncate('middle-truncate', async (tab) => {
         const file = 'paraframe-brand-guidelines-2026-client-review-final.pdf';
