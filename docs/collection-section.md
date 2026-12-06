@@ -134,7 +134,7 @@ A blank title, another state, more than one current segment, or a `maxHeight` th
 
 | Where | How |
 | --- | --- |
-| Dashboard widgets | `Partials/WidgetCard.vue` builds the descriptor from the widget's frame and renders a CollectionCard (title, state, empty, error, actions, `sortBy`, `seeAll`) and renders the widget's body as its items, with `loadingHeight` as `minHeight`. Every kit widget draws through it: the notes widget, People, Recent activity, "Set up this workspace", the You card (`headless`), and the error card of a widget that failed. |
+| Dashboard widgets | `Partials/WidgetCard.vue` builds the descriptor from the widget's frame and renders a CollectionCard (title, state, empty, error, actions, `sortBy`, `seeAll`) and renders the widget's body as its items, with `loadingHeight` as `minHeight`. Every kit widget draws through it: the notes widget, People, Recent activity, the You card (`headless`), and the error card of a widget that failed. |
 | Security log | `SecurityViewModel::log()` is the log's descriptor: "Security log", what it holds, and "Nothing yet" as its empty state. The page renders `<CollectionCard :section="log" :level="2" size="section">` around the events, so it keeps the look of the Section and FormCard cards above it. |
 
 ## Coverage

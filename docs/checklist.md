@@ -42,7 +42,7 @@ $steps = [
 
 ### Setup lists (`variant="setup"`)
 
-For a person's or a workspace's first-run steps (the dashboard's You card and "Set up this workspace" card), pass `variant="setup"`. The rows take the same `ChecklistItem` shape.
+For a person's or a workspace's first-run steps (the welcome flow; the dashboard counts them in its setup banner instead), pass `variant="setup"`. The rows take the same `ChecklistItem` shape.
 
 ```vue
 <Checklist :items="widget.checklist" label="Workspace setup steps" variant="setup" :announce="false" />
@@ -53,7 +53,7 @@ For a person's or a workspace's first-run steps (the dashboard's You card and "S
 - The first required open step is the next one: its marker is in the primary colour, and its row has `aria-current="step"` and a visually hidden ", next".
 - Required steps come first, then optional ones (dashed marker, "optional"), then skipped ones (muted, "skipped", still linked so they can be finished).
 - Done steps fold into one "Done:" line at the end. A failed step keeps its place in the destructive colour, with its reason as an alert.
-- Put a "Step by step" link to the guided flow in the card's header, not under the list (`SetupWidget::actions()`).
+- Put a "Step by step" link to the guided flow in the card's header, not under the list.
 - `labels.next` and `labels.doneList` rename ", next" and "Done".
 
 **Mapping from a run's steps:** a job runner's step (`{ key, label, status, error }`) maps directly: `state` is `status` and `reason` is `error`.

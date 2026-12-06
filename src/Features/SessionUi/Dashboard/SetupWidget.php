@@ -3,18 +3,19 @@
 namespace Tey\Kit\Features\SessionUi\Dashboard;
 
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
-use Tey\Kit\Features\Core\Data\Action;
-use Tey\Kit\Features\SessionUi\Welcome\Onboarding;
+use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
 /**
- * "Set up this workspace": the workspace-level onboarding steps (`Onboarding::step(..., scope: 'workspace')`, such as the workspace timezone) as a checklist,
- * last in the aside. Registered behind the workspace settings ability, so only people who manage the workspace's settings see it; hidden once every step is done.
+ * The dashboard's setup banner (SetupBanner): one slim line above the widget grid, "N of M set up · next: …" with Dismiss and Continue setup, or an alert
+ * when a workspace setup row starts failing after a dismiss. It counts the workspace's onboarding steps for those who manage its settings and the
+ * viewer's own steps for everyone, so it is registered behind dashboard.read. The kit's dashboard page draws it above the grid, with no card around it;
+ * an app's own dashboard that renders <WidgetGrid> with every frame gets it as a card. Hidden once nothing is left, or once dismissed with nothing new failing.
  */
 #[TypeScript]
 final class SetupWidget extends Widget
 {
-    /** @var list<\Tey\Kit\Features\Core\Data\ChecklistItem>|null */
-    private ?array $items = null;
+    /** @var array<string, mixed>|false|null */
+    private array|false|null $state = false;
 
     public function title(): string
     {
@@ -38,20 +39,23 @@ final class SetupWidget extends Widget
         return 'aside';
     }
 
+    public function headless(): bool
+    {
+        return true;
+    }
+
     public function visible(): bool
     {
-        return $this->checklist() !== [];
+        return $this->banner() !== null;
     }
 
-    /** @return list<\Tey\Kit\Features\Core\Data\Action> "Step by step" in the card's header: the guided welcome flow, which walks the open steps one page at a time */
-    public function actions(): array
+    /** @return array{mode: 'progress'|'alert', done: int, total: int, next: string|null, continue_url: string, alert: array{label: string, detail: string|null, url: string}|null, dismiss_url: string}|null */
+    public function banner(): ?array
     {
-        return [new Action('Step by step', '/welcome', 'get', key: 'guided')];
-    }
+        if ($this->state === false) {
+            $this->state = SetupBanner::for($this->context->principal, $this->context->workspace);
+        }
 
-    /** @return list<\Tey\Kit\Features\Core\Data\ChecklistItem> the workspace's steps and where each stands */
-    public function checklist(): array
-    {
-        return $this->items ??= Onboarding::checklist($this->context->principal->actorId, $this->context->workspace, 'workspace');
+        return $this->state === null ? null : [...$this->state, 'dismiss_url' => WorkspaceUrl::to($this->context->workspace, 'setup/banner', 'session-ui', $this->context->request)];
     }
 }

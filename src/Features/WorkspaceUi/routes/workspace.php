@@ -29,6 +29,7 @@ use Tey\Kit\Features\SessionUi\Http\ReinstateMemberController;
 use Tey\Kit\Features\SessionUi\Http\SearchController;
 use Tey\Kit\Features\SessionUi\Http\SecurityController;
 use Tey\Kit\Features\SessionUi\Http\SessionsController;
+use Tey\Kit\Features\SessionUi\Http\SetupBannerController;
 use Tey\Kit\Features\SessionUi\Http\SuspendMemberController;
 use Tey\Kit\Features\SessionUi\Http\TenantInvitationAccountController;
 use Tey\Kit\Features\SessionUi\Http\TenantInvitationController;
@@ -70,6 +71,10 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
     // A dashboard widget's Sort by choice, kept per person, workspace and widget (WidgetSortController); the card's own order key is checked against the widget.
     Route::controller(WidgetSortController::class)->prefix('widgets/{widget}/sort')->where(['widget' => '[a-z0-9]+(?:[.-][a-z0-9]+)*'])->group(function (): void {
         Route::put('', 'update')->middleware('throttle:60,1');
+    });
+    // Dismiss on the dashboard's setup banner (SetupBanner), for whoever sees it.
+    Route::controller(SetupBannerController::class)->prefix('setup/banner')->group(function (): void {
+        Route::delete('', 'destroy')->middleware('throttle:30,1');
     });
     // Global search: the results page, and the JSON the header palette asks for. Absent (404) while workspace.search is off; limited per person (Searches::throttle).
     Route::controller(SearchController::class)->prefix('search')->group(function () use ($full, $home): void {

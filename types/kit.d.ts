@@ -623,7 +623,19 @@ readonly error: Tey.Kit.Features.SessionUi.Dashboard.WidgetErrorData | null,
 readonly actions: Tey.Kit.Features.Core.Data.Action[],
 readonly seeAll: Tey.Kit.Features.Core.Data.SeeAll | null,
 readonly sortBy: Tey.Kit.Features.SessionUi.Dashboard.WidgetSortData | null,
-readonly checklist: Tey.Kit.Features.Core.Data.ChecklistItem[],
+readonly banner: {
+mode: 'progress' | 'alert',
+done: number,
+total: number,
+next: string | null,
+continue_url: string,
+alert: {
+label: string,
+detail: string | null,
+url: string,
+} | null,
+dismiss_url: string,
+} | null,
 };
 export type Widget = object;
 export type WidgetEmptyData = {
