@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.97.0
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape.
+
+- To adopt it: replace a hand-made thanks or "done" page with `<DoneState>` (docs/done-state.md).
+
+### Added
+
+- **`DoneState`**: a finished step as a page of its own. A success tick, the page's h1 in the display face, one next-step line, an optional info Alert notice and one secondary action. Covers the done-page pattern: success colour for the tick, the kit's Alert for the notice, a kit Button for the way on, no outer margins, and device-neutral wording.
+  Features affected: none
+- **EmptyState `size="page"` and `tone="success"`**, which DoneState uses. Defaults are unchanged.
+  Features affected: none
+
 ## v0.96.0
 
 Features affected: session-ui (no re-pin). No ViewModel changes shape.

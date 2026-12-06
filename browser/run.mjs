@@ -4196,6 +4196,30 @@ test('RadioCardGroup tiles: the option slot renders custom content around kit ra
     });
 });
 
+test('DoneState: a page-size EmptyState with a success tick, the page h1, the next-step line, an info Alert notice and one secondary action; axe clean, light and dark; a plain EmptyState is unchanged', async () => {
+    for (const query of ['done-state', 'done-state&dark', 'done-state=plain']) {
+        await scenario(query, '[data-done-state]', async tab => {
+            const done = tab.locator('[data-done-state]');
+            assert.equal(await done.getAttribute('data-tone'), 'success');
+            assert.equal(await done.getAttribute('data-size'), 'page');
+            assert.equal(await tab.locator('h1').textContent(), 'Thanks for requesting early access.', 'the done state is the page heading');
+            const icon = await tab.evaluate(() => getComputedStyle(document.querySelector('[data-done-state] [data-empty-state-icon]')).color);
+            const muted = await tab.evaluate(() => getComputedStyle(document.querySelector('[data-plain-empty] [data-empty-state-icon]') ?? document.body).color);
+            assert.notEqual(icon, muted, `${query}: the tick is in the success colour, not muted`);
+            assert.equal(await tab.locator('[data-done-state-notice]').count(), query === 'done-state=plain' ? 0 : 1);
+            if (query !== 'done-state=plain') assert.match(await tab.textContent('[data-done-state-notice]'), /Open the link in it to join the list\./);
+            const action = tab.locator('[data-done-state-action]');
+            assert.equal(await action.getAttribute('href'), '/');
+            assert.equal(await tab.locator('[data-done-state] a, [data-done-state] button').count(), 1, 'one way on');
+            assert.equal(await tab.locator('[data-plain-empty]').getAttribute('data-size'), null, 'an ordinary EmptyState keeps its size');
+            const result = await axeScopedContrast(tab, '[data-done-state]');
+            if (result.violations.length) console.log(query, JSON.stringify(result.violations, null, 1));
+            assert.deepEqual(result.violations, []);
+            if (process.env.KIT_DONE_SHOTS) await tab.screenshot({ path: `${process.env.KIT_DONE_SHOTS}/${query.replace(/[=&]/g, '-')}.png`, fullPage: true });
+        });
+    }
+});
+
 test('RadioCardGroup tiles have no axe violations, colour contrast included, light and dark (a non-modal surface)', async () => {
     for (const query of ['tiles', 'tiles=dark']) {
         await scenario(query, '[data-tiles="swatch"]', async tab => {

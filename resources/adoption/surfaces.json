@@ -2522,6 +2522,7 @@
           "@/components/Kit:Alert",
           "@/components/Kit:StageNotice",
           "@/components/Kit:EmptyState",
+          "@/components/Kit:DoneState",
           "@/components/Kit:FormStatus"
         ]
       },

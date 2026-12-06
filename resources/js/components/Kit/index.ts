@@ -12,6 +12,7 @@ export { default as ToneLabel } from './Feedback/ToneLabel.vue';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';
+export { default as DoneState } from './Feedback/DoneState.vue';
 export { default as Alert } from './Feedback/Alert.vue';
 export { default as PasskeyOffer } from './Feedback/PasskeyOffer.vue';
 export {
