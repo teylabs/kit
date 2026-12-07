@@ -22,6 +22,8 @@ final class KitServiceProvider extends ServiceProvider
     {
         // Media is the kit's own, not a feature, so no feature provider registers its upload model: Kit::model('media_upload') resolves through here.
         Kit::defaults(['media_upload' => Media\Models\MediaUpload::class], []);
+        // Turnstile checks go through teylabs.com's verify endpoint (docs/turnstile.md); tests bind FakeTurnstileVerifier.
+        $this->app->bindIf(Turnstile\TurnstileVerifier::class, Turnstile\HttpTurnstileVerifier::class);
     }
 
     public function boot(): void

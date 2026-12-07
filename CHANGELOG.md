@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.50.6
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Added
+
+- **Turnstile for any form.** `Tey\Kit\Turnstile`: `TurnstileVerifier` (bound to `HttpTurnstileVerifier`), `FakeTurnstileVerifier` and `Verdict`, checking a token through teylabs.com's verify endpoint with a per-form `action` and no app secret. `HttpTurnstileVerifier::request($request, $action)` reads the posted token, host and IP. The `Turnstile` Vue component renders the shared widget. Config: `kit.turnstile`. See docs/turnstile.md.
+  Features affected: none
+
 ## v0.50.5
 
 Features affected: shell (PrimaryNav, Layout); re-pinned `shell` `sha256:2a78630a…4724` → `sha256:928b48ee…310c`. No ViewModel changes shape.

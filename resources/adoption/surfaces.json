@@ -3519,6 +3519,10 @@
   ],
   "nonSurfaces": [
     {
+      "ref": "@/components/Kit:Turnstile",
+      "reason": "A bot-check widget an app places inside its own public forms; no hand-rolled equivalent to detect."
+    },
+    {
       "ref": "@/components/Kit:TONES",
       "reason": "The named tones' list, a helper behind Badge, ColourDot and ToneLabel."
     },
