@@ -728,6 +728,19 @@ try {
     check(end($aside)['key'] === 'kit.setup', 'the setup frame is still last among the frames');
     [, $admin] = $page('admin');
     check(array_column($admin['props']['widgets'], null, 'key')['kit.setup']['banner']['total'] === 2, 'an admin, who manages the workspace settings, counts the workspace step too');
+    // The app's own workspace setup (Registry::workspaceSetupUsing): its steps replace the welcome flow's workspace ones, and a manager continues in its flow.
+    $registry = app(Tey\Kit\Features\Core\Registry::class);
+    $registry->workspaceSetupUsing(fn (Tey\Kit\Features\Core\Principal $principal, int $id): array => [
+        new Tey\Kit\Features\Core\Data\ChecklistItem('company', 'Company details', 'done'),
+        new Tey\Kit\Features\Core\Data\ChecklistItem('prices', 'Price list', 'pending', action: new Tey\Kit\Features\Core\Data\ChecklistAction('Set up', '/setup/prices', 'prices')),
+    ], fn (int $id): string => '/setup/start?w='.$id);
+    [, $appSetup] = $page('owner');
+    $appBanner = array_column($appSetup['props']['widgets'], null, 'key')['kit.setup']['banner'];
+    check($appBanner['total'] === 3 && $appBanner['done'] === 1 && $appBanner['next'] === 'Price list' && $appBanner['continue_url'] === '/setup/start?w='.$workspace->id, 'an app\'s own workspace steps replace the welcome flow\'s: counted with the person\'s, its open step next, Continue setup in its own flow');
+    [, $memberApp] = $page('member');
+    $memberAppBanner = array_column($memberApp['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($memberAppBanner['total'] ?? null) === 1 && $memberAppBanner['continue_url'] === '/welcome/profile', 'a member still sees only their own steps, continuing at their first one');
+    (fn () => $this->workspaceSetup = null)->call($registry);
     SetupFlags::$workspace = true;
     [, $done] = $page('owner');
     $doneBanner = array_column($done['props']['widgets'], null, 'key')['kit.setup']['banner'];

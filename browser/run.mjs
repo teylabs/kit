@@ -5497,6 +5497,29 @@ test('InputRichText fuller notes: a field without the allow values shows the def
     });
 });
 
+test('PublicShell footer-layout="split": the © line at the start, the links at the end, over a top rule, stacked on a phone; and a full-bleed band never scrolls the page sideways, even one wider than the viewport by a classic scrollbar', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 700 } });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?public&split`);
+            await tab.waitForSelector('[data-public-footer][data-footer-layout="split"]');
+            const footer = tab.locator('[data-public-footer]');
+            const [start, end, rule] = await Promise.all([footer.locator('[data-public-footer-start]').boundingBox(), footer.locator('[data-public-footer-end]').boundingBox(), footer.evaluate((el) => getComputedStyle(el).borderTopWidth)]);
+            assert.match(await footer.locator('[data-public-footer-start]').innerText(), /Northwind Farms Ltd/);
+            assert.deepEqual(await footer.locator('[data-public-footer-end]').getByRole('link').allInnerTexts(), ['Privacy', 'Terms']);
+            assert.equal(rule, '1px', `${width}px: a top rule`);
+            if (width === 1280) assert.ok(start.x < end.x && Math.abs(start.y - end.y) < 2 && end.x + end.width > 1000, `the © line starts the row and the links end it (${JSON.stringify([start, end])})`);
+            else assert.ok(end.y >= start.y + start.height, `on a phone the links stack under the © line (${JSON.stringify([start, end])})`);
+            const sideways = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            assert.equal(sideways, 0, `${width}px: the full-bleed band does not scroll the page sideways`);
+            assert.ok((await tab.locator('[data-full-bleed]').boundingBox()).width > 0);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── The shell's public pages (?public): landmarks, the skip link, the footer, the Markdown body, no tracking ───────────────────────────────────────────
 
 test('PublicShell and the Markdown page: labelled landmarks, a skip link to main, the footer links, the server HTML rendered, no third-party scripts, and no axe violations', async () => {
@@ -9280,7 +9303,7 @@ test('a module sidebar draws an item\'s own icon and none without one, never the
 const noShellHeading = { rules: { 'page-has-heading-one': { enabled: false } } };
 // The harness body has no ground of its own: in dark it takes the theme's, as an app's shell gives it.
 const darkGround = () => { document.documentElement.classList.add('dark'); document.body.style.background = 'var(--background)'; document.body.style.color = 'var(--foreground)'; };
-test('the settings home on a phone: the search first and the sidebar behind All sections; no match and nothing opened yet are EmptyStates; recently opened lists what was opened', async () => {
+test('the settings home on a phone: the search first and the sidebar behind All sections; one word finds only its sections, no match and nothing opened yet are EmptyStates; recently opened lists what was opened', async () => {
     for (const dark of [false, true]) {
         for (const width of [390, 1280]) {
             const scheme = `${dark ? 'dark' : 'light'}-${width}`;
@@ -9314,8 +9337,14 @@ test('the settings home on a phone: the search first and the sidebar behind All 
                 assert.match(await tab.textContent('[data-settings-no-match]'), /Nothing matches “zebra”/);
                 if (navShots) await tab.screenshot({ path: `${navShots}-settings-home-${scheme}.png` });
                 await axeClean(tab, scheme, noShellHeading);
+                // One word: every section it appears in (here a group's name), and none of the others, in order.
+                await tab.fill('[data-settings-search]', 'building');
+                assert.deepEqual(await tab.$$eval('[data-settings-results] li', items => items.map(li => li.textContent.trim().split(' ·')[0])), ['Building 1', 'Building 2', 'Building 3', 'Building 4', 'Building 5'], `${scheme}: one word finds only the sections it matches`);
+                assert.equal(await tab.locator('[data-settings-no-match]').count(), 0, `${scheme}: a match shows no no-match state`);
                 await tab.fill('[data-settings-search]', 'bookings 2');
                 assert.deepEqual(await tab.$$eval('[data-settings-results] li', items => items.map(li => li.textContent.trim().split(' ·')[0])), ['Bookings 2']);
+                await tab.fill('[data-settings-search]', '');
+                assert.equal(await tab.locator('[data-settings-results], [data-settings-no-match]').count(), 0, `${scheme}: an empty search shows neither results nor the no-match state`);
                 // Opened on this device (newest first): the home lists the ones it has, and only those.
                 await tab.evaluate(() => localStorage.setItem('kit.settings.recent', JSON.stringify(['/@acme/s21', '/@elsewhere/s00', '/@acme/s03'])));
                 // Inertia set the address to the page's url, so go back to the harness rather than reload.
@@ -14065,6 +14094,46 @@ test('FormActions density: the default bar keeps its border, padding and gap; co
     }
 });
 
+// ── Meter and PageTabs counts (?meter-tabs) ─────────────────────────────────────────────────────────────────────────────
+
+test('Meter: a role=meter named by its label, with its value, cap and worded amount; the fill is the share of the cap, clamped at full; a tone colours it; axe passes, light and dark. PageTabs counts: shown after the label, 0 included, none without one, and in the phone select', async () => {
+    for (const [width, scheme] of [[1024, 'light'], [1024, 'dark'], [390, 'light']]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: scheme });
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        try {
+            await tab.goto(`${url}?meter-tabs${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-meters]');
+            const jobs = tab.getByRole('meter', { name: 'Jobs this month' });
+            assert.deepEqual([await jobs.getAttribute('aria-valuenow'), await jobs.getAttribute('aria-valuemax'), await jobs.getAttribute('aria-valuetext')], ['12', '50', '12 of 50']);
+            const share = async (name) => tab.getByRole('meter', { name }).evaluate((meter) => {
+                const fill = meter.querySelector('[data-meter-fill]').getBoundingClientRect().width;
+                return Math.round((fill / meter.querySelector('[data-meter-fill]').parentElement.getBoundingClientRect().width) * 100);
+            });
+            assert.equal(await share('Jobs this month'), 24, `${width}px: 12 of 50 fills 24%`);
+            assert.equal(await share('Storage'), 100, 'a value past its cap fills the bar, no further');
+            const storage = tab.getByRole('meter', { name: 'Storage' });
+            assert.deepEqual([await storage.getAttribute('aria-valuenow'), await storage.getAttribute('aria-valuemax'), await storage.getAttribute('aria-valuetext')], ['100', '100', '1.3 GB of 1 GB'], 'its number stays within the range (the cap), and its text tells the real amount');
+            const fills = await tab.locator('[data-meter-fill]').evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor));
+            assert.equal(new Set(fills).size, 3, `the primary, warning and danger fills differ (${fills.join(', ')})`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${width}px ${scheme}: no axe violations, colour contrast included`);
+            if (width === 390) {
+                const select = tab.getByRole('combobox', { name: 'Job sections' });
+                await select.click();
+                assert.deepEqual(await tab.getByRole('option').allInnerTexts(), ['Details', 'Visits 3', 'Photos 12', 'Notes 0'], 'the phone select shows the counts');
+            } else {
+                const nav = tab.getByRole('navigation', { name: 'Job sections' });
+                assert.deepEqual(await nav.locator('[data-page-tab-count]').allInnerTexts(), ['3', '12', '0'], 'a count after its label, 0 included, none without one');
+                assert.equal(await nav.getByRole('link', { name: 'Photos 12' }).count(), 1, 'the link is named with its count');
+            }
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── Small pieces (?small-pieces): EmailMessage rows and body, BusyIndicator, reveal() and applyFormDefaults() ─────
 
 test('Small pieces: EmailMessage leaves out empty rows and cuts with limit; BusyIndicator labels a hidden svg; reveal scrolls and flashes then clears; applyFormDefaults sets setDefaultsOnSuccess', async () => {
@@ -14183,6 +14252,24 @@ test('MediaGallery: caps at maxThumbnails with "+N", a pending thumbnail is a pl
         assert.match(await tab.getByRole('dialog').innerText(), /1 of 4/);
         await box.locator('[data-media-next]').click();
         assert.match(await tab.getByRole('dialog').innerText(), /side\.jpg[\s\S]*2 of 4/);
+    });
+});
+
+test('MediaGallery #item-actions: each tile gets its own controls under it, given the item (a per-photo "Show the customer" switch)', async () => {
+    await mediaTab(async tab => {
+        const gallery = tab.locator('[data-fixture="item-actions"]');
+        const items = gallery.locator('[data-media-gallery-item]');
+        assert.equal(await items.count(), 2);
+        for (const [index, name] of [[0, 'front.jpg'], [1, 'side.jpg']]) {
+            const item = items.nth(index);
+            const tile = await item.getByRole('button', { name: `View ${name}` }).boundingBox();
+            const control = item.locator('[data-media-item-actions]').getByRole('checkbox', { name: `Show the customer ${name}` });
+            const box = await control.boundingBox();
+            assert.ok(box && tile && box.y >= tile.y + tile.height, `${name}: its control sits under its own tile`);
+        }
+        await gallery.getByRole('checkbox', { name: 'Show the customer side.jpg' }).check();
+        assert.ok((await tab.evaluate(() => window.kitEvents)).includes('share a2'), 'the slot is given its item');
+        assert.equal(await tab.locator('[data-media-gallery]').first().locator('[data-media-item-actions]').count(), 0, 'a gallery without the slot draws no actions row');
     });
 });
 

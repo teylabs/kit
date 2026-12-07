@@ -252,6 +252,15 @@ It hides once every step is done, and never shows with the `welcome` route group
 Onboarding::step('branding', 'Workspace branding', 30, fn (int $user, ?int $workspace): bool => Branding::isSet($workspace), 'Add the logo', scope: 'workspace');
 ```
 
+An app whose workspace setup is its own flow (its own steps and pages) hands the banner those steps instead, with `Registry::workspaceSetupUsing($steps, $continueUrl)`. `$steps` is `fn (Principal $principal, int $workspaceId): list<ChecklistItem>`: each step's state (`pending`, `done`, `skipped`; `active` and `failed` count as open) and an action linking to its page. `$continueUrl` is a string, or `fn (int $workspaceId): string`, where a manager's Continue setup goes. They replace the welcome flow's workspace steps in the count and in Continue; the person's own steps still come from the welcome flow, and the banner shows even with the `welcome` route group off. The welcome flow itself is unchanged.
+
+```php
+app(Registry::class)->workspaceSetupUsing(
+    fn (Principal $principal, int $workspace): array => SetupSteps::checklist($workspace),
+    fn (int $workspace): string => WorkspaceUrl::to($workspace, 'setup/start'),
+);
+```
+
 A widget may leave itself out for a viewer by returning false from `visible()` (checked after its ability, before its props are read); the setup banner does once every step is done or it is dismissed.
 
 The notes feature's `notes.recent` (order 0, `notes.read`) is a task in main: its composer and two-up notes need the width, and the one feed is Recent activity. Its "All notes" is a see-all in the card's footer, after the last note ([docs/see-all.md](see-all.md)).

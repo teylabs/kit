@@ -108,6 +108,9 @@ final class Registry
     /** @var (callable(\Illuminate\Http\Request): bool)|null */
     private $workspaceCreate = null;
 
+    /** @var array{steps: callable, continue: string|callable}|null */
+    private ?array $workspaceSetup = null;
+
     /** @var list<callable> */
     private array $requestHooks = [];
 
@@ -1010,6 +1013,24 @@ final class Registry
         $this->workspaceCreate = $rule;
 
         return $this;
+    }
+
+    /**
+     * The app's own workspace setup steps for the dashboard's setup banner (docs/dashboard.md), in place of the welcome flow's workspace steps: `$steps`
+     * is `fn (Principal $principal, int $workspaceId): list<ChecklistItem>` (each with its state and an action linking to the app's step), and `$continueUrl`
+     * (a string, or `fn (int $workspaceId): string`) is where a manager's Continue setup goes. The person's own steps still come from the welcome flow.
+     */
+    public function workspaceSetupUsing(callable $steps, string|callable $continueUrl): self
+    {
+        $this->workspaceSetup = ['steps' => $steps, 'continue' => $continueUrl];
+
+        return $this;
+    }
+
+    /** @return array{steps: callable, continue: string|callable}|null the app's workspace setup (workspaceSetupUsing), or null for the welcome flow's */
+    public function workspaceSetup(): ?array
+    {
+        return $this->workspaceSetup;
     }
 
     /** Whether the host's rule (workspaceCreateUsing) lets this request start a workspace; true without a rule. */

@@ -17,7 +17,8 @@ export type GalleryItem = {
 /*
  * A read-only row of thumbnails for mixed files (docs/media.md, "A gallery"): note or intake attachments with no upload. Images page through a lightbox
  * (`lightbox`, on by default; arrow keys and Previous/Next), other files open as links in a new tab. `maxThumbnails` caps the row with a "+N" tile that opens
- * the rest; `size` is small or medium; `filenames` shows each name under its tile. To add, remove or reorder, use MediaCollection.
+ * the rest; `size` is small or medium; `filenames` shows each name under its tile. `#item-actions="{ item }"` puts controls under each tile (a per-photo
+ * switch such as "Show the customer"); name them by the item, as the tile is. To add, remove or reorder, use MediaCollection.
  */
 const props = withDefaults(
     defineProps<{
@@ -75,7 +76,11 @@ const box = computed(() => (props.size === 'small' ? 'size-16' : 'size-28'));
             <li
                 v-for="item in shown"
                 :key="item.id"
-                :class="filenames ? 'grid gap-1' : ''"
+                :class="
+                    filenames || $slots['item-actions']
+                        ? 'grid content-start gap-1'
+                        : ''
+                "
                 data-media-gallery-item
                 :data-media-item="item.id"
             >
@@ -119,6 +124,13 @@ const box = computed(() => (props.size === 'small' ? 'size-16' : 'size-28'));
                     data-media-filename
                     >{{ item.name }}</span
                 >
+                <div
+                    v-if="$slots['item-actions']"
+                    class="flex items-center gap-2"
+                    data-media-item-actions
+                >
+                    <slot name="item-actions" :item="item" />
+                </div>
             </li>
             <li v-if="hidden > 0">
                 <button

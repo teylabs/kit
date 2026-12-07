@@ -9,6 +9,7 @@ export { default as Placeholder } from './Feedback/Placeholder.vue';
 export { default as Badge } from './Feedback/Badge.vue';
 export { default as ColourDot } from './Feedback/ColourDot.vue';
 export { default as ToneLabel } from './Feedback/ToneLabel.vue';
+export { default as Meter } from './Feedback/Meter.vue';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';

@@ -136,6 +136,17 @@ By default the body is split at forwarded-message blocks: Gmail's `---------- Fo
 
 Hooks: `data-email-message`, `data-email-row="from|to|cc|reply-to|date|subject"`, `data-email-sender-name`, `data-email-sender-address`, `data-email-body`, `data-email-text`, `data-email-html`, `data-email-view="html|text"`, `data-email-quote`, `data-email-attachments`, `data-email-attachment-size`, `data-email-forward="<depth>"`, `data-email-forward-headers`, `data-email-forward-body`.
 
+## Meter
+
+`<Meter label="Jobs this month" :value="12" :max="50" />` shows an amount against a cap: a plan's usage, storage, seats. The label and the amount sit on one line with a bar under them, read as one `role="meter"` named by the label, with `aria-valuenow`, `aria-valuemax` and `aria-valuetext`.
+
+- `max` defaults to 100. A value past it fills the bar and is exposed as the cap in `aria-valuenow` (ARIA keeps it within range); `value-text` still tells the real amount.
+- `tone` is a kit tone name, such as `warning` for a nearly full plan or `danger` for an exceeded one. Without it the bar is the primary colour.
+- `value-text` words the amount, shown and read ("9 of 10 seats"). The default is "12 of 50".
+- It is not a progress bar for a task that finishes; for waiting, use BusyIndicator.
+
+Hooks: `data-meter`, `data-meter-value`, `data-meter-fill`.
+
 ## BusyIndicator (Spinner)
 
 `<BusyIndicator>Saving…</BusyIndicator>` is an inline spinning circle followed by its label slot. The circle stays still under reduced motion and is `aria-hidden`; the label is what a screen reader hears. Attributes go on the svg (`class="size-3 text-primary"`). It is also exported as `Spinner`. Hook: `data-busy-indicator`.
