@@ -3583,6 +3583,10 @@
   ],
   "nonSurfaces": [
     {
+      "ref": "@/components/Kit:Turnstile",
+      "reason": "A bot-check widget an app places inside its own public forms; no hand-rolled equivalent to detect."
+    },
+    {
       "ref": "@/components/Kit:recentSettings",
       "reason": "The settings pages the viewer opened lately, newest first, read by the settings home."
     },
