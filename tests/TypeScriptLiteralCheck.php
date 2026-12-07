@@ -28,6 +28,9 @@ function literalCheck(bool $ok, string $message): void
 
 $directory = sys_get_temp_dir().'/kit-ts-literals-'.bin2hex(random_bytes(5));
 mkdir($directory);
+// A global alias named like an import (laravel-actions registers `Action` for its facade): a docblock's short name must still mean the import.
+class_alias(PageViewModel::class, 'Step');
+require_once __DIR__.'/fixtures/typescript-literals/GlobalRunViewModel.php';
 try {
     TypeScriptTransformer::create(TypeScriptTransformerConfigFactory::create()
         ->transformer(ViewModelTransformer::class, AttributedDataTransformer::class, EnumTransformer::class)
@@ -44,6 +47,8 @@ try {
     literalCheck(str_contains($types, 'readonly history?: string[]'), 'a DeferProp<T> too');
     literalCheck(str_contains($types, 'readonly feed: number[]'), 'a MergeProp<T> is T, sent like a plain value, so not optional');
     literalCheck(str_contains($types, 'readonly own:') && ! str_contains($types, 'own?:') && ! str_contains($types, 'readonly own: number,'), "an app's own generic OptionalProp is not unwrapped (only Inertia's classes, resolved through imports and aliases)");
+    literalCheck(preg_match('/readonly upcoming: \\{\\s*next: Tey\\.Kit\\.Fixtures\\.TypeScriptLiterals\\.RunView \\| null/', $types) === 1, "a short imported name in a shape resolves through the file's imports, not a global class of the same name");
+    literalCheck(preg_match('/type GlobalRunViewModel = \\{\\s*readonly upcoming: \\{\\s*next: Tey\\.Kit\\.Fixtures\\.TypeScriptLiterals\\.RunView \\| null/', $types) === 1, 'in a class in the global namespace too');
     literalCheck(str_contains($types, "readonly status: 'queued' | 'running'") && ! str_contains($types, 'status?:'), 'a plain prop stays required');
     literalCheck(! str_contains($types, 'unknown'), 'nothing is generated as unknown');
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.2
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A short class name in a docblock means the import.** The kit's TypeScript transpiler (both ViewModelTransformer and AttributedDataTransformer) now resolves an unqualified name as PHP does, through the file's `use` imports and then its namespace. Before, a global class of the same name won: in an app with laravel-actions, whose `Action` facade alias is global, `array{add: Action|null}` with `use Tey\Kit\Features\Core\Data\Action;` came out as `undefined | null`, and Pint's `fully_qualified_strict_types` turns the long form back into the short name.
+  Features affected: none
+
 ## v0.105.1
 
 Features affected: none (no re-pin). No ViewModel changes shape.
