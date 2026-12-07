@@ -19,7 +19,7 @@ const rows = [
 <template>
     <main class="min-h-screen bg-background p-4 text-sm text-foreground">
         <h1>Attachments</h1>
-        <div data-crumb-test><Breadcrumbs :crumbs="[{ label: 'Jobs', url: '/jobs' }, { label: '#441 Rose Apothecary bathroom renovation, phase two', url: '/jobs/441' }, { label: 'INV-0042', url: '/inv/42', current: true }]" /></div>
+        <div data-crumb-test data-crumb-short><Breadcrumbs :crumbs="[{ label: 'Settings', url: '/s' }, { label: 'Public site', url: '/p' }, { label: '#441 Rose Apothecary bathroom renovation, phase two', url: '/jobs/441' }, { label: 'Add a project', url: '/a', current: true }]" bar /></div>
         <ul class="space-y-2">
             <li v-for="row in rows" :key="row.key" :data-row="row.key" data-box class="w-80 rounded-md border border-border p-2">
                 <a v-if="row.key === 'file'" href="#file" class="block underline"><MiddleTruncate :value="row.value" :kind="row.kind" /></a>
