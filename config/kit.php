@@ -249,6 +249,8 @@ return [
         'thanks' => ['heading' => 'Thanks, you\'re on the list.', 'body' => 'We\'ll be in touch personally to show you around.'],
         // A page to send the guest to after sending (EarlyAccessForm::thanks() gives it the wording and flags); null thanks them in place of the form.
         'thanks_url' => null,
+        // Months after the last contact to delete a request from someone who never signed up (kit:early-access:prune, daily). null: kept.
+        'retention_months' => env('KIT_EARLY_ACCESS_RETENTION_MONTHS'),
         'reply_to' => env('KIT_EARLY_ACCESS_REPLY_TO'),
         'mail' => [
             'subject' => 'Thanks for asking about :app',

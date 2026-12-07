@@ -60,6 +60,13 @@ The page's CSP must allow `https://challenges.cloudflare.com` (script and frame)
 - `thanks_url` (null by default) sends the guest to the app's own thanks page instead of thanking them in place of the form, which a phone may show below the fold. Every outcome a guest sees as thanks goes there alike. The page reads `EarlyAccessForm::thanks()`: `{heading, body, sent, updates}`, where `sent` is false when the page is opened directly and `updates` says the box was ticked (a bot's tick too, so nothing tells it apart). The flags are the session's `kit_early_access_sent` and `kit_early_access_updates`.
 - `mail` is the thank-you: `subject`, `preheader`, `greeting` and `paragraphs` (`:app` and `:first` are replaced), and `signature.name` (null: mail.from's name) with `signature.company`. Replies go to `reply_to`, else mail.from.
 
+## Retention
+
+`retention_months` (null by default, so nothing is deleted) turns on a daily prune at 03:30, `kit:early-access:prune`. It deletes the requests of an
+email whose latest `last_contacted_at` is older than that many months, unless that email has a user account. `last_contacted_at` is set when a request
+comes in and when an operator calls `$request->recordContact()`; rows from before it existed start at `created_at`. `php artisan kit:early-access:prune --dry-run`
+counts what it would delete. The app's scheduler must run (`schedule:run`). Removal from the updates list stays with that list's unsubscribe link.
+
 ## What happens on a submit
 
 - **A filled `website` field (the hidden bot trap):** checked before any rule, so a bot that sends no token is answered the same; nothing is kept, sent or verified, and the guest sees the same thanks.
