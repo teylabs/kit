@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.104.1
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A link to another site opens it.** Button with an `href` to another origin (an `http(s)` URL), such as a setup row's guide in the dashboard alert's "Fix it", on Settings → Setup or as a fix's link, made an Inertia visit, which can't leave the app, so the click did nothing. It is now a plain link that opens in a new tab (`rel="noopener noreferrer"`), unless `target` says otherwise. Links inside the app are unchanged.
+  Features affected: none
+
+### Note for apps with their own setup banner
+
+App rows (the queue, mail, media, RLS and by-hand checks) describe the deployment and are for operators only. Settings → Setup shows them only to an operator, and the kit's dashboard banner never shows them (`Setup::read($principal, appRows: false)`). An app banner that calls `Setup::read($principal)` shows them to operators on the dashboard: pass `appRows: false`, or use the kit's `SetupBanner`.
+
 ## v0.104.0
 
 Features affected: core (re-pinned `sha256:a37a48c6…228c7c` → `sha256:b1430d12…fede00`: `kit.css`, and the `@inertiaui/modal-vue` `^4.0.1` and `@inertiajs/vue3` `^3.11` npm ranges). No ViewModel changes shape.

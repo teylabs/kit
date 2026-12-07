@@ -5185,11 +5185,19 @@ test('EmojiTray: a toolbar named by its label with one tab stop, arrows move, ea
     });
 });
 
-test('Button with href is one link styled as a button (never a button inside a link); a new-tab link has rel="noopener noreferrer" (a non-GET visit\'s as="button" is Inertia\'s Link, a stand-in here)', async () => {
+test('Button with href is one link styled as a button (never a button inside a link); a new-tab link has rel="noopener noreferrer", and a link to another site is a plain new-tab link (a non-GET visit\'s as="button" is Inertia\'s Link, a stand-in here)', async () => {
     await a11yPage(async tab => {
         assert.equal(await tab.locator('[data-buttons] a button, [data-buttons] button a').count(), 0, 'no nesting');
         assert.equal(await tab.locator('[data-buttons] a[href="/people"]').count(), 1);
         assert.equal(await tab.getAttribute('[data-buttons] a[href="https://example.com"]', 'rel'), 'noopener noreferrer');
+        // A link to another site with no `external` (a setup row's guide): a plain new-tab link, not an Inertia visit that can't leave the origin and did nothing.
+        const offSite = tab.locator('[data-buttons] a[href="https://docs.example.com/deploy.md#queues"]');
+        assert.deepEqual([await offSite.getAttribute('target'), await offSite.getAttribute('rel')], ['_blank', 'noopener noreferrer']);
+        const before = tab.url();
+        const [opened] = await Promise.all([tab.context().waitForEvent('page'), offSite.click()]);
+        await opened.close();
+        assert.equal(tab.url(), before, 'the click opens a new tab and leaves the app where it was');
+        assert.equal(await tab.getAttribute('[data-buttons] a[href="/people"]', 'target'), null, 'a link in the app stays an Inertia visit in the same tab');
     });
 });
 

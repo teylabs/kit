@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
 import { useOptionalFormContext } from '@/components/Kit/Form/formContext';
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { ChevronDown } from '@lucide/vue';
 import { Button as BaseButton } from '@/components/ui/button';
 import {
@@ -38,7 +38,7 @@ export type VisitData = Record<string, VisitValue>;
 // takes the alert's tone and actions style (soft or link) whatever its variant; the `link` variant there is a link in either style.
 // With `href` it is a link styled as this button (the host button's as-child, so the classes land on the link and a <button> is never inside an <a>): an Inertia
 // <Link> (`method`, `data`, `preserveScroll`; a method other than get renders it as a <button>, as Inertia requires for a non-GET visit), or a plain <a> when
-// `external`, with `rel="noopener noreferrer"` when `target` is `_blank`. `download` makes it a plain <a download> (a file, never an Inertia visit). A `mailto:`, `tel:` or `sms:` href is always a plain <a>: an Inertia visit would mangle it.
+// `external` or an http(s) URL on another origin (that one opens in a new tab unless `target` says otherwise), with `rel="noopener noreferrer"` when the target is `_blank`. `download` makes it a plain <a download> (a file, never an Inertia visit). A `mailto:`, `tel:` or `sms:` href is always a plain <a>: an Inertia visit would mangle it.
 // `chevron` adds a trailing down chevron: the button opens a menu or a popover (a DropdownMenuTrigger's or PopoverTrigger's as-child), not an action. A link never has one.
 const props = withDefaults(
     defineProps<{
@@ -94,15 +94,30 @@ const inForm = Boolean(useOptionalFormContext()) || insideFormSubmit();
 const kind = computed(() => props.type ?? (inForm ? 'submit' : 'button'));
 // A visit that is not a GET is a <button> (Inertia's Link `as="button"`), never an <a>.
 const visitAsButton = computed(() => props.method !== 'get');
+// Another site (an http(s) URL on another origin, such as a docs guide): Inertia can't visit it, so its click did nothing. It is a plain <a> in a new tab.
+// The page's origin is read once mounted, so a server render and the first client render agree (no hydration mismatch); until then the server's <a href>
+// is an ordinary link the browser follows.
+const origin = ref<string | null>(null);
+onMounted(() => (origin.value = window.location.origin));
+const offSite = computed(
+    () =>
+        origin.value !== null &&
+        /^https?:\/\//i.test(props.href ?? '') &&
+        new URL(props.href!).origin !== origin.value,
+);
 // A scheme a browser hands to another app, never an Inertia visit.
 const plainLink = computed(
     () =>
         props.external ||
         props.download ||
+        offSite.value ||
         /^(mailto|tel|sms):/i.test(props.href ?? ''),
 );
+const linkTarget = computed(
+    () => props.target ?? (offSite.value ? '_blank' : undefined),
+);
 const rel = computed(() =>
-    props.target === '_blank' ? 'noopener noreferrer' : undefined,
+    linkTarget.value === '_blank' ? 'noopener noreferrer' : undefined,
 );
 // `success`: a positive or go action (Start, Publish), filled green on the host's default button. A host themes it with --color-success and
 // --color-success-foreground; the fallbacks are green-700 on white (5.0:1, AA) and green-800 on hover (7.1:1), in light and dark alike.
@@ -151,7 +166,7 @@ const blend = computed(() =>
         <a
             v-if="plainLink"
             :href="href"
-            :target="target"
+            :target="linkTarget"
             :rel="rel"
             :download="download ? '' : undefined"
             data-button-link
