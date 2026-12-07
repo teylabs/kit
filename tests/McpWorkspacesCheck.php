@@ -456,6 +456,12 @@ try {
     $joined->update(['status' => MembershipStatus::Suspended]);
     httpCheck($call('where_am_i', ['workspace' => 'beta'], 'dana', $allToken) === ['error', 'not_found'], 'a lapsed membership ends coverage at call time');
 
+    // Deleting the default of an every-workspace connection with no row elsewhere: a workspace it still covers by membership takes over, not a revoke everywhere.
+    $joined->update(['status' => MembershipStatus::Active]);
+    $app->make(DeleteWorkspace::class)->deleteRows((int) $d->id);
+    $d->delete();
+    httpCheck(DB::table('mcp_connections')->where('id', $all)->whereNull('revoked_at')->value('workspace_id') === (int) $b->id && $call('where_am_i', [], 'dana', $allToken)[1]['workspace'] === (int) $b->id, 'deleting an every-workspace connection\'s default moves it to a workspace it covers by membership (Beta), instead of deleting it');
+
     echo "Multi-workspace MCP checks on SQLite memory with real Passport tables, Concierge and spatie teams, through BindMcpConnection, CallTool, ListTools and the real ConsentGate (no HTTP transport, no PostgreSQL RLS here: test:rls covers Rls::within).\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

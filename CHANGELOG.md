@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.104.2
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Deleting a workspace keeps an "every workspace" agent connection working elsewhere.** When the deleted workspace was the connection's default and no other workspace had its own row, the whole connection was deleted, though it still covered the person's other workspaces by membership. Its default now moves to the oldest of those it hasn't been revoked in, chosen under the same workspace and connection locks a revoke takes.
+  Features affected: none
+- **`kit.mcp.allowed` fails closed.** A rule that throws, or a rule class whose construction throws, now denies the workspace (403 on /mcp, refused consent), as the workspace-create rule does, instead of a 500.
+  Features affected: none
+
 ## v0.104.1
 
 Features affected: none (no re-pin). No ViewModel changes shape.
