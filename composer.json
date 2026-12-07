@@ -35,7 +35,7 @@
         "spatie/typescript-transformer": "^3.3",
         "symfony/event-dispatcher-contracts": "^3.5",
         "symfony/polyfill-php83": "^1.32",
-        "tey/concierge": "^0.14",
+        "tey/concierge": "^0.14.1",
         "tey/standards": "^0.14.2"
     },
     "autoload": {

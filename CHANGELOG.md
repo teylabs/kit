@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.102.1
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Opening an invitation no longer uses up one sent to another address.** With `concierge.invitations.match_email` false, a member who opened an invitation addressed to a different email had it closed as "already a member" on a plain GET. It now stays pending. Accepting it by POST is refused as `wrong_account`: the kit now requires concierge `^0.14.1`.
+  Features affected: none
+
 ## v0.102.0
 
 Features affected: settings (re-pinned: a new migration and the Email sending page). `MailIdentityView` gains `guide`.
