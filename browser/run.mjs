@@ -16353,6 +16353,13 @@ test('a form fix opens its modal from Settings → Setup\'s row and from the das
             assert.equal(await fix.getAttribute('href'), '/settings/fix/mail.key', `${where}: it goes to the fix route`);
             assert.equal(await fix.getAttribute('data-modal-link'), '', `${where}: through the modal link, so the fix opens in its modal`);
         }
+        const own = tab.locator('[data-setup-row="mail.key"] [data-link]');
+        const elsewhere = tab.locator('[data-setup-row="mail.dns"] [data-link]');
+        assert.equal(await own.getAttribute('target'), null, 'a row link on this site opens in place');
+        assert.equal(await elsewhere.getAttribute('target'), '_blank', 'a row link to another site opens in a new tab');
+        assert.equal(await elsewhere.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await tab.locator('[data-setup-row="mail.relay"] [data-link]').getAttribute('target'), '_blank', 'a protocol-relative link to another site too');
+        assert.equal(await tab.locator('[data-setup-row="mail.bad"] [data-link]').getAttribute('target'), null, 'a malformed link renders and stays in place');
         assert.deepEqual(errors, []);
     } finally {
         await context.close();

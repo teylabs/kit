@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { Badge, Button, Page, PageSection, SettingFixButton } from '@kit/ui';
 
 // Setup: each registered setup row (Registry::setupRow), grouped as registered, with its state and its fix (its verb inline when it has one). Read-only, apart from the test mail, which is
@@ -10,6 +10,19 @@ defineExpose({ props });
 type Row = (typeof props.rows)[number];
 const tone = { ok: 'success', info: 'neutral', warning: 'warning', failing: 'danger', missing: 'warning', held: 'warning', overridden: 'neutral', manual: 'neutral', na: 'neutral' } as const;
 const label = { ok: 'OK', info: 'Info', warning: 'Warning', failing: 'Failing', missing: 'Missing', held: 'Held back', overridden: 'Set by env', manual: 'By hand', na: 'n/a' } as const;
+// A row link to another site (a provider's dashboard, a guide) opens in a new tab. The origin is read once mounted, so the server render and the first client render agree.
+const origin = ref<string | null>(null);
+onMounted(() => (origin.value = window.location.origin));
+const elsewhere = (url: string) => {
+    if (origin.value === null) return false;
+    try {
+        // Resolved against this page, so a relative or protocol-relative (`//host/…`) link is judged by where it really goes; a malformed one stays in place.
+        const target = new URL(url, origin.value);
+        return /^https?:$/.test(target.protocol) && target.origin !== origin.value;
+    } catch {
+        return false;
+    }
+};
 const groups = computed(() => {
     const out: { name: string; rows: Row[] }[] = [];
     for (const row of props.rows) {
@@ -40,7 +53,7 @@ const groups = computed(() => {
                         <p v-if="row.fix" class="text-sm break-words" data-fix>{{ row.fix }}</p>
                         <div v-if="row.fixAction || row.link" class="flex flex-wrap items-center gap-3">
                             <SettingFixButton v-if="row.fixAction" :action="row.fixAction" data-fix-action />
-                            <a v-if="row.link" :href="row.link.url" class="text-sm underline underline-offset-4" data-link>{{ row.link.label }}</a>
+                            <a v-if="row.link" :href="row.link.url" :target="elsewhere(row.link.url) ? '_blank' : undefined" :rel="elsewhere(row.link.url) ? 'noopener noreferrer' : undefined" class="text-sm underline underline-offset-4" data-link>{{ row.link.label }}</a>
                         </div>
                     </li>
                 </ul>

@@ -136038,7 +136038,7 @@
                 "resources/js/pages/Workspace/Settings/Email/Page.vue": "6fd4fa1272fdbc7acedaab44a133bd67321d2137f77a93ae59ac1017d594cefb",
                 "resources/js/pages/Workspace/Settings/Email/ReplyTo/Page.vue": "55325df8804fdb3af5ae7cb9f31e8e4457f882a55d2628e742c95b69b2f51322",
                 "resources/js/pages/Workspace/Settings/General/Page.vue": "e9b533b5b2da969d9414a3c418178f7d95a65725ed55afff24bed426450eeacc",
-                "resources/js/pages/Workspace/Settings/Setup/Page.vue": "eae0661d7d7924395054cd0f1b7e932680daada0cb0036824355185b2b1d86e0"
+                "resources/js/pages/Workspace/Settings/Setup/Page.vue": "0c546d4abff426e502c43c202041d46c414e8d32836addd40811538aa91db9ea"
             },
             "shell": {
                 "resources/js/pages/Public/Markdown/Page.vue": "e69233e2e68896afeed58ce40bdac4f1ac838482d53cab088b01334978677529",

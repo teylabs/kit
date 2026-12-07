@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.105.3
+
+Features affected: settings (re-pinned `sha256:e2c8b2e9…0a50` → `sha256:00b3a478…6b46`: Settings › Setup). No ViewModel changes shape.
+
+### Fixed
+
+- **Settings › Setup's row links to another site open in a new tab.** A row's link (`link.url`) on another origin, such as a provider's dashboard or a guide, gets `target="_blank"` and `rel="noopener noreferrer"`, as a kit Button does since v0.104.1. A link on the app's own origin is unchanged. Browser check: `a form fix opens its modal from Settings → Setup's row…` (`?setting-blockers=surfaces`).
+  Features affected: settings
+
+### Docs
+
+- **docs/catalog.md** lists every npm package InputRichText imports: `@tiptap/extension-highlight`, `-subscript`, `-superscript`, `-table`, `-text-align` and `-text-style` were missing from core's row.
+- **Notes for tests on Inertia Modal v4 (v0.104.0).** A test that opens a modal URL directly gets the modal's own page, not the page underneath: read the base page's URL from `props._inertiaui_modal.baseUrl`. On a direct visit v4 fades the modal in late, so an accessibility check should wait for the panel to settle before it runs.
+
 ## v0.105.2
 
 Features affected: none (no re-pin). No ViewModel changes shape.
