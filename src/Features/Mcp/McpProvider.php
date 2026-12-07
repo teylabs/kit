@@ -80,14 +80,20 @@ final class McpProvider extends ServiceProvider implements Contributes
         if ($allowed === null) {
             return true;
         }
-        if (is_string($allowed) && class_exists($allowed)) {
-            $allowed = app($allowed);
-        }
-        if (! is_callable($allowed)) {
+        $class = is_string($allowed) && class_exists($allowed);
+        if (! $class && ! is_callable($allowed)) {
             throw new RuntimeException('kit.mcp.allowed must be null, a callable or an invokable class-string.');
         }
 
-        return $allowed($workspaceId) === true;
+        // A security gate fails closed: a rule that throws, in its construction or its answer (a lapsed service, a bug), denies, as the workspace-create rule
+        // does, rather than a 500. A value that is no rule at all stays a configuration error, above.
+        try {
+            $rule = $class ? app($allowed) : $allowed;
+
+            return is_callable($rule) && $rule($workspaceId) === true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** Whether assistants may register themselves as OAuth clients (`kit.mcp.registration`, RFC 7591). Off by default: the route does not exist. */

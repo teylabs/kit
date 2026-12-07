@@ -60,6 +60,19 @@ final class EnforcedCsrf extends Illuminate\Foundation\Http\Middleware\PreventRe
 // The kit's concierge defaults name the host's App\Models\User.
 class_alias(HttpUser::class, 'App\Models\User');
 
+final class KitAllowBroken
+{
+    public function __construct()
+    {
+        throw new RuntimeException('plan service unavailable');
+    }
+
+    public function __invoke(int $workspaceId): bool
+    {
+        return true;
+    }
+}
+
 final class KitAllowNone
 {
     public function __invoke(int $workspaceId): bool
@@ -538,6 +551,11 @@ try {
     httpCheck($mcp($people['member'], $acmeToken, null) === 403, 'an invokable class-string is resolved and asked on each request');
     $config->set('kit.mcp.allowed', null);
     httpCheck($mcp($people['member'], $acmeToken, null) === 200, 'back to null, the same connection opens again: nothing was cached');
+    $config->set('kit.mcp.allowed', fn (int $id): bool => throw new RuntimeException('plan service down'));
+    httpCheck($mcp($people['member'], $acmeToken, null) === 403 && ! Tey\Kit\Features\Mcp\McpProvider::allowed($workspace->id), 'a kit.mcp.allowed rule that throws denies (403, fail closed), never a 500');
+    $config->set('kit.mcp.allowed', KitAllowBroken::class);
+    httpCheck($mcp($people['member'], $acmeToken, null) === 403, 'a rule class whose construction throws denies too (403), never a 500');
+    $config->set('kit.mcp.allowed', null);
 
     // kit.mcp.page: the section, the heading and the breadcrumb parent.
     $sections = function () use ($app): array {
