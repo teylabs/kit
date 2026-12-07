@@ -50,6 +50,8 @@ use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Tey\Concierge\ConciergeServiceProvider;
 use Tey\Concierge\Contracts\Member;
 use Tey\Kit\Features\EarlyAccess\Console\HostnameCommand;
+use Tey\Kit\Features\EarlyAccess\Console\PruneCommand;
+use Tey\Kit\Features\EarlyAccess\Models\EarlyAccessRequest as PruneRow;
 use Tey\Kit\Features\EarlyAccess\EarlyAccessFields;
 use Tey\Kit\Features\EarlyAccess\EarlyAccessForm;
 use Tey\Kit\Features\EarlyAccess\Models\EarlyAccessRequest;
@@ -143,6 +145,7 @@ function legacyChecks(string $connection, string $label): void
             ['name' => 'Sam Lee', 'company' => str_repeat('Long Company ', 20), 'trade' => '', 'crew_size' => null, 'email' => 'sam@example.test', 'phone' => null, 'notes' => null, 'notify_id' => null, 'wants_updates' => false, 'created_at' => now(), 'updated_at' => now()],
         ]);
         (require MIGRATION)->up();
+    (require dirname(__DIR__).'/database/migrations/early-access/2026_12_07_001001_add_last_contacted_at_to_early_access_requests.php')->up();
         $columns = Schema::connection($connection)->getColumnListing('early_access_requests');
         check(array_diff(['id', 'name', 'company', 'trade', 'crew_size', 'email', 'phone', 'notes', 'wants_updates', 'answers', 'source', 'verified', 'created_at', 'updated_at'], $columns) === [], $label.': the legacy table keeps every column and gains answers, source and verified');
         check(! in_array('notify_id', $columns, true), $label.': notify_id, null on every row, is dropped');
@@ -482,6 +485,41 @@ try {
     } else {
         echo "NOTE PostgreSQL not checked here: set DB_CONNECTION=pgsql and DB_* to run the migration's paths on it\n";
     }
+    // Retention: off by default; on, an email past its months since the last contact goes unless it has an account; a recorded contact resets it.
+    (require dirname(__DIR__).'/database/migrations/early-access/2026_12_07_001001_add_last_contacted_at_to_early_access_requests.php')->up();
+    PruneRow::query()->delete();
+    $prune = function (array $arguments) use ($app): array {
+        $command = new PruneCommand;
+        $command->setLaravel($app);
+        $output = new BufferedOutput;
+
+        return [$command->run(new ArrayInput($arguments), $output), $output->fetch()];
+    };
+    $row = function (string $email, string $ago): PruneRow { $r = new PruneRow; $r->forceFill(['name' => 'X', 'email' => $email, 'answers' => [], 'created_at' => now()->modify("-{$ago}"), 'last_contacted_at' => $email === 'fresh@example.test' ? null : now()->modify("-{$ago}")])->save(); return $r; };
+    $old = $row('gone@example.test', '13 months');
+    $row('back@example.test', '13 months');
+    $row('back@example.test', '2 months');
+    $row('olive@example.test', '20 months');
+    $contacted = $row('called@example.test', '13 months');
+    $row('fresh@example.test', '11 months'); // no last_contacted_at: counted from created_at
+    $row('Olive@Example.test', '20 months'); // a legacy mixed-case row of an account holder
+    DB::table('early_access_requests')->insert(['name' => 'Y', 'email' => null, 'last_contacted_at' => now()]); // a null email never blocks the rest
+    DB::table('early_access_requests')->insert(['name' => 'Z', 'email' => 'undated@example.test']); // no date: kept
+    config(['kit.early_access.retention_months' => null]);
+    [$code, $out] = $prune([]);
+    check($code === 0 && PruneRow::query()->count() === 9 && str_contains($out, 'off'), 'retention off by default: nothing deleted');
+    check(PruneCommand::months() === null, 'no schedule without retention_months');
+    config(['kit.early_access.retention_months' => 12]);
+    $contacted->recordContact();
+    [, $out] = $prune(['--dry-run' => true]);
+    check(str_contains($out, '1 early-access') && PruneRow::query()->count() === 9, 'the dry run counts one and deletes nothing ('.trim($out).')');
+    [$code] = $prune([]);
+    $left = PruneRow::query()->orderBy('id')->pluck('email')->map(fn ($e) => $e ?? 'null')->all();
+    check($code === 0 && $left === ['back@example.test', 'back@example.test', 'olive@example.test', 'called@example.test', 'fresh@example.test', 'Olive@Example.test', 'null', 'undated@example.test'], 'only the old email with no account and no recent contact goes; an email\'s rows go together ('.implode(',', $left).')');
+    $schedule = new Illuminate\Console\Scheduling\Schedule;
+    PruneCommand::schedule($schedule);
+    check(count($schedule->events()) === 1 && str_contains($schedule->events()[0]->command, 'kit:early-access:prune'), 'with retention set the prune is scheduled daily');
+
     echo "early-access: all checks passed\n";
 } catch (Throwable $exception) {
     fwrite(STDERR, 'FAIL '.$exception->getMessage()."\n".$exception->getTraceAsString()."\n");

@@ -42,6 +42,8 @@ const CONNECTION_WORKSPACES = ['2026_12_03_000607_create_mcp_connection_workspac
 // 0.23: session-ui's signed_in_devices, an infrastructure table created by the package alone (no app ever had a copy).
 const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '2026_11_14_000508_add_user_foreign_key_to_signed_in_devices_table'];
 // What `migrate` runs on an app upgraded from 0.17, in order: the renames and the devices pair.
+// 0.100 (early-access only, so not in an upgraded app without it): when the kit last contacted an early-access requester (the retention prune counts from it).
+const EARLY_ACCESS_CONTACT = ['2026_12_07_001001_add_last_contacted_at_to_early_access_requests'];
 const UPGRADE_MIGRATIONS = ['2026_11_14_000304_rename_access_tables', '2026_11_14_000506_rename_session_ui_tables', ...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES];
 // Kept as they are: the domain tables (app-owned in 0.19), app_meta and app_adoptions (kit_meta and kit_adoptions before 0.43).
 const UNTOUCHED = ['app_meta', 'app_adoptions', 'kit_security_events', 'complimentary_grants', 'workspaces'];
@@ -235,7 +237,7 @@ try {
     check($stubs !== [] && $baselines === $stubs, 'every package baseline is a catalog stub at the same feature, name and bytes ('.count($stubs).')');
     $others = array_map(fn (string $path): string => basename($path, '.php'), array_keys(array_diff_key($package, $baselines)));
     sort($others);
-    check($others === UPGRADE_MIGRATIONS, 'the package\'s only other migrations are the 0.18 renames, one per feature, 0.23\'s signed_in_devices pair, 0.51\'s renames and 0.76\'s connection workspaces');
+    check($others === [...UPGRADE_MIGRATIONS, ...EARLY_ACCESS_CONTACT], 'the package\'s only other migrations are the 0.18 renames, one per feature, 0.23\'s signed_in_devices pair, 0.51\'s renames, 0.76\'s connection workspaces and 0.100\'s early-access contact date');
 
     // A fresh app on 0.18 (no copies): the package's migrations run once each, and end at the new names.
     $fresh = host();

@@ -5,7 +5,9 @@ namespace Tey\Kit\Features\EarlyAccess;
 use Illuminate\Support\ServiceProvider;
 use Tey\Kit\Features\Core\Contributes;
 use Tey\Kit\Features\Core\Registry;
+use Illuminate\Console\Scheduling\Schedule;
 use Tey\Kit\Features\EarlyAccess\Console\HostnameCommand;
+use Tey\Kit\Features\EarlyAccess\Console\PruneCommand;
 use Tey\Kit\Features\EarlyAccess\Turnstile\HttpTurnstileVerifier;
 use Tey\Kit\Features\EarlyAccess\Turnstile\TurnstileVerifier;
 
@@ -28,7 +30,9 @@ final class EarlyAccessProvider extends ServiceProvider implements Contributes
     public function boot(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->commands([HostnameCommand::class]);
+            $this->commands([HostnameCommand::class, PruneCommand::class]);
         }
+        // Off by default: an app opts in with kit.early_access.retention_months.
+        $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => PruneCommand::schedule($schedule));
     }
 }

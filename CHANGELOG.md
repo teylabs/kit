@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.100.0
+
+Features affected: early-access (new migration; no re-pin). No ViewModel changes shape.
+
+- To adopt it: run `php artisan migrate` (adds `early_access_requests.last_contacted_at`, backfilled from `created_at`). To turn retention on, set `kit.early_access.retention_months` (env `KIT_EARLY_ACCESS_RETENTION_MONTHS`) and make sure the scheduler runs.
+
+### Added
+
+- **Early-access retention.** `kit:early-access:prune` deletes the requests of an email whose latest contact is older than `retention_months`, unless that email has a user account (matched case-insensitively, through the user model's own connection); an email's rows go together, and rows with no email or no date are kept. Off by default; when set, it is scheduled daily at 03:30. `--dry-run` only counts.
+  Features affected: early-access
+- **`last_contacted_at`** (not dropped on rollback, since an app's own table may already have it), set when a request comes in and by `EarlyAccessRequest::recordContact()` when an operator records contact.
+  Features affected: early-access
+
 ## v0.99.1
 
 Features affected: none (core UI component; no re-pin). No ViewModel changes shape.

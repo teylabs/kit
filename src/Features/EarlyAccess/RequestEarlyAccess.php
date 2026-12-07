@@ -51,7 +51,7 @@ class RequestEarlyAccess
             }
         }
         $request = EarlyAccessRequest::query()->create(['name' => $name, 'email' => $email, 'answers' => $answers, 'wants_updates' => $wantsUpdates,
-            'source' => $source === null ? null : mb_substr($source, 0, 255), 'verified' => $verdict->ok]);
+            'source' => $source === null ? null : mb_substr($source, 0, 255), 'verified' => $verdict->ok, 'last_contacted_at' => now()]);
 
         // One send per operator, so one mailbox that fails doesn't keep the rest from hearing. Only an effective operator (a verified, active account,
         // as the Gate has it) hears: a stale row gets no applicant's details. Routed by address, since the host's user model need not be Notifiable.
