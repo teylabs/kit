@@ -40,6 +40,11 @@ try {
     literalCheck(str_contains($types, 'priority: 1 | 2 | 3 | null'), 'integer literals and null too');
     literalCheck(str_contains($types, "readonly status: 'queued' | 'running'"), "a ViewModel's @return literals are a union of literals");
     literalCheck(preg_match("/state: 'ok' \\| 'failed'/", $types) === 1, "an array shape's literal field too");
+    literalCheck(preg_match("/readonly weather\\?: \\{\\s*temp: number,?\\s*sky: 'clear' \\| 'rain',?\\s*\\} \\| null/", $types) === 1, 'an @return OptionalProp<T> (here an aliased import) is an optional property of T (Inertia sends it only when asked)');
+    literalCheck(str_contains($types, 'readonly history?: string[]'), 'a DeferProp<T> too');
+    literalCheck(str_contains($types, 'readonly feed: number[]'), 'a MergeProp<T> is T, sent like a plain value, so not optional');
+    literalCheck(str_contains($types, 'readonly own:') && ! str_contains($types, 'own?:') && ! str_contains($types, 'readonly own: number,'), "an app's own generic OptionalProp is not unwrapped (only Inertia's classes, resolved through imports and aliases)");
+    literalCheck(str_contains($types, "readonly status: 'queued' | 'running'") && ! str_contains($types, 'status?:'), 'a plain prop stays required');
     literalCheck(! str_contains($types, 'unknown'), 'nothing is generated as unknown');
 
     // Nested ViewModels (a ComponentViewModel child, passed on with v-bind): the page type references the child type, and the payload nests it.

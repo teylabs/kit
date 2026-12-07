@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.1
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Optional and deferred props have a type.** The kit's ViewModelTransformer reads a generic `@return` on an Inertia prop object: `OptionalProp<T>` and `DeferProp<T>` become an optional property `name?: T` (Inertia sends them only when asked), and `MergeProp<T>`, `ScrollProp<T>`, `AlwaysProp<T>`, `OnceProp<T>` and `LiveProp<T>` a required `T`. Before, such a prop came out as `unknown` or `undefined`, so a page could not name its generated ViewModel truthfully.
+  Features affected: none
+
 ## v0.105.0
 
 Features affected: shell (re-pinned `sha256:47882a7a…b07a4` → `sha256:71153133…3f14aa`: PublicShell). No ViewModel changes shape.
