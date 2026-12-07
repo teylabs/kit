@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features\Settings;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -12,12 +13,15 @@ use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Contributes;
 use Tey\Kit\Features\Core\Defaults;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Settings\Console\RecheckMailDomainsCommand;
 use Tey\Kit\Features\Settings\Integrations\Mcp\ReadMailIdentity;
 use Tey\Kit\Features\Settings\Integrations\Mcp\ReadSettings;
 use Tey\Kit\Features\Settings\Integrations\Mcp\ReadSetup;
 use Tey\Kit\Features\Settings\Integrations\Mcp\UpdateSettings;
+use Tey\Kit\Features\Settings\Mail\DnsLookup;
 use Tey\Kit\Features\Settings\Mail\ResendSendingDomains;
 use Tey\Kit\Features\Settings\Mail\SendingDomains;
+use Tey\Kit\Features\Settings\Mail\SystemDnsLookup;
 use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Settings\Setup\SetupChecks;
 use Tey\Kit\Features\Workspaces\Workspaces;
@@ -29,6 +33,7 @@ final class SettingsProvider extends ServiceProvider implements Contributes
     {
         Defaults::apply($this->app, 'settings', 'spatie/laravel-settings');
         $this->app->bindIf(SendingDomains::class, ResendSendingDomains::class);
+        $this->app->bindIf(DnsLookup::class, SystemDnsLookup::class);
     }
 
     public function boot(): void
@@ -37,6 +42,11 @@ final class SettingsProvider extends ServiceProvider implements Contributes
         FluentMailMessage::resolveIdentityUsing(fn (?object $sender): ?array => WorkspaceMailIdentity::resolve($sender));
         // Setup's queue row: when the newest job finished.
         Event::listen(JobProcessed::class, fn () => Cache::forever(SetupChecks::LAST_FINISHED, now()->getTimestamp()));
+        // Custom sending domains waiting for DNS are re-checked in the background.
+        if ($this->app->runningInConsole()) {
+            $this->commands([RecheckMailDomainsCommand::class]);
+        }
+        $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => RecheckMailDomainsCommand::schedule($schedule));
     }
 
     public static function contribute(Registry $registry, array $features, array $routes): void

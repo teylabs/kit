@@ -78,7 +78,7 @@ final class WorkspaceMailIdentity
             } catch (RuntimeException $error) {
                 throw ValidationException::withMessages(['domain' => self::providerMessage($error, 'The mail provider could not add this domain.', 'The mail provider could not add this domain. Try again later.')]);
             }
-            $provider = ['provider_domain_id' => $created['id'], 'domain_status' => $created['status'], 'dns_records' => json_encode($created['records'], JSON_THROW_ON_ERROR), 'checked_at' => now()];
+            $provider = ['provider_domain_id' => $created['id'], 'domain_status' => $created['status'], 'dns_records' => json_encode($created['records'], JSON_THROW_ON_ERROR), 'checked_at' => now(), 'domain_added_at' => now()];
         }
 
         DB::transaction(function () use ($workspace, $data, $domain, $provider, $principal): void {
@@ -117,19 +117,38 @@ final class WorkspaceMailIdentity
             throw ValidationException::withMessages(['domain' => 'Add a domain before checking it.']);
         }
         try {
-            $domain = $row->provider_domain_id ? app(SendingDomains::class)->check($row->provider_domain_id) : app(SendingDomains::class)->create($row->domain);
+            self::recheck($row);
         } catch (RuntimeException $error) {
             throw ValidationException::withMessages(['domain' => self::providerMessage($error, 'The mail provider could not check this domain.', 'The mail provider could not be reached. Try again later.')]);
         }
-        DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->update([
+
+        return self::view();
+    }
+
+    /**
+     * Asks the provider about one stored domain and records what it says (Check now, and the background re-check). Dispatches SendingDomainVerified
+     * when this check is the one that saw it verified. Throws the provider's RuntimeException.
+     */
+    public static function recheck(object $row): string
+    {
+        $domain = $row->provider_domain_id ? app(SendingDomains::class)->check($row->provider_domain_id) : app(SendingDomains::class)->create($row->domain);
+        $stored = DB::table(self::TABLE)->where('workspace_id', $row->workspace_id)->where('domain', $row->domain);
+        (clone $stored)->update([
             'provider_domain_id' => $domain['id'] ?: $row->provider_domain_id,
-            'domain_status' => $domain['status'],
             'dns_records' => json_encode($domain['records'], JSON_THROW_ON_ERROR),
             'checked_at' => now(),
             'updated_at' => now(),
         ]);
+        // The move to verified is claimed in one conditional update, so of a Check now and a re-check racing, only one sends the event.
+        if ($domain['status'] === 'verified') {
+            if ((clone $stored)->where('domain_status', '!=', 'verified')->update(['domain_status' => 'verified']) === 1) {
+                event(new SendingDomainVerified((int) $row->workspace_id, (string) $row->domain));
+            }
+        } else {
+            (clone $stored)->update(['domain_status' => $domain['status']]);
+        }
 
-        return self::view();
+        return $domain['status'];
     }
 
     /** The provider's reason when it gave one, else the generic "Try again later". */
@@ -170,6 +189,8 @@ final class WorkspaceMailIdentity
         $workspace = Workspaces::required();
         $row = DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->first();
 
+        $records = $row && $row->dns_records ? json_decode((string) $row->dns_records, true, flags: JSON_THROW_ON_ERROR) : [];
+
         return new MailIdentityView(
             (int) $workspace->getKey(),
             $row->sender_name ?? null,
@@ -178,7 +199,7 @@ final class WorkspaceMailIdentity
             $row->domain ?? null,
             (string) ($row->from_local ?? 'hello'),
             (string) ($row->domain_status ?? 'none'),
-            $row && $row->dns_records ? json_decode((string) $row->dns_records, true, flags: JSON_THROW_ON_ERROR) : [],
+            $records,
             $row && $row->checked_at ? (string) $row->checked_at : null,
             (string) ($row->reply_to_mode ?? 'member'),
             $row->reply_to_address ?? null,
@@ -186,6 +207,7 @@ final class WorkspaceMailIdentity
             config('mail.reply_to.address') ? (string) config('mail.reply_to.address') : null,
             self::fromAddress($row),
             (int) ($row->version ?? 1),
+            filled($row->domain ?? null) ? app(DnsHosts::class)->guide((string) $row->domain, $records) : null,
         );
     }
 

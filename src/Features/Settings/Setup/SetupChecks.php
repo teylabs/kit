@@ -41,6 +41,8 @@ final class SetupChecks
             ->setupRow('Mail', 'mail.mailer', self::mailer(...))
             ->setupRow('Mail', 'mail.allow-only', self::allowOnly(...))
             ->setupRow('Mail', 'mail.domain', self::mailDomain(...), 'workspace')
+            // A suggestion: until the domain is verified mail still goes, from the platform address. Its fix is the Email sending page, with the guide.
+            ->fix('mail.domain', 'Finish your email domain', null, null, 'settings.write', 'suggestion')
             ->setupRow('Media', 'media.disk', self::mediaDisk(...))
             ->setupRow('Media', 'media.bucket', self::bucket(...))
             ->setupRow('RLS', 'rls.enabled', self::rlsEnabled(...))

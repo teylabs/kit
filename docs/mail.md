@@ -101,6 +101,8 @@ With the settings feature, each workspace has **Settings → Email sending**. Ev
   - Saving a domain creates it at the mail provider, and the page shows its DNS records as a list to copy, each with a status: pending, verified or failed.
   - "Mail will show as" previews the From line and Replies-to as the form is typed; the line under it shows the address mail goes from right now, as the server resolved it.
   - **Check now** asks the provider to verify the domain.
+  - **The guide.** The page names the domain's DNS host, read from the zone's NS records (Cloudflare, GoDaddy, Wix, Squarespace Domains including former Google Domains, Namecheap; anything else gets generic steps), with short numbered steps and a "Where do I add DNS records?" link to that host's help. Each record is listed as the host wants it typed: its name relative to the zone (`@` for the zone itself), its value, and its own status. A DMARC TXT (`v=DMARC1; p=none;` at `_dmarc`) is recommended and marked optional; its status is read from DNS. `DnsHosts` does the detection (cached an hour per domain) through `DnsLookup`, which the kit binds to `SystemDnsLookup`; tests bind a fake.
+  - **Background re-check.** `kit:mail-domains:recheck`, scheduled by the kit every 10 minutes, checks a pending or failed domain every 10 minutes for 72 hours after it was saved (`domain_added_at`), then daily. The check that sees a domain verified dispatches `SendingDomainVerified` (workspace id and domain) once; the kit notifies nobody itself, so listen for it to send a mail or a notification. Your app's scheduler must run (`schedule:run` or `schedule:work`).
   - Until the domain is verified, mail keeps the platform address with the workspace's sender name, so a pending or failed domain never stops mail.
   - Switching back to the platform address keeps the domain, so switching again doesn't create it twice.
 - **Reply-To.**
@@ -117,16 +119,17 @@ An explicit `->from()` or `->replyTo()` on a message after it's built still wins
 **Reading a domain without verifying it.** `SendingDomains::check()` asks the provider to verify and then reads the domain, so it fails whenever verify fails. To read a domain's state and records only, implement `FindsSendingDomains::find(string $id): array` (one GET, no verify). `ResendSendingDomains` implements both. `find()` is a separate interface so a decorator of `SendingDomains` keeps working unchanged; `SendingDomainLookup::read($id)` uses `find()` when the bound implementation has it and falls back to `check()` otherwise. "Check now" still calls `check()`, since verifying is its job.
 
 **Install.**
-1. Run the `create_workspace_mail_identities_table` migration from the settings feature.
+1. Run the settings feature's `create_workspace_mail_identities_table` and `add_domain_added_at_to_workspace_mail_identities` migrations.
 2. Publish the `Workspace/Settings/Email/Page` page.
 
 Before the migration runs, mail resolves the defaults rather than failing.
 
-**MCP.** `workspace_mail_identity_read` (the `settings.read` scope) returns the same fields as the page: sender name, from mode and address, the domain's status and DNS records, and the reply-to.
+**MCP.** `workspace_mail_identity_read` (the `settings.read` scope) returns the same fields as the page: sender name, from mode and address, the domain's status and DNS records, the reply-to, and `guide` (the detected DNS host with its steps, and each record as typed there with its own status).
+
+**Setup row.** Settings → Setup's `mail.domain` row (Sending domain) carries a suggestion-level fix, **Finish your email domain**, that opens Email sending (docs/settings-blockers.md): info while mail goes from the platform address, held while the domain waits for DNS, failing when it failed, ok once verified. It is a suggestion, not a blocker, because mail keeps going from the platform address meanwhile. Apps don't register a fix for it.
 
 **Not covered.**
 - No tool changes these settings over MCP.
-- The kit doesn't poll the provider; the status changes when someone presses Check now.
 - The provider's own domain-verification webhook isn't wired.
 
 ## One message's own identity

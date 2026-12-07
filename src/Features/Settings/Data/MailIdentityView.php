@@ -32,5 +32,8 @@ final class MailIdentityView extends Data
         public ?string $fixed_reply_to,
         public string $effective_from,
         public int $version,
+        /** The setup guide for the custom domain (DnsHosts::guide): its DNS host with steps, and each record as typed there with its status. */
+        #[LiteralTypeScriptType("{ zone: string; host: { key: string; label: string; help_url: string | null; steps: string[] }; records: { type: string; host: string; value: string; priority: number | null; ttl: string | null; status: 'pending' | 'verified' | 'failed'; optional: boolean }[] } | null")]
+        public ?array $guide = null,
     ) {}
 }

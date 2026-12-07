@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.102.0
+
+Features affected: settings (re-pinned: a new migration and the Email sending page). `MailIdentityView` gains `guide`.
+
+- To adopt it: run the new settings migration (`add_domain_added_at_to_workspace_mail_identities`), republish `Workspace/Settings/Email/Page`, and make sure the scheduler runs. Listen for `SendingDomainVerified` to tell someone a domain verified. Drop any app-registered fix on `mail.domain`; the kit registers it.
+
+### Added
+
+- **Guided sending-domain setup** on Settings → Email sending. The page names the domain's DNS host from its NS records (Cloudflare, GoDaddy, Wix, Squarespace Domains, Namecheap, else a generic guide) with numbered steps and a help link, lists each record as that host wants it typed with its own status and copy buttons, and recommends an optional DMARC record.
+  Features affected: settings
+- **Background re-check.** `kit:mail-domains:recheck` (scheduled every 10 minutes) checks a pending domain every 10 minutes for 72 hours after it was saved, then daily, and dispatches `SendingDomainVerified` once when it verifies. Sending still switches only once the provider says verified.
+  Features affected: settings
+- **Setup fix.** The `mail.domain` setup row has a suggestion-level fix, "Finish your email domain", opening Email sending.
+  Features affected: settings
+- **MCP.** `workspace_mail_identity_read` returns `guide`: the detected host and each record's status.
+  Features affected: settings
+
 ## v0.101.0
 
 Features affected: none (mail views; no re-pin). No ViewModel changes shape.
