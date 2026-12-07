@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.103.0
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Added
+
+- **Turnstile for any form** (also in v0.50.6). `Tey\Kit\Turnstile`: `TurnstileVerifier` (bound to `HttpTurnstileVerifier`), `FakeTurnstileVerifier` and `Verdict`, checking a token through teylabs.com's verify endpoint with a per-form `action` and no app secret. `HttpTurnstileVerifier::request($request, $action)` reads the posted token, host and IP. The `Turnstile` Vue component renders the shared widget. Config: `kit.turnstile`. EarlyAccess keeps its own verifier, which also sends the subscribe payload. See docs/turnstile.md.
+  Features affected: none
+
 ## v0.102.2
 
 Features affected: none (no re-pin). No ViewModel changes shape.

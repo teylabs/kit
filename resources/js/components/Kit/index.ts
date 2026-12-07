@@ -639,3 +639,4 @@ export { default as SettingSuggestion } from './Settings/SettingSuggestion.vue';
 export { default as SettingBlockers } from './Settings/SettingBlockers.vue';
 export { default as SettingFixButton } from './Settings/SettingFixButton.vue';
 export type { SettingFixAction, SettingFixItem } from './Settings/types';
+export { default as Turnstile } from './Turnstile/Turnstile.vue';

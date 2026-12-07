@@ -388,6 +388,12 @@ return [
 
     // MCP: the ability every connection must hold, the AI assistants settings page (hidden until the connection rework), the address the "add an assistant" cards use (default: this app's
     // /mcp) and which cards it offers, in order (claude-ai, chatgpt, claude-code, cursor, vscode), and how long, in seconds, a call's result is replayed for a retry with its intent_key.
+    // Turnstile (docs/turnstile.md): teylabs.com's shared widget (`site_key`) and verify endpoint. The app holds no secret; each form names its own action.
+    'turnstile' => [
+        'site_key' => env('KIT_TURNSTILE_SITE_KEY', '0x4AAAAAAE8GJhB4mSxoxMpk'),
+        'verify_url' => env('KIT_TURNSTILE_VERIFY_URL', 'https://teylabs.com/api/turnstile/verify'),
+        'verify_timeout' => 5,
+    ],
     'mcp' => [
         'connection_ability' => 'settings.read',
         // Seeing and revoking other members' connections (the workspace.connections.manage permission: owners and admins); a person may always revoke their own.
