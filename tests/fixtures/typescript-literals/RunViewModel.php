@@ -2,6 +2,10 @@
 
 namespace Tey\Kit\Fixtures\TypeScriptLiterals;
 
+use Inertia\DeferProp;
+use Inertia\Inertia;
+use Inertia\MergeProp;
+use Inertia\OptionalProp as Later;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 use Tey\Kit\Features\Core\ViewModels\ViewModel;
 
@@ -18,5 +22,29 @@ final class RunViewModel extends ViewModel
     public function steps(): array
     {
         return [];
+    }
+
+    /** @return Later<array{temp: int, sky: 'clear'|'rain'}|null> */
+    public function weather(): Later
+    {
+        return Inertia::optional(fn (): ?array => null);
+    }
+
+    /** @return DeferProp<list<string>> */
+    public function history(): DeferProp
+    {
+        return Inertia::defer(fn (): array => []);
+    }
+
+    /** @return MergeProp<list<int>> */
+    public function feed(): MergeProp
+    {
+        return Inertia::merge([]);
+    }
+
+    /** @return OptionalProp<int> an app's own class of the same name (this namespace's), not Inertia's */
+    public function own(): OptionalProp
+    {
+        return new OptionalProp(1);
     }
 }
