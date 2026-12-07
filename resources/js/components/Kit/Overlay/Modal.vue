@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
-import { Modal as PackageModal, visitModal } from '@inertiaui/modal-vue';
+import {
+    Modal as PackageModal,
+    useModal,
+    visitModal,
+} from '@inertiaui/modal-vue';
 import {
     computed,
-    inject,
     onBeforeUnmount,
     onMounted,
     provide,
@@ -26,7 +29,8 @@ import { provideCard, provideSurface } from '@/components/Kit/Surface/surface';
  *
  * Closing is explicit (Escape, Close and Cancel; the backdrop never closes). With unsaved edits (the form's, the `dirty` prop's, or a control registered with the injected `kit.modal-guard`) it
  * asks first through <Dialog> ("Keep editing" / "Discard & close"; `confirm-message` words it). `size` is sm, md, lg, xl or full; `placement` is center (the default), slideover (from the side) or drawer (a bottom sheet at every width); `as="form"` (with `submit`) makes the panel a form. On a phone sm and md are a
- * bottom sheet, and lg, xl, full and slideovers are full screen. Confirmations and prompts are <Dialog>, not this.
+ * bottom sheet, and lg, xl, full and slideovers are full screen (the package's sheetBelow / fullscreenBelow). Unsaved edits also hold Back, a link away, a swipe and a reload
+ * (the package's guard). Confirmations and prompts are <Dialog>, not this.
  */
 const props = withDefaults(
     defineProps<{
@@ -58,9 +62,8 @@ const props = withDefaults(
 const open = defineModel<boolean>('open');
 const emit = defineEmits<{ closed: [] }>();
 
-// Server-driven when rendered by the package's modal renderer (it provides `modalContext`); local otherwise.
-const injected = inject<{ value: unknown } | null>('modalContext', null);
-const server = Boolean(injected?.value);
+// Server-driven when rendered by the package's modal renderer (it provides the modal context useModal reads); local otherwise.
+const server = useModal() !== null;
 const localName = `kit-modal-${useId()}`;
 // The package ships no declaration for its Modal component, so its instance is typed here by the one method used.
 const modal = ref<{ close: () => void } | null>(null);
@@ -89,30 +92,19 @@ const formMode = computed(
 const fullScreen = computed(
     () => slideover.value || (props.size !== 'sm' && props.size !== 'md'),
 );
-// The package aligns the panel by `position` and pads its container: a phone's bottom sheet is `position="bottom"`, and both bleed out of that padding with negative margins.
-const phone = ref(false);
-let query: MediaQueryList | undefined;
-const track = () => (phone.value = Boolean(query?.matches));
-onMounted(() => {
-    query = window.matchMedia('(max-width: 639px)');
-    track();
-    query.addEventListener('change', track);
-});
-const position = computed(() =>
-    slideover.value
-        ? undefined
-        : props.placement === 'drawer' || (phone.value && !fullScreen.value)
-          ? 'bottom'
-          : 'center',
+// The package draws the phone layouts (v4): below sm a small modal (sm, md) is a bottom sheet, and a large one (lg, xl, full) or a slideover fills the screen.
+// A drawer is a slideover from the bottom edge at every width. The panel's own padding is the kit's (ModalPanel), so the package's is cleared.
+const sheetBelow = computed(() =>
+    !slideover.value && props.placement !== 'drawer' && !fullScreen.value
+        ? 'sm'
+        : false,
 );
-const panelClasses = computed(() =>
-    [
-        'overflow-hidden border border-border bg-card text-card-foreground [--avatar-ring:var(--card)] shadow-(--kit-modal-shadow) sm:rounded-xl',
-        fullScreen.value
-            ? 'max-sm:-m-4 max-sm:w-[calc(100%+2rem)] max-sm:rounded-none max-sm:border-0'
-            : 'max-sm:-mx-4 max-sm:-mb-4 max-sm:w-[calc(100%+2rem)] max-sm:rounded-t-xl max-sm:border-b-0',
-    ].join(' '),
+const fullscreenBelow = computed(() =>
+    props.placement !== 'drawer' && fullScreen.value ? 'sm' : false,
 );
+const panelClasses = computed(() => ({
+    panel: 'overflow-hidden border border-border bg-card p-0 text-card-foreground [--avatar-ring:var(--card)] shadow-(--kit-modal-shadow) sm:rounded-xl',
+}));
 
 // Focus returns to the opener: the package does not, so once the panel is leaving and focus has fallen to the page (or still sits in the leaving modal), the
 // element focused when it opened gets it back. It keeps watching until the panel has left: a pointer press on Close in WebKit drops focus to the page while
@@ -192,7 +184,6 @@ watch(
     },
     { immediate: true, flush: 'post' },
 );
-onBeforeUnmount(() => query?.removeEventListener('change', track));
 const close = () => {
     panel.value?.settle();
     modal.value?.close();
@@ -209,11 +200,12 @@ provideCard();
         v-bind="server ? {} : { name: localName }"
         :close-button="false"
         close-explicitly
-        :slideover="slideover"
+        :slideover="slideover || placement === 'drawer'"
         :max-width="maxWidth"
-        padding-classes=""
-        :panel-classes="panelClasses"
-        :position="position"
+        :part-classes="panelClasses"
+        :sheet-below="sheetBelow"
+        :fullscreen-below="fullscreenBelow"
+        :position="placement === 'drawer' ? 'bottom' : undefined"
     >
         <Form
             v-if="formMode"

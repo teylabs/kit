@@ -58,7 +58,7 @@
     }
 
     @media (max-width: 639px) {
-        html:has(.im-modal-container) {
+        html:has(.im-modal-container, .im-slideover-container) {
             scrollbar-gutter: auto !important;
         }
 
@@ -134,12 +134,13 @@
 }
 
 /*
- * Overlay scrims: one kit token (`--kit-scrim`, deeper in dark mode) behind every overlay, the kit's Dialog (`bg-scrim`), Modal's sheets and drawers (the modal
- * package draws its own backdrop, hard-coded black, so this restyles it; a stacked modal's transparent backdrop is left alone) and the host's shadcn Sheet overlay.
- * Unlayered, so it outranks the package's utilities. The panels themselves are on the semantic tokens (bg-background, text-foreground, border-border).
+ * Overlay scrims: one kit token (`--kit-scrim`, deeper in dark mode) behind every overlay, the kit's Dialog (`bg-scrim`), Modal (the modal package's one shared
+ * backdrop reads `--color-iui-modal-backdrop`, set here) and the host's shadcn Sheet overlay. Unlayered, so it outranks the package's theme. The panels themselves are on the semantic tokens (bg-background, text-foreground, border-border).
  */
-.im-modal-dialog:not(.backdrop\:bg-transparent)::backdrop,
-.im-backdrop,
+:root {
+    --color-iui-modal-backdrop: var(--kit-scrim);
+}
+
 [data-slot='sheet-overlay'] {
     background-color: var(--kit-scrim);
 }
@@ -266,7 +267,8 @@
  * The stacking scale the kit's components use (`z-(--z-header)` on the workspace header, `z-(--z-dialog)` on Dialog, and the rest), lowest first: sticky bars, the
  * page header, dropdowns, dialogs, toasts. On `:where(:root)` rather than in @theme, so the values are always emitted (Tailwind drops @theme variables it doesn't see
  * used, and an arbitrary `z-(--z-*)` doesn't count) and any `:root` of the host overrides them whatever the import order. A host sticky bar should stay below
- * `--z-header`, and anything that must cover a dialog above `--z-dialog`.
+ * `--z-header`, and anything that must cover a dialog above `--z-dialog`. The modal package's modals sit at 50, level with `--z-dialog`: the kit's own overlays inside a
+ * modal (menus, selects, the unsaved-edits Dialog) render into the modal's dialog element (layer.ts), so they stay above it; toasts (60) stay above every modal.
  */
 :where(:root) {
     --z-sticky: 20;

@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.104.0
+
+Features affected: core (re-pinned `sha256:a37a48c6…228c7c` → `sha256:b1430d12…fede00`: `kit.css`, and the `@inertiaui/modal-vue` `^4.0.1` and `@inertiajs/vue3` `^3.11` npm ranges). No ViewModel changes shape.
+
+### Changed
+
+- **Modals run on Inertia Modal v4.** The kit now requires `inertiaui/modal` `^4.0.1` and `inertiajs/inertia-laravel` `^3.8`, and its core feature `@inertiaui/modal-vue` `^4.0.1` and `@inertiajs/vue3` `^3.11`. The kit Modal keeps its props, slots and behaviour:
+  - On phones a centred `sm`/`md` modal is the package's bottom sheet (`sheet-below="sm"`, with swipe to close); `lg`, `xl`, `full` and slideovers go fullscreen below `sm`. The kit's own matchMedia code for this is gone.
+  - A drawer is the package's bottom slideover.
+  - Back, a link away and a sheet's swipe now ask before discarding unsaved changes, with the kit's own "Discard your changes?" dialog (Keep editing / Discard & close), as Escape, Close and Cancel already did. A reload gets the browser's prompt (the package's `guard()`). Once the person discards, nothing asks twice.
+  - Menus, selects, popovers and confirmations inside a modal render into its panel, which v4's focus trap holds. A select's list in a role=dialog panel (`useNativeDialog: false`) would otherwise lose the pick on click.
+  - The backdrop is the package's `--color-iui-modal-backdrop`, set to `--kit-scrim`. Modals sit at z-index 50, level with `--z-dialog`.
+  Features affected: core
+
+### Upgrading an app
+
+1. `composer require tey/kit:^0.104 inertiaui/modal:^4.0.1 inertiajs/inertia-laravel:^3.8 -W`, then `npm install @inertiaui/modal-vue@^4.0.1 @inertiajs/vue3@^3.11`.
+2. `resources/css/app.css`: after `@import 'tailwindcss';`, add `@import '@inertiaui/modal-vue/theme.css';` and `@import '@inertiaui/modal-vue/shadcn.css';`. Remove the `@source` line for `@inertiaui/modal-vue` (the theme scans the package).
+3. `resources/js/app.ts`: replace `withInertiaModal(app)` with `withApp: withModal` in `createInertiaApp()`. An app with its own `setup` wraps its App in `ModalRoot` instead: `h(ModalRoot, null, { default: () => h(App, props) })`. Remove `appElement` from `putConfig()`.
+4. A redirect back to the page under a modal now keeps the modal open. A controller action that should close it (a non-form action, such as "Collect all") returns `back()->closeModal()`. Form saves through the kit Modal already close it.
+5. `panelClasses`, `paddingClasses` and `back_from_modal` are gone in v4. Use `partClasses` (`{ panel: '…' }`) on a package Modal of your own.
+
 ## v0.103.0
 
 Features affected: none (no re-pin). No ViewModel changes shape.

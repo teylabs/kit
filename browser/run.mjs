@@ -11635,18 +11635,17 @@ async function peoplePage(store, start, run) {
         const pageObject = (component, props, url, errors = {}, flash = {}) => ({ component, props: { ...props, errors }, url, version: null, flash, clearHistory: false, encryptHistory: false });
         // The page the last full visit showed: where a write with no Referer lands back.
         let current = start;
-        // A GET as the server answers it. A modal's URL asked for by the modal package (X-InertiaUI-Modal) is the modal alone; asked for by a plain Inertia visit
-        // that names a base page (a refused save's redirect, followed with the modal's headers), it is inertiaui/modal's dual response: the base page, with the
-        // modal in its `_inertiaui_modal` prop and the page's URL the modal's, so the open modal stays and takes the errors. Errors are shared to both.
+        // A GET as the server answers it (inertiaui/modal v4). A modal's URL is always the modal's own page, with `_inertiaui_modal: { baseUrl, replace }`: the base is
+        // the page the open modals sit on (X-InertiaUI-Modal-Base-Url), else an Inertia visit's Referer, else the route's own baseUrl() (People, or the fix's `return`),
+        // never the modal's own URL. The client draws the modal and loads the base beneath it with its own visit.
+        const ownBase = (component, props, at) => (component === 'Workspace/Settings/Email/ReplyTo/Page' ? new URL(props.return, at).href : new URL('/@northwind/settings/people', at).href);
         const landed = (at, headers, errors = {}, flash = {}) => {
             const { component, props } = peopleServe(store, 'GET', at, null, posts);
             const url = at.pathname + at.search;
-            const base = headers['x-inertiaui-modal-base-url'] ?? (component === 'Workspace/Settings/Email/ReplyTo/Page' && !headers['x-inertiaui-modal'] ? new URL(props.return, at).href : undefined);
-            if (peopleModals.includes(component) && !headers['x-inertiaui-modal'] && base) {
-                const page = peopleServe(store, 'GET', new URL(base), null, posts);
-                return pageObject(page.component, { ...page.props, _inertiaui_modal: { component, props: { ...props, errors }, url, version: null, id: null, baseUrl: base } }, url, errors, flash);
-            }
-            return pageObject(component, props, url, errors, flash);
+            if (!peopleModals.includes(component)) return pageObject(component, props, url, errors, flash);
+            const self = (href) => { const u = new URL(href, at); return u.pathname + u.search === url; };
+            const base = [headers['x-inertiaui-modal-base-url'], headers['x-inertia'] ? headers.referer : null, ownBase(component, props, at)].find((href) => href && !self(href)) ?? null;
+            return pageObject(component, { ...props, _inertiaui_modal: { baseUrl: base ? new URL(base, at).pathname + new URL(base, at).search : null, replace: false } }, url, errors, flash);
         };
         await tab.route((u) => u.pathname.startsWith('/@northwind/') || u.pathname.startsWith('/me/'), async (route) => {
             const request = route.request();
@@ -11655,16 +11654,16 @@ async function peoplePage(store, start, run) {
             if (!headers['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
             const method = request.method();
             if (method === 'GET') {
-                if (!headers['x-inertiaui-modal']) current = at.pathname + at.search;
+                if (!headers['x-inertiaui-modal-base-url']) current = at.pathname + at.search;
                 return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(landed(at, headers)) });
             }
             const body = request.postDataJSON() ?? {};
             const { to, flash = {}, errors = {} } = peopleServe(store, method, at, body, posts);
-            // Laravel's 303, followed (as formsPage answers): the write is answered with the page it lands on. A refusal is a ValidationException, whose
-            // redirect is url()->previous(), the Referer: from a modal, the modal's own URL. back() is inertiaui/modal's Redirector: the modal's base page when the
-            // request names one (X-InertiaUI-Modal-Base-Url), else the Referer.
-            const referer = headers.referer ? new URL(headers.referer) : new URL(current, at);
-            const landing = to === null ? referer : to === 'back' ? new URL(headers['x-inertiaui-modal-base-url'] || referer.href) : new URL(to, at);
+            // Laravel's 303, followed (as formsPage answers): the write is answered with the page it lands on. A refusal is a ValidationException, whose redirect is
+            // url()->previous(), the Referer, and so is back(): v4 points the Referer of a request made while modals are open at their base page
+            // (X-InertiaUI-Modal-Base-Url), so both land there and the open modal stays, taking the errors.
+            const referer = new URL(headers['x-inertiaui-modal-base-url'] || headers.referer || current, at);
+            const landing = to === null || to === 'back' ? referer : new URL(to, at);
             return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(landed(landing, headers, errors, flash)) });
         });
         await tab.goto(`${peopleUrl}${start}`);
@@ -11980,6 +11979,37 @@ test('People, Invitations: the Sent column says Sent with a relative time, Not s
         assert.match(await cell('sam@example.com'), /^Sent \S/, 'a sent invitation says Sent and when');
         assert.equal(await cell('lee@example.com'), 'Not sent yet');
         assert.equal(await cell('max@example.com'), "Couldn't send");
+    });
+});
+
+test('People, Invite member on a phone (Inertia Modal v4): a bottom sheet; Back with unsaved edits asks with the kit\'s Discard dialog, Keep editing keeps them, Discard & close lands on People; nothing is sent', async () => {
+    const store = peopleStore();
+    await peoplePage(store, peopleAt(), async ({ tab, posts }) => {
+        await tab.setViewportSize({ width: 390, height: 844 });
+        await tab.getByRole('link', { name: 'Invite member' }).click();
+        const modal = tab.getByRole('dialog', { name: 'Invite member' });
+        await modal.waitFor();
+        await tab.waitForFunction(() => Math.abs(document.querySelector('.im-modal-content')?.getBoundingClientRect().bottom - innerHeight) < 1);
+        await tab.waitForSelector('[data-inertiaui-modal-entered]');
+        const sheet = await tab.evaluate(() => { const box = document.querySelector('.im-modal-content').getBoundingClientRect(); return { left: box.left, right: box.right, bottom: box.bottom, top: box.top, handle: !!document.querySelector('.im-sheet-handle') }; });
+        assert.ok(sheet.left === 0 && sheet.right === 390 && Math.abs(sheet.bottom - 844) < 1 && sheet.top > 0 && sheet.handle, `a full-width sheet on the bottom edge, with its handle (${JSON.stringify(sheet)})`);
+        if (formsShots) await tab.screenshot({ path: `${formsShots}/people-invite-sheet-390.png` });
+        const email = modal.getByRole('textbox', { name: 'Email address' });
+        await email.fill('lee@example.com');
+        const ask = tab.getByRole('alertdialog', { name: 'Discard your changes?' });
+        await tab.goBack();
+        await ask.waitFor();
+        assert.equal(await tab.getByRole('alertdialog').count(), 1, 'one confirmation, the kit\'s, not the package\'s too');
+        await ask.getByRole('button', { name: 'Keep editing' }).click();
+        await ask.waitFor({ state: 'detached' });
+        assert.ok(await modal.isVisible(), 'Keep editing keeps the sheet open');
+        assert.equal(await email.inputValue(), 'lee@example.com', 'with the edits');
+        await tab.goBack();
+        await ask.getByRole('button', { name: 'Discard & close' }).click();
+        await modal.waitFor({ state: 'detached' });
+        assert.equal(new URL(tab.url()).pathname, peopleAt(), 'Discard & close lands on People');
+        assert.equal(await tab.getByRole('alertdialog').count(), 0, 'and asks nothing more');
+        assert.equal(posts.length, 0, 'nothing is sent');
     });
 });
 

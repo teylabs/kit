@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* The modal package's theme (people.html), as a host's app.css imports it (v4): its classes and tokens, then its shadcn colours. */
+@import '@inertiaui/modal-vue/theme.css';
+@import '@inertiaui/modal-vue/shadcn.css';
 @import '../.kit/kit.css';
 /* The host's dark variant, as shadcn-vue's app.css declares it: `dark:` follows the .dark class kit.css's dark tokens use, not the OS colour scheme. */
 @custom-variant dark (&:is(.dark *));
@@ -8,5 +11,3 @@
 }
 @source '../.kit';
 @source './';
-/* The modal package's own classes (people.html), as a host's app.css sources them. */
-@source '../node_modules/@inertiaui/modal-vue/src';
