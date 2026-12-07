@@ -165,6 +165,17 @@ try {
     $label = (string) preg_replace('/\s+/', ' ', trim(strip_tags((string) preg_replace('/^.*?<a[^>]*href="https:\/\/example\.test\/i\/2"[^>]*>(.*?)<\/a>.*$/s', '$1', $html))));
     mailCheck($label === 'Accept invitation' && substr_count(html_entity_decode(strip_tags($html)), $long) >= 2, "a long workspace name stays out of the invitation's button and in its body (button: {$label})");
 
+    // Tenant mail: powered_by leads with the tenant (no ©, no credit), its address and contact, then Powered by; the header has no product link.
+    $tenant = (new FluentMailMessage)->as(['name' => 'Ronnie Renos', 'identity' => 'Ronnie Renos', 'postal_address' => '12 Main St, Guelph', 'support_email' => 'ronnie@example.test', 'powered_by' => ['name' => 'Bluecone', 'url' => 'https://bluecone.example']])->subject('Job update')->paragraph('x');
+    $th = (string) $tenant->render();
+    $tt = (string) app(Markdown::class)->renderText($tenant->markdown, $tenant->data());
+    mailCheck(str_contains($th, 'Ronnie Renos') && str_contains($th, '12 Main St, Guelph · ronnie@example.test') && str_contains($th, 'href="https://bluecone.example"') && str_contains($th, 'Powered by Bluecone') && ! str_contains($th, '©') && ! str_contains($th, ' by Tey') && ! str_contains($th, 'href="'.config('app.url').'"'), 'tenant mail: tenant name, address and contact, Powered by linked, no ©, credit or product header link');
+    mailCheck(str_contains($tt, '12 Main St, Guelph · ronnie@example.test') && str_contains($tt, 'Powered by Bluecone: https://bluecone.example') && ! str_contains($tt, '©'), 'tenant mail text part matches');
+    $linked = (string) (new FluentMailMessage)->as(['name' => 'Ronnie Renos', 'url' => 'https://ronnie.example', 'powered_by' => ['name' => 'Bluecone']])->subject('x')->paragraph('x')->render();
+    mailCheck(str_contains($linked, 'href="https://ronnie.example"'), 'a brand url links the tenant header');
+    $platform = (string) (new FluentMailMessage)->subject('x')->paragraph('x')->render();
+    mailCheck(! str_contains($platform, 'Powered by') && str_contains($platform, 'href="'.config('app.url').'"'), 'platform mail is unchanged');
+
     echo "Fluent mail checks passed.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n");

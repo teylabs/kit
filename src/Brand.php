@@ -143,7 +143,17 @@ final class Brand
         $footer = self::mailFooter();
         $tokens = self::tokens();
 
-        return ['name' => self::name(), 'identity' => self::identity(), 'footer_identity' => $footer['identity'], 'sender' => $footer['sender'], 'credit' => (string) self::get('credit_verb').' by', 'legal_name' => self::isPrivate() ? '' : (string) self::get('legal_name'), 'address' => self::isPrivate() ? '' : (string) self::get('postal_address'), 'contact' => (string) self::get('support_email'), 'accent' => self::accent(), 'accent_foreground' => $tokens['accent_foreground'], 'accent_strong' => $tokens['accent_strong'], 'ink' => $tokens['ink'], 'button' => self::mailButtonColour($tokens), 'button_dark' => self::mailButtonDarkColour(), 'mark' => self::markFile(), 'lockup' => self::mailLockup(), 'manage_url' => $footer['manage']['url']];
+        // Tenant mail (as() with `powered_by`): the tenant leads. Its name alone (no © or credit), its address and contact, then "Powered by {product}".
+        // The header links to the brand's `url`, else nowhere; platform mail keeps app.url.
+        $scope = self::$scope ?? [];
+        $powered = is_array($scope['powered_by'] ?? null) && filled($scope['powered_by']['name'] ?? null) ? ['name' => (string) $scope['powered_by']['name'], 'url' => filled($scope['powered_by']['url'] ?? null) ? (string) $scope['powered_by']['url'] : null] : null;
+        $headerUrl = array_key_exists('url', $scope) ? (filled($scope['url']) ? (string) $scope['url'] : null) : ($powered !== null ? null : config('app.url'));
+        if ($powered !== null) {
+            $footer['identity'] = self::name();
+            $footer['sender'] = implode(' · ', array_filter([trim((string) ($scope['postal_address'] ?? '')), trim((string) ($scope['support_email'] ?? ''))], fn (string $part) => $part !== ''));
+        }
+
+        return ['header_url' => $headerUrl, 'powered_by' => $powered, 'name' => self::name(), 'identity' => self::identity(), 'footer_identity' => $footer['identity'], 'sender' => $footer['sender'], 'credit' => (string) self::get('credit_verb').' by', 'legal_name' => self::isPrivate() ? '' : (string) self::get('legal_name'), 'address' => self::isPrivate() ? '' : (string) self::get('postal_address'), 'contact' => (string) self::get('support_email'), 'accent' => self::accent(), 'accent_foreground' => $tokens['accent_foreground'], 'accent_strong' => $tokens['accent_strong'], 'ink' => $tokens['ink'], 'button' => self::mailButtonColour($tokens), 'button_dark' => self::mailButtonDarkColour(), 'mark' => self::markFile(), 'lockup' => self::mailLockup(), 'manage_url' => $footer['manage']['url']];
     }
 
     /** Applies the brand to the mailers: the sender is the product's name, replies go to the support address, and the mail views read `mail.brand`. */
