@@ -494,6 +494,8 @@ try {
     [$status, $body] = $call('admin', 'GET', '');
     $keys = array_column($body['rows'], 'key');
     setupCheck($status === 200 && $body['app_rows'] === false && $keys === ['mail.domain', 'billing.webhook', 'billing.broken'], 'an admin who isn\'t an operator sees the workspace\'s rows only');
+    $domainFix = app(Registry::class)->setupFix('mail.domain');
+    setupCheck($domainFix !== null && $domainFix['label'] === 'Finish your email domain' && $domainFix['level'] === 'suggestion' && $domainFix['form'] === null && $domainFix['ability'] === 'settings.write', 'the sending domain row has a suggestion-level fix, Finish your email domain, that opens Email sending');
     $rows = array_column($body['rows'], null, 'key');
     setupCheck(str_ends_with($rows['billing.webhook']['link']['url'], '/settings/billing') && $rows['billing.webhook']['group'] === 'Billing', 'an app\'s row is placed in its group, with its relative link made the workspace\'s');
     setupCheck($rows['billing.broken']['state'] === 'failing' && str_contains($rows['billing.broken']['detail'], 'RuntimeException'), 'a row whose check throws is shown failing, not hidden');

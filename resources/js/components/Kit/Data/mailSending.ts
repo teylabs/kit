@@ -33,6 +33,7 @@ export function fromPreview(
 export function recordKind({ type, name }: MailDnsRecord): string {
     const kind = type.toUpperCase();
     if (name.includes('_domainkey')) return 'DKIM';
+    if (name === '_dmarc' || name.startsWith('_dmarc.')) return 'DMARC';
     if (kind === 'TXT') return 'SPF';
     if (kind === 'MX') return 'MX';
     if (kind === 'CNAME') return 'Return path';

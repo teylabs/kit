@@ -19,7 +19,7 @@ final class ReadMailIdentity extends Tool
 
     protected string $name = 'workspace_mail_identity_read';
 
-    protected string $description = 'Read the approved workspace\'s email sending settings: sender name, from address, custom domain status and DNS records, and reply-to.';
+    protected string $description = 'Read the approved workspace\'s email sending settings: sender name, from address, custom domain status and DNS records, and reply-to. guide names the domain\'s DNS host (detected from its nameservers) with its steps, and lists each record as typed there with its own status (pending, verified or failed), plus an optional DMARC record.';
 
     public function handle(Request $request): mixed
     {

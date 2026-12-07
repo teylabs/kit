@@ -27,6 +27,7 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\SessionServiceProvider;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -55,11 +56,14 @@ use Tey\Kit\Features\Core\Http\OperationForm;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\Settings\Console\RecheckMailDomainsCommand;
+use Tey\Kit\Features\Settings\Mail\DnsLookup;
 use Tey\Kit\Features\Settings\Mail\FindsSendingDomains;
 use Tey\Kit\Features\Settings\Mail\MailDomainUnavailable;
 use Tey\Kit\Features\Settings\Mail\ResendSendingDomains;
 use Tey\Kit\Features\Settings\Mail\SendingDomainLookup;
 use Tey\Kit\Features\Settings\Mail\SendingDomains;
+use Tey\Kit\Features\Settings\Mail\SendingDomainVerified;
 use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
@@ -212,6 +216,22 @@ try {
         }
     };
     $app->instance(SendingDomains::class, $fake);
+    // DNS is a fake too: acme.example is a zone on Namecheap's nameservers, send.acme.example has none of its own, and there is no DMARC yet.
+    $dns = new class implements DnsLookup
+    {
+        public array $txt = [];
+
+        public function nameservers(string $domain): array
+        {
+            return $domain === 'acme.example' ? ['dns1.registrar-servers.com'] : [];
+        }
+
+        public function txt(string $name): array
+        {
+            return $this->txt[$name] ?? [];
+        }
+    };
+    $app->instance(DnsLookup::class, $dns);
     $sync->run(new ArrayInput([]), new NullOutput);
     $other = Workspace::create(['name' => 'Beta', 'slug' => 'beta']);
     $other->execute(function () use ($registry, $other): void {
@@ -278,6 +298,10 @@ try {
 
     [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Mail', 'from_mode' => 'domain', 'domain' => 'Acme.Example', 'from_local' => 'reports', 'reply_to_mode' => 'member', 'expected_version' => 1]);
     httpCheck($status === 200 && $fake->calls === [['create', 'send.acme.example']] && $body['domain'] === 'send.acme.example' && $body['domain_status'] === 'pending' && count($body['dns_records']) === 2 && $body['version'] === 2, 'a custom domain is created at the provider on its send. subdomain, with its DNS records to copy');
+    $guide = $body['guide'];
+    httpCheck($guide['zone'] === 'acme.example' && $guide['host']['key'] === 'namecheap' && $guide['host']['help_url'] !== null && count($guide['host']['steps']) > 1, 'the guide finds the zone above send. and names its DNS host from the zone\'s nameservers, with its steps and help page');
+    httpCheck(array_column($guide['records'], 'host') === ['resend._domainkey.send', 'send', '_dmarc'] && array_column($guide['records'], 'status') === ['pending', 'pending', 'pending'], 'each record is typed as the host wants it, without the zone (send for the domain itself), with its own status');
+    httpCheck(end($guide['records'])['optional'] === true && str_starts_with(end($guide['records'])['value'], 'v=DMARC1; p=none') && $guide['records'][0]['optional'] === false, 'a DMARC record with p=none is recommended, marked optional');
     $m = $mail($workspace);
     httpCheck($m['from'] === ['platform@kit.test', 'Acme Mail'], 'until the domain is verified mail keeps the platform address, with the custom sender name');
     httpCheck($mail($other)['from'] === ['platform@kit.test', 'Beta'], 'another workspace\'s mail is untouched');
@@ -293,6 +317,36 @@ try {
     [$status, $body] = $call('admin', 'POST', '/domain-checks');
     httpCheck($status === 200 && end($fake->calls) === ['check', 'dom_1'] && $body['domain_status'] === 'pending' && $body['checked_at'] !== null, 'Check now asks the provider and records it is still pending');
     httpCheck($body['checked_at'] !== '2020-01-01 00:00:00' && strtotime((string) $body['checked_at']) > strtotime('2020-01-02'), 'Last checked moves forward after a check');
+    // The background re-check: every 10 minutes for 72 hours after the save, then daily; it never touches a verified domain.
+    $set = fn (array $values) => DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey())->update($values);
+    $set(['checked_at' => now()->subMinutes(5), 'domain_added_at' => now()->subHour()]);
+    httpCheck(RecheckMailDomainsCommand::due() === [], 'a domain checked 5 minutes ago is not re-checked yet');
+    $set(['checked_at' => now()->subMinutes(11)]);
+    httpCheck(count(RecheckMailDomainsCommand::due()) === 1, 'within 72 hours of the save, a pending domain is re-checked 10 minutes after its last check');
+    $set(['domain_added_at' => now()->subHours(80)]);
+    httpCheck(RecheckMailDomainsCommand::due() === [], 'after 72 hours it is not re-checked every 10 minutes');
+    $set(['checked_at' => now()->subHours(25)]);
+    httpCheck(count(RecheckMailDomainsCommand::due()) === 1, 'after 72 hours it is re-checked daily');
+    $verified = [];
+    Event::listen(SendingDomainVerified::class, function (SendingDomainVerified $e) use (&$verified): void {
+        $verified[] = [$e->workspaceId, $e->domain];
+    });
+    $recheck = function () use ($app): void {
+        $command = $app->make(RecheckMailDomainsCommand::class);
+        $command->setLaravel($app);
+        $command->run(new ArrayInput([]), new NullOutput);
+    };
+    $fake->next = 'verified';
+    $recheck();
+    httpCheck(DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey())->value('domain_status') === 'verified' && $verified === [[(int) $workspace->getKey(), 'send.acme.example']], 'the re-check records a verified domain and dispatches SendingDomainVerified once');
+    $set(['checked_at' => now()->subDays(2)]);
+    $recheck();
+    httpCheck(count($verified) === 1 && RecheckMailDomainsCommand::due() === [], 'a verified domain is never re-checked, and the event is not sent again');
+    $stale = DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey())->first();
+    $stale->domain_status = 'pending';
+    $workspace->execute(fn () => WorkspaceMailIdentity::recheck($stale));
+    httpCheck(count($verified) === 1, 'a check holding a stale pending row (it raced another) does not send the event a second time');
+    $set(['domain_status' => 'pending']);
     $fake->next = 'verified';
     [$status, $body] = $call('admin', 'POST', '/domain-checks');
     httpCheck($status === 200 && $body['domain_status'] === 'verified' && $body['effective_from'] === 'reports@send.acme.example', 'once verified the page says mail goes from the domain');

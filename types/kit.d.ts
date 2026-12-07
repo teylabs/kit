@@ -1082,6 +1082,7 @@ platform_address: string,
 fixed_reply_to: string | null,
 effective_from: string,
 version: number,
+guide: { zone: string; host: { key: string; label: string; help_url: string | null; steps: string[] }; records: { type: string; host: string; value: string; priority: number | null; ttl: string | null; status: 'pending' | 'verified' | 'failed'; optional: boolean }[] } | null,
 };
 export type SettingsView = {
 workspace_id: number,
