@@ -7,6 +7,7 @@ use Inertia\Inertia;
 use Inertia\MergeProp;
 use Inertia\OptionalProp as Later;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
+use Tey\Kit\Fixtures\TypeScriptLiterals\RunView as Step;
 use Tey\Kit\Features\Core\ViewModels\ViewModel;
 
 #[TypeScript]
@@ -46,5 +47,11 @@ final class RunViewModel extends ViewModel
     public function own(): OptionalProp
     {
         return new OptionalProp(1);
+    }
+
+    /** @return array{next: Step|null} a short imported name, which a global class of the same name (an app's facade alias) must not shadow */
+    public function upcoming(): array
+    {
+        return ['next' => null];
     }
 }
