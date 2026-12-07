@@ -149,6 +149,16 @@ The route is outside the CSRF check, because the customer has no session: the si
 
 An app's own short link calls `app(DeliveryDesk::class)->act($id, $token, $action, $request, signed: true)` once it has checked its own signature.
 
+## The sweep's schedule
+
+`kit:deliver-sweep` sends scheduled deliveries that are due and marks rows stuck mid-send for over 10 minutes as unknown. It never resends. The app owns its schedule: the kit provides the command and adds nothing to the scheduler. An app that schedules sends adds it in `routes/console.php`, at the frequency it wants:
+
+```php
+Schedule::command('kit:deliver-sweep')->everyMinute()->withoutOverlapping()->onOneServer();
+```
+
+A scheduled send goes out at the next run after its time, so hourly means up to an hour late; an app that scales to zero (Laravel Cloud Flex) picks the slowest frequency it can accept. Sends made right away don't use the sweep. Settings › Setup (`deliver.sweep`) shows whether it is scheduled: info while nothing waits, failing while scheduled sends wait and nothing schedules it.
+
 ## Events
 
 Deliver dispatches these Laravel events from `Tey\Kit\Features\Deliver\Events`, for an app to tell people or mirror delivery activity into its own feed. Each carries `definition` (the definition's name) and `delivery`, the delivery model (`Tey\Kit\Features\Deliver\Contracts\Delivery`: the kit's `DeliveryRecord`, or the app's own once it adopted deliver, docs/domain-tables.md), whose `subject_key` is the subject's key.

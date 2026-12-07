@@ -438,6 +438,8 @@ readonly approve: Tey.Kit.Features.Core.Data.Action | null,
 readonly intent_key: string,
 readonly server_url: string,
 readonly assistants: Tey.Kit.Features.Mcp.Data.AssistantClient[],
+readonly allowed: boolean,
+readonly cards: boolean,
 };
 }
 }
@@ -621,7 +623,20 @@ readonly error: Tey.Kit.Features.SessionUi.Dashboard.WidgetErrorData | null,
 readonly actions: Tey.Kit.Features.Core.Data.Action[],
 readonly seeAll: Tey.Kit.Features.Core.Data.SeeAll | null,
 readonly sortBy: Tey.Kit.Features.SessionUi.Dashboard.WidgetSortData | null,
-readonly checklist: Tey.Kit.Features.Core.Data.ChecklistItem[],
+readonly banner: {
+mode: 'progress' | 'alert',
+done: number,
+total: number,
+next: string | null,
+continue_url: string,
+alert: {
+label: string,
+detail: string | null,
+url: string,
+fix: Tey.Kit.Features.Core.Data.Action | null,
+} | null,
+dismiss_url: string,
+} | null,
 };
 export type Widget = object;
 export type WidgetEmptyData = {
@@ -932,10 +947,13 @@ key: string,
 label: string,
 description: string,
 icon: string,
+keywords: string[],
 badge: string | null,
 url: string,
 }[],
 }[],
+readonly home: boolean,
+readonly shortcuts: string[],
 };
 export type SecurityViewModel = {
 readonly title: string,
@@ -1064,6 +1082,7 @@ platform_address: string,
 fixed_reply_to: string | null,
 effective_from: string,
 version: number,
+guide: { zone: string; host: { key: string; label: string; help_url: string | null; steps: string[] }; records: { type: string; host: string; value: string; priority: number | null; ttl: string | null; status: 'pending' | 'verified' | 'failed'; optional: boolean }[] } | null,
 };
 export type SettingsView = {
 workspace_id: number,
@@ -1078,6 +1097,17 @@ clock: 'auto' | '12h' | '24h' | null,
 };
 }
 export namespace Setup {
+export type SettingFix = {
+key: string,
+detail: string,
+state: 'ok' | 'info' | 'warning' | 'failing' | 'missing' | 'held' | 'overridden' | 'manual' | 'na',
+level: 'blocker' | 'suggestion',
+dismissible: boolean,
+fix: Tey.Kit.Features.Core.Data.Action | null,
+link: Tey.Kit.Features.Core.Data.Action | null,
+who: string | null,
+dismiss: Tey.Kit.Features.Core.Data.Action | null,
+};
 export type SetupRow = {
 key: string,
 group: string,
@@ -1087,6 +1117,7 @@ detail: string,
 fix: string | null,
 link: { label: string; url: string } | null,
 action: Tey.Kit.Features.Core.Data.Action | null,
+fixAction: Tey.Kit.Features.Core.Data.Action | null,
 };
 }
 export namespace ViewModels {
@@ -1139,6 +1170,7 @@ url: string | null,
 settings: Tey.Kit.Features.Core.Data.Action | null,
 all: Tey.Kit.Features.Core.Data.Action | null,
 leave: Tey.Kit.Features.Core.Data.Action | null,
+create: Tey.Kit.Features.Core.Data.Action | null,
 } | null,
 switcher: {
 current: {

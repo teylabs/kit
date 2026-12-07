@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { computed } from 'vue';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
@@ -42,6 +43,8 @@ const props = withDefaults(
     },
 );
 const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit, (action) => original(action));
 const heading = computed(() => `h${props.level}`);
 const titleClass = {
     section: 'truncate font-semibold',
@@ -112,7 +115,7 @@ const original = (action: ActionDescriptor) =>
                 v-if="actions.length"
                 :actions="actions"
                 data-section-actions
-                @action="(action) => emit('action', original(action))"
+                v-bind="forward"
             />
         </div>
     </header>

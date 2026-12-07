@@ -50,12 +50,15 @@ It is opt-in (`kit.tenancy.rls.enabled`, off by default) and PostgreSQL only. **
    // down(): Rls::unprotect('notes');
    ```
 
+   **Grants after every migrate.** With RLS on, each `migrate` (also one with nothing to run) grants the runtime role every table and sequence again on the migrating connection, and sets that login's default privileges (`FOR ROLE current_user`) for the tables it creates later (`Rls::grantExisting()`). The role itself is never created or altered there, and it is skipped when the runtime connection logs in as the migrating login or the role does not exist yet. So a table made before the default privileges were in place, or by another login (an injected owner that changed), is granted by the deploy's own migrate: the once-only `kit:rls:role` is no longer the only line of defence. `kit:rls:role` also sets the default privileges of any other login that owns tables in the schema, where it may, and warns where it may not. A refused grant after migrate fails the migrate.
+
    `protect()` is idempotent, and it does nothing while RLS is off or the connection is not PostgreSQL. A table that existed before you turned RLS on needs a new migration that calls `protect()`. Lead any composite index with `workspace_id`.
 
 5. **Preflight.** `php artisan kit:preflight` fails when RLS is on (PostgreSQL) and:
    - the runtime role is a superuser, has `BYPASSRLS`, or owns any table in the schema (an owner can turn RLS off);
    - the runtime connection is the admin connection;
    - a table with a `workspace_id` column lacks RLS, `FORCE` or the policy, and isn't listed in `kit.tenancy.rls.except`;
+   - the runtime role lacks `SELECT, INSERT, UPDATE, DELETE` on a table, or `USAGE` on a sequence, in the schema (up to five named, with the count);
    - the runtime connection cannot be reached.
 
    `Rls::unprotected()` returns the same list of unprotected tables, for an architecture test.
@@ -66,7 +69,8 @@ Some tables have a `workspace_id` column but are read before a workspace is chos
 
 - Concierge's membership tables, which admission reads before the workspace transaction starts;
 - Concierge's support-session tables (`support_grants`, `support_sessions`, 0.14+), which an operator starts and ends a session from outside the workspace;
-- the permission tables (`roles`, `model_has_roles`, `model_has_permissions`), whose team column is `workspace_id` and which hold global roles.
+- the permission tables (`roles`, `model_has_roles`, `model_has_permissions`), whose team column is `workspace_id` and which hold global roles;
+- `mcp_connection_workspaces` (0.76), the workspaces each MCP connection covers, which `/mcp` reads to choose the workspace a call runs in before entering it ([MCP workspaces](mcp-workspaces.md)).
 
 The kit's other tables with a `workspace_id` column (`audit_events`, `kit_notes`, `workspace_entitlements`, `mcp_connections`, settings, MCP and delivery tables, and so on) have **not been verified under RLS**. Some are read outside a workspace, or keep rows whose `workspace_id` is null. Protect each one in your own migration once your app's paths are checked, or list it in `except`. The preflight lists every one you haven't decided on.
 
@@ -89,19 +93,21 @@ Laravel Cloud's Serverless Postgres is Neon. From the documentation (not verifie
 - Cloud injects only that one set of credentials. Create the runtime role with `kit:rls:role` (or the migration above) on the injected user, then add `DB_RUNTIME_USERNAME` and `DB_RUNTIME_PASSWORD` as environment variables by hand, and point the default connection at them.
 - The default `DB_HOST` is the direct endpoint. The `-pooler` hostname is PgBouncer in transaction mode, which you opt into by changing the host. Both work with the kit's `SET LOCAL` pattern. See the advisory lock and LISTEN caveats above before you switch.
 - Before you rely on it, run on a non-production database: `select rolname, rolsuper, rolbypassrls, rolcreaterole from pg_roles where rolname = current_user;`, a trial `kit:rls:role`, and `kit:preflight` with the runtime credentials.
+- `kit:rls:role` is safe to re-run here: on an existing role it alters only the attributes that differ from the runtime shape. Neon's owner may not run `ALTER ROLE ... NOSUPERUSER` even when the role already is not a superuser, so a re-run that changed nothing used to fail with "permission denied to alter role". A role that really is a superuser or bypasses RLS still gets the ALTER and fails loudly if the owner can't make it.
 - If `CREATE ROLE` is refused, RLS cannot be enforced there: the only role has `BYPASSRLS`, and `FORCE` doesn't override that. `kit:preflight` fails in that setup, so leave RLS off and rely on app scoping.
 
 ## Coverage
 
 `composer test:rls` (PostgreSQL only; CI runs it in the PostgreSQL job against a service container) covers:
 
-- the runtime role command and its attributes, default privileges, and the runtime role being refused `DISABLE ROW LEVEL SECURITY` and `TRUNCATE`;
+- the runtime role command and its attributes, default privileges (also another table owner's, and the warning where they cannot be set), and the runtime role being refused `DISABLE ROW LEVEL SECURITY` and `TRUNCATE`;
 - the policy helper and its idempotence;
 - refusals with app scoping removed: select, update and delete across workspaces (0 rows), insert into and move to another workspace (errors);
 - a missing setting, `SET LOCAL` leaving nothing behind, and nested `within()` (one for the workspace already set issues no `set_config`);
 - a workspace request through `ResolveWorkspace`;
 - queued jobs on the database queue: a tenant-aware job in its workspace and one without, an undeclared job with and without a workspace, a `NotTenantAware` job, the default on and the `tenant_aware_jobs` list, and Concierge's invitation jobs;
-- the guard and `kit:preflight`'s RLS problems (superuser, `BYPASSRLS`, owner, unprotected table, admin as runtime);
+- the guard and `kit:preflight`'s RLS problems (superuser, `BYPASSRLS`, owner, unprotected table, admin as runtime, ungranted table and sequence);
+- the grants after every migrate: a table a second owner login created is granted by its next migrate (with nothing to run, then with a new table), and skipped when the runtime role is the migrating login or does not exist;
 - `workspace_secrets` (protected by its own migration): forced RLS with the policy, and refused reads, updates and inserts across workspaces;
 - the no-op on SQLite.
 

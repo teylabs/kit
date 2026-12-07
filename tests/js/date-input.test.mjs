@@ -99,3 +99,53 @@ test('month and year grids move focus by the APG grid keys', () => {
     assert.equal(wrap(m.gridMove(0, 'ArrowLeft', 3, 12)), 11);
     assert.equal(wrap(m.gridMove(4, 'PageUp', 3, 12)), 4);
 });
+
+// InputDate's and InputDateRange's `format`: reka-ui hands over numeric segments in the locale's numeric order; `short` and `long` lay them out as the locale's
+// date style (DateTime's), the month by name. 1 Oct and 10 Jan differ in every position, so a day/month swap or a wrong order fails.
+const reka = (iso) => {
+    const [year, month, day] = iso.split('-');
+    return [
+        { part: 'month', value: month },
+        { part: 'literal', value: '/' },
+        { part: 'day', value: day },
+        { part: 'literal', value: '/' },
+        { part: 'year', value: year },
+    ];
+};
+const text = (iso, locale, format) => m.dateSegments(reka(iso), locale, format).map((s) => s.value).join('');
+const style = (iso, locale, dateStyle) => new Intl.DateTimeFormat(locale, { dateStyle, timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+
+test('a short or long date shows as the locale shows it, the month by name', () => {
+    assert.equal(text('2026-10-01', 'en-GB', 'short'), '1 Oct 2026');
+    assert.equal(text('2026-01-10', 'en-GB', 'short'), '10 Jan 2026');
+    assert.equal(text('2026-10-01', 'en-GB', 'long'), '1 October 2026');
+    assert.equal(text('2026-10-01', 'en-US', 'short'), 'Oct 1, 2026');
+    assert.equal(text('2026-01-10', 'en-US', 'long'), 'January 10, 2026');
+    assert.deepEqual(m.dateSegments(reka('2026-10-01'), 'en-GB', 'short').map((s) => s.part), ['day', 'literal', 'month', 'literal', 'year']);
+    assert.deepEqual(m.dateSegments(reka('2026-10-01'), 'en-US', 'short').map((s) => s.part), ['month', 'literal', 'day', 'literal', 'year']);
+    // Exactly DateTime's text, so a field and the same date shown elsewhere read alike.
+    for (const locale of ['en-CA', 'en-US', 'en-GB', 'fr-CA'])
+        for (const iso of ['2026-10-01', '2026-01-10', '2026-05-31'])
+            for (const [format, dateStyle] of [['short', 'medium'], ['long', 'long']])
+                assert.equal(text(iso, locale, format), style(iso, locale, dateStyle), `${iso} ${locale} ${format}`);
+    assert.match(text('2026-10-01', 'fr-CA', 'long'), /^1 octobre 2026$/);
+    assert.equal(m.dateMonthNames('en-CA', 'short')[9], style('2026-10-01', 'en-CA', 'medium').split(' ')[0]);
+});
+
+test('numeric leaves the segments as reka-ui renders them; an empty segment keeps its placeholder', () => {
+    assert.deepEqual(m.dateSegments(reka('2026-10-01'), 'en-GB', 'numeric'), reka('2026-10-01'));
+    const empty = [{ part: 'month', value: 'mm' }, { part: 'literal', value: '/' }, { part: 'day', value: 'dd' }, { part: 'literal', value: '/' }, { part: 'year', value: 'yyyy' }];
+    assert.equal(m.dateSegments(empty, 'en-GB', 'short').map((s) => s.value).join(''), 'dd mm yyyy');
+});
+
+test('the start of a month name picks the month, ignoring case and accents', () => {
+    const en = m.dateMonthNames('en-CA', 'long');
+    assert.equal(m.monthStartingWith(en, 'o'), 10);
+    assert.equal(m.monthStartingWith(en, 'J'), 1);
+    assert.equal(m.monthStartingWith(en, 'ju'), 6);
+    assert.equal(m.monthStartingWith(en, 'jul'), 7);
+    assert.equal(m.monthStartingWith(en, 'x'), null);
+    const fr = m.dateMonthNames('fr-CA', 'short');
+    assert.equal(m.monthStartingWith(fr, 'fe'), 2);
+    assert.equal(m.monthStartingWith(fr, 'déc'), 12);
+});

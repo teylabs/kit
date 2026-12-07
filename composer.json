@@ -35,7 +35,7 @@
         "spatie/typescript-transformer": "^3.3",
         "symfony/event-dispatcher-contracts": "^3.5",
         "symfony/polyfill-php83": "^1.32",
-        "tey/concierge": "^0.14",
+        "tey/concierge": "^0.14.1",
         "tey/standards": "^0.14.2"
     },
     "autoload": {
@@ -70,6 +70,7 @@
         "test:permissions-http": "@php tests/PermissionsHttpCheck.php vendor/autoload.php",
         "test:mcp-refresh": "@php tests/McpRefreshCheck.php vendor/autoload.php",
         "test:mcp-server-config": "@php tests/McpServerConfigCheck.php vendor/autoload.php",
+        "test:mcp-workspaces": "@php tests/McpWorkspacesCheck.php vendor/autoload.php",
         "test:mcp-limits": "@php tests/McpLimitsCheck.php vendor/autoload.php",
         "test:host-boot": "@php tests/HostBootCheck.php vendor/autoload.php",
         "test:migrations": "@php tests/MigrationsCheck.php vendor/autoload.php",
@@ -103,7 +104,10 @@
         "test:auth-only": "@php tests/AuthOnlyCheck.php vendor/autoload.php",
         "test:register": "@php tests/RegisterCheck.php vendor/autoload.php",
         "test:home": "@php tests/HomeCheck.php vendor/autoload.php",
-        "test:workspace-ui": ["Composer\\Config::disableProcessTimeout", "@php tests/WorkspaceUiCheck.php vendor/autoload.php"],
+        "test:workspace-ui": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php tests/WorkspaceUiCheck.php vendor/autoload.php"
+        ],
         "test:session-ui-core": "@php tests/SessionUiCoreCheck.php vendor/autoload.php",
         "test:inertia-shares": "@php tests/InertiaSharesCheck.php vendor/autoload.php",
         "test:request-hooks": "@php tests/RequestHooksCheck.php vendor/autoload.php",
@@ -175,6 +179,7 @@
         "test:notes": "@php tests/NotesCheck.php vendor/autoload.php",
         "test:finalize": "@php tests/FinalizeCheck.php vendor/autoload.php",
         "test:deliver": "@php tests/DeliverCheck.php vendor/autoload.php",
+        "test:early-access": "@php tests/EarlyAccessCheck.php vendor/autoload.php",
         "test:lifecycle-pages": "@php tests/LifecyclePagesCheck.php vendor/autoload.php",
         "test:media-uploads": "@php tests/MediaUploadCheck.php vendor/autoload.php",
         "test:media-multipart": "@php tests/MediaMultipartCheck.php vendor/autoload.php",

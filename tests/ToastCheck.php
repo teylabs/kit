@@ -52,8 +52,8 @@ Inertia::swap(new class($flashed)
     }
 });
 
-toastCheck(withoutId(Toast::success('Saved')->toArray()) === ['type' => 'success', 'message' => 'Saved', 'style' => 'pulse', 'duration' => Toast::DURATION] && $flashed['toast']['message'] === 'Saved', 'a save toast flashes `toast`, with a pulse, with the short duration');
-toastCheck(withoutId(Toast::info('Import finished', '42 rows')->toArray()) === ['type' => 'info', 'message' => 'Import finished', 'description' => '42 rows', 'style' => 'plain', 'duration' => Toast::DURATION], 'any other type is plain by default');
+toastCheck(withoutId(Toast::success('Saved')->toArray()) === ['type' => 'success', 'message' => 'Saved', 'style' => 'pulse', 'politeness' => 'polite', 'duration' => Toast::DURATION] && $flashed['toast']['message'] === 'Saved', 'a save toast flashes `toast`, with a pulse, with the short duration');
+toastCheck(withoutId(Toast::info('Import finished', '42 rows')->toArray()) === ['type' => 'info', 'message' => 'Import finished', 'description' => '42 rows', 'style' => 'plain', 'politeness' => 'polite', 'duration' => Toast::DURATION], 'any other type is plain by default');
 $controller = new class
 {
     use Toastable;
@@ -63,7 +63,7 @@ $controller = new class
         return $this->toast('Changes saved')->from('save')->toArray();
     }
 };
-toastCheck(withoutId($controller->save()) === ['type' => 'success', 'message' => 'Changes saved', 'from' => 'save', 'style' => 'pulse', 'duration' => Toast::DURATION] && $flashed['toast']['from'] === 'save', 'the Toastable concern names the trigger, and the flash follows the chain');
+toastCheck(withoutId($controller->save()) === ['type' => 'success', 'message' => 'Changes saved', 'from' => 'save', 'style' => 'pulse', 'politeness' => 'polite', 'duration' => Toast::DURATION] && $flashed['toast']['from'] === 'save', 'the Toastable concern names the trigger, and the flash follows the chain');
 Toast::success('Role changed')->from('change-role')->style('anchored');
 toastCheck($flashed['toast']['style'] === 'anchored' && $flashed['toast']['from'] === 'change-role', 'a style re-flashes the same toast');
 toastCheck(Toast::warning('Heads up')->style('pulse')->toArray()['style'] === 'pulse' && Toast::error('Could not reach the bank')->toArray()['type'] === 'error', 'warning and error are types, and pulse is a style');
@@ -80,6 +80,11 @@ toastCheck(refuses(fn () => Toast::success('Saved', null, ['label' => 'Undo', 'h
 toastCheck(refuses(fn () => Toast::success(' ')), 'a toast needs a message');
 toastCheck(refuses(fn () => Toast::success('Saved')->style('confetti')), 'an unknown style is refused');
 toastCheck(refuses(fn () => Toast::success('Saved')->from(' ')), 'a blank trigger is refused');
+toastCheck(Toast::success('Saved')->position('bottom-right')->toArray()['position'] === 'bottom-right', 'position() puts the toast\'s own position in the payload');
+toastCheck(! array_key_exists('position', Toast::success('Saved')->toArray()), 'without it the payload has no position (the app\'s applies)');
+toastCheck(refuses(fn () => Toast::success('Saved')->position('top-left')), 'an unknown toast position is refused');
+toastCheck(refuses(fn () => Toast::success('Saved')->position('auto')), 'auto is the app\'s, not a toast\'s');
+toastCheck(Tey\Kit\Features\Core\InertiaUIToasts::payload(Toast::success('Saved')->position('top-right')->toArray())['position'] === 'top-right', 'the inertiaui payload carries the position to the package');
 
 toastCheck(Toast::shared() === ['position' => 'auto', 'driver' => 'kit'], 'the position defaults to auto');
 foreach (['top-center', 'top-right', 'bottom-right', 'bottom-center'] as $position) {
@@ -99,7 +104,15 @@ toastCheck(array_key_exists('duration', Toast::warning('Careful')->toArray()) &&
 $action = ['label' => 'Open', 'href' => '/imports/1'];
 toastCheck(Toast::success('Imported', null, $action)->toArray()['duration'] === Toast::ACTION_DURATION && Toast::error('Failed', null, $action)->toArray()['duration'] === null, 'an action keeps a timed toast up 8000 ms, and leaves a persistent one persistent');
 config(['kit.toasts.durations' => ['success' => 2500, 'info' => null, 'warning' => 6000, 'error' => 10000]]);
-toastCheck(Toast::success('Saved')->toArray()['duration'] === 2500 && Toast::info('Note')->toArray()['duration'] === null && Toast::warning('Careful')->toArray()['duration'] === 6000 && Toast::error('Failed')->toArray()['duration'] === 10000, 'each type resolves from config at flash time');
+toastCheck(Toast::success('Saved')->toArray()['duration'] === 2500 && Toast::info('Note')->toArray()['duration'] === null && Toast::warning('Careful')->toArray()['duration'] === Toast::ACTION_DURATION && Toast::error('Failed')->toArray()['duration'] === 10000, 'each type resolves from config at flash time');
+// Politeness: aria-live by type, one override per toast; an assertive toast is never cut short.
+config(['kit.toasts.durations' => null]);
+toastCheck(Toast::success('Saved')->toArray()['politeness'] === 'polite' && Toast::info('Note')->toArray()['politeness'] === 'polite' && Toast::warning('Careful')->toArray()['politeness'] === 'assertive' && Toast::error('Failed')->toArray()['politeness'] === 'assertive', 'success and info are polite, warning and error assertive');
+$loud = Toast::success('Payment sent')->politeness('assertive')->toArray();
+toastCheck($loud['politeness'] === 'assertive' && $loud['duration'] === Toast::ACTION_DURATION, 'an assertive success stays at least the action minimum');
+toastCheck(Toast::error('Retrying')->politeness('polite')->toArray()['politeness'] === 'polite' && Toast::error('Retrying')->politeness('polite')->toArray()['duration'] === null, 'a polite error is quieter, still persistent');
+toastCheck(refuses(fn () => Toast::info('x')->politeness('off')), 'politeness off is refused: it would hide the toast from screen readers');
+config(['kit.toasts.durations' => ['success' => 2500, 'info' => null, 'warning' => 6000, 'error' => 10000]]);
 toastCheck(Toast::success('Imported', null, $action)->toArray()['duration'] === 8000 && Toast::error('Failed', null, $action)->toArray()['duration'] === 10000 && Toast::info('Note', null, $action)->toArray()['duration'] === null, 'with an action: at least 8000 ms when timed, longer config kept, null kept');
 config(['kit.toasts.durations' => ['success' => 'soon', 'warning' => -1]]);
 toastCheck(Toast::success('Saved')->toArray()['duration'] === 4000 && Toast::warning('Careful')->toArray()['duration'] === null && Toast::info('Note')->toArray()['duration'] === 4000, 'an unusable or missing value is the type\'s default');

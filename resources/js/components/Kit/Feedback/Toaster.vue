@@ -23,8 +23,12 @@ import {
     isAway,
     resolveTrigger,
     toastGate,
+    toastOffsets,
+    topClearance,
     toastPlacement,
     toastPlan,
+    toastPoliteness,
+    toastPosition,
     toastTiming,
     toInertiaUI,
     whenBack,
@@ -46,6 +50,9 @@ import {
  * (handed over with bridgeInertiaUIToasts) at the same resolved position and offsets, and still meets each kit toast's trigger, finding the rendered toast by
  * its `data-toast-id`. Anchored toasts stay on the kit's `toast` key and render here as the bubble. The package times its own toasts while the tab is away.
  * Before the app calls bridgeInertiaUIToasts, it warns once and renders the kit toasts from the package's list with Sonner.
+ * Screen readers hear each kit toast from the kit's own two live regions, by its politeness (toastPoliteness): aria-live polite or assertive, with no
+ * role, so a page's getByRole('alert') still finds only its own alert. Under Sonner, whose one region is always polite, that region is muted so each toast is
+ * said once. inertiaui/notifications announces each toast itself at the politeness the kit hands it, so under that driver the kit's regions stay empty.
  */
 const page = usePage<{ kitToasts?: { position?: string; driver?: string } }>();
 const inertiaUI = page.props.kitToasts?.driver === 'inertiaui';
@@ -60,13 +67,21 @@ const placement = computed(() =>
         headerActions: headerActions.value,
     }),
 );
-const offset = computed(() =>
-    placement.value.position.startsWith('top-')
-        ? { top: `calc(var(--shell-top, 0px) + ${placement.value.offset}px)` }
-        : {
-              bottom: `calc(${placement.value.offset}px + env(safe-area-inset-bottom))`,
-          },
-);
+// A toast may carry its own position (Toast::position()), so several stacks can show at once: every edge gets its offset, the bottom one clearing the sticky
+// bars and an open Modal's footer when it sits at the viewport's foot (a phone's full-screen modal).
+const modalFooter = ref(0);
+// The bottom of what sits at the top of the screen (shell top, a layout's header bar, the page's title row), measured as each toast shows.
+const topClear = ref(0);
+const shellState = () => ({
+    bars: { count: bars.count.value, height: bars.height.value },
+    small: small.value,
+    headerActions: headerActions.value,
+});
+const edges = computed(() => toastOffsets(shellState(), modalFooter.value));
+const offset = computed(() => ({
+    top: `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
+    bottom: `calc(${edges.value.bottom}px + env(safe-area-inset-bottom))`,
+}));
 const bubble = ref<{
     message: string;
     top: number;
@@ -74,12 +89,65 @@ const bubble = ref<{
     animate: boolean;
 } | null>(null);
 let bubbleTimer: ReturnType<typeof setTimeout> | undefined;
+const spoken = ref<{ polite: string; assertive: string }>({
+    polite: '',
+    assertive: '',
+});
+
+// Cleared first, so the same message twice is still announced twice.
+async function announce(flashed: FlashedToast): Promise<void> {
+    const level = toastPoliteness(flashed);
+    spoken.value[level] = '';
+    await nextTick();
+    spoken.value[level] = [flashed.message, flashed.description]
+        .filter(Boolean)
+        .join('. ');
+    document
+        .querySelectorAll('[data-sonner-toaster]')
+        .forEach((list) =>
+            list.closest('[aria-live]')?.setAttribute('aria-live', 'off'),
+        );
+}
 let lastTrigger: HTMLElement | null = null;
 const waiting = new Set<() => void>();
 const timers = new Set<ReturnType<typeof setTimeout>>();
 
 function measureShell(): void {
     headerActions.value = !!document.querySelector('[data-shell-actions] > *');
+    const footer = [
+        ...document.querySelectorAll<HTMLElement>(
+            'dialog[open] [data-modal-footer]',
+        ),
+    ].at(-1);
+    const box = footer?.getBoundingClientRect();
+    modalFooter.value =
+        box && box.bottom >= window.innerHeight - 4
+            ? Math.max(0, window.innerHeight - box.top)
+            : 0;
+    topClear.value = topClearance(
+        [
+            ...document.querySelectorAll<HTMLElement>(
+                '[data-shell-top], header, [role="banner"], [data-slot="page-header"]',
+            ),
+        ]
+            .filter(
+                (el) =>
+                    !el.closest(
+                        'dialog, [data-sonner-toaster], .iui-toast-list',
+                    ),
+            )
+            .map((el) => ({
+                el,
+                box: el.getBoundingClientRect(),
+            }))
+            // A bar counts only while it starts at the screen's top edge (a card's <header> lower down doesn't); the title row counts wherever it is.
+            .filter(
+                ({ el, box }) =>
+                    box.top <= 1 || el.dataset.slot === 'page-header',
+            )
+            .map(({ box }) => box),
+        window.innerHeight,
+    );
 }
 
 function trigger(from: string | undefined): HTMLElement | null {
@@ -101,6 +169,8 @@ async function show(value: unknown, added = false): Promise<void> {
     if (!flashed) return;
     // Headless history: the app can record every shown toast (a notification bell, say) without the kit owning one.
     window.dispatchEvent(new CustomEvent('kit:toast', { detail: flashed }));
+    // inertiaui/notifications announces its own toasts at the politeness the kit sends it (toInertiaUI, InertiaUIToasts), so only Sonner needs the kit's regions.
+    if (!iui) void announce(flashed);
     measureShell();
     const el = trigger(flashed.from);
     const plan = toastPlan(
@@ -120,10 +190,15 @@ async function show(value: unknown, added = false): Promise<void> {
         bubbleTimer = setTimeout(() => (bubble.value = null), 2500);
         return;
     }
+    const position = toastPosition(
+        flashed.position,
+        page.props.kitToasts?.position,
+        shellState(),
+    );
     if (iui) {
         // A flashed toast is already in the package's list (`added`); one from `kit:toast:show` is added here.
         if (!added) {
-            const { title, options } = toInertiaUI(flashed);
+            const { title, options } = toInertiaUI({ ...flashed, position });
             iui.toast(title, options);
         }
         await nextTick();
@@ -138,7 +213,7 @@ async function show(value: unknown, added = false): Promise<void> {
     // The toast keeps the position it was shown at: a sticky bar that registers or leaves right after (a form that reflows on save) flips `auto`, and an
     // unpositioned toast would move with the Toaster mid-show.
     const id = toast[flashed.type](flashed.message, {
-        position: placement.value.position,
+        position,
         description: flashed.description,
         duration: timing.duration,
         action: action
@@ -189,11 +264,11 @@ watchEffect(() => {
     const root = document.documentElement.style;
     root.setProperty(
         '--kit-iui-toast-top',
-        `calc(var(--shell-top, 0px) + ${placement.value.offset}px)`,
+        `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
     );
     root.setProperty(
         '--kit-iui-toast-bottom',
-        `calc(${placement.value.offset}px + env(safe-area-inset-bottom))`,
+        `calc(${edges.value.bottom}px + env(safe-area-inset-bottom))`,
     );
 });
 
@@ -224,12 +299,19 @@ onMounted(() => {
             ? (message, { id, action }) =>
                   iui.toast(message, {
                       id,
+                      // Info, not the package's default (a grey dot), at the kit's resolved position under the shell's pinned top like every kit toast.
+                      type: 'info',
+                      position: toastPosition(
+                          undefined,
+                          page.props.kitToasts?.position,
+                          shellState(),
+                      ),
                       duration: null,
                       actions: [
                           { label: action.label, onClick: action.onClick },
                       ],
                   })
-            : toast,
+            : toast.info,
     });
     if (iui) placeInertiaUI();
     window.addEventListener('kit:toast:show', onClientToast);
@@ -288,7 +370,7 @@ const layer = useTopLayer();
         />
         <div
             v-if="bubble"
-            role="status"
+            aria-hidden="true"
             :class="[
                 'bg-foreground text-background pointer-events-none fixed top-(--kit-toast-top) left-(--kit-toast-left) z-50 inline-flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium shadow-(--kit-elevation-4)',
                 bubble.animate &&
@@ -301,6 +383,22 @@ const layer = useTopLayer();
             data-kit-toast-anchored
         >
             <Check class="size-3.5" aria-hidden="true" />{{ bubble.message }}
+        </div>
+        <div
+            class="sr-only"
+            aria-live="polite"
+            aria-atomic="true"
+            data-kit-toast-announce="polite"
+        >
+            {{ spoken.polite }}
+        </div>
+        <div
+            class="sr-only"
+            aria-live="assertive"
+            aria-atomic="true"
+            data-kit-toast-announce="assertive"
+        >
+            {{ spoken.assertive }}
         </div>
     </Teleport>
 </template>

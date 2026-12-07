@@ -80,8 +80,17 @@ try {
 
     $email = (new Email)->from('updates@acme.test')->to('ada@acme.test')->subject('Hi')->html($html)->text('Body');
     InlineBrandImages::embed($email);
-    $parts = array_values(array_filter($email->getAttachments(), fn ($part) => $part->getFilename() === 'kit-lockup'));
-    lockupCheck(count($parts) === 1 && $parts[0]->getMediaType().'/'.$parts[0]->getMediaSubtype() === 'image/png' && str_contains((string) $email->getHtmlBody(), 'src="cid:kit-lockup"') && ! str_contains((string) $email->getHtmlBody(), 'kit-lockup:'), 'sending embeds the lockup as an inline PNG part and points the header at its cid');
+    $parts = array_values(array_filter($email->getAttachments(), fn ($part) => str_starts_with($part->getContentId(), 'kit-lockup@')));
+    lockupCheck(count($parts) === 1 && $parts[0]->getMediaType().'/'.$parts[0]->getMediaSubtype() === 'image/png' && str_contains((string) $email->getHtmlBody(), 'src="cid:kit-lockup@acme.test"') && ! str_contains((string) $email->getHtmlBody(), 'kit-lockup:'), 'sending embeds the lockup as an inline PNG part and points the header at its cid');
+    // What an API transport (Resend, Postmark) receives: getHtmlBody() as written and each inline part's getContentId(), with no SMTP preparation to rewrite a `cid:`.
+    lockupCheck(preg_match('/src="cid:([^"]+)"/', (string) $email->getHtmlBody(), $cid) === 1 && $parts[0]->hasContentId() && $cid[1] === $parts[0]->getContentId() && $parts[0]->getPreparedHeaders()->getHeaderBody('Content-Disposition') === 'inline', 'before any SMTP preparation, the html references the inline part by its own Content-ID ('.$parts[0]->getContentId().'), so an API transport sends a matching reference');
+    // A client that lists the inline part (Gmail on iPhone) shows its filename: the brand's, with the extension, never "kit-lockup".
+    lockupCheck($parts[0]->getFilename() === 'Northwind Farms logo.png' && $parts[0]->getContentId() === 'kit-lockup@acme.test' && $cid[1] === $parts[0]->getContentId() && str_contains($parts[0]->getPreparedHeaders()->toString(), 'filename="Northwind Farms logo.png"'), 'the lockup part is named "Northwind Farms logo.png", and keeps the Content-ID kit-lockup@acme.test the html references');
+    $odd = (new Email)->from('updates@acme.test')->to('ada@acme.test')->html('<img src="kit-lockup:">');
+    InlineBrandImages::embed($odd, ['name' => " Ada \"Q\"/Co\r\n: ", 'lockup' => ['file' => $root.'/public/mail-lockup.png']]);
+    $blank = (new Email)->from('updates@acme.test')->to('ada@acme.test')->html('<img src="kit-lockup:">');
+    InlineBrandImages::embed($blank, ['name' => ' ', 'lockup' => ['file' => $root.'/public/mail-lockup.png']]);
+    lockupCheck($odd->getAttachments()[0]->getFilename() === 'Ada Q Co logo.png' && $blank->getAttachments()[0]->getFilename() === 'Northwind Farms logo.png', 'quotes, slashes, colons and line breaks are stripped from the filename, and a blank brand name falls back to app.name');
     $raw = $email->toString();
     lockupCheck(preg_match('/Content-ID: <([^>]+)>/', $raw, $cid) === 1 && str_contains($raw, 'Content-Disposition: inline') && str_contains(quoted_printable_decode($raw), 'src="cid:'.$cid[1].'"'), 'the sent message carries the lockup as an inline part whose Content-ID the html references');
 
@@ -126,6 +135,8 @@ try {
     $text = (string) $app->make(Markdown::class)->renderText($reset->markdown, $reset->data());
     lockupCheck($reset instanceof FluentMailMessage && $reset->subject === 'Reset your Northwind Farms password' && str_contains($html, 'Reset your password') && ! str_contains($html, 'Hello!') && ! str_contains($html, 'You are receiving this email'), 'the reset mail is in the kit\'s words, not Laravel\'s stock copy');
     lockupCheck(preg_match('~<a href="https://acme.test/reset-password/tok123\?email=ada%40acme.test" class="button button-primary"[^>]*>Reset password</a>~', $html) === 1 && ! str_contains($html, 'Reset Password'), 'its button is "Reset password", in sentence case, to the https link on app.url');
+    lockupCheck(str_starts_with(ltrim($text, "# \r\n"), 'Reset your password') && ! str_contains($text, 'Northwind Farms: https://acme.test') && ! str_contains($text, 'https://acme.test'."\n"), 'the text part opens with the message, not Laravel\'s "{name}: {url}" header line an inbox preview shows');
+    lockupCheck(preg_match('~<td class="header" align="center">\s*<a href="https://acme.test">\s*Northwind Farms\s*</a>~', (string) preg_replace('/ style="[^"]*"/', '', $html)) === 1, 'the html part keeps its header: the product\'s name, linked to app.url');
     lockupCheck(! str_contains($html, 'Manage notifications') && ! str_contains($text, 'Manage notifications') && str_contains($html, 'Northwind Farms'), 'the reset mail has no manage-notifications link, in the html or the text part');
 
     $verify = (new VerifyEmail)->toMail($user);

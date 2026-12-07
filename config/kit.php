@@ -42,7 +42,7 @@ return [
             'enabled' => filter_var(env('KIT_RLS', false), FILTER_VALIDATE_BOOL),
             'connection' => env('KIT_RLS_CONNECTION'),
             'admin_connection' => env('KIT_RLS_ADMIN_CONNECTION', 'pgsql_admin'),
-            'except' => ['memberships', 'membership_scopes', 'ownerships', 'invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions'],
+            'except' => ['memberships', 'membership_scopes', 'mcp_connection_workspaces', 'ownerships', 'invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions', 'early_access_requests'],
         ],
     ],
 
@@ -168,8 +168,7 @@ return [
     'environment_indicator' => ['staging' => ['label' => 'Staging', 'colour' => '#b45309']],
 
     // Where the shell's Toaster sits: auto, top-center (just under the shell's header), top-right, bottom-right or bottom-center. Below `sm` it is always
-    // bottom-center, above any sticky bar and the safe-area inset. `auto` is then top-center with a sticky bottom bar and header actions, top-right with
-    // a sticky bar only, else bottom-right. Controllers decide whether to toast (Tey\Kit\Features\Core\Toast); pages never do.
+    // bottom-center, above any sticky bar and the safe-area inset. `auto` is then bottom-right, above any sticky bar, so a toast never covers page content. Controllers decide whether to toast (Tey\Kit\Features\Core\Toast); pages never do.
     'toasts' => [
         'position' => env('KIT_TOASTS_POSITION', 'auto'),
         // Milliseconds per type; null stays until dismissed. A toast with an action stays at least 8000 (docs/toasts.md).
@@ -181,6 +180,11 @@ return [
     // Where the bar shows the workspace's Settings link: 'primary' (among the pages), 'menu' (the account menu) or false (nowhere, for an app that places
     // Settings itself, such as a module tab). Only the link moves; the settings pages, the landing and the switcher's "Workspace settings" stay.
     'shell' => ['settings_link' => 'primary'],
+
+    // The workspace settings landing as a home (docs/settings-section.md › Settings home): `home` true draws it in the settings sidebar, led by itself, with
+    // a search over the sections (the header palette finds the same ones), the sections recently opened on this device and `shortcuts`, a list of section
+    // keys in the order offered. `title` names the landing, its crumb and its sidebar item. Off, the landing is the card grid.
+    'settings' => ['home' => false, 'title' => 'Settings', 'shortcuts' => []],
 
     // The kit's dashboard widgets to keep: you, activity, people and setup (docs/dashboard.md). An app registers its own with Registry::widget().
     // `aside` sizes the aside column from md: narrow (8 and 4 of 12, the default) or wide (7 and 5).
@@ -209,6 +213,57 @@ return [
         'colours' => [['key' => 'yellow', 'label' => 'Yellow'], ['key' => 'pink', 'label' => 'Pink'], ['key' => 'blue', 'label' => 'Blue'], ['key' => 'green', 'label' => 'Green']],
         'placeholder' => 'Write a note…',
         'media' => ['disk' => env('KIT_NOTES_DISK', 'local'), 'accept' => ['image/png', 'image/jpeg', 'application/pdf'], 'max_files' => 5, 'max_kb' => (int) env('KIT_NOTES_MAX_KB', 10240)],
+    ],
+
+    // The early-access feature (docs/early-access.md): a public form any page places (EarlyAccessForm), kept in early_access_requests, told to every operator
+    // and answered with a thank-you. Name and email are always asked. `fields`: the app's own questions, each ['key', 'label', 'type' (text, textarea,
+    // select with 'options', phone), 'required' (default false), 'order' (default: listed order), and optional 'max', 'placeholder', 'autocomplete',
+    // 'message']. `messages`: the default error per rule. Every request is checked by teylabs.com's shared Turnstile widget (`site_key`) through
+    // `verify_url`; the app holds no secret. `updates`: the unticked "send me updates" box and its consent wording. `thanks`: what the page shows once
+    // sent. `mail`: the thank-you's wording (:app, :first), its signature and who replies reach (`reply_to`, null: mail.from).
+    'early_access' => [
+        'fields' => [],
+        'messages' => [
+            'name.required' => 'Tell us your name.',
+            'email.required' => 'Give us an email so we can reach you.',
+            'email.email' => 'That doesn\'t look like an email address.',
+            'required' => 'This one is needed.',
+            'phone' => 'That doesn\'t look like a phone number.',
+            'select' => 'Pick one of the choices.',
+            'token' => 'Wait a moment for the security check to finish, then send again.',
+            'rate_limited' => 'Too many requests just now. Try again in a minute.',
+        ],
+        'phone_pattern' => '/^[\d\s().+-]*\d{3}[\d\s().+-]*$/',
+        'path' => 'early-access',
+        'per_minute' => 5,
+        'site_key' => env('KIT_EARLY_ACCESS_SITE_KEY', '0x4AAAAAAE8GJhB4mSxoxMpk'),
+        'verify_url' => env('KIT_EARLY_ACCESS_VERIFY_URL', 'https://teylabs.com/api/turnstile/verify'),
+        'verify_timeout' => 5,
+        // The widget's action, which the verify endpoint checks exactly.
+        'turnstile_action' => 'notify-subscribe',
+        'updates' => [
+            'label' => 'Send me occasional updates about :app by email.',
+            'description' => 'We\'ll ask you to confirm by email first, and you can unsubscribe at any time.',
+        ],
+        'submit' => 'Request early access',
+        'thanks' => ['heading' => 'Thanks, you\'re on the list.', 'body' => 'We\'ll be in touch personally to show you around.'],
+        // A page to send the guest to after sending (EarlyAccessForm::thanks() gives it the wording and flags); null thanks them in place of the form.
+        'thanks_url' => null,
+        // Months after the last contact to delete a request from someone who never signed up (kit:early-access:prune, daily). null: kept.
+        'retention_months' => env('KIT_EARLY_ACCESS_RETENTION_MONTHS'),
+        'reply_to' => env('KIT_EARLY_ACCESS_REPLY_TO'),
+        'mail' => [
+            'subject' => 'Thanks for asking about :app',
+            'preheader' => 'Thanks for asking about :app. I\'ll be in touch with you personally.',
+            'greeting' => 'Hi :first,',
+            'paragraphs' => [
+                'Thanks for requesting early access to :app. I\'m building it for teams like yours, so the busywork stops eating into your evenings.',
+                'I\'ll be in touch with you personally to show you around and hear how you run things.',
+                'In the meantime, if you hit reply and tell me what slows you down most, I\'ll read it myself.',
+            ],
+            // The signature's lines: the name (null: mail.from's name) and the company under it (null: none).
+            'signature' => ['name' => env('KIT_EARLY_ACCESS_SIGNATURE'), 'company' => null],
+        ],
     ],
 
     // Settings → Setup's queue rows (docs/deploy.md › Queues). `worker_timeout`: the worker's --timeout, compared with the connection's retry_after (or
@@ -295,6 +350,10 @@ return [
     // Without workspace-ui (session-ui alone, the sign-in) the kit serves nothing here: it is the app's own page, where sign-in lands (fortify.home).
     'home' => env('KIT_HOME', '/'),
 
+    // What a guest sees at the kit's home: the app's marketing page, as an invokable class (taking the Request) the container builds. Null sends a guest to sign in.
+    // Anyone signed in is always redirected (302, no-store) to their workspace, else /me.
+    'home_guest' => null,
+
     // The home route's name: "home" by default. An app that already names its own landing page `home` sets another ("app.home"); the kit's breadcrumbs follow it.
     'home_name' => env('KIT_HOME_NAME', 'home'),
 
@@ -362,5 +421,15 @@ return [
         'limits' => ['per_minute' => 120, 'per_token' => 4, 'total' => 0, 'retry_after' => 2, 'hold_seconds' => 30],
         // How long, in seconds, one connection's tools/list answer is reused (0 = never). A call still checks its tool's gate, so a stale list only lists.
         'list_cache_seconds' => 60,
+        // The most workspaces one tools/list gates its tools in, for a connection covering several (docs/mcp-workspaces.md).
+        'max_workspaces' => 25,
+        // Whether agents may connect to a workspace: null allows every one, or a callable or invokable class-string `fn (int $workspaceId): bool` (a plan, a switch).
+        // Asked on every consent, approval and /mcp request. Refused, consent and approval answer connection_denied and /mcp answers 403; the connections page still
+        // lists and revokes, without the address or the cards.
+        'allowed' => null,
+        // The connections page: `section` false leaves it out of the settings sections (the app links to it itself); `parent` is its breadcrumb parent's route name and
+        // `title` its heading and crumb (null keeps the workspace settings and "Agent Integration"); `cards` false lists only the connections, without the address and the
+        // "add an agent" cards, for a page placed under the app's own connect page.
+        'page' => ['section' => true, 'parent' => null, 'title' => null, 'cards' => true],
     ],
 ];

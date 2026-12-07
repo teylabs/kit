@@ -69,6 +69,15 @@ const defaultsOnSuccess = (Form as unknown as { props: { setDefaultsOnSuccess: {
             :attachments="['order.pdf']"
         />
         <EmailMessage id="limited" from="bo@example.test" :body="'word '.repeat(80)" :limit="40" />
+        <EmailMessage
+            id="reply"
+            :from="{ name: 'Ana Lopez', email: 'ana@example.test' }"
+            subject="Re: Order"
+            :body="'Sounds good, Tuesday works.\n\nOn Mon, Nov 9, 2026 at 3:14 PM, Robin Vale <robin@example.test> wrote:\n> Can we meet Tuesday?\n> Robin'"
+            html="<p style=&quot;color:#123&quot;>Sounds <b>good</b>.</p><img src=&quot;https://tracker.example.test/p.gif&quot;>"
+            :attachments="[{ name: 'quote.pdf', url: '/files/quote.pdf', size: 245760, type: 'application/pdf' }, 'notes.txt']"
+        />
+        <EmailMessage id="machine" from="Desk <desk@example.test>" body="status=ok" variant="code" />
         </template>
         <div style="width: 480px">
             <CardHeader id="long-header" title="2014 Audi S5 Cabriolet 3.0 TFSI 2dr Conv Auto Technik">

@@ -47,7 +47,7 @@ const rows = computed(() => (props.alignBars ? [measures[props.width], 'px-6'] :
         <a href="#content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:text-foreground focus:ring-2 focus:ring-ring" data-public-skip>Skip to content</a>
         <header :class="[brand ? 'bg-primary text-primary-foreground' : bar ? 'border-b border-transparent bg-(--shell-bar) text-(--shell-bar-foreground)' : 'border-b border-border']" data-public-header>
             <div :class="['mx-auto flex min-h-16 w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-2 py-2', rows]">
-                <Wordmark v-if="product" :product="product" :tone="brand || bar ? 'bar' : 'page'"><template v-if="$slots.mark" #default><slot name="mark" /></template></Wordmark>
+                <Wordmark v-if="product" :product="product" every-width :tone="brand || bar ? 'bar' : 'page'"><template v-if="$slots.mark" #default><slot name="mark" /></template></Wordmark>
                 <!-- No product (a host without session-ui's shared shell): the mark alone links home, named by home-label. -->
                 <Link v-else-if="$slots.mark" :href="homeUrl" :aria-label="homeLabel" class="inline-flex min-h-11 shrink-0 items-center focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-public-home><slot name="mark" /></Link>
                 <nav v-if="$slots.nav" aria-label="Site" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-public-nav><slot name="nav" /></nav>

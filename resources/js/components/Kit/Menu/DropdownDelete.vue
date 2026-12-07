@@ -119,7 +119,7 @@ function confirm() {
             <div class="flex flex-wrap justify-end gap-2">
                 <AlertDialogCancel as-child
                     ><Button variant="secondary" type="button" :disabled="busy"
-                        >Nevermind</Button
+                        >Cancel</Button
                     ></AlertDialogCancel
                 >
                 <Button

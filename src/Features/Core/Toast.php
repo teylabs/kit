@@ -7,7 +7,7 @@ use Inertia\Inertia;
 use InvalidArgumentException;
 
 /**
- * The one way a controller asks for a toast: it flashes Inertia's `toast` ({id, type, message, description?, action?, from?, style, duration}) and the shell's Toaster
+ * The one way a controller asks for a toast: it flashes Inertia's `toast` ({id, type, message, description?, action?, from?, style, politeness, duration}) and the shell's Toaster
  * renders it. The server decides whether to toast; the page never does. A toast confirms a save or reports a background result. An error that needs fixing is a
  * validation or inline response, so an error toast is never the only signal. An action is one item, never destructive (no delete, remove or the like), and stays up longer.
  * `from('save')` names the trigger by its action-descriptor key (no DOM knowledge here); `style()` picks fly-out, anchored or pulse, else pulse for success, plain otherwise.
@@ -25,6 +25,9 @@ final class Toast
     /** Who delivers and renders a flashed toast (`kit.toasts.driver`): the kit's own Toaster, or inertiaui/notifications through the kit's shim (docs/toasts.md). */
     public const DRIVERS = ['kit', 'inertiaui'];
 
+    /** How a screen reader announces a toast, named after aria-live: polite waits for a pause (role status), assertive interrupts (role alert). */
+    public const POLITENESS = ['polite', 'assertive'];
+
     public const DURATION = 4000;
 
     public const ACTION_DURATION = 8000;
@@ -38,6 +41,10 @@ final class Toast
     private ?string $from = null;
 
     private ?string $style = null;
+
+    private ?string $position = null;
+
+    private ?string $politeness = null;
 
     /** Unique per toast and kept across its own re-flashes: the Toaster shows each id once, while two identical saves still toast twice. */
     private string $id;
@@ -101,6 +108,31 @@ final class Toast
         return $this->flash();
     }
 
+    /** Where this one toast shows on desktop (top-center, top-right, bottom-right or bottom-center), over the app's `kit.toasts.position`. Phones always stack bottom-center. */
+    public function position(string $position): self
+    {
+        if ($position === 'auto' || ! in_array($position, self::POSITIONS, true)) {
+            throw new InvalidArgumentException('A toast position is one of: '.implode(', ', array_diff(self::POSITIONS, ['auto'])).'.');
+        }
+        $this->position = $position;
+
+        return $this->flash();
+    }
+
+    /**
+     * How a screen reader announces this toast, over its type's default (success and info polite, warning and error assertive). An assertive toast interrupts,
+     * so it stays at least ACTION_DURATION (until dismissed when its type has no timeout): nobody is cut off and then left with nothing to read.
+     */
+    public function politeness(string $politeness): self
+    {
+        if (! in_array($politeness, self::POLITENESS, true)) {
+            throw new InvalidArgumentException('A toast politeness is one of: '.implode(', ', self::POLITENESS).'.');
+        }
+        $this->politeness = $politeness;
+
+        return $this->flash();
+    }
+
     /** The flashed payload. */
     public function toArray(): array
     {
@@ -115,7 +147,11 @@ final class Toast
             $toast['from'] = $this->from;
         }
         $toast['style'] = $this->style ?? ($this->type === 'success' ? 'pulse' : 'plain');
-        $toast['duration'] = $this->duration();
+        $toast['politeness'] = $this->politeness ?? (in_array($this->type, ['warning', 'error'], true) ? 'assertive' : 'polite');
+        $toast['duration'] = $this->duration($toast['politeness'] === 'assertive');
+        if ($this->position !== null) {
+            $toast['position'] = $this->position;
+        }
 
         return $toast;
     }
@@ -141,9 +177,9 @@ final class Toast
 
     /**
      * The type's duration from `kit.toasts.durations` at flash time (ms, or null to stay until dismissed). A missing or unusable value is the type's default; an
-     * action keeps a timed toast up at least ACTION_DURATION.
+     * action or an assertive announcement keeps a timed toast up at least ACTION_DURATION.
      */
-    private function duration(): ?int
+    private function duration(bool $assertive): ?int
     {
         $durations = config('kit.toasts.durations');
         $duration = is_array($durations) && array_key_exists($this->type, $durations) ? $durations[$this->type] : self::DURATIONS[$this->type];
@@ -154,7 +190,7 @@ final class Toast
             return null;
         }
 
-        return $this->action === null ? $duration : max($duration, self::ACTION_DURATION);
+        return $this->action === null && ! $assertive ? $duration : max($duration, self::ACTION_DURATION);
     }
 
     private function flash(): self

@@ -20,7 +20,9 @@ import {
  * `kind`: `file`, `path`, `url` or `auto` (the default, read from the value); `min-tail` keeps at least that many characters at the end. It fits the width
  * it is given, measured with a canvas in the element's own font and again on every resize, never a fixed character count. On the server and before it
  * mounts it is the whole value with a CSS end ellipsis. The cut middle stays in the text at zero size, so the accessible name, a selection and a copy are
- * the whole value; `title` shows it on hover. A block element: put it where the width is bounded (a flex child with `min-w-0`, a table cell).
+ * the whole value; `title` shows it on hover. Only while it is cut, and not inside a link, button, menu, option or tab (whose click is theirs), a tap, click, Enter or Space
+ * shows the whole value inline, wrapped, for touch screens; another tap, Escape or a tap elsewhere cuts it again. It is then a button with aria-expanded,
+ * named by the whole value. A block element: put it where the width is bounded (a flex child with `min-w-0`, a table cell).
  */
 const props = withDefaults(
     defineProps<{
@@ -31,6 +33,9 @@ const props = withDefaults(
     { kind: 'auto', minTail: 0 },
 );
 const root = ref<HTMLElement | null>(null);
+// Tap to reveal: `open` shows the whole value wrapped; `inControl` is true inside a link or button, which keep their own click.
+const open = ref(false);
+const inControl = ref(false);
 // The content box's width and the font it was measured in; null until mounted, so the server and the first render show the whole value.
 const box = ref<{ width: number; font: string } | null>(null);
 // Pixels a cut still overflowed by once painted: the browser shapes each part on its own (an Arabic letter's joining form at the cut, kerning across it),
@@ -69,7 +74,7 @@ watch(
 
 const parts = computed(() => {
     const el = root.value;
-    if (!box.value || !context || !el) {
+    if (open.value || !box.value || !context || !el) {
         return null;
     }
     const style = getComputedStyle(el);
@@ -88,7 +93,40 @@ const parts = computed(() => {
     );
 });
 
+// Revealable only while cut (or open, so it can close again).
+const revealable = computed(
+    () => !inControl.value && (open.value || parts.value?.truncated === true),
+);
+function toggle(): void {
+    if (revealable.value) open.value = !open.value;
+}
+function key(event: KeyboardEvent): void {
+    if (!revealable.value) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+    } else if (event.key === 'Escape' && open.value) {
+        open.value = false;
+    }
+}
+function away(event: PointerEvent): void {
+    if (open.value && root.value && !root.value.contains(event.target as Node))
+        open.value = false;
+}
+watch(
+    () => props.value,
+    () => {
+        open.value = false;
+    },
+);
+
 onMounted(() => {
+    inControl.value = Boolean(
+        root.value?.parentElement?.closest(
+            'a, button, summary, label, [role="button"], [role="link"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="tab"]',
+        ),
+    );
+    document.addEventListener('pointerdown', away);
     context = document.createElement('canvas').getContext('2d');
     if (!context || !root.value) {
         return;
@@ -117,6 +155,7 @@ onUpdated(() => {
     }
 });
 onBeforeUnmount(() => {
+    document.removeEventListener('pointerdown', away);
     document.fonts?.removeEventListener('loadingdone', fontsDone);
     observer?.disconnect();
     observer = null;
@@ -131,7 +170,18 @@ onBeforeUnmount(() => {
         dir="auto"
         data-slot="middle-truncate"
         :data-truncated="parts?.truncated ? '' : undefined"
-        class="block min-w-0 truncate"
+        :data-open="open ? '' : undefined"
+        :role="revealable ? 'button' : undefined"
+        :tabindex="revealable ? 0 : undefined"
+        :aria-expanded="revealable ? open : undefined"
+        :class="[
+            'block min-w-0',
+            open ? 'break-all whitespace-normal' : 'truncate',
+            revealable &&
+                'focus-visible:ring-ring cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:outline-none',
+        ]"
+        @click="toggle"
+        @keydown="key"
     >
         <template v-if="parts?.truncated">
             <span>{{ parts.head }}</span>

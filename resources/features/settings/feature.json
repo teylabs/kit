@@ -18,6 +18,11 @@
       "scaffold": "kit",
       "ownership": "generated"
     },
+    "resources/js/pages/Workspace/Settings/Email/ReplyTo/Page.vue": {
+      "stub": "pages/Workspace/Settings/Email/ReplyTo/Page.vue.stub",
+      "scaffold": "kit",
+      "ownership": "generated"
+    },
     "resources/js/pages/Workspace/Settings/Setup/Page.vue": {
       "stub": "pages/Workspace/Settings/Setup/Page.vue.stub",
       "scaffold": "kit",

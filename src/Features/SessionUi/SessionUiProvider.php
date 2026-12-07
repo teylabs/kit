@@ -43,6 +43,7 @@ use Tey\Kit\Features\SessionUi\Fortify\UpdatePassword;
 use Tey\Kit\Features\SessionUi\Fortify\UpdateProfile;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Kit\Features\SessionUi\Http\Middleware\PrepareKitRequest;
+use Tey\Kit\Features\SessionUi\Http\Middleware\KeepFlashForThePage;
 use Tey\Kit\Features\SessionUi\Http\Middleware\RefreshTimezone;
 use Tey\Kit\Features\SessionUi\Http\Middleware\TrackSignedInDevice;
 use Tey\Kit\Features\SessionUi\Models\SecurityEvent;
@@ -142,6 +143,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         }
         // The browser's zone, kept up to date until the person confirms theirs. `tz` is set by script in the browser, so it is read as it is: never encrypted, and validated on use.
         $kernel->appendMiddlewareToGroup('web', RefreshTimezone::class);
+        // A visit's flash (its toast) waits for the page it was meant for: a background fetch on the same session passes it on (KeepFlashForThePage).
+        $kernel->appendMiddlewareToGroup('web', KeepFlashForThePage::class);
         EncryptCookies::except([ClientTimezone::COOKIE]);
         // Sign-in lands on the kit's home, `kit.home`: with workspace-ui the workspace the person last used (else the list), without it (an auth-only app)
         // the app's own home. An app's own config/fortify.php decides for itself.

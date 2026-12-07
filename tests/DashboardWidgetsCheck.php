@@ -444,7 +444,7 @@ try {
         Illuminate\Validation\ValidationServiceProvider::class, Illuminate\Encryption\EncryptionServiceProvider::class, Illuminate\Cookie\CookieServiceProvider::class,
         Illuminate\Bus\BusServiceProvider::class, Illuminate\Hashing\HashServiceProvider::class, Illuminate\Pipeline\PipelineServiceProvider::class, Illuminate\Queue\QueueServiceProvider::class,
         Tey\Mod\ModServiceProvider::class, Spatie\Permission\PermissionServiceProvider::class, Spatie\Multitenancy\MultitenancyServiceProvider::class, Spatie\LaravelSettings\LaravelSettingsServiceProvider::class, Spatie\LaravelData\LaravelDataServiceProvider::class,
-        Laravel\Pennant\PennantServiceProvider::class, Tey\Kit\Features\FeaturesServiceProvider::class, Tey\Concierge\ConciergeServiceProvider::class, Laravel\Passport\PassportServiceProvider::class, Laravel\Fortify\FortifyServiceProvider::class, Inertia\ServiceProvider::class,
+        Laravel\Pennant\PennantServiceProvider::class, Tey\Kit\Features\FeaturesServiceProvider::class, Tey\Concierge\ConciergeServiceProvider::class, Laravel\Passport\PassportServiceProvider::class, Laravel\Fortify\FortifyServiceProvider::class, Inertia\ServiceProvider::class, InertiaUI\Modal\ModalServiceProvider::class,
     ] as $provider) {
         $app->register($provider);
     }
@@ -538,7 +538,7 @@ try {
     check($refused(fn (Registry $r) => $r->widget('a', NotAWidget::class)), 'a class that is not a Widget is refused');
     check(array_column((new Registry)->widget('c', QueueWidget::class, 1)->widget('a', QueueWidget::class, 0)->widget('b', QueueWidget::class, 1)->widgets(), 'key') === ['a', 'c', 'b'], 'widgets sort by order, then registration');
     check(array_column($registry->widgets(), 'key') === ['app.queue', 'kit.you', 'kit.activity', 'kit.people', 'app.broken', 'app.admin', 'app.sideways', 'app.oddkind', 'app.tall', 'app.stretchy', 'app.ownheight', 'app.cases', 'app.case-stats', 'app.legacy-cases', 'app.limbo', 'kit.setup'], 'the kit registers you, activity, people and setup around the app\'s own');
-    check(array_column($registry->widgets(), 'ability', 'key')['kit.setup'] === 'settings.write', 'the setup card is gated on the workspace settings ability (settings.write)');
+    check(array_column($registry->widgets(), 'ability', 'key')['kit.setup'] === 'dashboard.read', 'the setup banner is for everyone who reads the dashboard (dashboard.read), since it counts their own steps');
     // An app replaces or suppresses a widget by key, whichever registers first.
     $replaced = (new Registry)->replaceWidget('kit.activity', QueueWidget::class)->widget('kit.you', BrokenWidget::class, -30)->widget('kit.activity', BrokenWidget::class, -20, 'members.manage')->widgets();
     check(array_map(fn (array $entry) => [$entry['key'], $entry['widget'], $entry['order'], $entry['ability']], $replaced) === [['kit.you', BrokenWidget::class, -30, 'dashboard.read'], ['kit.activity', QueueWidget::class, -20, 'members.manage']], 'a replacement registered before the kit takes the slot, keeping its key, order and ability');
@@ -588,19 +588,20 @@ try {
 
     [$status, $owner] = $page('owner');
     check($status === 200, 'the dashboard answers 200 with a widget that throws');
-    // "/" for a member of one workspace is that workspace's dashboard: a personal route, so ResolveWorkspace does not run, and HomeController switches itself.
+    // "/" for a member of one workspace redirects to that workspace's dashboard, /@acme, which builds it inside the workspace (ResolveWorkspace).
+    check($request('member', 'GET', '/')[0] === 302, 'GET / for a member of one workspace redirects to its dashboard');
     // The shared `shell` prop is a closure the response resolves lazily (a host's ShellSource builds it): record the workspace it is built in.
     $app->extend(Tey\Kit\Features\Shell\ShellSource::class, fn (Tey\Kit\Features\Shell\ShellSource $inner) => new RecordingShell($inner));
     QueueWidget::$builtIn = [];
     Tey\Kit\Features\Workspaces\Workspaces::model()::forgetCurrent();
-    [$status, $body] = $request('member', 'GET', '/');
+    [$status, $body] = $request('member', 'GET', '/@acme');
     $home = json_decode($body, true);
-    check($status === 200 && ($home['component'] ?? null) === $owner['component'] && QueueWidget::$builtIn === [$workspace->id] && Tey\Kit\Features\Workspaces\Workspaces::current() === null, 'GET / for a member of one workspace builds its dashboard with that workspace current, and none is current after');
-    check(RecordingShell::$builtIn === [$workspace->id], 'the lazily shared shell prop on / is built inside the workspace');
+    check($status === 200 && ($home['component'] ?? null) === $owner['component'] && QueueWidget::$builtIn === [$workspace->id] && Tey\Kit\Features\Workspaces\Workspaces::current() === null, 'GET /@acme for a member of one workspace builds its dashboard with that workspace current, and none is current after');
+    check(RecordingShell::$builtIn === [$workspace->id], 'the lazily shared shell prop on /@acme is built inside the workspace');
     RecordingShell::$builtIn = [];
-    [$status, $body] = $request('member', 'GET', '/', headers: ['HTTP_X_INERTIA_PARTIAL_COMPONENT' => $home['component'], 'HTTP_X_INERTIA_PARTIAL_DATA' => 'shell']);
+    [$status, $body] = $request('member', 'GET', '/@acme', headers: ['HTTP_X_INERTIA_PARTIAL_COMPONENT' => $home['component'], 'HTTP_X_INERTIA_PARTIAL_DATA' => 'shell']);
     $partial = json_decode($body, true);
-    check($status === 200 && array_key_exists('shell', $partial['props'] ?? []), 'a partial reload of / for the shell answers it');
+    check($status === 200 && array_key_exists('shell', $partial['props'] ?? []), 'a partial reload of /@acme for the shell answers it');
     check(RecordingShell::$builtIn === [$workspace->id] && Tey\Kit\Features\Workspaces\Workspaces::current() === null, 'and builds it inside the workspace too, with none current after');
     check(array_column($owner['props']['actions'], 'key') === ['booking', 'mail', 'where'] && $owner['props']['actions'][0]['priority'] === 'primary' && $owner['props']['actions'][2]['label'] === 'In '.$workspace->name, 'Registry::dashboardActions() reaches the page as its header actions, in order, built inside the workspace');
     check((function (): bool {
@@ -712,25 +713,147 @@ try {
     check($widgets['kit.people']['list'] === 'dashboard_people' && array_key_exists('dashboard_people', $owner['props']) === false && in_array('dashboard_people', $owner['deferredProps']['lists'] ?? [], true), 'the people list is a deferred prop, not loaded with the page');
     check(array_column($widgets['kit.people']['actions'], 'key') === ['people'], 'someone who manages people gets the card\'s Manage people action');
 
-    // Personal steps are in You; workspace steps are in the setup card, a setup kind in the aside, last there.
-    check(array_column($widgets['kit.you']['checklist'], 'key') === ['profile'] && $widgets['kit.you']['checklist'][0]['state'] === 'pending' && $widgets['kit.you']['checklist'][0]['action']['url'] === '/welcome/profile', 'the You card lists the viewer\'s personal steps, each linking to its welcome step');
-    check($widgets['kit.setup']['title'] === 'Set up this workspace' && $widgets['kit.setup']['kind'] === 'setup' && $widgets['kit.setup']['region'] === 'aside' && array_column($widgets['kit.setup']['checklist'], 'key') === ['branding'], 'the setup card is a setup kind in the aside, listing only the workspace steps');
+    // One setup banner: the workspace's steps (for managers) and the viewer's own, counted together; You draws no checklist of its own any more.
+    $banner = $widgets['kit.setup']['banner'];
+    check($widgets['kit.setup']['kind'] === 'setup' && $widgets['kit.setup']['headless'] === true && ! array_key_exists('checklist', $widgets['kit.setup']), 'the setup widget is a headless setup kind carrying a banner, not a checklist card');
+    check($banner['mode'] === 'progress' && $banner['done'] === 0 && $banner['total'] === 2 && $banner['next'] === 'Workspace branding' && $banner['continue_url'] === '/welcome' && $banner['alert'] === null && $banner['dismiss_url'] === '/setup/banner', 'a manager\'s banner counts the workspace step and their own, the open workspace step next, and continues in the welcome flow');
+    $owner_id = (int) $people['owner']->id;
+    Onboarding::context($owner_id, $workspace->id);
+    Onboarding::skip($owner_id, 'branding');
+    [, $skipped] = $page('owner');
+    $skippedBanner = array_column($skipped['props']['widgets'], null, 'key')['kit.setup']['banner'];
+    check($skippedBanner['next'] === 'Your profile' && $skippedBanner['done'] === 0, 'open workspace steps come first, then the person\'s own, then the skipped workspace steps');
+    DB::table('user_state')->where('user_id', $owner_id)->where('key', 'like', 'onboarding.skipped.%')->delete();
     $aside = array_values(array_filter($owner['props']['widgets'], fn (array $widget) => $widget['region'] === 'aside'));
-    check(end($aside)['key'] === 'kit.setup', 'the setup card is last in the aside');
+    check(end($aside)['key'] === 'kit.setup', 'the setup frame is still last among the frames');
     [, $admin] = $page('admin');
-    check(in_array('kit.setup', array_column($admin['props']['widgets'], 'key'), true), 'an admin, who manages the workspace settings, sees the setup card too');
-    // A workspace step done hides the card; a personal step done hides You's checklist, not the card.
+    check(array_column($admin['props']['widgets'], null, 'key')['kit.setup']['banner']['total'] === 2, 'an admin, who manages the workspace settings, counts the workspace step too');
     SetupFlags::$workspace = true;
     [, $done] = $page('owner');
-    $doneWidgets = array_column($done['props']['widgets'], null, 'key');
-    check(! isset($doneWidgets['kit.setup']) && $doneWidgets['kit.you']['checklist'] !== [], 'the setup card disappears once every workspace step is done');
+    $doneBanner = array_column($done['props']['widgets'], null, 'key')['kit.setup']['banner'];
+    check($doneBanner['total'] === 1 && $doneBanner['next'] === 'Your profile', 'once every workspace step is done that scope drops out (Onboarding::checklist), and the person\'s own is next');
     SetupFlags::$person = true;
     [, $done] = $page('owner');
-    check(array_column($done['props']['widgets'], null, 'key')['kit.you']['checklist'] === [], 'You lists no steps once every personal step is done');
+    check(! isset(array_column($done['props']['widgets'], null, 'key')['kit.setup']), 'the banner disappears once every step is done');
     SetupFlags::$person = SetupFlags::$workspace = false;
+    // Dismiss: stored per person and workspace with the rows failing then, and the banner is gone for that person only.
+    $app['router']->aliasMiddleware('throttle', Illuminate\Routing\Middleware\ThrottleRequests::class);
+    $failingRow = false;
+    $registry->setupRow('Banner', 'banner.probe', function () use (&$failingRow) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Probe', $failingRow ? 'failing' : 'ok', 'Synthetic row.', 'Fix the probe.', Tey\Kit\Features\Settings\Setup\SetupRow::link('Fix', 'settings/probe')); }, 'workspace');
+    $registry->setupRow('Banner', 'banner.old', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Old', 'failing', 'Already failing.'), 'workspace');
+    // A manager who never dismissed sees progress, even with a row failing: only a dismiss makes failing rows matter.
+    [, $neverDismissed] = $page('owner');
+    check((array_column($neverDismissed['props']['widgets'], null, 'key')['kit.setup']['banner']['mode'] ?? null) === 'progress', 'a never-dismissed manager with a failing row sees progress, not an alert');
+    [$status] = $request('owner', 'DELETE', '/setup/banner');
+    $dismissed = DB::table('user_state')->where(['user_id' => $owner_id, 'workspace_id' => $workspace->id, 'key' => 'setup.banner.dismissed'])->value('value');
+    check($status === 303 && json_decode((string) $dismissed, true) === ['banner.old'], 'Dismiss stores the keys of the workspace rows failing at that moment, for this person in this workspace');
+    [, $after] = $page('owner');
+    [, $adminAfter] = $page('admin');
+    check(! isset(array_column($after['props']['widgets'], null, 'key')['kit.setup']) && isset(array_column($adminAfter['props']['widgets'], null, 'key')['kit.setup']), 'a dismissed banner is hidden for that person, and still shown to another');
+    // A row that starts failing after the dismiss brings it back as an alert, to managers only, with its own Dismiss.
+    $failingRow = true;
+    [, $alerted] = $page('owner');
+    $alert = array_column($alerted['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($alert['mode'] ?? null) === 'alert' && $alert['alert']['label'] === 'Probe' && $alert['alert']['detail'] === 'Fix the probe.' && $alert['alert']['url'] === '/settings/probe', 'a newly failing row brings the banner back as an alert naming it, with its fix and link');
+    // With the welcome route group off there is no banner at all, not even that alert.
+    $config->set('kit.routes.session-ui.welcome', false);
+    [, $welcomeOff] = $page('owner');
+    $config->set('kit.routes.session-ui.welcome', true);
+    check(! isset(array_column($welcomeOff['props']['widgets'], null, 'key')['kit.setup']), 'with the welcome route group off a pending alert does not show either');
+    $request('member', 'DELETE', '/setup/banner');
+    [, $memberAlert] = $page('member');
+    check(! isset(array_column($memberAlert['props']['widgets'], null, 'key')['kit.setup']), 'a member who dismissed it never gets the alert: failing rows are for managers');
+    $request('owner', 'DELETE', '/setup/banner');
+    [, $again] = $page('owner');
+    check(! isset(array_column($again['props']['widgets'], null, 'key')['kit.setup']), 'Dismiss on the alert sets that row aside too');
+    $failingRow = false;
+    DB::table('user_state')->where('key', 'setup.banner.dismissed')->delete();
+    // Settings blockers (Registry::fix, docs/settings-blockers.md): one definition on the setup rows, shown where work needs it, with an inline fix.
+    $refusedFix = function (callable $register): bool {
+        try {
+            $register();
+        } catch (RuntimeException) {
+            return true;
+        }
+
+        return false;
+    };
+    check($refusedFix(fn () => (new Registry)->fix('nope', 'Add', null, null, 'settings.write')), 'a fix needs a registered setup row');
+    check($refusedFix(fn () => (new Registry)->setupRow('G', 'a', fn () => null)->fix('a', 'Add', null, null, 'settings.write', 'nag')), 'an unknown fix level is refused');
+    check($refusedFix(fn () => (new Registry)->setupRow('G', 'a', fn () => null)->fix('a', 'Add', null, null, 'settings.write')->fix('a', 'Add', null, null, 'settings.write')), 'a fix registered twice is refused');
+    $blockState = 'failing';
+    $propsBuilt = 0;
+    $registry->setupRow('Mail', 'blocker.key', function () use (&$blockState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Sending key', $blockState, 'No sending key.', 'Mail stops until a key is added.', Tey\Kit\Features\Settings\Setup\SetupRow::link('Open settings', 'settings/email')); }, 'workspace')
+        ->fix('blocker.key', 'Add a key', 'Settings/Email/Key/Page', function ($w) use (&$propsBuilt): array { $propsBuilt++; return ['action' => '/settings/email', 'workspace' => (string) $w->name]; }, 'settings.write');
+    $registry->setupRow('Branding', 'suggest.logo', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Logo', 'failing', 'No logo.', 'Add a logo so invoices carry your brand.'), 'workspace')
+        ->fix('suggest.logo', 'Add a logo', null, null, 'settings.write', 'suggestion');
+    $registry->setupRow('Mail', 'blocker.linkonly', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Domain', 'failing', 'Unverified.'), 'workspace')->fix('blocker.linkonly', 'Verify', null, null, 'settings.write');
+    check($propsBuilt === 0, 'a fix\'s props are never built at registration');
+    $in = fn (callable $call) => $workspace->execute($call);
+    $ownerP = new Principal($owner_id);
+    $memberP = new Principal((int) $people['member']->id);
+    $blocks = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key', 'suggest.logo', 'banner.probe'], $ownerP));
+    check(array_keys($blocks) === ['blocker.key'] && $blocks['blocker.key']->level === 'blocker' && $blocks['blocker.key']->state === 'failing' && $blocks['blocker.key']->detail === 'Mail stops until a key is added.' && $blocks['blocker.key']->dismissible === false, 'Blockers::for returns only blocker-level rows not ok, keyed by key');
+    check($blocks['blocker.key']->fix?->label === 'Add a key' && $blocks['blocker.key']->fix->url === '/settings/fix/blocker.key' && $blocks['blocker.key']->link?->url === '/settings/email' && $blocks['blocker.key']->who === null, 'an owner gets the verb opening the fix modal and the settings link, no who line');
+    $memberBlocks = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $memberP));
+    check($memberBlocks['blocker.key']->fix === null && $memberBlocks['blocker.key']->link === null && $memberBlocks['blocker.key']->who === 'An owner or admin can set this up in Settings → Mail.', 'without the ability there is no fix, only the who line');
+    $registry->setupRow('Mail', 'blocker.linked', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Reply-to', 'missing', 'No reply-to.', 'Replies go nowhere.', Tey\Kit\Features\Settings\Setup\SetupRow::link('Open settings', 'settings/email')), 'workspace')->fix('blocker.linked', 'Set a reply-to address', null, null, 'settings.write');
+    $linked = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.linked'], $ownerP))['blocker.linked'] ?? null;
+    check($linked?->fix?->label === 'Set a reply-to address' && $linked->fix->url === '/settings/email' && $linked->link === null, 'a link-only fix is the link, with no second Open settings to the same page');
+    foreach (['info', 'na'] as $quiet) {
+        $blockState = $quiet;
+        check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $ownerP)) === [], "a row in state {$quiet} is never a blocker");
+    }
+    $registry->setupRow('Schedule', 'suggest.info', function () use (&$infoState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Work days', $infoState, 'Assumed Mon–Fri until you confirm.'); }, 'workspace')->fix('suggest.info', 'Confirm', null, null, 'settings.write', 'suggestion');
+    $infoState = 'info';
+    check(array_keys($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.info'], $ownerP))) === ['suggest.info'], 'an info row is still a suggestion');
+    $infoState = 'na';
+    check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.info'], $ownerP)) === [], 'an na row is never a suggestion');
+    $blockState = 'ok';
+    check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Blockers::for(['blocker.key'], $ownerP)) === [], 'a blocker whose row is ok is gone');
+    $blockState = 'failing';
+    $sugg = $in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['blocker.key', 'suggest.logo'], $ownerP));
+    check(array_keys($sugg) === ['suggest.logo'] && $sugg['suggest.logo']->level === 'suggestion' && $sugg['suggest.logo']->dismissible === true && $sugg['suggest.logo']->fix === null, 'Suggestions::for returns only suggestion-level rows not ok, dismissible; a link-only fix with no link has no verb');
+    // The fix route: 404 unknown or fixless, 403 refused, else the form in a modal with its props and where to return.
+    [$unknown] = $request('owner', 'GET', '/settings/fix/no.such');
+    [$fixless] = $request('owner', 'GET', '/settings/fix/blocker.linkonly');
+    [$refusedStatus] = $request('member', 'GET', '/settings/fix/blocker.key');
+    check($unknown === 404 && $fixless === 404 && $refusedStatus === 403 && $propsBuilt === 0, 'the fix route is 404 for an unknown key or a row without a form fix, 403 when the ability is refused, and builds no props then');
+    [$okStatus, $body] = $request('owner', 'GET', '/settings/fix/blocker.key?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm1']);
+    $modal = json_decode($body, true);
+    check($okStatus === 200 && ($modal['component'] ?? null) === 'Settings/Email/Key/Page' && $modal['props']['action'] === '/settings/email' && $modal['props']['workspace'] === 'Acme' && $modal['props']['return'] === '/notes' && $propsBuilt === 1, 'the fix route renders the partial in a modal with its props (built in the workspace), action and the return page');
+    [, $foreignBody] = $request('owner', 'GET', '/settings/fix/blocker.key?return=https://evil.test/x', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm2']);
+    check((json_decode($foreignBody, true)['props']['return'] ?? null) === '/settings/setup', 'a foreign return falls back to Settings → Setup');
+    $registry->setupRow('Mail', 'blocker.bare', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Bare', 'failing', 'Bare.'), 'workspace')->fix('blocker.bare', 'Set it', 'Workspace/Bare', null, 'settings.write');
+    [$bareStatus, $bareBody] = $request('owner', 'GET', '/settings/fix/blocker.bare?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm3']);
+    $bare = json_decode($bareBody, true)['props'] ?? [];
+    check($bareStatus === 200 && $bare['action'] === null && $bare['return'] === '/notes' && $bare['title'] === 'Set it', 'a form fix with no props renders with only its title, action and return');
+    $ret = fn (array $input) => Tey\Kit\Features\Settings\Integrations\SessionUi\FixReturn::to(Request::create('https://kit.test/settings/email', 'PUT', $input), '/settings/email');
+    check($ret(['return' => '/notes?x=1']) === '/notes?x=1' && $ret(['return' => 'https://kit.test/a']) === 'https://kit.test/a' && $ret(['return' => 'https://evil.test/a']) === '/settings/email' && $ret(['return' => '//evil.test']) === '/settings/email' && $ret([]) === '/settings/email', 'FixReturn::to accepts a same-origin return and falls back to the section\'s own redirect otherwise');
+    // Dismiss a suggestion: per person, per workspace, per key; a blocker is never dismissed.
+    [$dismissStatus] = $request('member', 'DELETE', '/settings/suggestions/suggest.logo');
+    $dismissToast = json_encode(Inertia\Inertia::getFlashed($app['request']), JSON_UNESCAPED_UNICODE);
+    check(str_contains($dismissToast, 'It stays in Settings → Setup'), 'a dismissed suggestion is confirmed by a toast that says where it still lives ('.$dismissToast.')');
+    [$blockerDismiss] = $request('owner', 'DELETE', '/settings/suggestions/blocker.key');
+    check($dismissStatus === 303 && $blockerDismiss === 404 && DB::table('user_state')->where(['user_id' => $people['member']->id, 'workspace_id' => $workspace->id, 'key' => 'settings.suggestion.dismissed.suggest.logo'])->exists(), 'Dismiss stores the suggestion per person per workspace per key; a blocker cannot be dismissed');
+    check($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.logo'], $memberP)) === [] && count($in(fn () => Tey\Kit\Features\Settings\Integrations\SessionUi\Suggestions::for(['suggest.logo'], $ownerP))) === 1, 'a dismissed suggestion is gone for that person only');
+    // The banner: a blocker row brings the alert with its Fix; a suggestion row never raises it.
+    $registry->setupRow('Mail', 'blocker.later', function () use (&$laterState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Later', $laterState, 'Later.'); }, 'workspace')->fix('blocker.later', 'Fix later', 'Workspace/Later', fn () => ['action' => '/x'], 'settings.write');
+    $registry->setupRow('Branding', 'suggest.later', function () use (&$laterState) { return Tey\Kit\Features\Settings\Setup\SetupRow::of('Suggest later', $laterState, 'Later.'); }, 'workspace')->fix('suggest.later', 'Tweak', null, null, 'settings.write', 'suggestion');
+    $laterState = 'ok';
+    $request('owner', 'DELETE', '/setup/banner');
+    $laterState = 'failing';
+    [, $fixAlert] = $page('owner');
+    $fixBanner = array_column($fixAlert['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($fixBanner['alert']['label'] ?? null) === 'Later' && ($fixBanner['alert']['fix']['label'] ?? null) === 'Fix later' && $fixBanner['alert']['fix']['url'] === '/settings/fix/blocker.later', 'a newly failing blocker row\'s alert carries its Fix');
+    $request('owner', 'DELETE', '/setup/banner');
+    $stored = json_decode((string) DB::table('user_state')->where(['user_id' => $owner_id, 'workspace_id' => $workspace->id, 'key' => 'setup.banner.dismissed'])->value('value'), true);
+    check(! in_array('suggest.later', $stored, true) && ! in_array('suggest.logo', $stored, true), 'suggestion rows never count as failing for the banner, so they never raise its alert');
+    $laterState = 'ok';
+    DB::table('user_state')->where('key', 'like', 'settings.suggestion.%')->orWhere('key', 'setup.banner.dismissed')->delete();
+    $blockState = 'ok';
     // The dashboard carries its workspace into the welcome flow its rows open, and a workspace step's skip holds for that workspace alone.
     check($app['session.store']->get(Tey\Kit\Features\SessionUi\Http\WelcomeController::SESSION_WORKSPACE) === $workspace->id, 'the dashboard hands its workspace to the welcome flow its checklist links open');
-    $owner_id = (int) $people['owner']->id;
     Onboarding::context($owner_id, $workspace->id);
     Onboarding::skip($owner_id, 'branding');
     Onboarding::skip($owner_id, 'profile');
@@ -769,8 +892,8 @@ try {
     $config->set('kit.dashboard.aside', 'narrow');
 
     [, $member] = $page('member');
-    check(! in_array('kit.setup', array_column($member['props']['widgets'], 'key'), true), 'a member, who cannot manage workspace settings, never gets the setup card');
-    check(array_column(array_column($member['props']['widgets'], null, 'key')['kit.you']['checklist'], 'key') === ['profile'], 'a member still sees their own personal steps in You');
+    $memberBanner = array_column($member['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($memberBanner['total'] ?? null) === 1 && $memberBanner['next'] === 'Your profile' && $memberBanner['continue_url'] === '/welcome/profile', 'a member\'s banner counts only their own steps and continues at their first open one');
     $memberKeys = array_column($member['props']['widgets'], 'key');
     check(! in_array('kit.activity', $memberKeys, true) && ! in_array('app.admin', $memberKeys, true) && in_array('kit.you', $memberKeys, true), 'a member does not see widgets gated by an ability they lack');
     check(array_column($member['props']['widgets'], null, 'key')['kit.people']['actions'] === [], 'a member gets no Manage people action');
@@ -800,6 +923,19 @@ try {
     $result = Tey\Kit\Features\Workspaces\Workspaces::run($workspace->id, function () use ($call, $people, $workspace) { return $call->invoke(new ReadDashboard, new Principal((int) $people['member']->id), $workspace->id, []); });
     check($result['workspace']['name'] === 'Acme' && ! in_array('kit.activity', array_column($result['widgets'], 'key'), true) && in_array('kit.people', array_column($result['widgets'], 'key'), true), 'the read tool returns the member\'s own widgets, gated the same way');
 
+    // Over MCP the owner's connection granted dashboard.read alone carries the banner, counting only the person's own steps: no workspace step, no failing row.
+    $guard = new ReflectionProperty(Registry::class, 'connectionGuard');
+    $kept = $guard->getValue($registry);
+    $guard->setValue($registry, function (Principal $principal, object $space, string $ability): void {
+        if ($ability !== 'dashboard.read') {
+            throw new RuntimeException('connection_denied');
+        }
+    });
+    $request->setUserResolver(fn () => $people['owner']);
+    $viaMcp = Tey\Kit\Features\Workspaces\Workspaces::run($workspace->id, function () use ($call, $people, $workspace) { return $call->invoke(new ReadDashboard, new Principal((int) $people['owner']->id, 77), $workspace->id, []); });
+    $guard->setValue($registry, $kept);
+    $mcpBanner = array_column($viaMcp['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($mcpBanner['mode'] ?? null) === 'progress' && $mcpBanner['total'] === 1 && $mcpBanner['next'] === 'Your profile' && $mcpBanner['continue_url'] === '/welcome/profile', 'the dashboard read over a connection granted dashboard.read alone carries the banner with only the person\'s own steps');
     // An app with its own dashboard or search turns the kit's tool off by name: it is no longer listed or callable (the server, tools/call and the consent gate all read mcpTools()), and the other stays.
     config(['kit.mcp.tools' => ['workspace_dashboard' => false]]);
     $tools = $registry->mcpTools();
@@ -844,7 +980,7 @@ try {
     SortedWidget::$default = 'touched';
 
     [$status, $location] = $put('owner', $control['url'], ['sort' => 'due']);
-    check($status === 303 && in_array($location, ['https://kit.test', 'https://kit.test/'], true) && $stored('owner', $workspace->id) === 'due', 'choosing an order saves it for the viewer in this workspace and returns to the dashboard (303)');
+    check($status === 303 && $location === 'https://kit.test/@acme' && $stored('owner', $workspace->id) === 'due', 'choosing an order saves it for the viewer in this workspace and returns to the dashboard (303)');
     // The reload after a choice names it in the request itself (X-Kit-Sort: the frame's token and the order, as CollectionSection sends it and the PUT's
     // redirect carries it). It builds only that widget, merged into the page's widgets by key, while the viewer still sees the widgets the page was drawn
     // with and the widget shows that order; otherwise every widget is sent. Nothing is kept between requests.

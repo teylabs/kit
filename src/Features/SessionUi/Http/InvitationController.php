@@ -8,6 +8,7 @@ use Tey\Concierge\Actions\AcceptInvitation;
 use Tey\Concierge\Actions\InspectInvitation;
 use Tey\Concierge\Enums\InvitationState;
 use Tey\Concierge\Exceptions\InvitationRejected;
+use Tey\Concierge\Support\InvitationRules;
 use Tey\Kit\Features\Core\Routing\PublicRoute;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\ClientTimezone;
@@ -56,7 +57,8 @@ class InvitationController
         }
         // The person is already in the workspace by another route while this invitation was still pending: opening it closes it (accepted, no grants), so it
         // does not sit on the People page as pending. Concierge decides; this only asks it to consume the invitation, which is idempotent.
-        if ($state === InvitationState::AlreadyMember && $invitation?->isPending() && Users::is($user)) {
+        // Only for the invited address itself: an account in the workspace under another address leaves the invitation pending for its owner.
+        if ($state === InvitationState::AlreadyMember && $invitation?->isPending() && Users::is($user) && ! InvitationRules::otherEmail($invitation, $user)) {
             try {
                 AcceptInvitation::run($user, $token);
             } catch (InvitationRejected) {

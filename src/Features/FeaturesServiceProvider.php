@@ -32,11 +32,13 @@ use Tey\Kit\Features\Core\QueryReportCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Workspaces\Rls;
+use Tey\Kit\Features\Workspaces\RuntimeGrants;
 use Tey\Kit\Features\Core\ViewModels\PageLayouts;
 use Tey\Kit\Features\Core\ViewModels\PlainPageLayouts;
 use Tey\Kit\Features\Core\Workbench\NullWorkbenchPreferences;
 use Tey\Kit\Features\Core\Workbench\WorkbenchPreferences;
 use Tey\Kit\Features\Deliver\DeliverProvider;
+use Tey\Kit\Features\EarlyAccess\EarlyAccessProvider;
 use Tey\Kit\Features\Finalize\FinalizeProvider;
 use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\Notes\NotesProvider;
@@ -82,10 +84,11 @@ final class FeaturesServiceProvider extends ServiceProvider
         'notes' => [NotesProvider::class, ['workspaces', 'access', 'workspace-ui']],
         'finalize' => [FinalizeProvider::class, ['workspaces', 'access']],
         'deliver' => [DeliverProvider::class, ['workspaces', 'access', 'finalize']],
+        'early-access' => [EarlyAccessProvider::class, ['workspaces']],
     ];
 
     /** The order features contribute in, which orders their routes, tools and navigation; kept from the starter. */
-    private const CONTRIBUTIONS = ['core', 'workspaces', 'access', 'mcp', 'settings', 'shell', 'session-ui', 'workspace-ui', 'notes', 'finalize', 'deliver'];
+    private const CONTRIBUTIONS = ['core', 'workspaces', 'access', 'mcp', 'settings', 'shell', 'session-ui', 'workspace-ui', 'notes', 'finalize', 'deliver', 'early-access'];
 
     /**
      * The adopted features in canonical order. Unknown ids, duplicates and missing requirements are refused.
@@ -186,6 +189,19 @@ final class FeaturesServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(dirname(__DIR__, 2).'/config/kit.php', 'kit');
+        // mergeConfigFrom is one level deep, so an app's own `early_access` block would drop the kit's site key, verify URL and wording. Keys
+        // the app leaves out or sets to null take the kit's, through every keyed level; a list (fields, mail paragraphs) the app gives replaces the kit's whole.
+        $config = $this->app->make('config');
+        if (is_array($earlyAccess = $config->get('kit.early_access'))) {
+            $fill = function (array $kit, array $app) use (&$fill): array {
+                foreach ($app as $key => $value) {
+                    $kit[$key] = $value === null && isset($kit[$key]) ? $kit[$key] : (is_array($value) && is_array($kit[$key] ?? null) && ! array_is_list($value) && ! array_is_list($kit[$key]) ? $fill($kit[$key], $value) : $value);
+                }
+
+                return $kit;
+            };
+            $config->set('kit.early_access', $fill((require dirname(__DIR__, 2).'/config/kit.php')['early_access'], $earlyAccess));
+        }
         // The brand resolves now, before any provider boots: config/brand.php, then the kit default (a KIT_BRAND_* variable still set is ignored and logged). An invalid colour throws
         // in local and testing, except under kit:brand:migrate (the way out of it), and anywhere else is logged and takes the
         // default. The log lines wait for boot.
@@ -293,6 +309,14 @@ final class FeaturesServiceProvider extends ServiceProvider
         });
         if (in_array('access', $features, true)) {
             Event::listen([MigrationsEnded::class, NoPendingMigrations::class], CatalogSync::class);
+        }
+        // With RLS on, the runtime role is granted the tables again after every migrate (RuntimeGrants), not only when kit:rls:role first ran. Its
+        // connection is read now: during `migrate --database=...` the default connection is the migrator's.
+        if (in_array('workspaces', $features, true)) {
+            $grants = new RuntimeGrants(Rls::connection());
+            Event::listen([MigrationsEnded::class, NoPendingMigrations::class], function (object $event) use ($grants): void {
+                $grants->handle($event);
+            });
         }
         if ($features !== []) {
             Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => (new HealthChecks($placeholderCheck ? Brand::placeholders(...) : static fn (): array => [], $features))->handle($event));

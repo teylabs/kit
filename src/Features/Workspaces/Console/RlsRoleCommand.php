@@ -22,11 +22,14 @@ class RlsRoleCommand extends Command
         $connection = (string) ($this->option('database') ?? config('kit.tenancy.rls.admin_connection') ?? config('database.default'));
         $password = getenv((string) $this->option('password-env'));
         try {
-            Rls::grantRuntimeRole((string) $this->argument('role'), $password === false ? null : $password, DB::connection($connection));
+            $warnings = Rls::grantRuntimeRole((string) $this->argument('role'), $password === false ? null : $password, DB::connection($connection));
         } catch (Throwable $error) {
             $this->error('The runtime role was not set up: '.$error->getMessage());
 
             return self::FAILURE;
+        }
+        foreach ($warnings as $warning) {
+            $this->warn('Warning: '.$warning.'.');
         }
         $this->info('Runtime role '.$this->argument('role').' is ready on '.$connection.': NOBYPASSRLS, DML grants, default privileges for new tables.');
 

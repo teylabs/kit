@@ -229,25 +229,30 @@ The control is the kit's `InputSelect`, labelled by its visible "Sort by" text, 
 
 | Key | Widget | Ability | Kind, region | Shows |
 |---|---|---|---|---|
-| `kit.you` | `YouWidget` | `dashboard.read` | status, aside | No title: the viewer's photo, name, local time and timezone, with Edit (their profile), then their open personal onboarding steps. Named "You" for assistive tech. |
+| `kit.you` | `YouWidget` | `dashboard.read` | status, aside | No title: the viewer's photo, name, local time and timezone, with Edit (their profile). Its `checklist` prop is still sent, but the kit's card draws no steps (the setup banner counts them). Named "You" for assistive tech. |
 | `kit.activity` | `ActivityWidget` | `members.manage` | feed, main | The workspace's latest 10 audit events: who, what (the event name) and when. An event's details are never shown. |
 | `kit.people` | `PeopleWidget` | `dashboard.read` | status, aside | The workspace's active members in a ScrollList, with Manage people for someone who may. |
-| `kit.setup` | `SetupWidget` | `settings.write` (`members.manage` without the settings feature) | setup, aside, last | "Set up this workspace": the workspace's onboarding steps as a Checklist. |
+| `kit.setup` | `SetupWidget` | `dashboard.read` | setup, headless | The setup banner: one slim line the dashboard page draws above the grid (its `banner` prop), never a card in it. See below. |
 
 ### Onboarding steps
 
 The kit has no standalone welcome card: 0.17 removed the `welcome` prop, `WelcomeCardData`, `WelcomeCardController` and the `me.welcome.dismiss` route, and an app that still passes `welcome` gets nothing rendered for it. Onboarding stays: `/welcome`, its steps and the checklist below are unchanged. Each onboarding step (`Onboarding::step()`) has a `scope`, `person` (the default) or `workspace`, and the dashboard shows each where it belongs, as a kit Checklist whose rows link to their welcome step (`/welcome/{id}`):
 
-- **Personal steps** (the kit's: your timezone and your photo) are a "Finish setting up" section of the **You** card (its `checklist` prop), for every member.
-- **Workspace steps** (the kit's: the workspace timezone) are the **Set up this workspace** card (`kit.setup`), only for people who manage the workspace's settings: the existing `settings.write` ability (owner and admin), or `members.manage` when the settings feature isn't adopted. It is always the aside's last card.
+Since 0.93 both scopes count in one **setup banner** (`kit.setup`, `SetupBanner`) above the widget grid, shown to everyone who reads the dashboard:
 
-Each is hidden once every one of its steps is done (a skipped step still shows, as skipped), and neither shows with the `welcome` route group off. An app adds a workspace step with `scope: 'workspace'`:
+- It reads "N of M set up · next: X" beside a progress ring, with **Dismiss** directly left of **Continue setup** (the main action, last). The count is the workspace's steps (only for a principal holding `settings.write` on its own grant, or `members.manage` without the settings feature; an MCP connection granted `dashboard.read` alone gets none) plus the person's own. The next step is the first open workspace step, then the person's open steps, then skipped workspace steps. Continue setup opens `/welcome` for a manager, else the person's first open step.
+- Its payload: `banner: {mode: 'progress'|'alert', done, total, next, continue_url, alert: {label, detail, url, fix}|null, dismiss_url}`. Hooks: `data-setup-banner="progress|alert"`, `data-setup-banner-count`, `-dismiss`, `-continue`.
+- **Dismiss** (`DELETE /@{workspace}/setup/banner`) stores `user_state` `setup.banner.dismissed` for that person in that workspace, holding the keys of the workspace's Settings → Setup rows failing at that moment. After that the banner returns only as `mode: 'alert'`, to a manager, when a workspace row starts failing that was not in that list; the alert has its own Dismiss and the row's fix: its verb (`alert.fix`, opening the fix modal) when the row has a blocker-level fix (`Registry::fix`) the viewer may use, else a Fix it link. A row whose fix is a suggestion never counts as failing here, so it never brings the banner back. The banner's patterns (one line, Dismiss left of the main action, blocker versus suggestion, a verb per fix) are in [settings-blockers.md](settings-blockers.md).
+- Setup stays reachable after a dismiss: `/welcome` and Settings → Setup. The kit's account menu has no setup entry (it carries the personal Account settings link only).
+- The workspace-ui `Page.vue` draws it; an app's own dashboard component that passes every frame to `<WidgetGrid>` gets it as a frameless card.
+
+It hides once every step is done, and never shows with the `welcome` route group off. An app adds a workspace step with `scope: 'workspace'`:
 
 ```php
 Onboarding::step('branding', 'Workspace branding', 30, fn (int $user, ?int $workspace): bool => Branding::isSet($workspace), 'Add the logo', scope: 'workspace');
 ```
 
-A widget may leave itself out for a viewer by returning false from `visible()` (checked after its ability, before its props are read); the setup card does once every step is done. When it is the only widget, it takes the grid's full width.
+A widget may leave itself out for a viewer by returning false from `visible()` (checked after its ability, before its props are read); the setup banner does once every step is done or it is dismissed.
 
 The notes feature's `notes.recent` (order 0, `notes.read`) is a task in main: its composer and two-up notes need the width, and the one feed is Recent activity. Its "All notes" is a see-all in the card's footer, after the last note ([docs/see-all.md](see-all.md)).
 

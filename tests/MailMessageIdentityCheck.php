@@ -97,7 +97,7 @@ try {
     [$product, $a, $b] = $sent;
     $addresses = fn (array $list): array => array_map(fn (Address $address) => $address->getName().' <'.$address->getAddress().'>', $list);
     $html = fn ($message): string => quoted_printable_decode((string) $message->getHtmlBody());
-    $lockup = fn ($message): ?string => ($parts = array_values(array_filter($message->getAttachments(), fn ($part) => $part->getFilename() === 'kit-lockup'))) ? $parts[0]->getBody() : null;
+    $lockup = fn ($message): ?string => ($parts = array_values(array_filter($message->getAttachments(), fn ($part) => str_starts_with($part->getContentId(), 'kit-lockup@')))) ? $parts[0]->getBody() : null;
 
     identityCheck($addresses($product->getFrom()) === ['Product <updates@product.test>'] && $addresses($product->getReplyTo()) === ['Product <help@product.test>'], 'the product mail goes from the product, replies to its support address');
     identityCheck($addresses($a->getFrom()) === ['Alder Studio <notices@alder.test>'] && $addresses($a->getReplyTo()) === ['Alder Studio <desk@alder.test>'], 'tenant A goes from its own address under its name, and replies only to its support address (not the configured mail.reply_to too)');
@@ -109,7 +109,7 @@ try {
     identityCheck(str_contains((string) $a->getTextBody(), 'Alder Studio') && ! str_contains((string) $a->getTextBody(), 'Product Ltd'), 'the text part carries the tenant\'s footer too');
 
     identityCheck($lockup($product) === file_get_contents($root.'/public/product.png') && $lockup($a) === file_get_contents($root.'/public/tenant-a.png') && $lockup($b) === file_get_contents($root.'/public/tenant-b.png'), 'each mail embeds its own lockup inline, once');
-    identityCheck(count(array_filter($a->getAttachments(), fn ($part) => $part->getFilename() === 'kit-lockup')) === 1 && str_contains($html($a), 'src="cid:kit-lockup"') && preg_match('~width="220" height="50"~', $html($a)) === 1 && preg_match('~width="220" height="60"~', $html($b)) === 1, 'each lockup is sized from its own file');
+    identityCheck(count(array_filter($a->getAttachments(), fn ($part) => str_starts_with($part->getContentId(), 'kit-lockup@'))) === 1 && str_contains($html($a), 'src="cid:kit-lockup@') && preg_match('~width="220" height="50"~', $html($a)) === 1 && preg_match('~width="220" height="60"~', $html($b)) === 1, 'each lockup is sized from its own file');
 
     identityCheck(json_encode([config('mail.from'), config('mail.reply_to'), config('mail.brand'), config('kit.brand'), config('app.name')]) === $before, 'mail.from, mail.reply_to, mail.brand, kit.brand and app.name are unchanged');
     $after = (string) (new FluentMailMessage)->subject('After')->paragraph('Body')->button('Open', 'https://product.test/c')->render();
@@ -130,7 +130,7 @@ try {
         }
     });
     $twice = array_values(array_map(fn ($message) => $message->getOriginalMessage(), iterator_to_array($transport->messages())))[0];
-    $lockups = array_values(array_filter($twice->getAttachments(), fn ($part) => $part->getFilename() === 'kit-lockup'));
+    $lockups = array_values(array_filter($twice->getAttachments(), fn ($part) => str_starts_with($part->getContentId(), 'kit-lockup@')));
     identityCheck(count($lockups) === 1 && $lockups[0]->getBody() === file_get_contents($root.'/public/tenant-b.png') && str_contains($html($twice), 'alt="Birch Works"'), 'as() called twice embeds only the later brand\'s lockup');
 
     // The workspace identity path (the settings feature's resolver): a workspace mail replies only to the workspace's reply-to, or to no one, never to

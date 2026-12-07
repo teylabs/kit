@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { computed } from 'vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
@@ -33,7 +34,9 @@ const props = withDefaults(
         level: 2,
     },
 );
-defineEmits<{ action: [action: ActionDescriptor] }>();
+const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit);
 provideCard();
 const badge = computed(
     () =>
@@ -122,7 +125,7 @@ const badge = computed(
             <ActionBar
                 v-if="actions.length"
                 :actions="actions"
-                @action="(a: ActionDescriptor) => $emit('action', a)"
+                v-bind="forward"
             />
         </div>
     </section>

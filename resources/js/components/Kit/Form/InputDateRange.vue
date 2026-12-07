@@ -37,13 +37,21 @@ import Field from '@/components/Kit/Form/Field.vue';
 import { useLayerTarget } from '@/components/Kit/Overlay/layer';
 import { todayIn } from '@/components/Kit/Data/dateTime';
 import { useTimezone, viewerLocale } from '@/components/Kit/Data/useTimezone';
-import { isDate, rangeError, type DateRange } from './dateInput';
+import {
+    dateMonthNames,
+    dateSegments,
+    isDate,
+    monthTypeahead,
+    rangeError,
+    type DateFormat,
+    type DateRange,
+} from './dateInput';
 import { rowErrorsKey } from './repeaterState';
 import { useLocked } from './useLocked';
 
 // A span of calendar dates as two plain `YYYY-MM-DD` values, submitted as `name[start]` and `name[end]`: typed segment by segment or chosen as two clicks on one calendar
 // (the APG date picker dialog keys). The ends are wall dates, never converted between zones; `kitTimezone` only decides which day is today. A half-filled or reversed range
-// is reported on the field and through the browser's validity. On phones the calendar opens as a bottom sheet; inside a locked LockedForm it does not open.
+// is reported on the field and through the browser's validity. `format` shows both ends as InputDate's does (`numeric`, `short` or `long`). On phones the calendar opens as a bottom sheet; inside a locked LockedForm it does not open.
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<{
@@ -57,8 +65,9 @@ const props = withDefaults(
         error?: string;
         disabled?: boolean;
         required?: boolean;
+        format?: DateFormat;
     }>(),
-    { defaultValue: () => ({ start: '', end: '' }) },
+    { defaultValue: () => ({ start: '', end: '' }), format: 'numeric' },
 );
 const emit = defineEmits<{ canonical: [value: DateRange] }>();
 const id = props.id ?? useId();
@@ -127,6 +136,11 @@ watch(
 watchEffect(() => hidden.value?.setCustomValidity(hint.value), {
     flush: 'post',
 });
+const monthNames = () => dateMonthNames(locale, props.format);
+const onMonthKeydown = {
+    start: monthTypeahead(monthNames),
+    end: monthTypeahead(monthNames),
+};
 const segment =
     'inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm px-2 tabular-nums outline-none focus:bg-accent focus:text-accent-foreground data-placeholder:text-muted-foreground';
 </script>
@@ -180,8 +194,12 @@ const segment =
                 >
                     <div class="-ml-1.5 flex min-w-0 flex-1 items-center">
                         <template
-                            v-for="item in segments.start"
-                            :key="`start-${item.part}`"
+                            v-for="(item, index) in dateSegments(
+                                segments.start,
+                                locale,
+                                format,
+                            )"
+                            :key="`start-${item.part}-${index}`"
                         >
                             <DateRangePickerInput
                                 v-if="item.part === 'literal'"
@@ -195,6 +213,12 @@ const segment =
                                 :part="item.part"
                                 type="start"
                                 :class="segment"
+                                @keydown="
+                                    item.part === 'month' &&
+                                    format !== 'numeric'
+                                        ? onMonthKeydown.start($event)
+                                        : undefined
+                                "
                                 >{{ item.value }}</DateRangePickerInput
                             >
                         </template>
@@ -204,8 +228,12 @@ const segment =
                             >–</span
                         >
                         <template
-                            v-for="item in segments.end"
-                            :key="`end-${item.part}`"
+                            v-for="(item, index) in dateSegments(
+                                segments.end,
+                                locale,
+                                format,
+                            )"
+                            :key="`end-${item.part}-${index}`"
                         >
                             <DateRangePickerInput
                                 v-if="item.part === 'literal'"
@@ -219,6 +247,12 @@ const segment =
                                 :part="item.part"
                                 type="end"
                                 :class="segment"
+                                @keydown="
+                                    item.part === 'month' &&
+                                    format !== 'numeric'
+                                        ? onMonthKeydown.end($event)
+                                        : undefined
+                                "
                                 >{{ item.value }}</DateRangePickerInput
                             >
                         </template>

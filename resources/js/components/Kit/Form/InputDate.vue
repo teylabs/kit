@@ -40,12 +40,20 @@ import Field from '@/components/Kit/Form/Field.vue';
 import { useLayerTarget } from '@/components/Kit/Overlay/layer';
 import { todayIn } from '@/components/Kit/Data/dateTime';
 import { useTimezone, viewerLocale } from '@/components/Kit/Data/useTimezone';
-import { isDate } from './dateInput';
+import {
+    dateMonthNames,
+    dateSegments,
+    isDate,
+    monthTypeahead,
+    type DateFormat,
+} from './dateInput';
 import { rowErrorsKey } from './repeaterState';
 import { useLocked } from './useLocked';
 
 // A calendar date as a plain `YYYY-MM-DD`: typed segment by segment or chosen from a calendar (the APG date picker dialog: arrows move a day or a week, PageUp/PageDown a month, Home/End the week).
 // The value is a wall date, never converted between zones; `kitTimezone` only decides which day is today. On phones the calendar opens as a bottom sheet.
+// `format` is how the date shows: `numeric` (the default, the locale's digits), or `short` / `long`, the locale's date style with the month by name, in DateTime's order
+// (en-GB "1 Oct 2026", en-US "Oct 1, 2026"). The month segment then takes the start of a name as well as digits; the submitted value is `YYYY-MM-DD` whatever it shows.
 // Inside a locked LockedForm the segments are read-only and the calendar does not open; the hidden canonical input stays.
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
@@ -60,8 +68,9 @@ const props = withDefaults(
         error?: string;
         disabled?: boolean;
         required?: boolean;
+        format?: DateFormat;
     }>(),
-    { defaultValue: '' },
+    { defaultValue: '', format: 'numeric' },
 );
 const emit = defineEmits<{ canonical: [value: string] }>();
 const id = props.id ?? useId();
@@ -104,6 +113,9 @@ watch(
     (v) => {
         value.value = toDate(v);
     },
+);
+const onMonthKeydown = monthTypeahead(() =>
+    dateMonthNames(locale, props.format),
 );
 const segment =
     'inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm px-2 tabular-nums outline-none focus:bg-accent focus:text-accent-foreground data-placeholder:text-muted-foreground';
@@ -157,7 +169,14 @@ const segment =
                     ]"
                 >
                     <div class="-ml-1.5 flex min-w-0 flex-1 items-center">
-                        <template v-for="item in segments" :key="item.part">
+                        <template
+                            v-for="(item, index) in dateSegments(
+                                segments,
+                                locale,
+                                format,
+                            )"
+                            :key="`${item.part}-${index}`"
+                        >
                             <DatePickerInput
                                 v-if="item.part === 'literal'"
                                 :part="item.part"
@@ -168,6 +187,12 @@ const segment =
                                 v-else
                                 :part="item.part"
                                 :class="segment"
+                                @keydown="
+                                    item.part === 'month' &&
+                                    format !== 'numeric'
+                                        ? onMonthKeydown($event)
+                                        : undefined
+                                "
                                 >{{ item.value }}</DatePickerInput
                             >
                         </template>

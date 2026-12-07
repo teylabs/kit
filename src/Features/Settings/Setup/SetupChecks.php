@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Settings\SettingValues;
 use Tey\Kit\Features\Workspaces\Rls;
@@ -40,6 +41,8 @@ final class SetupChecks
             ->setupRow('Mail', 'mail.mailer', self::mailer(...))
             ->setupRow('Mail', 'mail.allow-only', self::allowOnly(...))
             ->setupRow('Mail', 'mail.domain', self::mailDomain(...), 'workspace')
+            // A suggestion: until the domain is verified mail still goes, from the platform address. Its fix is the Email sending page, with the guide.
+            ->fix('mail.domain', 'Finish your email domain', null, null, 'settings.write', 'suggestion')
             ->setupRow('Media', 'media.disk', self::mediaDisk(...))
             ->setupRow('Media', 'media.bucket', self::bucket(...))
             ->setupRow('RLS', 'rls.enabled', self::rlsEnabled(...))
@@ -51,6 +54,7 @@ final class SetupChecks
             ->setupRow('Queue', 'queue.failed', self::queueFailed(...))
             ->setupRow('Queue', 'queue.last-finished', self::queueLastFinished(...))
             ->setupRow('Queue', 'queue.prune-failed', self::queuePruneFailed(...))
+            ->setupRow('Queue', 'deliver.sweep', self::deliverSweep(...))
             ->setupRow('Telescope', 'telescope.entries', self::telescope(...))
             ->setupRow('Settings', 'settings.registered', self::registered(...))
             ->setupRow('By hand', 'manual.dns', fn () => self::local() ? SetupRow::na('DNS records', 'Only needed once the app is deployed.') : SetupRow::of('DNS records', 'manual', 'Point the app\'s domain at its host.', 'Add the A or CNAME records your host gives you at your DNS provider.', SetupRow::link('Deploy guide', self::DOCS.'deploy.md')))
@@ -403,6 +407,32 @@ final class SetupChecks
         return $scheduled
             ? SetupRow::of('Prune failed jobs', 'ok', 'queue:prune-failed is scheduled.')
             : SetupRow::of('Prune failed jobs', 'failing', 'queue:prune-failed is not scheduled, so failed jobs pile up.', 'Schedule::command(\'queue:prune-failed --hours=168\')->daily() in routes/console.php.', SetupRow::link('Queues', self::QUEUE_DOCS));
+    }
+
+    /**
+     * The app owns kit:deliver-sweep's schedule (docs/deliver.md): the kit only provides the command. Failing while scheduled sends wait and nothing
+     * schedules it; info while nothing is scheduled to send.
+     */
+    public static function deliverSweep(): ?SetupRow
+    {
+        if (! Kit::enabled('deliver') || ! Schema::hasTable(Kit::table('delivery'))) {
+            return null;
+        }
+        // A web request never loads routes/console.php, where the schedule is defined: the console kernel loads it (once) for this read.
+        if (app()->hasBeenBootstrapped()) {
+            app(ConsoleKernel::class)->all();
+        }
+        $event = collect(app(Schedule::class)->events())->first(fn ($event): bool => str_contains((string) $event->command, 'kit:deliver-sweep'));
+        if ($event !== null) {
+            return SetupRow::of('Scheduled sends', 'ok', 'kit:deliver-sweep is scheduled ('.$event->expression.').');
+        }
+        $waiting = DB::table(Kit::table('delivery'))->where('state', 'scheduled')->count();
+        $fix = 'Schedule::command(\'kit:deliver-sweep\')->everyMinute() (or hourly) in routes/console.php.';
+        $link = SetupRow::link('Deliver', 'https://github.com/teylabs/kit/blob/main/docs/deliver.md#the-sweeps-schedule');
+
+        return $waiting > 0
+            ? SetupRow::of('Scheduled sends', 'failing', number_format($waiting).' scheduled '.($waiting === 1 ? 'send waits' : 'sends wait').', but nothing schedules kit:deliver-sweep, so they never go out.', $fix, $link)
+            : SetupRow::of('Scheduled sends', 'info', 'kit:deliver-sweep is not scheduled. Sends made right away are unaffected; schedule it if the app sends later.', $fix, $link);
     }
 
     public static function telescope(): ?SetupRow

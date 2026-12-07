@@ -2,13 +2,20 @@
 
 namespace Tey\Kit\Features\Mcp;
 
+use Illuminate\Container\Container;
 use Laravel\Mcp\Server;
+use Laravel\Mcp\Server\ServerContext;
+use Laravel\Mcp\Transport\JsonRpcRequest;
+use Laravel\Mcp\Transport\JsonRpcResponse;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Mcp\Methods\CallTool;
 use Tey\Kit\Features\Mcp\Methods\ListTools;
 use Tey\Kit\Features\Mcp\Methods\ReadResource;
 
-/** The workspace MCP server. A host names it for its own assistants with `kit.mcp.server.name` and `kit.mcp.server.instructions`; unset, the kit's defaults stand. */
+/**
+ * The workspace MCP server. A host names it for its own assistants with `kit.mcp.server.name` and `kit.mcp.server.instructions`; unset, the kit's defaults stand.
+ * It carries MCP's multi round-trip requests for ConsentGate: a call's `inputResponses` and `requestState` reach the gate, and the gate's `input_required` is sent in place of the tool's result.
+ */
 final class WorkspaceServer extends Server
 {
     protected string $name = 'Workspace operations';
@@ -36,5 +43,36 @@ final class WorkspaceServer extends Server
         $this->addMethod('tools/call', CallTool::class);
         $this->addMethod('tools/list', ListTools::class);
         $this->addMethod('resources/read', ReadResource::class);
+    }
+
+    /** A call's `inputResponses` and `requestState`, which laravel/mcp's Request leaves out, are the gate's while the method runs. */
+    protected function runMethodHandle(JsonRpcRequest $request, ServerContext $context): iterable|JsonRpcResponse
+    {
+        // `workspace` picked the workspace the call runs in (BindMcpConnection): it is taken out here, before laravel/mcp binds the tool's arguments, so a tool never
+        // sees it and still refuses any argument it does not name.
+        if ($request->method === 'tools/call' && is_array($request->params['arguments'] ?? null)) {
+            unset($request->params['arguments']['workspace']);
+        }
+        $container = Container::getInstance();
+        $container->instance(ConsentGate::RETRY, array_intersect_key($request->params, ['inputResponses' => true, 'requestState' => true]));
+        try {
+            return parent::runMethodHandle($request, $context);
+        } finally {
+            $container->forgetInstance(ConsentGate::RETRY);
+        }
+    }
+
+    /** laravel/mcp marks every result `complete`; a tools/call the gate asked about is sent as `input_required` instead, its result's fields overriding the default. */
+    protected function send(JsonRpcResponse $response, ServerContext $context, ?JsonRpcRequest $request = null): void
+    {
+        $container = Container::getInstance();
+        if ($container->bound(ConsentGate::INPUT_REQUIRED)) {
+            $input = $container->make(ConsentGate::INPUT_REQUIRED);
+            $container->forgetInstance(ConsentGate::INPUT_REQUIRED);
+            if ($request?->method === 'tools/call' && ! $request->isLegacy() && array_key_exists('result', $response->content)) {
+                $response->content['result'] = ['resultType' => 'input_required', ...$input];
+            }
+        }
+        parent::send($response, $context, $request);
     }
 }

@@ -13,6 +13,8 @@ use League\OAuth2\Server\Entities\ScopeEntityInterface;
 use League\OAuth2\Server\RequestTypes\AuthorizationRequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\HttpFoundation\Response;
+use Tey\Kit\Features\Mcp\McpProvider;
+use Tey\Kit\Features\Mcp\Operations\WorkspaceConnection;
 use Tey\Kit\Features\Mcp\Http\Middleware\BindConsentWorkspace;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
@@ -36,9 +38,9 @@ class KitAuthorizationController extends AuthorizationController
         $user = $this->guard->user();
         $clientId = (string) $authRequest->getClient()->getIdentifier();
         $workspace = WorkspaceUrl::currentMemberId($request);
-        $connection = $workspace === null || $user === null ? null : DB::table('mcp_connections')->where('actor_id', $user->getAuthIdentifier())->where('oauth_client_id', $clientId)->where('workspace_id', $workspace)
+        $connection = $workspace === null || $user === null ? null : DB::table('mcp_connections')->where('actor_id', $user->getAuthIdentifier())->where('oauth_client_id', $clientId)->tap(fn ($query) => WorkspaceConnection::coveringWorkspace($query, $workspace))
             ->whereNotNull('oauth_token_id')->whereNull('revoked_at')->where('expires_at', '>', now())->orderByDesc('id')->value('id');
-        if ($connection !== null && AuthorizationView::allows((int) $user->getAuthIdentifier(), $workspace)) {
+        if ($connection !== null && McpProvider::allowed($workspace) && AuthorizationView::allows((int) $user->getAuthIdentifier(), $workspace)) {
             Cache::put(self::reuseKey($user->getAuthIdentifier(), $clientId), (int) $connection, BindConsentWorkspace::PENDING_TTL);
 
             return parent::approveRequest($authRequest, $psrResponse);

@@ -17,6 +17,10 @@ final class CallTool extends BaseCallTool
 {
     public function handle(JsonRpcRequest $request, ServerContext $context): Generator|JsonRpcResponse
     {
+        // A workspace BindMcpConnection could not enter for this connection is not_found, before any tool runs (WorkspaceServer has already taken `workspace` out).
+        if (request()->attributes->get('mcp.workspace_refused') !== null) {
+            return JsonRpcResponse::result($request->id, ['content' => [['type' => 'text', 'text' => 'not_found']], 'isError' => true]);
+        }
         $name = $request->params['name'] ?? null;
         if (is_string($name) && ! $context->tools()->contains(fn ($tool): bool => $tool->name() === $name)) {
             foreach (app(Registry::class)->mcpTools() as $class) {

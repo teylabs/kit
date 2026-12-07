@@ -19,6 +19,8 @@ Approve and Deny are plain form posts carrying the session's CSRF token (`csrf_t
 - **Approve** posts `workspace`. `BindConsentWorkspace` runs around Passport's approve and refuses with 403, before Passport issues a code, a workspace the person isn't an active member of or may not open a connection in. A request for narrow scopes must include the connection ability, and Access checks each narrow scope in that workspace. When Passport answers with a code, the middleware makes the connection in that workspace for the person and client: acts-as-me (`mcp:act`) for a plain `mcp:use` request, or the narrow scopes asked for. It has no token yet and waits ten minutes, as long as the code lives.
 - **The code exchange** at `/oauth/token` fires `AccessTokenCreated`, and `RebindConnection` gives the new token the newest waiting connection for that person and client, and no other. That connection then expires with the token.
 
+Where the person can connect an agent to several workspaces, the page offers a checkbox for each and "Every workspace, including new ones" ([MCP workspaces › Choosing workspaces at consent](mcp-workspaces.md#choosing-workspaces-at-consent)).
+
 ## Tokens and refreshes
 
 `RebindConnection` binds a new access token to the one connection it belongs to:
@@ -64,13 +66,32 @@ Passport sends the person straight back to the assistant after Approve, so there
 
 The AI assistants page (`Workspace/Settings/Connections/Page`, behind `kit.mcp.ui`) lists the workspace's live connections. A person sees their own. Someone Access grants `kit.mcp.manage_ability` sees every member's, with who connected each. That is the `connections.manage` ability by default, backed by the `workspace.connections.manage` permission, which owners and admins hold. It is its own permission, apart from `settings.write`. After an upgrade, run `php artisan kit:permissions:sync` so existing workspaces' roles get it.
 
+A connection is live when `WorkspaceConnection::live(Builder $query): Builder` keeps it: not revoked, and bound to an access token that is unrevoked and unexpired, or whose refresh token is unrevoked and unexpired (the agent can still refresh). It limits a query on `mcp_connections` and says nothing about workspaces, so combine it with `coveringWorkspace()`: `WorkspaceConnection::live(WorkspaceConnection::coveringWorkspace(DB::table('mcp_connections'), $workspaceId))`. The page lists live connections only: one whose tokens have all lapsed is left out, as a revoked one is, and the agent connects again through consent.
+
+Each connection records when it was made (`mcp_connections.created_at`, 0.82) and last changed (`updated_at`: a refresh, a moved default, a removed grant, a revoke). Its access token's `created_at` resets on every refresh, so the page's Connected column shows the connection's own time, falling back to the token's for a connection with none. Each row also carries `createdAt`, null when not recorded. The 0.82 migration fills `created_at` on existing connections from their earliest `workspace.connection.approved` audit entry; one with no such entry (approved by a host's own consent, or audited before audit_events existed) stays null.
+
 Revoke (`DELETE settings/connections/{connection}`, `WorkspaceConnection::revoke()`):
 
 - your own connection needs the connection ability;
 - another member's needs `kit.mcp.manage_ability`, else `permission_denied` (403);
 - a connection in another workspace is a 404.
 
-Revoking marks the connection revoked and revokes its access token and that token's refresh token, unless another live connection still runs on the token. The connection's MCP address refuses at once (403), and so does the token.
+A connection that covers several workspaces is revoked in this workspace only, and keeps working in the others ([MCP workspaces › Revoking](mcp-workspaces.md#revoking)). Revoking its only workspace marks the connection revoked and revokes its access token and that token's refresh token, unless another live connection still runs on the token. The connection's MCP address refuses at once (403), and so does the token.
+
+## Which workspaces agents may use
+
+`kit.mcp.allowed` decides whether agents may connect to a workspace at all. It is config, not env: null (the default) allows every workspace, and otherwise it is a callable or an invokable class-string, `fn (int $workspaceId): bool`, such as a plan check or a switch the app keeps. It is asked afresh on every request, with no caching between requests, so a change takes effect on the next one. When it answers false for a workspace:
+
+- consent into it is refused before Passport issues a code (403, `connection_denied`), and a skipped consent is not skipped: the consent page shows instead;
+- approving on the Agent Integration page (`ConnectionController::store`) refuses with `connection_denied` (403);
+- every `/mcp` request on one of its connections, on either address, is refused (403, `connection_denied`) before the call runs. This holds in host mode too (`kit.mcp.consent=host`), since `BindMcpConnection` is the kit's;
+- the Agent Integration page still renders and lists its connections, so people can revoke them. `ConnectionsViewModel::allowed()` is false, Approve is absent, and the page says agents can't connect in place of the address and the cards.
+
+Connections are kept, not revoked: when the answer turns true again, they work as before.
+
+## Placing the page
+
+`kit.mcp.page` places the Agent Integration page: `['section' => true, 'parent' => null, 'title' => null, 'cards' => true]`. `section` false leaves it out of the settings sections; the page keeps its address and the app links to it itself. `parent` is the route name of its breadcrumb parent (the workspace settings by default), and `title` names its heading and crumb ("Agent Integration" by default). `cards` false lists only the connections, without the address and the "add an agent" cards: for a page placed under the app's own connect page (Bakery's `bakery/agent-connect`), so the steps don't show twice. With no connections it says so in one line. Revoking works the same either way.
 
 ## A host with its own consent
 

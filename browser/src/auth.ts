@@ -2,6 +2,7 @@ import { createInertiaApp } from '@inertiajs/vue3';
 import { createApp, h } from 'vue';
 import './app.css';
 import PasskeyOffer from '@/components/Kit/Feedback/PasskeyOffer.vue';
+import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
 
 // session-ui's guest pages on the real @inertiajs/vue3 (auth.html?auth=Login and so on; vite.auth.config.js), so <Form>'s props, options and Inertia's own
 // error modal behave as in an app. The test answers each request with Playwright's page.route: an Inertia response (X-Inertia, with `errors`), or a plain
@@ -55,14 +56,19 @@ const security = {
     notice: null,
     passkeys: { options_url: '/user/passkeys/options', store_url: '/user/passkeys', confirm_url: query.has('noconfirm') ? null : '/user/confirm-password', url: '/me/security/passkeys', items: [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }] },
 };
-// ?auth=Workspace/Sections/Index: a section landing titled Admin; `&groups=one` one group labelled Admin, else two (Admin and Billing).
-const card = (key: string, label: string, icon: string | null) => ({ key, label, description: `The ${label.toLowerCase()} page.`, url: `/@acme/${key}`, icon, badge: null });
-const landing = name === 'Workspace/Sections/Index'
-    ? { groups: [{ label: 'Admin', sections: [card('users', 'Users', 'users'), card('settings', 'Settings', 'settings')] }, ...(query.get('groups') === 'one' ? [] : [{ label: 'Billing', sections: [card('invoices', 'Invoices', 'receipt')] }])] }
+// ?auth=Workspace/Sections/Index: a section landing titled Admin; `&groups=one` one group labelled Admin, else two (Admin and Billing). `&home`: the settings home.
+const card = (key: string, label: string, icon: string | null) => ({ key, label, description: `The ${label.toLowerCase()} page.`, url: `/@acme/${key}`, icon, keywords: [], badge: null });
+// `&home`: the settings home (kit.settings.home) with six groups of five sections in its sidebar, as long as HC's, and two shortcuts.
+const homeGroups = ['Hub', 'Bookings', 'Front desk', 'Building', 'Members', 'Workspace'].map((label, group) => ({ label, sections: [0, 1, 2, 3, 4].map((index) => card(`s${group}${index}`, `${label} ${index + 1}`, 'settings')) }));
+const home = name === 'Workspace/Sections/Index' && query.has('home')
+    ? { groups: homeGroups, home: true, shortcuts: ['s00', 's10'], navigation: [{ label: null, items: [{ label: 'Admin', url: '/settings', current: true, icon: 'house' }] }, ...homeGroups.map((group) => ({ label: group.label, items: group.sections.map((section) => ({ label: section.label, url: section.url, current: false, icon: section.icon })) }))] }
     : null;
+const landing = home ?? (name === 'Workspace/Sections/Index'
+    ? { groups: [{ label: 'Admin', sections: [card('users', 'Users', 'users'), card('settings', 'Settings', 'settings')] }, ...(query.get('groups') === 'one' ? [] : [{ label: 'Billing', sections: [card('invoices', 'Invoices', 'receipt')] }])], home: false, shortcuts: [] }
+    : null);
 const props = {
     title: landing ? 'Admin' : name,
-    layout: { title: landing ? 'Admin' : name },
+    layout: { title: landing ? 'Admin' : name, ...(home ? { navigation: home.navigation } : {}) },
     ...(landing ?? {}),
     status: query.get('status'),
     ...(name === 'Register' ? register : {}),
@@ -80,6 +86,8 @@ const props = {
     kitUi: { form: { throttled: 'Too many requests. Try again in a moment.', throttled_retry: 'Too many requests. Try again in :seconds seconds.' } },
 };
 (window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: name.includes('/') ? `${name}/Page` : `Auth/${name}/Page`, props, url: urls[name] ?? '/', version: null, flash: {}, clearHistory: false, encryptHistory: false };
+// `&form-defaults`: the app's entry calls applyFormDefaults(), as bridgeInertiaUIToasts() does.
+if (query.has('form-defaults')) applyFormDefaults();
 createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: (component: string) => component === 'Auth/PasskeyOffer/Page' ? offerPage : component === 'Auth/Invitation/Show/Page' && name === 'Auth/Invitation/Show' ? invitationPage : pages[Object.keys(pages).find((path) => path.endsWith(`/${component}.vue`)) as string] ?? elsewhere,

@@ -27,6 +27,8 @@ use Tey\Kit\Features\SessionUi\PageTitle;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
 use Tey\Kit\Features\SessionUi\Search\PeopleSearch;
 use Tey\Kit\Features\SessionUi\Search\Searches;
+use Tey\Kit\Features\SessionUi\Search\SettingsSearch;
+use Tey\Kit\Features\SessionUi\SettingsHome;
 use Tey\Kit\Features\SessionUi\ViewModels\ErrorViewModel;
 use Tey\Kit\Features\WorkspaceUi\Fortify\PasskeySignedInResponse;
 use Tey\Kit\Features\WorkspaceUi\Fortify\SignedInResponse;
@@ -53,18 +55,17 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
             ->capabilities(['workspace.dashboard', 'workspace.search', 'workspace.settings'])
             // The narrow token scope a connection asks for to read the dashboard over MCP (Dashboard\ReadDashboard), as settings.read is for settings.
             ->scopes(['dashboard.read' => 'Read the workspace dashboard', Searches::ABILITY => 'Search the workspace'])
-            ->settingsSection('workspace', 'people', 'People', 'Who belongs to this workspace, their roles, and who is invited.', 'members.manage', 'Workspace', 0, 'users')
-            ->settingsSection('personal', 'profile', 'Profile', 'Your name, email address and photo.', null, 'Account', -20, 'user')
-            ->settingsSection('personal', 'password', 'Password', 'Change your password.', null, 'Account', -15, 'key-round')
-            ->settingsSection('personal', 'security', 'Security', 'Two-factor authentication, signed-in devices and your security log.', null, 'Account', -10, 'shield-check')
+            ->settingsSection('workspace', 'people', 'People', 'Who belongs to this workspace, their roles, and who is invited.', 'members.manage', 'Workspace', 0, 'users', keywords: ['members', 'invite', 'team', 'roles', 'users', 'permissions'])
+            ->settingsSection('personal', 'profile', 'Profile', 'Your name, email address and photo.', null, 'Account', -20, 'user', keywords: ['name', 'email', 'avatar', 'photo', 'account'])
+            ->settingsSection('personal', 'password', 'Password', 'Change your password.', null, 'Account', -15, 'key-round', keywords: ['change', 'reset', 'login', 'sign in'])
+            ->settingsSection('personal', 'security', 'Security', 'Two-factor authentication, signed-in devices and your security log.', null, 'Account', -10, 'shield-check', keywords: ['2fa', 'mfa', 'two-factor', 'sessions', 'devices', 'passkey', 'log'])
             // The danger zone, last in each list. Delete workspace is listed to those who manage members; only the owner may open it (an admin gets 403).
-            ->settingsSection('workspace', 'delete', 'Delete workspace', 'Delete this workspace and everything in it, for everyone.', 'members.manage', 'Danger zone', 1000)
-            ->settingsSection('personal', 'delete', 'Delete account', 'Delete your account and leave every workspace.', null, 'Danger zone', 1000);
-        // The kit's generic widgets, each optional: `kit.dashboard.widgets` lists the ones the app keeps (all four by default). The setup card is for people who
-        // manage the workspace's settings: settings.write with the settings feature, else members.manage (both behind workspace.settings).
+            ->settingsSection('workspace', 'delete', 'Delete workspace', 'Delete this workspace and everything in it, for everyone.', 'members.manage', 'Danger zone', 1000, keywords: ['remove', 'close', 'destroy', 'erase'])
+            ->settingsSection('personal', 'delete', 'Delete account', 'Delete your account and leave every workspace.', null, 'Danger zone', 1000, keywords: ['remove', 'close', 'erase', 'gdpr']);
+        // The kit's generic widgets, each optional: `kit.dashboard.widgets` lists the ones the app keeps (all four by default). The setup banner is for everyone
+        // who reads the dashboard, since it counts their own steps; SetupBanner adds the workspace's steps only for those who manage its settings.
         $kept = config('kit.dashboard.widgets', ['you', 'activity', 'people', 'setup']);
-        $manage = in_array('settings', $features, true) ? 'settings.write' : 'members.manage';
-        foreach (['you' => [YouWidget::class, -30, 'dashboard.read'], 'activity' => [ActivityWidget::class, -20, 'members.manage'], 'people' => [PeopleWidget::class, -10, 'dashboard.read'], 'setup' => [SetupWidget::class, 1000, $manage]] as $name => [$widget, $order, $ability]) {
+        foreach (['you' => [YouWidget::class, -30, 'dashboard.read'], 'activity' => [ActivityWidget::class, -20, 'members.manage'], 'people' => [PeopleWidget::class, -10, 'dashboard.read'], 'setup' => [SetupWidget::class, 1000, 'dashboard.read']] as $name => [$widget, $order, $ability]) {
             if (in_array($name, (array) $kept, true)) {
                 $registry->widget('kit.'.$name, $widget, $order, $ability);
             }
@@ -72,6 +73,10 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
         // The kit's one generic search provider: the workspace's members. `kit.search.people` false leaves it out.
         if (config('kit.search.people', true)) {
             $registry->searchProvider('kit.people', PeopleSearch::class, 'dashboard.read', 'People', 100);
+        }
+        // The settings home's sections, found from the palette by the home's own rule (SettingsSearch), while the home is on.
+        if (SettingsHome::enabled()) {
+            $registry->searchProvider('kit.settings', SettingsSearch::class, 'dashboard.read', SettingsHome::title(), 90);
         }
         // Over its per-minute searches a person gets a 429, and over MCP the `rate_limited` refusal.
         $registry->errors([Searches::RATE_LIMITED => 429], [Searches::RATE_LIMITED => 'Too many searches. Wait a minute and try again.'])->mcpRefusalCodes([Searches::RATE_LIMITED]);

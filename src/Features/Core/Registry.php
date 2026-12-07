@@ -44,6 +44,7 @@ final class Registry
         'frame',
         'gauge',
         'hand-heart',
+        'house',
         'inbox',
         'key-round',
         'landmark',
@@ -104,6 +105,9 @@ final class Registry
     /** @var ?callable(): array{identity: string, credit: string, links: list<array{label: string, url: string}>} */
     private $webFooter = null;
 
+    /** @var (callable(\Illuminate\Http\Request): bool)|null */
+    private $workspaceCreate = null;
+
     /** @var list<callable> */
     private array $requestHooks = [];
 
@@ -130,8 +134,11 @@ final class Registry
     /** @var array<string, 'secondary'> */
     private array $moduleVariants = [];
 
-    /** @var list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int}> */
+    /** @var list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}> */
     private array $sections = [];
+
+    /** @var array<string, array{label: ?string, description: ?string, group: ?string, order: ?int, icon: ?string, keywords: ?list<string>}> keyed `scope/key` */
+    private array $placements = [];
 
     /** @var array<string, string> */
     private array $scopes = [];
@@ -459,8 +466,13 @@ final class Registry
      * grouped and in order (lower `order` first, then registration order). The feature registers the section's route itself,
      * with a breadcrumb under the landing page's. `icon` is a lucide icon name (kebab case, e.g. `sliders-horizontal`) shown on the landing
      * card and in the sidebar, one of ICONS (a name outside them warns at boot in local and testing and draws a generic icon). Group names never repeat a lone item's label.
+     * A `link` (a path under the workspace, such as `billing`) lists a page that lives elsewhere, in its own layout, among the workspace's settings: the
+     * landing, the sidebar and search open it there, and no settings route is registered for it. `keywords` are extra words search finds the section by
+     * ("mcp" for Agent Integration), beyond its label, description and group; they are lower-cased and de-duplicated, and never shown.
+     *
+     * @param  list<string>  $keywords
      */
-    public function settingsSection(string $scope, string $key, string $label, string $description, ?string $ability = null, string $group = 'General', int $order = 0, ?string $icon = null, bool $placeholder = false): self
+    public function settingsSection(string $scope, string $key, string $label, string $description, ?string $ability = null, string $group = 'General', int $order = 0, ?string $icon = null, bool $placeholder = false, ?string $link = null, array $keywords = []): self
     {
         if (! in_array($scope, ['workspace', 'personal'], true)) {
             throw new RuntimeException('Unknown settings scope: '.$scope);
@@ -473,7 +485,10 @@ final class Registry
                 throw new RuntimeException('Settings section registered twice: '.$scope.'/'.$key);
             }
         }
-        $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder];
+        if ($link !== null && ($scope !== 'workspace' || $placeholder || ! preg_match('#\A[a-z0-9]+(?:[-/][a-z0-9]+)*\z#', $link))) {
+            throw new RuntimeException('A settings link is a workspace section\'s path under the workspace, and never a placeholder: '.$scope.'/'.$key);
+        }
+        $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder, 'link' => $link, 'keywords' => self::keywords($keywords)];
         // A planned section is a placeholder page at the section's own address, in the settings layout (which supplies the width).
         if ($placeholder) {
             if ($scope !== 'workspace') {
@@ -483,6 +498,62 @@ final class Registry
         }
 
         return $this;
+    }
+
+    /**
+     * Places a settings section another provider registers, usually one of the kit's own (General, Email sending, People, Setup): a new
+     * label, description, group, order or icon, each left as registered when null. Its key, address and ability stay. It applies wherever
+     * the section is read (the landing page, the sidebar, the kit page's own title and crumb), so an app may call it before or after that
+     * provider registers the section. A placement of a section nothing registers is ignored, and warned about by checkIcons(). `keywords` are added to the
+     * section's own search words, not put in their place.
+     *
+     * @param  ?list<string>  $keywords
+     */
+    public function placeSettingsSection(string $scope, string $key, ?string $label = null, ?string $description = null, ?string $group = null, ?int $order = null, ?string $icon = null, ?array $keywords = null): self
+    {
+        if (! in_array($scope, ['workspace', 'personal'], true)) {
+            throw new RuntimeException('Unknown settings scope: '.$scope);
+        }
+        if (isset($this->placements[$scope.'/'.$key])) {
+            throw new RuntimeException('Settings section placed twice: '.$scope.'/'.$key);
+        }
+        $this->placements[$scope.'/'.$key] = ['label' => $label, 'description' => $description, 'group' => $group, 'order' => $order, 'icon' => $icon, 'keywords' => $keywords === null ? null : self::keywords($keywords)];
+
+        return $this;
+    }
+
+    /** The section's label as listed (placed, or as registered), or null when nothing registers it. A kit section's page titles itself with it. */
+    public function settingsSectionLabel(string $scope, string $key): ?string
+    {
+        foreach ($this->sections as $section) {
+            if ($section['scope'] === $scope && $section['key'] === $key) {
+                return $this->placed($section)['label'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}  $section
+     * @return array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}
+     */
+    private function placed(array $section): array
+    {
+        $placement = $this->placements[$section['scope'].'/'.$section['key']] ?? [];
+        $placed = array_replace($section, array_filter($placement, fn (mixed $value): bool => $value !== null));
+        $placed['keywords'] = self::keywords([...$section['keywords'], ...($placement['keywords'] ?? [])]);
+
+        return $placed;
+    }
+
+    /**
+     * @param  array<string>  $keywords
+     * @return list<string>
+     */
+    private static function keywords(array $keywords): array
+    {
+        return array_values(array_unique(array_filter(array_map(fn (string $word): string => mb_strtolower(trim($word)), $keywords), fn (string $word): bool => $word !== '')));
     }
 
     /** @var array<string, array{key: string, scope: string, type: string, default: mixed, encrypted: bool, env: ?string, check: ?callable}> */
@@ -547,6 +618,54 @@ final class Registry
         $this->setupRows[] = ['group' => $group, 'key' => $key, 'check' => $check, 'scope' => $scope, 'order' => $order];
 
         return $this;
+    }
+
+    /** @var array<string, array{key: string, label: string, form: ?string, props: ?callable, ability: string, level: string}> */
+    private array $setupFixes = [];
+
+    /**
+     * The inline fix of a registered setup row (docs/settings-blockers.md). `label` is the verb on its button ("Add a key"); `form` an Inertia partial that
+     * renders the section's own form without a card around it, opened in a modal at `settings/fix/<key>` (null: the fix is the row's link); `props` builds
+     * that form's props per request inside the workspace (`fn (Workspace $w): array`, with an `action` the section's save URL); `ability` who may fix it.
+     * `level` is `blocker` (work stops: an alert, and it may bring the dashboard's setup banner back) or `suggestion` (work goes on, less well: a quiet line).
+     *
+     * @param  ?callable(\Tey\Concierge\Contracts\Workspace): array<string, mixed>  $props
+     */
+    public function fix(string $key, string $label, ?string $form, ?callable $props, string $ability, string $level = 'blocker'): self
+    {
+        if (! in_array($key, array_column($this->setupRows, 'key'), true)) {
+            throw new RuntimeException('A fix needs a registered setup row: '.$key);
+        }
+        if (! in_array($level, ['blocker', 'suggestion'], true)) {
+            throw new RuntimeException('Unknown fix level: '.$level);
+        }
+        if (trim($label) === '' || ($form === null && $props !== null)) {
+            throw new RuntimeException('Invalid fix for setup row: '.$key);
+        }
+        if (isset($this->setupFixes[$key])) {
+            throw new RuntimeException('Fix registered twice: '.$key);
+        }
+        $this->setupFixes[$key] = ['key' => $key, 'label' => $label, 'form' => $form, 'props' => $props, 'ability' => $ability, 'level' => $level];
+
+        return $this;
+    }
+
+    /** @return ?array{key: string, label: string, form: ?string, props: ?callable, ability: string, level: string} */
+    public function setupFix(string $key): ?array
+    {
+        return $this->setupFixes[$key] ?? null;
+    }
+
+    /** @return ?array{group: string, key: string, check: callable, scope: string, order: int} */
+    public function setupRowFor(string $key): ?array
+    {
+        foreach ($this->setupRows as $row) {
+            if ($row['key'] === $key) {
+                return $row;
+            }
+        }
+
+        return null;
     }
 
     /** @return list<array{group: string, key: string, check: callable, scope: string, order: int}> the setup rows, grouped (groups in first-registration order) and ordered */
@@ -882,6 +1001,30 @@ final class Registry
         }
     }
 
+    /**
+     * Who may start a workspace, decided at runtime (`fn (Request $request): bool`), on top of `kit.workspaces.provisioning` = `self_serve` and the host's
+     * `/me/workspaces/create` route. Without it, the config rule alone decides. A throwing rule is a no (fail closed).
+     */
+    public function workspaceCreateUsing(callable $rule): self
+    {
+        $this->workspaceCreate = $rule;
+
+        return $this;
+    }
+
+    /** Whether the host's rule (workspaceCreateUsing) lets this request start a workspace; true without a rule. */
+    public function mayCreateWorkspace(\Illuminate\Http\Request $request): bool
+    {
+        if ($this->workspaceCreate === null) {
+            return true;
+        }
+        try {
+            return ($this->workspaceCreate)($request) === true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /** The brand's web footer, from the composition root (`Tey\Kit\Brand`), so no feature depends on it. */
     public function webFooterUsing(callable $footer): self
     {
@@ -1202,7 +1345,13 @@ final class Registry
      */
     public function checkIcons(?Closure $warn = null): void
     {
-        foreach ($this->sections as $entry) {
+        $registered = array_map(fn (array $entry): string => $entry['scope'].'/'.$entry['key'], $this->sections);
+        foreach (array_diff(array_keys($this->placements), $registered) as $placed) {
+            if ($warn !== null) {
+                $warn("Registry::placeSettingsSection() '{$placed}': no settings section registers it, so the placement is ignored.");
+            }
+        }
+        foreach (array_map($this->placed(...), $this->sections) as $entry) {
             if ($entry['icon'] !== null && ! in_array($entry['icon'], self::ICONS, true) && $warn !== null) {
                 $warn("Registry::settingsSection() '{$entry['scope']}/{$entry['key']}': unknown icon '{$entry['icon']}', drawn as the generic gear. SectionIcon draws only Registry::ICONS (docs/settings-section.md).");
             }
@@ -1309,13 +1458,13 @@ final class Registry
     }
 
     /**
-     * The scope's settings sections in landing order: by `order`, then registration.
+     * The scope's settings sections, as placed (placeSettingsSection()), in landing order: by `order`, then registration.
      *
-     * @return list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool}>
+     * @return list<array{scope: string, key: string, label: string, description: string, ability: ?string, group: string, order: int, icon: ?string, placeholder: bool, link: ?string, keywords: list<string>}>
      */
     public function settingsSections(string $scope): array
     {
-        $indexed = array_filter(array_map(null, array_keys($this->sections), $this->sections), fn (array $entry): bool => $entry[1]['scope'] === $scope);
+        $indexed = array_filter(array_map(null, array_keys($this->sections), array_map($this->placed(...), $this->sections)), fn (array $entry): bool => $entry[1]['scope'] === $scope);
         usort($indexed, fn (array $a, array $b) => [$a[1]['order'], $a[0]] <=> [$b[1]['order'], $b[0]]);
 
         return array_column($indexed, 1);

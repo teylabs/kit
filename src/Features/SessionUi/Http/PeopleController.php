@@ -9,6 +9,7 @@ use Inertia\Inertia;
 use Tey\Concierge\Contracts\GrantPolicy;
 use Tey\Concierge\Support\MembersIndex;
 use Tey\Kit\Features\Core\Data\Action;
+use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\HiddenGrants;
 use Tey\Kit\Features\SessionUi\Operations\ManagePeople;
@@ -52,7 +53,7 @@ class PeopleController
         $label = fn (string $role): string => (string) config('concierge.roles.'.$role.'.label', ucfirst($role));
         $roles = array_map(fn (string $role): array => ['value' => $role, 'label' => $label($role)], ManagePeople::memberRoles(app(GrantPolicy::class)->grantableRoles($actor, $tenant)));
         $invite = $props->metadata->links->invite === null ? null : new Action('Invite member', $props->metadata->links->invite, 'get');
-        $model = new PeopleViewModel('People', $props->tab, PeopleTable::from($props->table, app(PageShell::class)), $invite, $roles, $request->session()->get('invite_link'));
+        $model = new PeopleViewModel(app(Registry::class)->settingsSectionLabel('workspace', 'people') ?? 'People', $props->tab, PeopleTable::from($props->table, app(PageShell::class)), $invite, $roles, $request->session()->get('invite_link'));
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json($model);
         }

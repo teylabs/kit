@@ -12,6 +12,7 @@ export { default as InputCheckbox } from '@/components/Kit/Form/InputCheckbox.vu
 export { default as InputSwitch } from '@/components/Kit/Form/InputSwitch.vue';
 export { default as Page } from '@/components/Kit/Layout/Page.vue';
 export { default as SectionIcon } from '@/components/Kit/Layout/SectionIcon.vue';
+export { recentSettings, rememberSetting } from '@/components/Kit/Layout/settingsRecent';
 export { default as Stack } from '@/components/Kit/Layout/Stack.vue';
 export { default as PasswordInput } from '@/components/Kit/Form/PasswordInput.vue';
 export { passkeySignInSupported, signInWithPasskey } from '@/components/Kit/Feedback/passkeyOffer';
@@ -87,3 +88,5 @@ export { default as FilterPopover } from '@/components/Kit/Table/FilterPopover.v
 export { default as DataTable } from '@/components/Kit/Table/DataTable.vue';
 export { default as PageEnd } from '@/components/Kit/Layout/PageEnd.vue';
 export { default as Placeholder } from '@/components/Kit/Feedback/Placeholder.vue';
+export { default as SettingFixButton } from '@/components/Kit/Settings/SettingFixButton.vue';
+export { default as DoneState } from '@/components/Kit/Feedback/DoneState.vue';

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 import SectionHeader from '@/components/Kit/Layout/SectionHeader.vue';
 import { provideCard } from '@/components/Kit/Surface/surface';
@@ -14,7 +15,9 @@ withDefaults(
     }>(),
     { description: null, actions: () => [], level: 2 },
 );
-defineEmits<{ action: [action: ActionDescriptor] }>();
+const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit);
 provideCard();
 </script>
 <template>
@@ -28,7 +31,7 @@ provideCard();
             :description="description"
             :actions="actions"
             :level="level"
-            @action="(a: ActionDescriptor) => $emit('action', a)"
+            v-bind="forward"
         />
         <div
             class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-6"

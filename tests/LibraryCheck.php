@@ -33,6 +33,7 @@ const REQUIRES = [
     'Notes' => ['Workspaces', 'Access', 'WorkspaceUi'],
     'Finalize' => ['Workspaces', 'Access'],
     'Deliver' => ['Workspaces', 'Access', 'Finalize'],
+    'EarlyAccess' => ['Workspaces'],
 ];
 /**
  * SessionUi files that may use workspaces and access (workspace-ui's closure). Since the splits session-ui needs only core and shell, but these classes keep
@@ -42,6 +43,8 @@ const REQUIRES = [
  */
 const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/Dashboard/PeopleList.php',
+    'SessionUi/Dashboard/SetupBanner.php',
+    'SessionUi/Dashboard/SetupWidget.php',
     'SessionUi/Dashboard/PeopleWidget.php',
     'SessionUi/Dashboard/SaveWidgetSort.php',
     'SessionUi/Dashboard/Widget.php',
@@ -60,6 +63,7 @@ const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/Http/PeopleModalController.php',
     'SessionUi/Http/PlaceholderController.php',
     'SessionUi/Http/SearchController.php',
+    'SessionUi/Http/SetupBannerController.php',
     'SessionUi/Http/TransferOwnershipModalController.php',
     'SessionUi/Http/WidgetSortController.php',
     'SessionUi/Http/WorkspaceDeletionController.php',
@@ -71,11 +75,13 @@ const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/PlaceholderRoutes.php',
     'SessionUi/Search/PeopleSearch.php',
     'SessionUi/Search/Searches.php',
+    'SessionUi/Search/SettingsSearch.php',
+    'SessionUi/SettingsHome.php',
     'SessionUi/SettingsNav.php',
     'SessionUi/SettingsSections.php',
     'SessionUi/Welcome/Onboarding.php',
 ];
-const IDS = ['core' => 'Core', 'workspaces' => 'Workspaces', 'access' => 'Access', 'settings' => 'Settings', 'shell' => 'Shell', 'session-ui' => 'SessionUi', 'workspace-ui' => 'WorkspaceUi', 'mcp' => 'Mcp', 'notes' => 'Notes', 'finalize' => 'Finalize', 'deliver' => 'Deliver'];
+const IDS = ['core' => 'Core', 'workspaces' => 'Workspaces', 'access' => 'Access', 'settings' => 'Settings', 'shell' => 'Shell', 'session-ui' => 'SessionUi', 'workspace-ui' => 'WorkspaceUi', 'mcp' => 'Mcp', 'notes' => 'Notes', 'finalize' => 'Finalize', 'deliver' => 'Deliver', 'early-access' => 'EarlyAccess'];
 const ROOT = __DIR__.'/../src/Features';
 
 function libraryCheck(bool $ok, string $message): void
@@ -275,9 +281,9 @@ try {
 
     // The whole selection contributes exactly what the starter's FeatureProvider did.
     $all = registryFor(array_keys(IDS));
-    libraryCheck(array_map(fn (array $route): array => [basename($route['file']), $route['group']], $all->routeFiles()) === [['workspaces.php', 'web'], ['connections.php', 'web'], ['mcp.php', null], ['settings.php', 'web'], ['session.php', 'web'], ['workspace.php', 'web'], ['notes.php', 'web'], ['finalize.php', 'web'], ['deliver.php', 'web'], ['deliver-guest.php', 'web']], 'route files load in the starter order (session-ui\'s split in two, the sign-in then the workspace pages), then notes, then finalize, then deliver');
-    libraryCheck(array_map(fn (array $route): bool => is_file($route['file']), $all->routeFiles()) === array_fill(0, 10, true), 'every route file ships in the library');
-    libraryCheck(array_map(fn (string $tool): string => class_basename($tool), $all->configuredMcpTools()) === ['ReadRun', 'ReadSettings', 'UpdateSettings', 'ReadMailIdentity', 'ReadSetup', 'ListNotes', 'ReadNote', 'WriteNote', 'DeleteNote', 'ReadFinalizeGate', 'ConfirmFinalizeStep', 'FinalizeSubject', 'UnfinalizeSubject', 'ReadDeliveries', 'PreviewDelivery', 'SendDelivery', 'ResendDelivery', 'CancelDelivery', 'RevokeDeliveryLink', 'ReadDashboard', 'SearchWorkspace'], 'MCP tools are runs_read (listed only while a queued tool is), the starter tools in order, then the notes tools, then the finalize tools, then the dashboard and search read tools the composition root adds');
+    libraryCheck(array_map(fn (array $route): array => [basename($route['file']), $route['group']], $all->routeFiles()) === [['workspaces.php', 'web'], ['connections.php', 'web'], ['mcp.php', null], ['settings.php', 'web'], ['session.php', 'web'], ['workspace.php', 'web'], ['notes.php', 'web'], ['finalize.php', 'web'], ['deliver.php', 'web'], ['deliver-guest.php', 'web'], ['early-access.php', 'web']], 'route files load in the starter order (session-ui\'s split in two, the sign-in then the workspace pages), then notes, then finalize, then deliver');
+    libraryCheck(array_map(fn (array $route): bool => is_file($route['file']), $all->routeFiles()) === array_fill(0, 11, true), 'every route file ships in the library');
+    libraryCheck(array_map(fn (string $tool): string => class_basename($tool), $all->configuredMcpTools()) === ['ReadRun', 'ListWorkspaces', 'ReadSettings', 'UpdateSettings', 'ReadMailIdentity', 'ReadSetup', 'ListNotes', 'ReadNote', 'WriteNote', 'DeleteNote', 'ReadFinalizeGate', 'ConfirmFinalizeStep', 'FinalizeSubject', 'UnfinalizeSubject', 'ReadDeliveries', 'PreviewDelivery', 'SendDelivery', 'ResendDelivery', 'CancelDelivery', 'RevokeDeliveryLink', 'ReadDashboard', 'SearchWorkspace'], 'MCP tools are runs_read (listed only while a queued tool is), workspaces_list (listed only for a multi-workspace connection), the starter tools in order, then the notes tools, then the finalize tools, then the dashboard and search read tools the composition root adds');
     libraryCheck($all->navigationLinks() === [['ability' => 'dashboard.read', 'label' => 'Dashboard', 'suffix' => '', 'group' => 'workspace', 'order' => -10, 'active' => '', 'slot' => 'primary'], ['ability' => 'notes.read', 'label' => 'Notes', 'suffix' => 'notes', 'group' => 'workspace', 'order' => 10, 'active' => null, 'slot' => 'primary']], 'the nav is the Dashboard, then Notes: settings is a landing page, not a nav slot');
     libraryCheck(array_map(fn (array $section): string => $section['key'].'/'.$section['group'], $all->settingsSections('workspace')) === ['general/Workspace', 'email/Workspace', 'people/Workspace', 'setup/Workspace', 'delete/Danger zone'] && array_column($all->settingsSections('workspace'), 'icon') === ['sliders-horizontal', 'mail', 'users', 'gauge', null] && array_column($all->settingsSections('personal'), 'key') === ['profile', 'password', 'security', 'workspaces', 'delete'], 'the settings sections register by scope, in order, in a Workspace group then the Danger zone, with icons (the AI assistants page is hidden by default)');
     $sections = (new Registry)->settingsSection('workspace', 'b', 'B', 'b', null, 'G', 5)->settingsSection('workspace', 'a', 'A', 'a', null, 'G', 5)->settingsSection('workspace', 'c', 'C', 'c', 'x.read', 'H', 1)->settingsSection('personal', 'p', 'P', 'p');
@@ -285,6 +291,19 @@ try {
     libraryRefuses(fn () => (new Registry)->settingsSection('team', 'a', 'A', 'a'), 'Unknown settings scope: team', 'an unknown settings scope refuses');
     libraryRefuses(fn () => (new Registry)->settingsSection('workspace', 'Bad Key', 'A', 'a'), 'Invalid settings section key', 'a section key is a slug');
     libraryRefuses(fn () => (new Registry)->settingsSection('workspace', 'a', 'A', 'a')->settingsSection('workspace', 'a', 'A2', 'a'), 'Settings section registered twice', 'a section registers once per scope');
+    $placed = (new Registry)->placeSettingsSection('workspace', 'a', 'Hub details', group: 'Hub', order: -1, icon: 'building-2')->settingsSection('workspace', 'b', 'B', 'b', null, 'G', 0)->settingsSection('workspace', 'a', 'A', 'about a', 'x.read', 'Workspace', 5, 'sliders-horizontal')->settingsSection('personal', 'a', 'Personal A', 'p');
+    libraryCheck($placed->settingsSections('workspace') === [['scope' => 'workspace', 'key' => 'a', 'label' => 'Hub details', 'description' => 'about a', 'ability' => 'x.read', 'group' => 'Hub', 'order' => -1, 'icon' => 'building-2', 'placeholder' => false, 'link' => null, 'keywords' => []], ['scope' => 'workspace', 'key' => 'b', 'label' => 'B', 'description' => 'b', 'ability' => null, 'group' => 'G', 'order' => 0, 'icon' => null, 'placeholder' => false, 'link' => null, 'keywords' => []]], 'a placement made before its section registers relabels, regroups, reorders and re-icons it, and keeps its key, description and ability');
+    libraryCheck($placed->settingsSectionLabel('workspace', 'a') === 'Hub details' && $placed->settingsSectionLabel('personal', 'a') === 'Personal A' && $placed->settingsSectionLabel('workspace', 'z') === null, 'the listed label is the placed one, only in its own scope, and null for a section nothing registers');
+    libraryRefuses(fn () => (new Registry)->placeSettingsSection('workspace', 'a', 'A')->placeSettingsSection('workspace', 'a', 'B'), 'Settings section placed twice', 'a section is placed once per scope');
+    libraryRefuses(fn () => (new Registry)->placeSettingsSection('team', 'a', 'A'), 'Unknown settings scope: team', 'a placement in an unknown scope refuses');
+    libraryCheck((new Registry)->settingsSection('workspace', 'billing', 'Billing', 'b', link: 'billing/invoices')->settingsSections('workspace')[0]['link'] === 'billing/invoices' && (new Registry)->settingsSection('workspace', 'a', 'A', 'a')->settingsSections('workspace')[0]['link'] === null, 'a section keeps its link, or none');
+    libraryRefuses(fn () => (new Registry)->settingsSection('personal', 'a', 'A', 'a', link: 'billing'), 'A settings link', 'a personal section cannot be a link');
+    libraryRefuses(fn () => (new Registry)->settingsSection('workspace', 'a', 'A', 'a', link: '/billing'), 'A settings link', 'a link is a path under the workspace');
+    libraryCheck(Tey\Kit\Features\SessionUi\SettingsSections::matches(['label' => 'Door access', 'description' => 'Kisi groups.', 'group' => 'Building'], 'door BUILDING') && ! Tey\Kit\Features\SessionUi\SettingsSections::matches(['label' => 'Door access', 'description' => 'Kisi.', 'group' => 'Building'], 'door café') && ! Tey\Kit\Features\SessionUi\SettingsSections::matches(['label' => 'A', 'description' => 'b', 'group' => 'c'], '  '), 'a section matches when every word is in its label, description or group, and a blank term matches nothing');
+    $worded = (new Registry)->settingsSection('workspace', 'connections', 'Agent Integration', 'Connect agents.', keywords: ['MCP', 'api', 'mcp', ' Token '])->placeSettingsSection('workspace', 'connections', keywords: ['Zapier', 'api']);
+    libraryCheck($worded->settingsSections('workspace')[0]['keywords'] === ['mcp', 'api', 'token', 'zapier'] && (new Registry)->settingsSection('workspace', 'a', 'A', 'a', keywords: ['X'])->settingsSections('workspace')[0]['keywords'] === ['x'], 'a placement adds its search words to the registered ones, lower-cased and de-duplicated');
+    $agents = ['label' => 'Agent Integration', 'description' => 'Connect agents like Claude or ChatGPT to this workspace.', 'group' => 'Workspace', 'keywords' => ['mcp', 'oauth']];
+    libraryCheck(Tey\Kit\Features\SessionUi\SettingsSections::matches($agents, 'MCP') && Tey\Kit\Features\SessionUi\SettingsSections::matches($agents, 'oauth claude') && ! Tey\Kit\Features\SessionUi\SettingsSections::matches($agents, 'mcp billing') && ! Tey\Kit\Features\SessionUi\SettingsSections::matches(['label' => 'Agent Integration', 'description' => 'Connect agents.', 'group' => 'Workspace'], 'mcp'), 'a section matches by its search words too, and every word of the term must still match');
     $ordered = (new Registry)->navigation('b.read', 'B', 'b', order: 5)->navigation('a.read', 'A', 'a', slot: 'user-menu', group: 'account', active: 'a/*')->navigation('c.read', 'C', 'c', order: 5);
     libraryCheck(array_column($ordered->navigationLinks(), 'suffix') === ['a', 'b', 'c'] && $ordered->navigationLinks()[0]['active'] === 'a/*' && $ordered->navigationLinks()[0]['group'] === 'account', 'navigation sorts by order, then registration, and keeps its group and active pattern');
     $listed = (new Registry)->navigation('a.read', 'A', 'a', active: ['a/*', 'route:a.*'])->modulePage('a', 'a.read', 'P', 'a/p', active: ['a/p*', 'route:a.p.*']);
@@ -311,7 +330,7 @@ try {
     $settings = registryFor(['core', 'workspaces', 'access', 'settings']);
     libraryCheck($settings->mcpTools() === [] && $settings->capabilityFor('settings.write') === 'workspace.settings' && $settings->capabilityFor('connections.read') === null, 'settings without mcp registers no tools, and connection abilities stay unknown');
     $mcpOnly = registryFor(['core', 'workspaces', 'access', 'mcp']);
-    libraryCheck($mcpOnly->configuredMcpTools() === [ReadRun::class] && $mcpOnly->mcpTools() === [], 'mcp without settings registers only runs_read, which with no queued tool it never serves');
+    libraryCheck($mcpOnly->configuredMcpTools() === [ReadRun::class, Tey\Kit\Features\Mcp\Tools\ListWorkspaces::class] && $mcpOnly->mcpTools() === [], 'mcp without settings registers only runs_read and workspaces_list, which with no other tool it never serves');
     libraryCheck(! in_array(ReadRun::class, $all->mcpTools(), true), "with no queued tool, mcpTools() (the server's list, calls, consent, an app's index) leaves runs_read out");
     Container::getInstance()->instance(Registry::class, $mcpOnly);
     libraryCheck(WorkspaceConnection::grantableScopes() === [], 'a connection can be granted only adopted abilities (and acts-as-me only alongside them)');

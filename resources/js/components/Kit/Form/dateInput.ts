@@ -198,3 +198,124 @@ export function gridMove(
             return null;
     }
 }
+
+/** How a typed date shows: `numeric`, the locale's digits (10/01/2026); `short` and `long`, the locale's medium and long date styles with the month named (1 Oct 2026, 1 October 2026), as DateTime shows a date. */
+export type DateFormat = 'numeric' | 'short' | 'long';
+type Segment = { part: string; value: string };
+
+const styleOf = (format: DateFormat) =>
+    format === 'long' ? ('long' as const) : ('medium' as const);
+
+/** The month names a `short` or `long` date shows in `locale`, January first, in the form they take inside a date (fr-CA "oct.", not "oct"). */
+export function dateMonthNames(
+    locale: string | undefined,
+    format: DateFormat,
+): string[] {
+    const style = new Intl.DateTimeFormat(locale, {
+        dateStyle: styleOf(format),
+        timeZone: 'UTC',
+    });
+
+    return Array.from(
+        { length: 12 },
+        (_, i) =>
+            style
+                .formatToParts(new Date(Date.UTC(2026, i, 15)))
+                .find((p) => p.type === 'month')?.value ?? String(i + 1),
+    );
+}
+
+/**
+ * reka-ui's segments (`{ part, value }`, numeric and in the locale's numeric order) laid out as `format`: the day, month and year in the order of the locale's
+ * date style, its own literals between them, the day unpadded and the month by name. An empty segment keeps reka's placeholder. `numeric` leaves them as they are.
+ */
+export function dateSegments<S extends Segment>(
+    segments: S[],
+    locale: string | undefined,
+    format: DateFormat,
+): S[] {
+    if (format === 'numeric') return segments;
+    const names = dateMonthNames(locale, format);
+    const filled = (value: string) => /^\d+$/.test(value);
+
+    return new Intl.DateTimeFormat(locale, {
+        dateStyle: styleOf(format),
+        timeZone: 'UTC',
+    })
+        .formatToParts(new Date(Date.UTC(2026, 0, 15)))
+        .flatMap((p): S[] => {
+            if (p.type === 'literal')
+                return [{ part: 'literal', value: p.value } as S];
+            const segment = segments.find((s) => s.part === p.type);
+            if (!segment || !['day', 'month', 'year'].includes(p.type))
+                return [];
+            if (!filled(segment.value)) return [segment];
+            if (p.type === 'day')
+                return [{ ...segment, value: String(Number(segment.value)) }];
+            if (p.type === 'month')
+                return [
+                    { ...segment, value: names[Number(segment.value) - 1] },
+                ];
+            return [segment];
+        });
+}
+
+const fold = (text: string) =>
+    text
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .replace(/\.$/, '')
+        .toLocaleLowerCase();
+
+/** The month (1–12) whose name starts with `typed`, ignoring case and accents, or null. */
+export function monthStartingWith(
+    names: string[],
+    typed: string,
+): number | null {
+    const start = fold(typed);
+    if (start === '') return null;
+    const index = names.findIndex((name) => fold(name).startsWith(start));
+
+    return index < 0 ? null : index + 1;
+}
+
+/**
+ * A keydown handler for a month segment shown by name: typing the start of a name ("o", "ju", "jul") picks that month. reka-ui reads only digits, so the
+ * month is reached with the segment's own ArrowUp steps; focus stays in the segment, and its value, announcement and the field's value go through reka as usual.
+ */
+export function monthTypeahead(
+    names: () => string[],
+): (event: KeyboardEvent) => void {
+    let typed = '';
+    let at = 0;
+
+    return (event) => {
+        if (
+            !/^\p{L}$/u.test(event.key) ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey
+        )
+            return;
+        const el = event.currentTarget as HTMLElement;
+        if (
+            el.getAttribute('aria-readonly') === 'true' ||
+            el.hasAttribute('data-disabled')
+        )
+            return;
+        const now = Date.now();
+        typed = now - at > 1000 ? event.key : typed + event.key;
+        at = now;
+        let month = monthStartingWith(names(), typed);
+        if (month === null) {
+            typed = event.key;
+            month = monthStartingWith(names(), typed);
+        }
+        if (month === null) return;
+        const step = () =>
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+        if (el.getAttribute('aria-valuetext') === 'Empty') step();
+        const current = Number(el.getAttribute('aria-valuenow'));
+        for (let i = (month - current + 12) % 12; i > 0; i--) step();
+    };
+}

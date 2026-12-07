@@ -33,7 +33,15 @@ return [
 - **Size.** It's shown 220px wide, with the height kept to the image's aspect ratio (a 1152x208 PNG shows at 220x55 on its plate, below). Use 2x that width or more so it's sharp on a high-density screen. Draw it for a light background.
 - **Dark mode.** The lockup is sent on its own white plate, baked into the image, so dark ink reads on a dark header in every client. The Gmail apps ignore `prefers-color-scheme` and recolour the message but never an image's pixels, so a second dark image would not show there. The plate needs GD; without it the lockup is sent as drawn.
 - **Alt text** is the product's name (`APP_NAME`).
+- **Every transport.** The lockup part carries a fixed Content-ID, `kit-lockup@{app.url's host}`, and the html names it as written (`src="cid:kit-lockup@acme.test"`). Symfony rewrites a `cid:` only when it builds the MIME itself (SMTP); an API transport such as Resend or Postmark sends the html as written with the part's own Content-ID, so the two must already agree, or the client lists the image as an attachment. An app no longer needs a `MessageSending` listener that rewrites the reference.
+- **Its filename.** A client that lists the inline part (Gmail on iPhone does, sometimes) shows its filename, so the lockup is named `{brand name} logo.png` and the mark `{brand name} mark.png`, with the extension of the file's actual type. The name is `mail.brand`'s (a tenant's under `as()`), else `app.name`; quotes, slashes, colons and control characters are dropped. The Content-ID and the html's `cid:` are unchanged.
 - **With no lockup** (unset, a missing file, or a file that isn't a PNG), the header is the product's name, centred, as in Laravel's default. It's never a broken image.
+
+## The plain-text part
+
+The text part opens with the message. Laravel's text header prints `{name}: {url}` as its first line, which inbox previews show, so the kit's text header prints nothing; the html header is unchanged. A host's own `resources/views/vendor/mail/text/header.blade.php` still wins, and one that only blanked the line can be dropped.
+
+`composer test:mail-lockup` checks both on synthetic mail: that `getHtmlBody()`'s `cid:` equals the inline part's `getContentId()` before any SMTP preparation (what an API transport receives), and that the text part starts with the message. No transport, provider or mail client is part of the check.
 
 ## Dark mode and the button
 
@@ -93,6 +101,8 @@ With the settings feature, each workspace has **Settings → Email sending**. Ev
   - Saving a domain creates it at the mail provider, and the page shows its DNS records as a list to copy, each with a status: pending, verified or failed.
   - "Mail will show as" previews the From line and Replies-to as the form is typed; the line under it shows the address mail goes from right now, as the server resolved it.
   - **Check now** asks the provider to verify the domain.
+  - **The guide.** The page names the domain's DNS host, read from the zone's NS records (Cloudflare, GoDaddy, Wix, Squarespace Domains including former Google Domains, Namecheap; anything else gets generic steps), with short numbered steps and a "Where do I add DNS records?" link to that host's help. Each record is listed as the host wants it typed: its name relative to the zone (`@` for the zone itself), its value, and its own status. A DMARC TXT (`v=DMARC1; p=none;` at `_dmarc`) is recommended and marked optional; its status is read from DNS. `DnsHosts` does the detection (cached an hour per domain) through `DnsLookup`, which the kit binds to `SystemDnsLookup`; tests bind a fake.
+  - **Background re-check.** `kit:mail-domains:recheck`, scheduled by the kit every 10 minutes, checks a pending or failed domain every 10 minutes for 72 hours after it was saved (`domain_added_at`), then daily. The check that sees a domain verified dispatches `SendingDomainVerified` (workspace id and domain) once; the kit notifies nobody itself, so listen for it to send a mail or a notification. Your app's scheduler must run (`schedule:run` or `schedule:work`).
   - Until the domain is verified, mail keeps the platform address with the workspace's sender name, so a pending or failed domain never stops mail.
   - Switching back to the platform address keeps the domain, so switching again doesn't create it twice.
 - **Reply-To.**
@@ -109,16 +119,17 @@ An explicit `->from()` or `->replyTo()` on a message after it's built still wins
 **Reading a domain without verifying it.** `SendingDomains::check()` asks the provider to verify and then reads the domain, so it fails whenever verify fails. To read a domain's state and records only, implement `FindsSendingDomains::find(string $id): array` (one GET, no verify). `ResendSendingDomains` implements both. `find()` is a separate interface so a decorator of `SendingDomains` keeps working unchanged; `SendingDomainLookup::read($id)` uses `find()` when the bound implementation has it and falls back to `check()` otherwise. "Check now" still calls `check()`, since verifying is its job.
 
 **Install.**
-1. Run the `create_workspace_mail_identities_table` migration from the settings feature.
+1. Run the settings feature's `create_workspace_mail_identities_table` and `add_domain_added_at_to_workspace_mail_identities` migrations.
 2. Publish the `Workspace/Settings/Email/Page` page.
 
 Before the migration runs, mail resolves the defaults rather than failing.
 
-**MCP.** `workspace_mail_identity_read` (the `settings.read` scope) returns the same fields as the page: sender name, from mode and address, the domain's status and DNS records, and the reply-to.
+**MCP.** `workspace_mail_identity_read` (the `settings.read` scope) returns the same fields as the page: sender name, from mode and address, the domain's status and DNS records, the reply-to, and `guide` (the detected DNS host with its steps, and each record as typed there with its own status).
+
+**Setup row.** Settings → Setup's `mail.domain` row (Sending domain) carries a suggestion-level fix, **Finish your email domain**, that opens Email sending (docs/settings-blockers.md): info while mail goes from the platform address, held while the domain waits for DNS, failing when it failed, ok once verified. It is a suggestion, not a blocker, because mail keeps going from the platform address meanwhile. Apps don't register a fix for it.
 
 **Not covered.**
 - No tool changes these settings over MCP.
-- The kit doesn't poll the provider; the status changes when someone presses Check now.
 - The provider's own domain-verification webhook isn't wired.
 
 ## One message's own identity

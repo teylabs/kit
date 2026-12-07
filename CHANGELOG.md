@@ -1,5 +1,735 @@
 # Changelog
 
+## v0.102.2
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A settings page shows its title once on a phone.** Below md, SettingsFrame draws the page title above its section list, and Page now hides its own h1 (still read by screen readers) whenever that h1 has the same text, also inside a nested Page. Before, a nested Page's h1 stayed visible, so the title showed twice.
+  Features affected: none
+
+## v0.102.1
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Opening an invitation no longer uses up one sent to another address.** With `concierge.invitations.match_email` false, a member who opened an invitation addressed to a different email had it closed as "already a member" on a plain GET. It now stays pending. Accepting it by POST is refused as `wrong_account`: the kit now requires concierge `^0.14.1`.
+  Features affected: none
+
+## v0.102.0
+
+Features affected: settings (re-pinned: a new migration and the Email sending page). `MailIdentityView` gains `guide`.
+
+- To adopt it: run the new settings migration (`add_domain_added_at_to_workspace_mail_identities`), republish `Workspace/Settings/Email/Page`, and make sure the scheduler runs. Listen for `SendingDomainVerified` to tell someone a domain verified. Drop any app-registered fix on `mail.domain`; the kit registers it.
+
+### Added
+
+- **Guided sending-domain setup** on Settings → Email sending. The page names the domain's DNS host from its NS records (Cloudflare, GoDaddy, Wix, Squarespace Domains, Namecheap, else a generic guide) with numbered steps and a help link, lists each record as that host wants it typed with its own status and copy buttons, and recommends an optional DMARC record.
+  Features affected: settings
+- **Background re-check.** `kit:mail-domains:recheck` (scheduled every 10 minutes) checks a pending domain every 10 minutes for 72 hours after it was saved, then daily, and dispatches `SendingDomainVerified` once when it verifies. Sending still switches only once the provider says verified.
+  Features affected: settings
+- **Setup fix.** The `mail.domain` setup row has a suggestion-level fix, "Finish your email domain", opening Email sending.
+  Features affected: settings
+- **MCP.** `workspace_mail_identity_read` returns `guide`: the detected host and each record's status.
+  Features affected: settings
+
+## v0.101.0
+
+Features affected: none (mail views; no re-pin). No ViewModel changes shape.
+
+- To adopt it: pass `powered_by` (and optionally `url`) in the brand you give `FluentMailMessage::as()`, and call `external()` for mail to people without an account.
+
+### Added
+
+- **Tenant mail leads with the tenant.** In `as($brand)`, `powered_by => ['name' => …, 'url' => …]` makes the footer the tenant's name (no ©, no credit line), then its `postal_address` · `support_email`, then a small "Powered by {name}" linking to `url`; the text part matches. The header links to the brand's `url`, else nowhere, instead of `app.url`. Platform mail is unchanged.
+  Features affected: none
+
+## v0.100.0
+
+Features affected: early-access (new migration; no re-pin). No ViewModel changes shape.
+
+- To adopt it: run `php artisan migrate` (adds `early_access_requests.last_contacted_at`, backfilled from `created_at`). To turn retention on, set `kit.early_access.retention_months` (env `KIT_EARLY_ACCESS_RETENTION_MONTHS`) and make sure the scheduler runs.
+
+### Added
+
+- **Early-access retention.** `kit:early-access:prune` deletes the requests of an email whose latest contact is older than `retention_months`, unless that email has a user account (matched case-insensitively, through the user model's own connection); an email's rows go together, and rows with no email or no date are kept. Off by default; when set, it is scheduled daily at 03:30. `--dry-run` only counts.
+  Features affected: early-access
+- **`last_contacted_at`** (not dropped on rollback, since an app's own table may already have it), set when a request comes in and by `EarlyAccessRequest::recordContact()` when an operator records contact.
+  Features affected: early-access
+
+## v0.99.1
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Breadcrumbs no longer cut short crumbs (v0.99.0 regression).** The crumb link sized to its own content, so a cut narrowed the box and cut again, down to the first letter; a short crumb in a narrow row also got an end ellipsis on top of a middle cut. Now only a long label (over 24 characters, a record name) is cut in the middle, in a link held at the whole label's width by a hidden sizer, with its kept tail capped at half the label. Short labels and the current crumb are end-cut only when they must be, as in v0.98.
+  Features affected: none
+
+## v0.99.0
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape.
+
+### Changed
+
+- **Breadcrumbs cut a long crumb in the middle.** A non-current crumb renders through MiddleTruncate (at least 12 characters of tail), so "#441 Rose Apothecary bathroom" keeps its end. The max width, the `title` and the link's whole-label name stay; inside the link it is plain text, with no tap to reveal.
+  Features affected: none
+
+## v0.98.0
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape; `value`, `kind` and `minTail` are unchanged.
+
+### Added
+
+- **MiddleTruncate: tap to reveal.** While cut, a tap, click, Enter or Space shows the whole value inline, wrapped, on touch screens too; another tap, Escape or a tap elsewhere cuts it again. It is a button with `aria-expanded` only while cut, and never inside a link, button, menu, option or tab.
+  Features affected: none
+
+## v0.97.0
+
+Features affected: none (core UI component; no re-pin). No ViewModel changes shape.
+
+- To adopt it: replace a hand-made thanks or "done" page with `<DoneState>` (docs/done-state.md).
+
+### Added
+
+- **`DoneState`**: a finished step as a page of its own. A success tick, the page's h1 in the display face, one next-step line, an optional info Alert notice and one secondary action. Covers the done-page pattern: success colour for the tick, the kit's Alert for the notice, a kit Button for the way on, no outer margins, and device-neutral wording.
+  Features affected: none
+- **EmptyState `size="page"` and `tone="success"`**, which DoneState uses. Defaults are unchanged.
+  Features affected: none
+
+## v0.96.0
+
+Features affected: session-ui (no re-pin). No ViewModel changes shape.
+
+- To adopt it: nothing to run. An app that added its own flash-keeping middleware (KeepFlashForThePage) can remove it.
+
+### Fixed
+
+- **A visit's toast waits for its page.** Laravel's flash lives for one more request, so a background request on the same session (polling, a heartbeat, another tab) between a write's redirect and the page's GET used it up, and the toast never showed. `KeepFlashForThePage`, appended to `web` after the Inertia middleware, reflashes on a browser fetch or XHR (`Sec-Fetch-Dest: empty` without `X-Inertia`). An Inertia visit (partial reloads included) or a document load uses the flash; a request without `Sec-Fetch-Dest` behaves as before.
+  Features affected: session-ui
+
+## v0.95.2
+
+Features affected: settings (re-pinned `sha256:6f042824…6954` → `sha256:2d8d77ed…02cf`). No ViewModel changes shape.
+
+- To adopt it: run `kit:update plan|apply` for `settings`. An app that framed the reply-to form in its own Modal page can register the kit's page directly again.
+
+### Fixed
+
+- **The reply-to fix form opens as a dialog.** The settings fix route renders its form page as the modal itself, so `Workspace/Settings/Email/ReplyTo/Page` now draws the kit's `<Modal>` (the fix's verb as its title, Cancel and Save in the footer) instead of a bare form appended below the page.
+  Features affected: settings
+- docs/settings-blockers.md says a fix form page renders `<Modal>` itself, like People's modals.
+  Features affected: none
+
+## v0.95.1
+
+Features affected: settings (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **`Suggestions::for` keeps `info` rows again**: v0.95.0 left them out of both lists, but only `Blockers::for` should. Suggestions leave out `ok` and `na`; blockers leave out `ok`, `info` and `na`.
+  Features affected: settings
+
+## v0.95.0
+
+Features affected: settings (re-pinned `sha256:1c0305b7…3b74` → `sha256:6f042824…6954`). No ViewModel changes shape.
+
+- To adopt it: run `kit:update plan|apply` for `settings` to publish `Workspace/Settings/Email/ReplyTo/Page`. An app that nulled a link-only fix's `link`, or filtered `Blockers::for` by state, can drop that.
+
+### Added
+
+- **A reply-to fix form.** `Workspace/Settings/Email/ReplyTo/Page` renders Email sending's reply-to without a Card, for a settings fix modal; `MailIdentityController::replyToFix` builds its props. It posts the identity as stored with the new reply-to, so only the reply-to changes.
+  Features affected: settings
+- **Saving Email sending returns to the page a fix came from** (`FixReturn::to`), else to Settings → Email sending as before.
+  Features affected: settings
+
+### Changed
+
+- **A link-only fix has no second "Open settings"**: its verb is the link, so `link` is null.
+  Features affected: settings
+- **`Blockers::for` and `Suggestions::for` leave out `info` and `na` rows** as well as `ok` ones; those never stop or slow work.
+  Features affected: settings
+
+## v0.94.1
+
+Features affected: settings (no re-pin). No ViewModel changes shape.
+
+- To adopt it: name a fix's form after a page your app's page glob finds (`Settings/Email/Key/Page`), and drop any test exclusion added for `SettingFixController`.
+
+### Fixed
+
+- **A suggestion's Dismiss and verb stay on the right** when they wrap below the text on a phone.
+  Features affected: none (SettingSuggestion)
+- **The fix route's controller is `SettingFixModalController`**, so app tests that skip modal routes by a `ModalController` action name skip it as they do People and Transfer. Only the class name changes.
+  Features affected: settings
+
+### Added
+
+- **A page's own wording:** `SettingBlocker` and `SettingSuggestion` take an optional `detail` that replaces the row's text on that page.
+  Features affected: none
+- docs/settings-blockers.md says a fix's form must be a page the app's page glob resolves, since Inertia's modal renders a page.
+  Features affected: none
+
+## v0.94.0
+
+Features affected: settings (Setup Page, Setup, SetupRow, routes), workspace-ui (SetupWidget), session-ui (SetupBanner); re-pinned `settings` `sha256:85d9a3c0…a5ae5c` → `sha256:1c0305b7…0b3b74` and `workspace-ui` `sha256:12e46cb7…0270b7` → `sha256:0d7681ec…2a8f10`. `SetupRow` gains `fixAction`; the banner's `alert` gains `fix`.
+
+- To adopt it: run `kit:update` for the settings and workspace-ui stubs. Register `->fix()` on the setup rows whose missing setting stops work, put `Blockers::for` / `Suggestions::for` in the ViewModels where it matters and draw `<SettingBlockers>`; have each section's save redirect through `FixReturn::to($request, $default)`.
+
+### Added
+
+- **Settings blockers and suggestions.** `Registry::fix($key, $label, $form, $props, $ability, $level)` on a setup row: a verb, a frameless form opened in a modal at `GET /@{workspace}/settings/fix/{key}` (404 unknown or fixless, 403 refused) with props built per request and a same-origin `return`, who may fix it, and `blocker` or `suggestion`. `Blockers::for` and `Suggestions::for` give the rows not ok now, with the fix only for those who may and otherwise who can. `DELETE /@{workspace}/settings/suggestions/{key}` dismisses a suggestion per person, workspace and key. Kit components `SettingBlocker`, `SettingSuggestion` and `SettingBlockers`. Settings → Setup shows the verb on each row with a fix; the dashboard banner's alert carries a blocker's fix, and suggestion rows never raise it. docs/settings-blockers.md.
+  Features affected: settings, workspace-ui, session-ui
+- **A dismissed suggestion is confirmed by a toast** saying where it still lives (Settings → Setup). `docs/settings-blockers.md` records Jasper's patterns: where a suggestion shows, Dismiss placement and feedback, who sees the fix, and short labels.
+  Features affected: settings
+
+## v0.93.0
+
+Features affected: workspace-ui (Dashboard Page, SetupWidget, YouWidget); re-pinned `workspace-ui` `sha256:d85fe4ce…44434f` → `sha256:12e46cb7…0270b7`. session-ui and settings change without a re-pin. `SetupWidget` drops `checklist` and gains `banner`.
+
+- To adopt it: run `kit:update` for the workspace-ui stubs. An app that replaced `kit.setup` or draws `widget.checklist` from it reads `widget.banner` instead; an app's own dashboard component should draw `kit.setup` above its `<WidgetGrid>` (as the kit's Page does) rather than in it.
+
+### Added
+
+- **One dashboard setup banner.** "N of M set up · next: X" with a progress ring, Dismiss directly left of Continue setup, above the widget grid. It counts the workspace's onboarding steps for managers (`settings.write` on the principal's own grant) and the viewer's own steps for everyone. `DELETE /@{workspace}/setup/banner` dismisses it per person per workspace (`user_state` `setup.banner.dismissed`, with the workspace setup rows failing then). After that it returns only as an alert, for managers, when a new row starts failing. The MCP dashboard read carries it.
+  Features affected: workspace-ui, session-ui
+
+### Changed
+
+- **`kit.setup` is gated on `dashboard.read`**, not `settings.write`. It is headless and carries `banner`, not `checklist`. The "Set up this workspace" card and the You card's "Finish setting up" section are gone.
+  Features affected: workspace-ui
+- **`Setup::read()` takes `appRows: false`** to leave out the app's rows even for an operator.
+  Features affected: settings
+
+## v0.92.1
+
+Features affected: none (FormActions, a kit component). No ViewModel changes shape.
+
+### Fixed
+
+- **A form's status no longer wraps beside the buttons on a phone.** Below `sm`, FormActions puts a non-empty status ("Unsaved changes", "Saved", an error line) on its own row above Cancel and Save, always on one line (truncated if it must be). Wider screens are unchanged.
+  Features affected: none
+
+## v0.92.0
+
+Features affected: none (EmailMessage, a kit component). No ViewModel changes shape.
+
+- To adopt it: nothing to change. An EmailMessage without `limit` now reads as prose; pass `variant="code"` to keep the monospace Message box for machine mail.
+
+### Added
+
+- **EmailMessage reads like a mail client.** A reply's quoted tail (`On … wrote:` and its `> ` lines) folds into a collapsed "Earlier message"; `html` shows the HTML part in a sandboxed frame (no script, nothing remote) with an HTML / Text switch; `from` takes `{name, email}` and shows the name, then the address muted (a `Name <email>` string splits too); attachments take `{name, url, size, type}` alongside plain names, linking out with their size. `splitQuotes()` is in `Kit/Text/emailQuotes.ts`.
+  Features affected: none
+
+### Changed
+
+- **EmailMessage's body is prose by default** (`variant="prose"`), text as written. `variant="code"` keeps the TextCode Message box.
+  Features affected: none
+
+## v0.91.0
+
+Features affected: shell (WorkspaceSwitcher); re-pinned `shell` `sha256:1beab3a2…6cb86f` → `sha256:47882a7a…ab07a4`. workspaces, session-ui and the Toaster change without a re-pin. ShellData's `workspace` gains `create`.
+
+- To adopt it: take the switcher with `php artisan kit:scaffold shell --diff --only=resources/js/pages/Workspace/Partials/WorkspaceSwitcher.vue`. To decide who may start a workspace at runtime, call `Registry::workspaceCreateUsing(fn (Request $request): bool => ...)`. An app that set `kit.toasts.position` to `bottom-right` to get this default can drop it.
+
+### Added
+
+- **New workspace in the workspace switcher.** The switcher shows the same "New workspace" action as the workspace list (Plus icon), under the same rule: `kit.workspaces.provisioning` = `self_serve` and the host's `/me/workspaces/create` route.
+  Features affected: shell, session-ui
+- **`Registry::workspaceCreateUsing()`**, a runtime rule on top of that config for the list, the no-workspace page and the switcher alike. A rule that throws is a no. Without one, the config rule alone decides, as before.
+  Features affected: workspaces
+
+### Changed
+
+- **Toasts no longer cover page content on desktop.** `auto` resolves to `bottom-right`, above any sticky bar, instead of `top-center`, which could sit over a settings page's first card. Phones stay bottom-centre. An explicit position is unchanged.
+  Features affected: none (Toaster)
+
+### Fixed
+
+- **A one-workspace person's dashboard links straight to `/@{workspace}`.** Since v0.90.0, `/` only redirects, so the dashboard's nav link, its breadcrumb and links built with `WorkspaceUrl::to()` or `localise()` for the workspace's root now keep the full form instead of `/`. Other pages keep the short form.
+  Features affected: workspaces
+
+## v0.90.0
+
+Features affected: workspace-ui (no re-pin). No ViewModel changes shape.
+
+- To adopt it: set `kit.home_guest` to your marketing page's invokable class (an app that serves `/` itself, such as a SiteHomeController, can drop its own guest branch). A one-workspace person's dashboard now lives at `/@{workspace}`, not `/`.
+
+### Changed
+
+- **The kit's home follows the house's app addresses.** A guest at `/` gets `kit.home_guest` (new; null sends them to sign in, no longer through `/me/workspaces`). Anyone signed in is redirected with a 302 marked `no-store` and `Vary: Cookie`: a person with one workspace to `/@{workspace}` (no longer its dashboard rendered at `/`), else to their last-used workspace, else to `/me` (was `/me/workspaces`).
+  Features affected: workspace-ui
+
+## v0.89.0
+
+Features affected: early-access (no re-pin). No ViewModel changes shape.
+
+### Added
+
+- **`kit.early_access.thanks_url`, a thanks page of the app's own.** When set, every outcome a guest sees as thanks (a kept request, a bot, a refused or unreachable check) redirects there with `kit_early_access_sent` flashed, plus `kit_early_access_updates` for a ticked updates box (a bot's tick too). `EarlyAccessForm::thanks()` gives the page `{heading, body, sent, updates}` from the same config. Null keeps the thanks in place of the form.
+  Features affected: early-access
+
+## v0.88.2
+
+Features affected: early-access (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **An app's own `early_access` block no longer drops the kit's defaults.** Laravel merges package config one level deep, so a published `config/kit.php` with an `early_access` block lost the shared site key, the verify URL and the kit's wording. Keys the app leaves out or sets to null now take the kit's, at every keyed level; a list the app gives (`fields`, `mail.paragraphs`) still replaces the kit's.
+  Features affected: early-access
+
+## v0.88.1
+
+Features affected: session-ui (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A guest's logo links home.** The guest shell linked the product and `home` to `/me/workspaces`, so a guest clicking the logo on a public page was sent to sign in. Both now use `kit.home`, as the signed-in shell does; the switcher link is unchanged.
+  Features affected: session-ui
+
+## v0.88.0
+
+New features: early-access. Features affected: none re-pinned (early-access is new, `sha256:1331a3f6…2b784634`; the catalog base moves `sha256:596e1701…5b79e39` → `sha256:a46257db…3925b47` for its migration block). No ViewModel changes shape.
+
+- To adopt it: add `early-access` to `kit.features`, migrate, run `kit:early-access:hostname` once with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, have the teylabs.com lead add the app to `config/notify.php`, then place `EarlyAccessForm` with `EarlyAccessForm::props()` on a public page (docs/early-access.md).
+
+### Added
+
+- **Early access, as a kit feature.** A public form whose extra fields, rules and messages come from `kit.early_access.fields`, with a hidden bot trap (`website`), an unticked "send me updates" box and the thanks shown in place of the form. Each request is checked through teylabs.com's shared Turnstile widget (`verify_url`; the app holds no secret), kept in `early_access_requests` (answers as json, the page's path, `verified`), told to every operator one send at a time and answered with a branded thank-you whose wording, signature and Reply-To are config. A failed mail never loses a request. An unreachable check keeps it unverified; a refused token is treated as a bot; a rate-limited check asks the guest to try again.
+  Features affected: early-access
+- **`kit:early-access:hostname`** adds the app's hostname to the shared Turnstile widget through Cloudflare's API, keeping every other field and hostname.
+  Features affected: early-access
+- **An existing `early_access_requests` table is widened, never narrowed.** Missing columns are added, `company`, `trade`, `crew_size`, `phone` and `notes` are copied into `answers`, and `notify_id` is dropped only when it is null on every row.
+  Features affected: early-access
+- `early_access_requests` is in the shipped `kit.tenancy.rls.except` (no `workspace_id`).
+  Features affected: none
+
+## v0.87.1
+
+Features affected: none re-pinned (InlineBrandImages is library code, not a stub). No ViewModel changes shape.
+
+### Fixed
+
+- **Branded mail names its images after the brand.** A client that lists an inline image as an attachment (Gmail on iPhone, sometimes) showed "kit-lockup" with no extension. The lockup is now `{brand name} logo.png` and the mark `{brand name} mark.png` (the extension follows the file's type), from the brand's name, else `app.name`, with characters that break a MIME header stripped. The Content-ID (`kit-lockup@{host}`) and the html's `cid:` reference are unchanged.
+
+## v0.87.0
+
+Features affected: none re-pinned (InlineBrandImages and the kit's mail views are library code, not stubs). No ViewModel changes shape.
+
+- An app that rewrote the lockup's `cid:` in a `MessageSending` listener, or blanked the text header with its own `resources/views/vendor/mail/text/header.blade.php`, can drop either.
+
+### Fixed
+
+- **Branded mail references its inline images on every transport.** The lockup was embedded as `kit-lockup` with `src="cid:kit-lockup"`, which Symfony rewrites to the part's generated Content-ID only when it builds the MIME (SMTP). An API transport such as Resend sends the html as written with the generated Content-ID, so the reference never matched and Gmail showed a "kit-lockup" attachment. The part now carries a fixed Content-ID, `kit-lockup@{app.url's host}`, and the html references it, so both agree on any transport.
+- **The plain-text part no longer opens with "{name}: {url}".** The kit's text header prints nothing, so inbox previews start with the message. HTML mail is unchanged.
+
+## v0.86.0
+
+Features affected: `shell` re-pinned `sha256:d8cebc43…052d80f5` → `sha256:1beab3a2…6cb86f` (`pages/Workspace/Partials/Wordmark.vue`, `pages/Workspace/Partials/PublicShell.vue`, `pages/Workspace/Partials/GuestShell.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `shell`. A host that forced the lockup on a phone with its own CSS (`[data-public-header] [data-shell-lockup] { display: flex; }`) can drop it.
+
+### Changed
+
+- **The public header shows the wordmark on a phone.** With the brand lockup on, the lockup's wordmark (or the product's name) showed only from `sm` up, so on a phone the PublicShell and the GuestShell showed the logomark alone. Wordmark takes `every-width`, and both shells pass it: the wordmark now shows at every width. A long name truncates beside Sign in and the appearance switch at 320px instead of overflowing or pushing them onto a second row, and the mark keeps its size. The signed-in Workspace bar is unchanged: it still shows the wordmark from `sm` up.
+
+## v0.85.1
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Fixed
+
+- **ListRow gives its text the full line on a phone.** Below `sm` a row with `#meta`, a switch, `#control` or a `menu` kept them on the text's line, so at 390px a title and description were about two words wide. The text now takes at least 85% of the line, and meta, switch and menu wrap onto a line under it, at the end. A `#leading` grip stays on the title's first line. At `sm` and up, and for plain rows at every width, nothing changes.
+
+## v0.85.0
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Added
+
+- **ListRow menus take page-local actions.** `intercept` names `menu` actions the page performs itself and is passed to RowActions; choosing one emits `act` with the action (RowActions' own event and payload) and makes no visit. Other menu actions visit as before.
+- **ListRow's `#leading` slot.** Before the text: a SortableList grip (`grip-in-slot`) or an icon, on the text's first line when the row wraps.
+
+### Fixed
+
+- **ListRow `as="div"` drops its side padding.** Inside a SortableList the row kept the `px-4` it uses on the page ground, beside the list's grip and Move buttons, so at 390px its text column was about 90px wide and titles wrapped to three or four lines. A `div` row now has no side padding; it keeps its `py-3` and its alignment with the grip and buttons. `li` rows are unchanged.
+
+## v0.84.0
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Added
+
+- **ListRow inside a SortableList.** ListRow takes `as` (`li`, the default, or `div`). A SortableList draws each row's `<li>` itself, so a ListRow there was a list item inside a list item, which axe flags; with `as="div"` the markup is valid and the row keeps its switch and menu while the grip, its keys and the Move buttons reorder as before. Every existing ListRow is unchanged (docs/list.md, docs/sortable.md).
+
+## v0.83.0
+
+Features affected: none re-pinned (ListRow is a shared component, not a stub). No ViewModel changes shape.
+
+### Added
+
+- **ListRow takes a switch.** `v-model:on` draws an InputSwitch between the row's text and its actions, keeping its visible On/Off and named by the row's `title`; `switch-disabled` leaves it unchangeable. A `#control` slot puts any other control there instead, and `menu` takes the row's server actions as a RowActions ⋮ menu, drawn last (`noun` names the record in a confirmation). A setting row (a title, a meta line, a switch and a menu) no longer needs a hand-rolled `<li>`. In a card and on the ground it keeps a ListRow's spacing, and at 390px the switch and menu stay on one line. A row without `on`, `#control` or `menu` is unchanged (docs/list.md).
+
+## v0.82.0
+
+Features affected: none re-pinned (the Connections page stub is unchanged). `ConnectionsViewModel`'s table rows gain an optional `createdAt`: additive.
+
+- Run `php artisan migrate`: the package migration `2026_12_03_000609_add_timestamps_to_mcp_connections` adds two nullable columns to `mcp_connections`.
+
+### Added
+
+- **MCP connections record when they were made.** `mcp_connections` gains nullable `created_at` and `updated_at`, set when a connection is approved (consent page or Approve) and `updated_at` when it is refreshed, rebound, narrowed, moved or revoked. Existing connections take `created_at` from their earliest `workspace.connection.approved` audit entry, written in the same transaction as the connection; with none they stay null. Not from `mcp_connection_workspaces.created_at`: 0.76 backfilled those rows with the migration's time. Migration safety: expand-only, nothing dropped or renamed, no lock beyond adding nullable columns; the backfill reads audit entries in chunks and only fills nulls. Rolling back drops both columns.
+- **`WorkspaceConnection::live(Builder $query): Builder`.** Limits a query on `mcp_connections` to live connections: unrevoked, with an unrevoked unexpired access token or an unrevoked unexpired refresh token (docs/mcp-consent.md).
+
+### Changed
+
+- **The Agent Integration page lists live connections only.** One whose access and refresh tokens have all lapsed no longer shows as connected; it is left out, as a revoked one is. Connected shows the connection's own `created_at` (the token's before, which a refresh reset), and each row carries `createdAt`.
+## v0.81.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **SettingsSection follows the card variant.** It always drew a 1px rule between its header, body and footer, so a theme set to the `open` card look (`--kit-card-rule: 0px`) still saw rules on every settings page. Its rules now take `--kit-card-rule` and its title `--kit-card-title`, as a Card's parts do, and it takes the same `variant` prop (`ruled` or `open`) to pick one for a single section. Unset, it looks as before.
+
+## v0.80.0
+
+Features affected: `mcp` re-pinned `sha256:14c2f6d1…55076fbe` → `sha256:f94e9057…ad80e048` (`pages/Mcp/Authorize/Page.vue`); `workspace-ui` re-pinned `sha256:ca57d045…5093844b` → `sha256:d85fe4ce…7e44434f` (`pages/Welcome/WorkspaceTimezone/Page.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `mcp` and `workspace-ui`.
+
+### Changed
+
+- **The consent and welcome timezone headings use the display face.** The agent consent page's "Connect …" and the welcome timezone step's heading drew `text-xl font-medium` with no `font-display`, so a theme that sets its heading face on `.font-display` left them in the body face. They now match the other guest and welcome headings: `font-display text-2xl font-semibold tracking-tight`.
+
+## v0.79.0
+
+Features affected: `workspace-ui` re-pinned `sha256:b330e9ec…2a421e11` → `sha256:ca57d045…5093844b` (`pages/Workspace/Dashboard/Partials/YouWidget.vue`, `pages/Workspace/Dashboard/Partials/SetupWidget.vue`). No ViewModel changes shape; `ChecklistItem` is unchanged.
+
+- Run `kit:update plan|apply` for `workspace-ui`: the dashboard's setup steps draw as one link per step.
+
+### Added
+
+- **`Checklist variant="setup"`, a setup list of whole-row links.** A progress line ("1 of 2 done" on a labelled progress bar), then each open step as one link with its name, its detail and a chevron, so no step carries a "Set up" button. The first required open step is marked as the next one (`aria-current="step"`). Optional steps follow the required ones with a dashed marker and count only once done. Skipped steps come last. Done steps fold into one "Done:" line. A failed step keeps its place in the destructive colour, with its reason. New `labels` keys: `next` and `doneList`. The `list` and `steps` variants are unchanged.
+
+### Changed
+
+- **The dashboard's You card ("Finish setting up") and "Set up this workspace" card use the setup list.** Before, each step was a circle, a title, a sentence and a "Set up" button. The setup card's header now links "Step by step" to the guided welcome flow (`SetupWidget::actions()`).
+
+## v0.78.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **A form that submits to another page no longer throws.** With `applyFormDefaults()` (which `bridgeInertiaUIToasts()` runs), a `<Form>` whose successful submit lands on another page, such as sign-in, made Inertia take the new defaults from the unmounted form: `new FormData(null)` rejected with "Failed to construct 'FormData'". Users saw nothing, but browser tests that record unhandled rejections failed. A `<Form>` now turns its own `setDefaultsOnSuccess` off as it unmounts. The bug is in Inertia's `<Form>` (3.x, up to 3.11.0).
+
+## v0.78.0
+
+Features affected: `shell` re-pinned `sha256:a9ed46a7…266dfc80` → `sha256:d8cebc43…052d80f5` (`pages/Workspace/Layout.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `shell`: printing a page leaves out the shell's chrome.
+
+### Changed
+
+- **The Workspace shell prints only the page.** In print, the header (with the environment edge), the breadcrumb bar, the `subNav="strip"` module strip (now `data-shell-strip`), the "Back" strip, the `footer` slot and the skip link are hidden, and the content column drops its width cap and side padding, so the page prints full width. A `fill` page no longer clips to one screen height when printed. `<Page>`'s module tabs are hidden in print too; tabs a page draws itself with its own `<PageTabs>` still print.
+
+## v0.77.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Confirm dialogs say "Cancel".** `DropdownConfirm` and `DropdownDelete` labelled their dismiss button "Nevermind"; it now says "Cancel", as every other kit dialog does.
+
+## v0.77.0
+
+Features affected: `mcp` re-pinned `sha256:70cc9690…a3dbdcf` → `sha256:14c2f6d1…076fbe` (`pages/Mcp/Authorize/Page.vue`). `AuthorizeViewModel` does not change shape. One new package migration (`mcp`): run `php artisan migrate`.
+
+- Run `kit:update plan|apply` for `mcp`: the consent page offers workspace checkboxes to a person with several workspaces. With one workspace it is unchanged.
+
+### Added
+
+- **Choose workspaces when connecting an agent** ([docs/mcp-workspaces.md › Choosing workspaces at consent](docs/mcp-workspaces.md#choosing-workspaces-at-consent)). The consent page lists each workspace the person may connect an agent to (active member, connection ability, `kit.mcp.allowed`), the current one ticked. Each chosen workspace gets a row with the consented scopes, audited there. A forged or unusable workspace id refuses the whole approval (403).
+- **Every workspace, including new ones.** `mcp_connections.all_workspaces` (new migration) holds the consented non-explicit scopes; a workspace joined later is covered while the person is an active member, checked at call time with their role and `kit.mcp.allowed`, and revocable there like any other.
+
+### Changed
+
+- The consent page no longer offers a workspace `kit.mcp.allowed` keeps agents out of.
+- A queued run re-checks `kit.mcp.allowed` for its workspace when it starts: one queued before agents were kept out fails with `connection_denied`.
+- The AI assistants page and skipped consent find an every-workspace connection in a workspace its person joined later, so its owners can revoke it there.
+- **Tests.** `test:mcp-authorize`: two workspaces approved, every workspace, a forged id beside a real one, a non-numeric id, the older single-`workspace` post, a disallowed workspace not offered. `test:mcp-workspaces`: a workspace joined later is covered under its own role, `allowed` and per-workspace revoke apply, a lapsed membership ends it.
+
+## v0.76.0
+
+Features affected: none re-pinned. No ViewModel changes shape. One new package migration (`mcp`): run `php artisan migrate`.
+
+### Added
+
+- **One MCP connection across several workspaces** ([docs/mcp-workspaces.md](docs/mcp-workspaces.md)). A connection now covers its default workspace (the one picked at consent, as before) and any workspace added to it. A new table, `mcp_connection_workspaces`, holds one row per workspace with that workspace's scopes and its own revocation. The migration backfills one row for every existing connection, and `mcp_intents` gains `workspace_id`.
+- **A `workspace` argument on every tool call.** A slug names the workspace the call runs in, through `Workspaces::run()` (tenant context and RLS), as the person under their role there. Calls that name none run in the default. A workspace the connection does not cover (live), where the person is not an active member allowed the connection ability, or that `kit.mcp.allowed` keeps agents out of, is `not_found`, and nothing is entered. `WorkspaceServer` strips the argument before tools see it, so tools need no change.
+- **`workspaces_list`**: the covered workspaces with slug, name, the person's role there and which is the default. Listed only while the connection covers more than one workspace.
+- **tools/list is the union** for a multi-workspace connection: each tool usable in at least one covered workspace, with `_meta.workspaces`, a "Usable in:" note on its description and the optional `workspace` property. `kit.mcp.max_workspaces` (25) caps the workspaces gated for one list. The cached list is dropped when a workspace is added, revoked or narrowed.
+- **`WorkspaceConnection::extend($principal, $workspaceId)`** for a host tool that opens a workspace over MCP. Call it from inside the already-confirmed tool call, after the host's action. It never revives a workspace an owner revoked and never carries an explicit grant. It is audited as `workspace.connection.extended`.
+
+### Changed
+
+- **Revoke, remove grant and workspace deletion are per workspace.** Revoking in one workspace leaves the connection and its token working in the others, and moves the default when needed. Revoking the last workspace revokes the connection and its token, as before. Deleting a workspace keeps a connection that still covers another one.
+- **Confirmation and intents are per workspace.** A multi-workspace connection's summary names the workspace ("(in Beta)"). A `confirm_token` is bound to the workspace it was minted in. The same `intent_key` is its own in each workspace.
+- **Single-workspace connections are unchanged**: same list, calls, summaries and tokens.
+- `mcp_connection_workspaces` is added to the shipped `kit.tenancy.rls.except`; an app with its own `except` must list it ([docs/rls.md](docs/rls.md#shared-tables-except)).
+- **Tests.** New `test:mcp-workspaces`: cross-workspace isolation (another person's slug, an uncovered workspace, a deleted one, an unknown one), viewer in one workspace and owner in another through list notes and calls, `allowed` off in one workspace only and in the default only, revoke in one workspace and in the last one, deletion of the default (and the cached list dropping it), a default whose own row is revoked, a refused slug entering nothing, confirm tokens and intents per workspace, `extend()`, and the migration's backfill. `test:migrations` checks the backfill on an upgraded app and accepts tables in the shipped `rls.except`.
+
+## v0.75.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **A reused tools/list keeps every tool usable.** `kit.mcp.list_cache_seconds` cached the PHP result, whose input schemas hold objects (an empty `properties` is a `stdClass`). On a cache store that unserializes without allowed classes (`cache.serializable_classes` false, the starter's default), the reused list came back with `__PHP_Incomplete_Class`, and clients refused every tool after the first list. The list is now cached as the JSON the client receives and decoded with objects kept, so an empty `properties` stays `{}`. An app that set `list_cache_seconds` to 0 to work around it can turn the cache back on.
+
+## v0.75.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **The runtime role is granted the tables again after every migrate** ([docs/rls.md › Grants after every migrate](docs/rls.md#setup)). With RLS on, the runtime role was granted only when `kit:rls:role` ran, and later tables relied on that login's default privileges. A table created by another login, or before those default privileges were in place, answered "permission denied" to the app. Each `migrate` (also one with nothing to run) now calls the new `Rls::grantExisting()` on the migrating connection: schema usage, DML on every table, `USAGE, SELECT, UPDATE` on the sequences, and default privileges `FOR ROLE current_user` for both. It never creates or alters the role, is idempotent, and is skipped when the runtime connection logs in as the migrating login or the role does not exist. Unit tests skip it unless `kit.deploy.sync_in_tests` is on, as the catalog sync. A refused grant fails the migrate.
+- **`kit:rls:role` sets the default privileges of every table owner it may.** It also sets them `FOR ROLE` each other login that owns tables in the schema, and prints a warning, without failing, where it may not. `Rls::grantRuntimeRole()` returns those warnings (it returned nothing).
+- **`kit:preflight` names the tables and sequences the runtime role cannot use**: a table missing any of `SELECT, INSERT, UPDATE, DELETE`, or a sequence without `USAGE`, up to five named with the count.
+  - **Tests.** `test:rls`: a table a second owner login creates is refused to the runtime role and named by the preflight with its sequence; that login's next migrate, with nothing to run and then with a new table, grants both and its later tables; `grantExisting()` skips the migrating login and a missing role; `kit:rls:role` sets the other owner's default privileges, and warns, inside a transaction too, where it may not.
+
+## v0.74.0
+
+Features affected: `workspace-ui` re-pinned `sha256:0de7fd8b…39a33b` → `sha256:b330e9ec…421e11` (`pages/Workspace/Sections/Index/Page.vue`). `SectionsViewModel` sections gain `keywords`.
+
+- Run `kit:update plan|apply` for `workspace-ui`: the settings home's search box also finds a section by its search words, as the header palette does.
+
+### Added
+
+- **Search words on settings sections** ([docs/settings-section.md › Search words](docs/settings-section.md#search-words)). `Registry::settingsSection(…, keywords: [...])` gives a section extra words its search finds it by, beyond its label, description and group; `placeSettingsSection(…, keywords: [...])` adds an app's words to any section, the kit's included. Both are lower-cased and de-duplicated, and every word of a search must still match. `SettingsSections::matches()` (the header palette's `kit.settings` provider) and the settings home's box both read them, so typing "mcp" finds Agent Integration.
+- The kit's own sections carry search words: Agent Integration (`mcp`, `api`, `agent`, `agents`, `token`, `oauth`, `claude`, `chatgpt`, `assistant`, `integration`), General, Email sending, Setup, People, Profile, Password, Security, Workspaces and both deletions.
+
+## v0.73.0
+
+Features affected: `workspace-ui` re-pinned `sha256:450e0a80…52283` → `sha256:0de7fd8b…a33b` (`pages/Workspace/Sections/Index/Page.vue`). No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `workspace-ui` where `kit.settings.home` is on: the home's no-match and nothing-opened states change, and its sidebar folds on phones. The landing without the home is unchanged.
+
+### Changed
+
+- **The settings home on a phone puts the page first** ([docs/settings-section.md › Settings home](docs/settings-section.md#settings-home)). `SettingsFrame` takes `collapse`: below md its section list sits behind an "All sections" button (closed at first, `aria-expanded`), so the home's search and shortcuts are no longer two screens down under a long sidebar. The home sets it; settings pages and module sidebars are unchanged (found in HC's QA at 390px).
+- **The home's empty states are EmptyStates.** A search with no match shows a compact EmptyState ("No settings match"), and "Recently opened" always shows, with "Nothing opened yet" until a settings page has been opened on this device.
+
+## v0.72.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **Saved forms stop being dirty in every app** ([docs/submit-form.md](docs/submit-form.md#saved-forms-are-no-longer-dirty-applyformdefaults)). `bridgeInertiaUIToasts()`, which every app entry on the default `inertiaui` toasts driver already calls, now applies `applyFormDefaults()` too, so every Inertia `<Form>` takes `set-defaults-on-success` by default: after a successful save the form is no longer dirty, and "Unsaved changes" and the leave-page prompt stop. It used to be an opt-in line in each app's entry, and most apps had missed it. A form can still opt out with `:set-defaults-on-success="false"`; an entry that still calls `applyFormDefaults()` changes nothing. An app on `kit.toasts.driver` `kit` still calls `applyFormDefaults()` itself.
+
+## v0.70.0
+
+Features affected: `mcp` re-pinned `sha256:392587b2…52f2c6` → `sha256:70cc9690…3dbdcf` (`pages/Workspace/Settings/Connections/Page.vue`). `ConnectionsViewModel` gains `cards`.
+
+- Run `kit:update plan|apply` for `mcp`: the connections page leaves out the address and the cards when `kit.mcp.page.cards` is false, and is unchanged otherwise.
+
+### Added
+
+- **A list-only connections page** ([docs/mcp-consent.md › Placing the page](docs/mcp-consent.md#placing-the-page)). `kit.mcp.page.cards` (default true) false shows only the connections, with revoke, and no address or "add an agent" cards, for a page placed under an app's own connect page so the steps don't show twice (found in Bluecone's agent-connect port).
+
+## v0.69.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **Confirmation by elicitation** ([docs/mcp-tools.md › Confirmation](docs/mcp-tools.md#confirmation)). A destructive tool called by a client that declares form elicitation in the call's `_meta` client capabilities (`elicitation: {}` or `elicitation.form`, MCP 2026-07-28) answers `resultType: "input_required"` with an `elicitation/create` yes/no form showing its summary, and a `requestState` encrypted with the app key, good for one retry within 300 seconds. The retry runs only on `accept` with yes. A decline, a cancel, a no, or a missing, expired, reused or tampered state is `confirmation_declined` (new in `ConsentGate::CODES`). Legacy calls (no `_meta`, as from clients that still send `initialize`), clients without form elicitation, and tools served by another server class keep the `confirm_token` flow. `WorkspaceServer` carries the round trip: it hands a call's `inputResponses` and `requestState` to the gate and sends the gate's `input_required` in place of laravel/mcp's `complete` result.
+- `ToolCalled` gains `confirmation`: `'elicitation'`, `'token'`, or null when none was asked. A queued tool's job-time `ToolCalled` carries the confirmation given when it was queued.
+
+### Changed
+
+- A `confirm_token` is now also bound to its summary: a summary that changes between the two calls is `confirmation_invalid`. `CONFIRM_TTL` stays 300.
+
+## v0.68.0
+
+Features affected: `mcp` re-pinned `sha256:d2a355b7…7dbe5a` → `sha256:392587b2…52f2c6` (`pages/Workspace/Settings/Connections/Page.vue`). `ConnectionsViewModel` gains `allowed`.
+
+- Run `kit:update plan|apply` for `mcp`: the Agent Integration page hides the address and the cards when agents may not connect to the workspace, and draws as before otherwise.
+
+### Added
+
+- **Which workspaces agents may use** ([docs/mcp-consent.md › Which workspaces agents may use](docs/mcp-consent.md#which-workspaces-agents-may-use)). `kit.mcp.allowed`, null by default (every workspace, as before), or a callable or invokable class-string `fn (int $workspaceId): bool`, asked on every request. Refused, consent and approval answer `connection_denied` (403), every `/mcp` request answers 403 before the call runs (in host consent mode too), and the Agent Integration page still lists connections to revoke, saying agents can't connect.
+- **Placing the page** ([docs/mcp-consent.md › Placing the page](docs/mcp-consent.md#placing-the-page)). `kit.mcp.page`: `section` false leaves the page out of the settings sections, `parent` names its breadcrumb parent's route and `title` its heading. The defaults keep today's page.
+
+## v0.67.0
+
+Features affected: `workspace-ui` re-pinned `sha256:9475d817…6214f7` → `sha256:450e0a80…952283` (`pages/Workspace/Sections/Index/Page.vue`). `SectionsViewModel` gains `home` and `shortcuts`.
+
+- Run `kit:update plan|apply` for `workspace-ui`: the landing page draws the settings home when it is on, and the card grid as before when it is off.
+
+### Added
+
+- **A settings home** ([docs/settings-section.md › Settings home](docs/settings-section.md#settings-home)). With `kit.settings.home` on, the workspace settings landing draws the settings sidebar, led by a home item of its own (`house`), with a search over the sections, the sections recently opened on this device and `kit.settings.shortcuts`. `kit.settings.title` names the landing, its crumb and its home item (an app that calls its settings Admin). Off by default: the landing stays the card grid.
+- **One settings search.** While the home is on, `kit.settings` is a search provider: the header palette finds the sections the viewer may open by every word of the term in their label, description or group (`SettingsSections::matches()`), the rule the home's own box applies to the same list.
+- **Link sections.** `settingsSection(…, link: 'billing')` lists a page that lives in its own layout (a module such as Billing) among the workspace's settings; the landing, the sidebar and search open it there, and no settings route is registered for it.
+- `house` joins the section icons.
+
+## v0.66.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **Month names in date fields** ([docs/date-pickers.md](docs/date-pickers.md#showing-the-month-by-name-format)): `InputDate`, `InputDateRange` and `InputCalendarDate` take `format`: `numeric` (the default, unchanged), `short` ("1 Oct 2026") or `long` ("1 October 2026"). `short` and `long` are the viewer's locale's date styles, the same text `DateTime` shows, so the segments follow that order (day, month, year in en-GB and fr-CA; "Oct 1, 2026" in en-US and en-CA) instead of the numeric one, which read ambiguously for Canadians (found in the ops port). The segments stay reka-ui's spinbuttons: digits and the arrows work as before, the start of a month's name picks it, and the month still announces "10 - October". The hidden input still submits `YYYY-MM-DD`. The default stays `numeric`, since the kit has no app-wide date format to follow and a new default would change every date field at once. A browser check (`?date-format`) types a date and reads the field and the hidden input.
+
+## v0.65.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **An app places the kit's own settings sections.** `Registry::placeSettingsSection($scope, $key, label:, description:, group:, order:, icon:)` gives a section another provider registers (General, Email sending, People, Setup) a new label, description, group, order or icon; a null argument keeps what was registered, and its key, address and ability never change. It applies wherever the section is read: the landing page, the settings sidebar, and the kit page's own title and breadcrumb (`Registry::settingsSectionLabel()`), so the sidebar and the page never disagree. It can be called before or after the section registers. Placing a section twice refuses; a placement nothing registers is ignored and warned about by `checkIcons()`, as is a placed icon outside `ICONS`. Without a placement, nothing changes. Docs: settings-section.md.
+
+## v0.64.0
+
+Features affected: `core` re-pinned `sha256:392b935b…a0eba0` → `sha256:a37a48c6…228c7c`. No ViewModel changes shape.
+
+- Run `kit:update plan|apply` for `core`: `Kit/Form/InputRichText.vue` and `Kit/Form/richText.ts` take more `allow` values (below). Core now also lists `@tiptap/extension-table`, `@tiptap/extension-highlight`, `@tiptap/extension-subscript` and `@tiptap/extension-superscript` (`^3.32.0`) under `requires.npm`, so add them to `package.json`.
+
+### Added
+
+- **Fuller notes in `InputRichText`** ([docs/input-rich-text.md](docs/input-rich-text.md)): `allow` takes `headings` (levels 1 and 4–6), `underline`, `codeBlock` (an optional `language`, checked by `isSafeCodeLanguage`), `horizontalRule`, `table` (cells with `colspan` and `rowspan` 1–20, `isSafeCellSpan`; no widths or styles), `highlight` (no colour, or one `isSafeColor` accepts) and `subscript` and `superscript` (never together). Each adds its node or mark, its rule in both directions, and a toolbar control (`RICH_TEXT_TOOLS` gains `heading1`, `heading4`–`heading6`, `underline`, `subscript`, `superscript`, `highlight`, `codeBlock`, `horizontalRule` and `table`, a menu to insert a table, add or delete a row or column and delete it). A document outside the field's allowance still locks the field with `content-error`. Off by default: a field without them keeps the same schema, validation and toolbar. Your server must allow the same set. A browser check (`?rich-text-full`) inserts a table and a code block through the toolbar.
+
+## v0.63.4
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Row and section actions run when the page doesn't listen.** `ListRow`, `DetailSection`, `PageSection`, `SectionHeader`, `SettingsSection`, `ConnectionCard`, `EmptyState`, `WorkbenchActions` and the Workbench's action bar always listened to their ActionBar and re-emitted `action`. ActionBar runs an action itself only when nobody listens, so on a page without an `@action` handler (or `useActionRunner` and `ActionDialogs`) those buttons did nothing: no visit, no confirmation, and feature tests still passed (found in the ops port: Stop follow-ups did nothing). Each now forwards `action` only when its own host listens (`forwardAction`, as `Page` already did), so an unlistened button visits, asks its confirmation or opens its form as a header action does. A page that listens still gets every action and runs it itself. DataTable's row actions (`RowActions`) ran their own visits already and are unchanged. A browser check (`?handoff`) clicks each wrapper with and without a listener.
+
+## v0.63.3
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **`kit:permissions:sync` creates permissions without reloading spatie's cache.** It created each missing permission with spatie's static `Permission::create()`, whose duplicate check reads the permission cache that the previous create's save had just cleared, so a fresh sync reloaded every permission once per create (HubCommons counted 73 full loads for 71 permissions, about 1.4 s of PHP). `run()` already holds the existing permissions, so it now creates through the model's query. The report, the grants and the recorded defaults are unchanged.
+
+## v0.63.2
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **`kit:permissions:sync` is fast on a fresh database.** `PermissionSync::run()` checked each default grant with spatie's `hasPermissionTo()`, which reloads the whole permission cache after every create or grant, so a fresh sync slowed with the square of the permission count (HubCommons measured 2.9 s and about 1,050 queries for 71 permissions, run in 160 test files' setup). It now reads the permissions, the recorded defaults and each role's grants once, writes grants straight to `role_has_permissions`, and forgets the cache once at the end, as before. With 71 synthetic permissions on SQLite: 942 → 410 queries and 853 → 48 ms fresh, 245 → 13 queries on a re-run. The report, the grants and the recorded defaults are unchanged.
+
+## v0.63.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Under `inertiaui`, a toast is announced once.** inertiaui/notifications has its own polite and assertive regions and announces every toast in them, so the kit's regions read each kit toast a second time (found by Bluecone). The kit now hands the package its level as the toast's `politeness` (flashed and `kit:toast:show` toasts alike) and announces only under Sonner. The level still follows the type, and `->politeness()` still overrides it.
+
+## v0.63.0
+
+Features affected: none re-pinned. No ViewModel changes shape. The toast payload gains `politeness`.
+
+### Added
+
+- **Toasts are announced at their aria-live level.** Success and info toasts are polite (read at the next pause). Warning and error are assertive (read at once). Until now every toast was polite, so an error was announced as quietly as "Saved". `Toast::...->politeness('polite'|'assertive')` overrides the type for one toast. The Toaster announces each kit toast from its own two screen-reader regions (`aria-live` polite and assertive, with no role, so a page's `getByRole('alert')` is unaffected), and mutes Sonner's always-polite region so nothing is read twice. Under `inertiaui`, the level travels as `data.kit.politeness`. See docs/toasts.md#how-a-screen-reader-hears-it.
+
+### Changed
+
+- **An assertive toast is never cut short.** A warning or error with a configured timeout, or a toast made assertive, stays at least 8 seconds (`Toast::ACTION_DURATION`). Persistent ones stay persistent. An app's test that compares a toast's whole payload, or `data.kit` exactly, now sees `politeness` too.
+- **The anchored "✓" bubble is hidden from screen readers.** The polite region announces its message instead, so it isn't read twice.
+
+## v0.62.3
+
+Features affected: workspace-ui re-pinned (`sha256:69736abf…` → `sha256:9475d817…`). No ViewModel changes shape.
+
+### Changed
+
+- **The dashboard You widget's Edit link is quiet.** It takes the muted tone, turning to the ink colour and underlining on hover, instead of `text-primary`, so it passes standards' `ui.quiet-links` and an app no longer edits the stub (and fails Kit parity) to fix it. The other kit stubs carry no primary-coloured text links.
+
+## v0.62.2
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **Top toasts clear the page title and a public layout's header.** A top toast now starts below whatever sits at the top of the screen as it shows: the shell's pinned top, a layout's own header bar (a public layout sets no `--shell-top`, so toasts sat over its bar) and the page's title row, so a long title such as "Page not found" no longer runs under it. Only boxes in the top third count, so a tall hero never pushes toasts down. Both drivers.
+
+## v0.62.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **The new-version notice is an info toast.** "A new version is available." now uses the info treatment instead of the default grey dot, and with `kit.toasts.driver` `inertiaui` it opens at the kit's resolved position under the shell's pinned top, like every other kit toast, so it no longer sits over the page title.
+
+## v0.62.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **Dashboard widget parts.** `WidgetRow`: a widget's list row in two lines at most, its badges capped at two with "+N" (named for screen readers), one ghost action and a ⋯ menu. `StatusBar` (a stacked bar and a linked legend) and `StatPair` (two figures with comparison lines) for the aside's summary cards. docs/widgets.md gains "Dashboard rules": one filled button per dashboard, a capped first page with its see-all in the footer, pill tabs and an InlineDropdown sort, an inline Alert for a state the viewer can fix.
+
+## v0.61.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **The app schedules `kit:deliver-sweep`, not the kit.** The kit no longer adds it to the scheduler, and `kit.deliver.sweep` (0.60.0) is gone. An app that schedules sends adds `Schedule::command('kit:deliver-sweep')` at its own frequency in `routes/console.php`; an app that doesn't needs nothing. A new Setup row (`deliver.sweep`) fails while scheduled sends wait and nothing schedules it (docs/deliver.md, "The sweep's schedule").
+
+## v0.60.1
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Fixed
+
+- **InputSelect follows its form's reset.** A reset (Cancel on a kit form, or a native `reset`) returns it to the value its parent last gave it, at mount or set since, not to a person's choice, as `InputNumber` returns to its `defaultValue`. Since 0.57.5 the field kept showing the old pick while its hidden input was emptied.
+
+## v0.60.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **`kit.deliver.sweep` sets or turns off the deliver sweep's schedule.** A cron expression (every minute by default), or `false` (`KIT_DELIVER_SWEEP=false`) to leave `kit:deliver-sweep` off the schedule, so an app that scales to zero can sleep (docs/deliver.md).
+
+### Fixed
+
+- **`kit:rls:role` is re-runnable where the owner is not a superuser** (Neon, Laravel Cloud). On an existing role it alters only the attributes that differ from the runtime shape. A re-run used to issue `ALTER ROLE ... NOSUPERUSER NOBYPASSRLS` regardless, which such an owner may not run, and failed with "permission denied to alter role".
+- docs/deploy.md: Laravel Cloud's probes hit `/up` with the pod IP as `Host`, which an app pinning `trustHosts()` answers 400; use TCP probes.
+
+## v0.59.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Added
+
+- **`Toast::position()` places one toast.** `top-center`, `top-right`, `bottom-right` or `bottom-center` on desktop, over the app's `kit.toasts.position`; anything else is refused. Toasts with different positions show as separate stacks at once, each offset below the shell's header or above the sticky bars. On phones every toast stays in one bottom-center stack. The `inertiaui` driver passes it to the package's per-toast position (docs/toasts.md, "One toast elsewhere").
+
+### Fixed
+
+- **Bottom toasts clear an open Modal's footer** when it sits at the viewport's foot (a full-screen modal on a phone). ModalPanel's footer carries `data-modal-footer`.
+
+## v0.58.0
+
+Features affected: none re-pinned. No ViewModel changes shape.
+
+### Changed
+
+- **Toasts default to top-centre on desktop.** `kit.toasts.position` `auto` now resolves to `top-center` (below the shell's header) at every desktop width, instead of bottom-right, top-right or top-centre depending on the page's pinned bars and header actions. Phones stay at bottom-centre, above the pinned bars. An app that set `KIT_TOASTS_POSITION` keeps its position.
+
 ## v0.57.5
 
 Features affected: none re-pinned. No ViewModel changes shape.

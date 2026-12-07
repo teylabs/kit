@@ -23,6 +23,7 @@ use Tey\Kit\Features\Shell\Data\ShellData;
 use Tey\Kit\Features\Shell\ShellSource;
 use Tey\Kit\Features\Workspaces\MemberWorkspaces;
 use Tey\Kit\Features\Workspaces\Workspaces;
+use Tey\Kit\Features\Workspaces\WorkspaceChooser;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
 final class PageShell implements ShellSource
@@ -81,9 +82,11 @@ final class PageShell implements ShellSource
     public function forRequest(Request $request): ShellData|GuestShellData|FocusShellData
     {
         $user = $request->user('web');
-        $links = ['home' => Landing::to('/me/workspaces'), 'switcher' => Landing::to('/me/workspaces'), 'sign_in' => '/login', 'sign_out' => null];
+        // Home is the kit's home (kit.home) for guests too: a public page's logo must not send a guest through /me/workspaces to /login.
+        $home = Landing::to((string) config('kit.home', '/'));
+        $links = ['home' => $home, 'switcher' => Landing::to('/me/workspaces'), 'sign_in' => '/login', 'sign_out' => null];
         // The platform's identity: APP_NAME and its logomark. The workspace is separate (`switcher.current`) and never the mark.
-        $product = ['name' => (string) config('app.name'), 'url' => Landing::to('/me/workspaces'), 'logomark' => config('kit.brand.logomark') ?: null, 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
+        $product = ['name' => (string) config('app.name'), 'url' => $home, 'logomark' => config('kit.brand.logomark') ?: null, 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
         if (! Users::is($user)) {
             return new GuestShellData($product, app(Registry::class)->webFooter());
         }
@@ -121,7 +124,7 @@ final class PageShell implements ShellSource
             if ($named['current']) {
                 $slots = self::placeSettings($allowed, config('kit.shell.settings_link', 'primary'));
             }
-            $workspace = ['id' => $named['id'], 'name' => $named['name'], 'url' => self::landing($allowed), 'settings' => $allowed['settings'] === null ? null : new Action('Workspace settings', $allowed['settings'], 'get'), 'all' => new Action('All workspaces', $links['switcher'], 'get'), 'leave' => $this->leave($user, (int) $named['id'], $named['name'])];
+            $workspace = ['id' => $named['id'], 'name' => $named['name'], 'url' => self::landing($allowed), 'settings' => $allowed['settings'] === null ? null : new Action('Workspace settings', $allowed['settings'], 'get'), 'all' => new Action('All workspaces', $links['switcher'], 'get'), 'leave' => $this->leave($user, (int) $named['id'], $named['name']), 'create' => WorkspaceChooser::createAction('New workspace')];
         }
         // Without workspaces (a core and shell host, session-ui for sign-in): the app's own pages from Registry::navigation(), at the root, each shown while the
         // viewer passes its ability as a Laravel Gate ability (undefined abilities deny: fail closed). `user-menu` links join the account menu.

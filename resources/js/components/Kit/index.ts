@@ -12,6 +12,7 @@ export { default as ToneLabel } from './Feedback/ToneLabel.vue';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';
+export { default as DoneState } from './Feedback/DoneState.vue';
 export { default as Alert } from './Feedback/Alert.vue';
 export { default as PasskeyOffer } from './Feedback/PasskeyOffer.vue';
 export {
@@ -186,6 +187,7 @@ export { default as Input } from './Form/Input.vue';
 export { default as PasswordInput } from './Form/PasswordInput.vue';
 export { default as PasswordRules } from './Form/PasswordRules.vue';
 export { default as SectionIcon } from './Layout/SectionIcon.vue';
+export { recentSettings, rememberSetting } from './Layout/settingsRecent';
 export { default as SettingsFrame } from './Layout/SettingsFrame.vue';
 export { default as Section } from './Form/Section.vue';
 /** @deprecated Use InputSelect, the kit's rich select; Select stays until 0.4. */
@@ -627,3 +629,13 @@ export {
 // A link-styled trigger opening a menu of choices, one current (docs/inline-dropdown.md): sort orders, and later a breadcrumb's siblings.
 export { default as InlineDropdown } from './Menu/InlineDropdown.vue';
 export type { InlineDropdownItem } from './Menu/inlineDropdown';
+// Dashboard widget parts (docs/widgets.md): a two-line row with capped badges and one ghost action, and the side summary card bodies.
+export { default as WidgetRow } from './Layout/WidgetRow.vue';
+export { default as StatusBar } from './Layout/StatusBar.vue';
+export { default as StatPair } from './Layout/StatPair.vue';
+// Settings blockers and suggestions where they apply (docs/settings-blockers.md).
+export { default as SettingBlocker } from './Settings/SettingBlocker.vue';
+export { default as SettingSuggestion } from './Settings/SettingSuggestion.vue';
+export { default as SettingBlockers } from './Settings/SettingBlockers.vue';
+export { default as SettingFixButton } from './Settings/SettingFixButton.vue';
+export type { SettingFixAction, SettingFixItem } from './Settings/types';

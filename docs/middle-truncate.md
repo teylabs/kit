@@ -60,3 +60,9 @@ public function label(): string
 Tests: `tests/MiddleTruncateCheck.php` (`composer test:middle-truncate`) holds it to the TypeScript on 2000 cases in `tests/fixtures/middle-truncate/parity.json`, which `node tests/js/middle-truncate-parity.mjs` writes from `middleTruncate.ts`; the node test fails when that file is stale.
 
 Tests: `tests/js/middle-truncate.test.mjs` covers the truncation math (every width keeps the extension and fits, graphemes stay whole, URLs, paths, RTL, `minTail`) and the component's markup. The browser job (`?middle-truncate`) resizes each row from 120 to 400px with no overflow, reads the accessible name and a copied selection, runs axe in light and dark, and renders the component under Vue's server renderer.
+
+## Tap to reveal
+
+While a value is cut, MiddleTruncate is a button (`aria-expanded`, named by the whole value): a tap, click, Enter or Space shows the whole value inline,
+wrapped; another tap, Escape or a tap elsewhere cuts it again. An uncut value is plain text. Inside a link, button, menu, listbox, option or tab it stays plain, so the click is theirs.
+The hover `title` stays. The server twin (`Str::middleTruncate`) is plain text and has nothing to reveal.

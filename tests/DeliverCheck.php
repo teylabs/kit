@@ -538,6 +538,15 @@ try {
     $desk->sweep(CarbonImmutable::now()->addDay());
     check($in($workspace, fn () => DeliveryRecord::query()->find($boom->id)->state) === 'unknown' && count($sent()) === 4, 'the sweep never sends an unknown one again');
 
+    // The sweep is the app's to schedule: the kit adds nothing to the schedule, and Setup says so.
+    $sweeps = fn (): array => array_values(array_filter(app(Illuminate\Console\Scheduling\Schedule::class)->events(), fn ($event) => str_contains((string) $event->command, 'kit:deliver-sweep')));
+    check($sweeps() === [], 'the kit does not schedule kit:deliver-sweep');
+    check(Tey\Kit\Features\Settings\Setup\SetupChecks::deliverSweep()?->state === 'info', 'Setup: unscheduled with nothing waiting is info');
+    app()->instance(Illuminate\Console\Scheduling\Schedule::class, $schedule = new Illuminate\Console\Scheduling\Schedule);
+    $schedule->command('kit:deliver-sweep')->hourly();
+    check(Tey\Kit\Features\Settings\Setup\SetupChecks::deliverSweep()?->state === 'ok', 'Setup: an app that schedules it is ok');
+    app()->forgetInstance(Illuminate\Console\Scheduling\Schedule::class);
+
     // Scheduled sends.
     $cancels = [];
     Event::listen(DeliveryCancelled::class, function (DeliveryCancelled $e) use (&$cancels): void {

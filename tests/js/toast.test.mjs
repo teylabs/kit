@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const kit = new URL('../../resources/js/components/Kit/', import.meta.url);
 const dir = mkdtempSync(join(tmpdir(), 'kit-toast-'));
 copyFileSync(new URL('Feedback/toastPlacement.ts', kit), join(dir, 'toastPlacement.ts'));
-const { resolvePosition, toastPlacement, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
+const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI, toastPoliteness } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
 
 const shell = (over = {}) => ({ bars: { count: 0, height: 0 }, small: false, headerActions: false, ...over });
 const bar = { count: 1, height: 56 };
@@ -17,18 +17,37 @@ test('auto: under sm bottom-center, above the sticky bars', () => {
     assert.deepEqual(toastPlacement('auto', shell({ small: true, bars: bar, headerActions: true })), { position: 'bottom-center', offset: 16 + 56 + 8 });
     assert.equal(resolvePosition('top-right', shell({ small: true })), 'bottom-center', 'an explicit position still yields to phones');
 });
-test('auto: sticky bars and header actions is top-center, under the header', () => {
-    assert.deepEqual(toastPlacement('auto', shell({ bars: bar, headerActions: true })), { position: 'top-center', offset: 16 });
-});
-test('auto: sticky bars only is top-right', () => assert.equal(resolvePosition('auto', shell({ bars: bar })), 'top-right'));
-test('auto: otherwise bottom-right; header actions alone do not move it', () => {
-    assert.equal(resolvePosition('auto', shell()), 'bottom-right');
-    assert.equal(resolvePosition('auto', shell({ headerActions: true })), 'bottom-right');
+test('auto: on desktop bottom-right, above the sticky bars, never over the page\'s top', () => {
+    for (const state of [{}, { headerActions: true }]) assert.deepEqual(toastPlacement('auto', shell(state)), { position: 'bottom-right', offset: 16 });
+    for (const state of [{ bars: bar }, { bars: bar, headerActions: true }]) assert.deepEqual(toastPlacement('auto', shell(state)), { position: 'bottom-right', offset: 16 + 56 + 8 });
 });
 test('an explicit position is kept; an unknown one is auto', () => {
     for (const position of ['top-center', 'top-right', 'bottom-right', 'bottom-center']) assert.equal(resolvePosition(position, shell({ bars: bar, headerActions: true })), position);
     assert.equal(resolvePosition('top-left', shell()), 'bottom-right');
     assert.deepEqual(toastPlacement('bottom-right', shell({ bars: bar })), { position: 'bottom-right', offset: 80 });
+});
+test('a toast\'s own position wins over the app\'s on desktop, never on phones; an unknown one is the app\'s', () => {
+    assert.equal(toastPosition('bottom-right', 'top-center', shell()), 'bottom-right');
+    assert.equal(toastPosition(undefined, 'top-right', shell()), 'top-right');
+    assert.equal(toastPosition('top-left', 'top-right', shell()), 'top-right');
+    assert.equal(toastPosition('top-right', 'auto', shell({ small: true })), 'bottom-center');
+});
+test('offsets: the bottom edge clears the taller of the sticky bars and a modal footer at the foot', () => {
+    assert.deepEqual(toastOffsets(shell()), { top: 16, bottom: 16 });
+    assert.deepEqual(toastOffsets(shell({ bars: bar })), { top: 16, bottom: 16 + 56 + 8 });
+    assert.deepEqual(toastOffsets(shell({ bars: bar }), 72), { top: 16, bottom: 16 + 72 + 8 });
+    assert.deepEqual(toastOffsets(shell(), 40), { top: 16, bottom: 16 + 40 + 8 });
+});
+test('top toasts clear what sits at the top of the screen: the bar and the title row, never a tall hero', () => {
+    assert.equal(topClearance([], 900), 0);
+    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: 96, bottom: 136 }], 900), 136, 'the title row under a public header bar');
+    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: -80, bottom: -20 }], 900), 64, 'a title scrolled away is ignored');
+    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: 0, bottom: 600 }], 900), 64, 'a box reaching past the top third is ignored');
+    assert.equal(topClearance([{ top: 400, bottom: 440 }], 900), 0, 'a title lower down is ignored');
+});
+test('a flashed position is kept when known and dropped when not', () => {
+    assert.equal(flashedToast({ type: 'success', message: 'Saved', position: 'bottom-right' }).position, 'bottom-right');
+    assert.equal('position' in flashedToast({ type: 'success', message: 'Saved', position: 'middle' }), false);
 });
 test('the toaster renders only what the server flashed', () => {
     assert.equal(flashedToast(null), null);
@@ -141,14 +160,17 @@ test('inertiaui: a toast the package made itself, or one the kit cannot render, 
     assert.equal(fromInertiaUI({ type: 'success', title: 'x', data: { kit: {} } }), null, 'no uuid');
 });
 test('inertiaui: a kit:toast:show toast becomes the package\'s toast() call with its id and duration', () => {
-    assert.deepEqual(toInertiaUI({ id: 't1', type: 'warning', message: 'Order kept', description: 'Refused', duration: null }), { title: 'Order kept', options: { id: 't1', type: 'warning', description: 'Refused', duration: null } });
+    assert.deepEqual(toInertiaUI({ id: 't1', type: 'warning', message: 'Order kept', description: 'Refused', duration: null }), { title: 'Order kept', options: { id: 't1', type: 'warning', description: 'Refused', duration: null, politeness: 'assertive' } });
     assert.deepEqual(toInertiaUI({ id: 't2', type: 'info', message: 'x', action: { label: 'Open', href: '/a' }, duration: 4000 }).options.actions, [{ label: 'Open', href: '/a', method: 'get' }]);
 });
 
-// kit.toasts.driver inertiaui before the app bridges: no throw, null (the shell renders with Sonner), one console warning, then the bridged parts.
+// kit.toasts.driver inertiaui before the app bridges: no throw, null (the shell renders with Sonner), one console warning, then the bridged parts, with the <Form> defaults applied.
 test('inertiaUIToasts falls back unbridged, warning once', async () => {
-    copyFileSync(new URL('Feedback/inertiaui.ts', kit), join(dir, 'inertiaui.ts'));
+    // applyFormDefaults reads Inertia's <Form>, which node cannot load here: a stand-in counts the calls.
+    writeFileSync(join(dir, 'formDefaults.ts'), 'export let calls = 0;\nexport function applyFormDefaults(): boolean {\n    calls++;\n    return true;\n}\n');
+    writeFileSync(join(dir, 'inertiaui.ts'), readFileSync(new URL('Feedback/inertiaui.ts', kit), 'utf8').replace("from '../Form/formDefaults'", "from './formDefaults.ts'"));
     const { inertiaUIToasts, bridgeInertiaUIToasts } = await import(pathToFileURL(join(dir, 'inertiaui.ts')).href);
+    const formDefaults = await import(pathToFileURL(join(dir, 'formDefaults.ts')).href);
     const warn = console.warn;
     const warnings = [];
     console.warn = (message) => warnings.push(message);
@@ -161,6 +183,21 @@ test('inertiaUIToasts falls back unbridged, warning once', async () => {
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /bridgeInertiaUIToasts/);
     const parts = { Toaster: {}, toast: Object.assign(() => 'id', { dismiss() {} }) };
+    assert.equal(formDefaults.calls, 0);
     bridgeInertiaUIToasts(parts);
     assert.equal(inertiaUIToasts(), parts);
+    assert.equal(formDefaults.calls, 1, 'bridging also applies the kit\'s <Form> defaults, so saved forms stop being dirty without a line of their own in app.ts');
+});
+
+test('politeness: by type unless the server says, and it survives the inertiaui round trip', () => {
+    assert.equal(toastPoliteness({ type: 'success', message: 'Saved' }), 'polite');
+    assert.equal(toastPoliteness({ type: 'info', message: 'Note' }), 'polite');
+    assert.equal(toastPoliteness({ type: 'warning', message: 'Careful' }), 'assertive');
+    assert.equal(toastPoliteness({ type: 'error', message: 'Failed' }), 'assertive');
+    assert.equal(toastPoliteness({ type: 'success', message: 'Paid', politeness: 'assertive' }), 'assertive');
+    assert.equal(toastPoliteness({ type: 'error', message: 'Retrying', politeness: 'polite' }), 'polite');
+    assert.equal(toastPoliteness({ type: 'error', message: 'x', politeness: 'off' }), 'assertive', 'an unknown value falls back to the type');
+    const back = fromInertiaUI({ uuid: '01K', id: '01K', type: 'success', title: 'Paid', duration: 8000, data: { kit: { style: 'plain', politeness: 'assertive' } } });
+    assert.equal(toastPoliteness(back), 'assertive');
+    assert.equal(toInertiaUI({ id: 't3', type: 'error', message: 'Retrying', politeness: 'polite' }).options.politeness, 'polite', 'the package announces at the kit\'s level');
 });

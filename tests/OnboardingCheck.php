@@ -240,6 +240,12 @@ try {
     $token = $invite('direct@example.test');
     [$status] = $send($direct, 'POST', '/invitations/'.$token);
     httpCheck($direct->fresh()->email_verified_at !== null && ConciergeModels::membership()::query()->where('user_id', $direct->id)->where('workspace_id', $workspace->id)->exists(), 'accepting a member invitation directly verifies the invited address and joins');
+    // With match_email off, a member opening an invitation sent to another of their addresses must not use it up just by looking.
+    $config->set('concierge.invitations.match_email', false);
+    $token = $invite('direct+cook@example.test');
+    $send($direct, 'GET', '/invitations/'.$token);
+    httpCheck(ConciergeModels::invitation()::query()->where('email', 'direct+cook@example.test')->value('status') === Tey\Concierge\Enums\InvitationStatus::Pending, 'a member opening an invitation sent to another address leaves it pending');
+    $config->set('concierge.invitations.match_email', true);
     $config->set('concierge.tenant_invitations.platform_owners', [$owner->email]);
     Illuminate\Support\Facades\Gate::define(Tey\Concierge\Support\PlatformOwners::ability(), fn ($actor) => Tey\Concierge\Support\PlatformOwners::listed($actor));
     $tenantUser = HttpUser::create(['name' => 'Tenant', 'email' => 'tenant@example.test']);

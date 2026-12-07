@@ -29,6 +29,7 @@ use Tey\Kit\Features\SessionUi\Http\ReinstateMemberController;
 use Tey\Kit\Features\SessionUi\Http\SearchController;
 use Tey\Kit\Features\SessionUi\Http\SecurityController;
 use Tey\Kit\Features\SessionUi\Http\SessionsController;
+use Tey\Kit\Features\SessionUi\Http\SetupBannerController;
 use Tey\Kit\Features\SessionUi\Http\SuspendMemberController;
 use Tey\Kit\Features\SessionUi\Http\TenantInvitationAccountController;
 use Tey\Kit\Features\SessionUi\Http\TenantInvitationController;
@@ -38,6 +39,7 @@ use Tey\Kit\Features\SessionUi\Http\WidgetSortController;
 use Tey\Kit\Features\SessionUi\Http\WorkspaceDeletionController;
 use Tey\Kit\Features\SessionUi\Http\WorkspaceSectionsController;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
+use Tey\Kit\Features\SessionUi\SettingsHome;
 use Tey\Kit\Features\SessionUi\SessionUiRoutes;
 use Tey\Kit\Features\Workspaces\Slugs;
 use Tey\Kit\Features\Workspaces\WorkspaceRoutes;
@@ -70,12 +72,16 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
     Route::controller(WidgetSortController::class)->prefix('widgets/{widget}/sort')->where(['widget' => '[a-z0-9]+(?:[.-][a-z0-9]+)*'])->group(function (): void {
         Route::put('', 'update')->middleware('throttle:60,1');
     });
+    // Dismiss on the dashboard's setup banner (SetupBanner), for whoever sees it.
+    Route::controller(SetupBannerController::class)->prefix('setup/banner')->group(function (): void {
+        Route::delete('', 'destroy')->middleware('throttle:30,1');
+    });
     // Global search: the results page, and the JSON the header palette asks for. Absent (404) while workspace.search is off; limited per person (Searches::throttle).
     Route::controller(SearchController::class)->prefix('search')->group(function () use ($full, $home): void {
         WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.search.index', 'Search', $home);
     });
     Route::controller(WorkspaceSectionsController::class)->prefix('settings')->group(function () use ($full, $home): void {
-        WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.settings.index', 'Settings', $home);
+        WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.settings.index', fn (): string => SettingsHome::title(), $home);
     });
     // Transfer ownership (the owner only, the password asked for again and the workspace's name typed), sent from the Transfer ownership modal over People.
     Route::controller(OwnershipController::class)->prefix('settings/ownership')->group(function (): void {
@@ -89,7 +95,7 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
     // Settings › People: the member list (server-driven), and the members' and invitations' own routes.
     Route::prefix('settings/people')->group(function () use ($full): void {
         Route::controller(PeopleController::class)->group(function () use ($full): void {
-            WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.people.index', 'People', ['session-ui', 'workspaces.settings.index']);
+            WorkspaceRoutes::page(Route::get('', 'index'), $full, 'session-ui', 'workspaces.people.index', fn (): string => app(\Tey\Kit\Features\Core\Registry::class)->settingsSectionLabel('workspace', 'people') ?? 'People', ['session-ui', 'workspaces.settings.index']);
         });
         Route::controller(MemberController::class)->prefix('members/{membership}')->whereNumber('membership')->group(function (): void {
             // The Change role modal (GET) and the change it sends (PUT) share the URL.

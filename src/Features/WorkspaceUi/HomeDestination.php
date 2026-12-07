@@ -14,7 +14,7 @@ use Throwable;
  * Where a signed-in person's home is, decided once: the rule the kit's home ("/"), the workspace list (`/me/workspaces`) and sign-in all follow, so
  * none of them sends the person through another to get there. In order:
  *
- * 1. One workspace (the short form): `kit.home` itself, which IS that workspace's dashboard.
+ * 1. One workspace (the short form): that workspace's dashboard in the full form, `/@{workspace}` (the home itself only redirects).
  * 2. The workspace they last used (the session's `kit.workspace`), while they are an active member and may open its dashboard (account, verified email,
  *    admission, `dashboard.read`; the dashboard turned off still opens its root, which opens another page).
  * 3. The one workspace they can reach from the list (the switcher's landings, each decided in its own workspace): that landing.
@@ -32,7 +32,7 @@ final class HomeDestination
             $request->attributes->remove('kit.short_urls');
             $workspace = WorkspaceUrl::currentMemberId($request);
             if ($workspace !== null && WorkspaceUrl::short($request)) {
-                return (string) config('kit.home', '/');
+                return WorkspaceUrl::full($workspace);
             }
             if ($workspace !== null && self::opens($request->user('web'), $workspace)) {
                 return WorkspaceUrl::to($workspace, '', null, $request);

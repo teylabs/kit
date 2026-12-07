@@ -30,6 +30,7 @@ test('records are named by what they are for', () => {
     assert.equal(recordKind({ type: 'TXT', name: 'send.send' }), 'SPF');
     assert.equal(recordKind({ type: 'mx', name: 'send' }), 'MX');
     assert.equal(recordKind({ type: 'CNAME', name: 'bounces' }), 'Return path');
+    assert.equal(recordKind({ type: 'TXT', name: '_dmarc' }), 'DMARC', 'a _dmarc TXT is DMARC, not SPF');
     assert.equal(recordKind({ type: 'AAAA', name: 'x' }), 'AAAA');
 });
 

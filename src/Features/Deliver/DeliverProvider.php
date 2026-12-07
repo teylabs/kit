@@ -2,7 +2,6 @@
 
 namespace Tey\Kit\Features\Deliver;
 
-use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -74,6 +73,5 @@ final class DeliverProvider extends ServiceProvider implements Contributes
         if ($this->app->runningInConsole()) {
             $this->commands([SweepDeliveriesCommand::class]);
         }
-        $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('kit:deliver-sweep')->everyMinute()->withoutOverlapping()->onOneServer());
     }
 }

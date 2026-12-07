@@ -264,7 +264,7 @@ try {
     adoptCheck(count($rows) === 2 && $rows->every(fn ($row) => (int) $row->admitted === 1 && (int) $row->settings_version === 1 && $row->provisioning_invitation_id === null), 'every existing workspace is admitted, at settings version 1');
     adoptCheck($rows->pluck('slug')->all() === ['northwind-farms', 'acme-travel'], 'each existing workspace gets a slug from its name');
     $added = array_values(array_diff(array_column(Schema::getTables(), 'name'), $tablesBefore));
-    adoptCheck($added !== [] && preg_grep('/workspaces$/', $added) === [], 'the other kit tables are created, and no second workspaces table ('.implode(', ', $added).')');
+    adoptCheck($added !== [] && preg_grep('/workspaces$/', array_diff($added, ['mcp_connection_workspaces'])) === [], 'the other kit tables are created, and no second workspaces table ('.implode(', ', $added).')');
     adoptCheck(DB::table($config->get('permission.table_names.roles'))->where('name', 'host-role')->count() === 1, 'the host\'s permission tables and rows are kept');
     adoptCheck(Adoptions::adopted('workspaces') && Adoptions::added('workspaces') === ['provisioning_invitation_id', 'settings_version', 'admitted', 'slug', 'deleting_at', 'deleting_by'] && Adoptions::adopted($config->get('permission.table_names.roles')) && Adoptions::added($config->get('permission.table_names.roles')) === [], 'the adoption is recorded with the columns the kit added (none to the permission tables)');
     $up = function () use ($stubs): void {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Form, router } from '@inertiajs/vue3';
-import { Stack, Button, DataTable, Field, FormCard, Input, InputCheckbox, Page, Section, InputSelect } from '@kit/ui';
+import { Alert, Stack, Button, DataTable, Field, FormCard, Input, InputCheckbox, Page, Section, InputSelect } from '@kit/ui';
 import { computed, ref, watch } from 'vue';
 
 // AI assistants: connect assistants like Claude or ChatGPT to this workspace over MCP. The server sends the address and the "add an assistant" cards (a one-click link, a
@@ -42,7 +42,9 @@ const empty = computed(() => !props.approve && props.table.rows.length === 0);
             </FormCard>
         </Form>
         <DataTable v-if="table.rows.length" :table="table as never" :toolbar="false" @act="() => undefined" />
-        <Section :title="empty ? 'Connect an agent' : 'Add an agent'" :description="empty ? 'Let agents like Claude or ChatGPT work with this workspace over MCP. They only see what you approve, and you can revoke access at any time.' : undefined">
+        <Alert v-if="!allowed" data-mcp-not-allowed>Agents can't connect to this workspace. You can still revoke the connections listed here.</Alert>
+        <p v-else-if="!cards && !table.rows.length" class="text-sm text-muted-foreground" data-mcp-none>No agents are connected.</p>
+        <Section v-else-if="cards" :title="empty ? 'Connect an agent' : 'Add an agent'" :description="empty ? 'Let agents like Claude or ChatGPT work with this workspace over MCP. They only see what you approve, and you can revoke access at any time.' : undefined">
             <Stack>
                 <div class="flex flex-wrap items-center gap-2" data-mcp-address>
                     <code class="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 text-sm break-all">{{ server_url }}</code>

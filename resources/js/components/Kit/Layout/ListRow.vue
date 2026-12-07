@@ -1,34 +1,98 @@
 <script setup lang="ts">
+import { computed, useId, useSlots } from 'vue';
+import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { useInCard } from '@/components/Kit/Surface/surface';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
+import InputSwitch from '@/components/Kit/Form/InputSwitch.vue';
+import RowActions from '@/components/Kit/Table/RowActions.vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 
 // One row of a List: a title with an optional description (or the default slot), a `meta` slot beside it (a Badge, a date) and descriptor `actions` at the end.
-withDefaults(
+// A setting row takes a switch: `on` (v-model:on) draws an InputSwitch with its visible On/Off, named by the row's title (aria-labelledby), and `switchDisabled`
+// leaves it unchangeable. A `control` slot takes any other control in the same place, between the text and the actions. `menu` is a row's server actions as
+// RowActions (a ⋮ menu, its trigger "Actions for <title>", `noun` naming the record in a confirmation), drawn last.
+// `as` is the row's element: an <li> in a List; `div` where the host already draws the <li>, as SortableList does for each row. A `div` row has no side
+// padding of its own (the host's row already sits beside its grip and buttons), only the vertical.
+// `intercept` names menu actions the page performs itself (an inline form, a move, its own Dialog), as RowActions' does: choosing one emits `act` with the
+// action and makes no visit. A `leading` slot sits before the text (a SortableList grip, an icon), on the text's first line when the row wraps.
+const props = withDefaults(
     defineProps<{
         title?: string;
         description?: string | null;
         actions?: ActionDescriptor[];
+        on?: boolean | null;
+        switchDisabled?: boolean;
+        menu?: ActionDescriptor[];
+        noun?: string | null;
+        as?: 'li' | 'div';
+        intercept?: string[];
     }>(),
-    { title: undefined, description: null, actions: () => [] },
+    {
+        title: undefined,
+        description: null,
+        actions: () => [],
+        on: null,
+        switchDisabled: false,
+        menu: () => [],
+        noun: null,
+        as: 'li',
+        intercept: () => [],
+    },
 );
-defineEmits<{ action: [action: ActionDescriptor] }>();
+const emit = defineEmits<{
+    action: [action: ActionDescriptor];
+    'update:on': [on: boolean];
+    act: [action: ActionDescriptor];
+}>();
+// Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
+const forward = forwardAction(emit);
 // Inside a card the row is flush with the card's padding; on the ground the List's own card gives it a side inset.
 const inCard = useInCard();
+const id = useId();
+const titleId = `${id}-title`;
+const hasSwitch = computed(() => props.on !== null);
+// Below sm a row with meta, a control or a menu gives its text at least 85% of the line, so those wrap onto a line of their own under it, at the end.
+const slots = useSlots();
+const trailing = computed(
+    () =>
+        hasSwitch.value ||
+        props.menu.length > 0 ||
+        !!slots.meta ||
+        !!slots.control,
+);
 </script>
 <template>
-    <li
+    <component
+        :is="as"
         :class="[
             'flex flex-wrap items-center justify-between gap-3 py-3',
-            inCard ? 'px-0 first:pt-0 last:pb-0' : 'px-4',
+            as === 'div'
+                ? 'px-0'
+                : inCard
+                  ? 'px-0 first:pt-0 last:pb-0'
+                  : 'px-4',
         ]"
         data-list-row
     >
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div
+            v-if="$slots.leading"
+            class="flex shrink-0 items-center self-start"
+            data-list-row-leading
+        >
+            <slot name="leading" />
+        </div>
+        <div
+            :class="[
+                'flex min-w-0 flex-1 flex-col gap-0.5',
+                trailing && 'max-sm:min-w-[85%]',
+            ]"
+        >
             <slot>
-                <span class="text-foreground text-sm font-medium">{{
-                    title
-                }}</span>
+                <span
+                    :id="titleId"
+                    class="text-foreground text-sm font-medium"
+                    >{{ title }}</span
+                >
                 <span
                     v-if="description"
                     class="text-muted-foreground text-sm"
@@ -36,15 +100,51 @@ const inCard = useInCard();
                 >
             </slot>
         </div>
-        <div v-if="$slots.meta" class="flex items-center gap-2 text-sm">
+        <div
+            v-if="$slots.meta"
+            class="flex items-center gap-2 text-sm max-sm:ml-auto"
+        >
             <slot name="meta" />
+        </div>
+        <!-- The switch and the menu stay together at the end; at 390px they keep their line beside a short title and wrap under a long one. -->
+        <div
+            v-if="hasSwitch || $slots.control || menu.length"
+            class="flex shrink-0 items-center gap-3 max-sm:ml-auto"
+            data-list-row-control
+        >
+            <slot name="control">
+                <InputSwitch
+                    v-if="hasSwitch"
+                    :id="`${id}-switch`"
+                    :model-value="Boolean(on)"
+                    :disabled="switchDisabled"
+                    :aria-labelledby="title ? titleId : undefined"
+                    @update:model-value="
+                        (value: boolean) => emit('update:on', value)
+                    "
+                    ><span class="text-muted-foreground text-sm">{{
+                        on ? 'On' : 'Off'
+                    }}</span></InputSwitch
+                >
+            </slot>
+            <RowActions
+                v-if="menu.length"
+                :actions="menu as never"
+                :label="`Actions for ${title}`"
+                :record="title"
+                :noun="noun"
+                :intercept="intercept"
+                variant="menu"
+                trigger="vertical"
+                @act="(action) => emit('act', action as ActionDescriptor)"
+            />
         </div>
         <!-- shrink-0 and a wrap on a phone: the split button takes its own line rather than crushing the title at 390px. -->
         <ActionBar
             v-if="actions.length"
             class="shrink-0 max-sm:basis-full max-sm:justify-end"
             :actions="actions"
-            @action="(a: ActionDescriptor) => $emit('action', a)"
+            v-bind="forward"
         />
-    </li>
+    </component>
 </template>

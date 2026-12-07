@@ -4,4 +4,50 @@ Divided rows, in place of a hand-bordered `<ul class="rounded-md border">`. Insi
 
 ListRow: `title` and `description` (or the default slot), a `#meta` slot (a Badge, a date) and descriptor `actions` at the end. `label` names the List.
 
+A setting row takes a switch. `v-model:on` draws an InputSwitch between the text and the actions, with its visible On/Off beside it and named by the row's `title` (`aria-labelledby`, so give the row a `title` rather than the default slot); `switch-disabled` leaves it unchangeable. The `#control` slot puts any other control in that place instead. `menu` takes the row's server actions as RowActions, a ⋮ menu drawn last ("Actions for <title>", a destructive one confirmed there, `noun` naming the record in the confirmation). Leave `on` unset (null) and the row is as before. Below `sm` the text takes the line and meta, switch and menu sit on a line under it, at the end; a plain row is unchanged.
+
+```vue
+<List label="Alerts">
+    <ListRow
+        v-for="alert in alerts"
+        :key="alert.id"
+        :title="alert.event_label"
+        :description="alert.delivery"
+        :on="alert.enabled"
+        :switch-disabled="!toggleOf(alert)"
+        :menu="menuOf(alert)"
+        noun="alert"
+        @update:on="(value) => toggle(alert, value)"
+    />
+</List>
+```
+
+Inside a SortableList, which draws each row's `<li>` itself, give the ListRow `as="div"` so no list item sits inside another (`as` defaults to `li`). A `div` row has no side padding, only `py-3`, so its text keeps its width beside the grip and Move buttons.
+
+`intercept` names `menu` actions the page performs itself, as RowActions' `intercept` does: choosing one emits `act` with the action and makes no visit and asks no confirmation (an inline form, a move, the page's own Dialog). Other menu actions still visit. The `#leading` slot sits before the text, on its first line when the row wraps: a SortableList grip (with `grip-in-slot`) or an icon.
+
+```vue
+<SortableList :items="keys" :item-label="(key) => key.name" label="Keys" grip-in-slot :reorder="reorder" :version="version">
+    <template #default="{ item, grip, move }">
+        <ListRow
+            as="div"
+            :title="item.name"
+            :description="item.meta"
+            :on="item.enabled"
+            :menu="item.actions"
+            :intercept="['edit', 'move-up', 'move-down', 'delete', 'test']"
+            noun="key"
+            @update:on="(value) => toggle(item, value)"
+            @act="(action) => act(item, action, move)"
+        >
+            <template #leading><SortableHandle :label="grip.label" :disabled="grip.disabled" @keydown="grip.onKeydown" /></template>
+        </ListRow>
+    </template>
+</SortableList>
+```
+
+Browser specimen: `?list-sortable` (`&dark`), with `KIT_LIST_SORTABLE_SCREENSHOT=<path prefix>` saving each scheme at 1280 and 390px.
+
+Browser specimen: `?list-switch` (`&dark`), with `KIT_LIST_SWITCH_SCREENSHOT=<path prefix>` saving each scheme at 1280 and 390px.
+
 Tailwind and the theme tokens only. Browser specimen: `?section-shapes` (`&dark`), with `KIT_SECTION_SHAPES_SCREENSHOT=<path prefix>` saving each scheme at 1440 and 390px.

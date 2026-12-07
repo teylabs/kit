@@ -25,6 +25,7 @@ const read = (event: Event) => (posted.value = JSON.stringify(Object.fromEntries
                 <InputSelect id="with-empty" v-model="withEmpty" name="with_empty" :options="[{ value: '', label: 'Any room' }, ...rooms]" />
             </Field>
             <button type="submit" data-read>Read</button>
+            <button type="reset" data-reset>Reset</button>
             <button type="button" data-parent @click="start = 'west'">Parent sets West</button>
         </form>
         <output data-posted>{{ posted }}</output>

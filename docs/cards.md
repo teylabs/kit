@@ -52,7 +52,7 @@ A variant is a card's named look. Two ship:
 }
 ```
 
-Unset, every card is `ruled`, so an app that sets nothing sees no change. The tokens reach every card part: `Card` and its parts, `CollectionCard` (so the dashboard's widget cards), `RecordCard`, `SummaryCard` and `ActionCard`.
+Unset, every card is `ruled`, so an app that sets nothing sees no change. The tokens reach every card part: `Card` and its parts, `CollectionCard` (so the dashboard's widget cards), `RecordCard`, `SummaryCard`, `ActionCard` and `SettingsSection`.
 
 **Override one card** with the standard `variant` prop, which scopes the tokens to that card and its parts: `<Card variant="ruled">`, `<CollectionCard variant="open">`. `tone` (colour meaning) and `size` (padding) stay separate and combine with any variant.
 

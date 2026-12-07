@@ -24,7 +24,7 @@ Toast::success('Moved to Closed', null, ['label' => 'Undo', 'href' => route('cas
 Toast::success('Role changed')->from('change-role')->style('anchored');
 ```
 
-`Tey\Kit\Features\Core\Toast` flashes Inertia's `toast`: `{id, type, message, description?, action?, from?, style, duration}`. The type is `success`, `info`, `warning` or `error`.
+`Tey\Kit\Features\Core\Toast` flashes Inertia's `toast`: `{id, type, message, description?, action?, from?, style, politeness, duration}`. The type is `success`, `info`, `warning` or `error`.
 
 `id` is a ULID that's unique per toast and kept when the same toast re-flashes (`->from()`, `->style()`). The Toaster shows each id once. So a full page load that carries a flash (a non-Inertia redirect such as an OAuth return), where the flash is read on mount and again from the router's first `flash` event, shows one toast. Two identical saves in a row still show two. A toast without an id, from an older server, is deduplicated by identity. `toastGate()` in Kit/Feedback/toastPlacement.ts implements this, and tests/js/toast.test.mjs covers it.
 
@@ -53,6 +53,17 @@ Toast::success('Role changed')->from('change-role')->style('anchored');
 - **A missing or unusable value** (not a positive integer, or absent from the map) falls back to that type's default.
 - **Away:** if a timed toast is shown while the tab is hidden or the window isn't focused, its timer doesn't start until the person comes back (the window is visible and focused again). Then the normal duration runs, so nobody misses a toast they never saw. Persistent toasts aren't affected. `toastTiming()`, `isAway()` and `whenBack()` in Kit/Feedback/toastPlacement.ts implement this, and tests/js/toast.test.mjs covers it.
 
+## How a screen reader hears it
+
+Each toast is announced once, without moving focus (WCAG 4.1.3), at one of the two aria-live levels. The kit, not the renderer, does the announcing: the shell's Toaster has an `aria-live="polite"` region and an `aria-live="assertive"` one. They carry no role, so a page's own `role="alert"` stays the only alert a test or a screen reader finds. Under the `kit` driver, vue-sonner's one region is always polite, so the Toaster mutes it and each toast is read once.
+
+- **By type:** success and info are `polite`, read at the next pause. Warning and error are `assertive`, read at once.
+- **Per toast:** `->politeness('polite')` or `->politeness('assertive')` overrides the type, such as a polite error for a retry the app handles itself. Any other value is refused. There is no `off`, because a toast a screen reader never hears fails WCAG 4.1.3.
+- **An assertive toast is never cut short.** It stays at least 8 seconds (`Toast::ACTION_DURATION`), or until it's dismissed when its type has no timeout, so an interruption doesn't vanish before it can be read (WCAG 2.2.1).
+- **Not a dialog.** A toast never takes focus. Anything that needs a decision belongs in a Dialog or StageNotice.
+
+Under `inertiaui`, the package announces each toast itself from its own regions, so the kit hands it the level as the toast's `politeness` (the package's option) and leaves its own regions empty. It also travels as `data.kit.politeness`.
+
 ## Where it renders
 
 The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout and the GuestShell. `kit.toasts.position` (`KIT_TOASTS_POSITION`, shared with every page as `kitToasts`) sets where it sits:
@@ -60,7 +71,7 @@ The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout a
 | Position | Where |
 |---|---|
 | `auto` (default) | Resolved as described below |
-| `top-center` | Just below the shell's header and breadcrumb bar, offset by their height so it never overlaps them |
+| `top-center` | Below whatever sits at the top of the screen when the toast shows: the shell's header and breadcrumb bar, a layout's own header bar (a public layout), and the page's title row while it's in the top third, so it never covers them |
 | `top-right` | Top right, below the header |
 | `bottom-right` | Bottom right |
 | `bottom-center` | Bottom centre, above the sticky bars |
@@ -68,9 +79,13 @@ The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout a
 `auto` resolves in this order:
 
 1. Under `sm`: `bottom-center`, above the registered sticky bars and the safe-area inset. This applies to every position, not only `auto`.
-2. With sticky bottom bars registered and right-aligned actions in the shell header (search, bell, avatar): `top-center`.
-3. With sticky bottom bars only: `top-right`.
-4. Otherwise: `bottom-right`.
+2. Otherwise: `bottom-right`, above the registered sticky bars, so it never covers the page's title or its first card.
+
+### One toast elsewhere
+
+`Toast::position()` sends one toast to another place on desktop: `Toast::success('Exported')->position('bottom-right')`. It takes `top-center`, `top-right`, `bottom-right` or `bottom-center` and refuses anything else, `auto` included (that is the app's). Toasts with different positions show as separate stacks at once, each with the same offsets: the top one below the shell's pinned stack, the bottom one above the sticky bars. On phones every toast is one bottom-center stack, whatever it asked for. Under the `inertiaui` driver the position is passed to the package's own per-toast position.
+
+While a Modal is open with its footer at the viewport's foot (a full-screen modal on a phone), bottom toasts also clear that footer. Its footer carries `data-modal-footer`. `toastPosition()` and `toastOffsets()` in Kit/Feedback/toastPlacement.ts implement this.
 
 `resolvePosition()` and `toastPlacement()` in Kit/Feedback/toastPlacement.ts return the resolved position, and tests/js/toast.test.mjs checks each branch.
 
@@ -123,7 +138,7 @@ $this->get('/dashboard')->assertNoToasts();
 ```
 
 - **What counts:** the toasts a response delivers. That's a flash after a redirect (or an Inertia location or redirect response), in an Inertia page's flash data (JSON or the first HTML view), or in the package's `X-InertiaUI-Toasts` header. A plain response leaves a flashed toast in the session for a later page, so it delivers none.
-- **One shape under either driver.** Each toast reads as the package's: `title`, `type`, `description`, `actions`, `duration`, and the kit's trigger and style under `data.kit` (`from`, `style`). The kit's `toast` key and the package's list both count, one toast per id.
+- **One shape under either driver.** Each toast reads as the package's: `title`, `type`, `description`, `actions`, `duration`, and the kit's trigger, style and politeness under `data.kit` (`from`, `style`, `politeness`). The kit's `toast` key and the package's list both count, one toast per id.
 - **The type** is `success`, `info`, `warning` or `error`, or the package's `ToastType` enum.
 - This replaces reading `session(SessionKey::FLASH_DATA)['toast']` by hand.
 
@@ -155,7 +170,7 @@ $this->get('/dashboard')->assertNoToasts();
 
 - **The look.** Toasts render with the package's markup and theme (through its shadcn token map), not vue-sonner's rich colours. That's a visible change.
 - **The guardrails, outside kit calls.** The kit refuses destructive actions, unknown types and more than one action only in `Toast`. A toast made with the package's own `Toast` or the browser `toast()` (`ToastAction::make('Delete')->delete()`, say) isn't checked.
-- **One app-wide position.** The package also accepts `->position()` and named Toasters per toast. Kit calls never set them.
+- **Named Toasters.** The package also accepts named Toasters per toast. Kit calls never set them; `Toast::position()` is the kit's way to place one toast.
 - **Timing while away.** The package's own pause (hover, focus, hidden tab, blurred window, at least one more second on resume) replaces the kit's "start the timer when they're back".
 - **`kit:toast` history** covers kit toasts only. A toast the package makes itself, or an inbox arrival, isn't dispatched.
 - **One toast per request** is gone: under `inertiaui`, two toasts in a request both show, in order.

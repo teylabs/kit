@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
 import { computed } from 'vue';
-import { Badge, Button, Page, PageSection } from '@kit/ui';
+import { Badge, Button, Page, PageSection, SettingFixButton } from '@kit/ui';
 
-// Setup: each registered setup row (Registry::setupRow), grouped as registered, with its state and its fix. Read-only, apart from the test mail, which is
+// Setup: each registered setup row (Registry::setupRow), grouped as registered, with its state and its fix (its verb inline when it has one). Read-only, apart from the test mail, which is
 // a POST visit; the server answers with the page again.
 const props = defineProps<Tey.Kit.Features.Settings.ViewModels.SetupViewModel>();
 defineExpose({ props });
@@ -38,7 +38,10 @@ const groups = computed(() => {
                         </div>
                         <p class="text-muted-foreground text-sm break-words">{{ row.detail }}</p>
                         <p v-if="row.fix" class="text-sm break-words" data-fix>{{ row.fix }}</p>
-                        <a v-if="row.link" :href="row.link.url" class="text-sm underline underline-offset-4" data-link>{{ row.link.label }}</a>
+                        <div v-if="row.fixAction || row.link" class="flex flex-wrap items-center gap-3">
+                            <SettingFixButton v-if="row.fixAction" :action="row.fixAction" data-fix-action />
+                            <a v-if="row.link" :href="row.link.url" class="text-sm underline underline-offset-4" data-link>{{ row.link.label }}</a>
+                        </div>
                     </li>
                 </ul>
                 <Form v-if="group.name === 'Mail' && testMail" :action="testMail.url" method="post" :options="{ preserveScroll: true }" class="mt-3" #default="{ processing }">

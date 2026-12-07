@@ -108,7 +108,7 @@ const OwnTabs = defineComponent({
     },
 });
 const framed = inject('kit.navigation.framed', false);
-// SettingsFrame shows the title above its section list on a phone; the h1 is then read there but not shown twice.
+// SettingsFrame shows the title above its section list on a phone; an h1 with that same text, at any depth, is then read but not shown twice.
 const phoneTitle = inject<Ref<string | null> | null>(
     'kit.settings.phone-title',
     null,
@@ -246,7 +246,7 @@ const size = computed(() =>
             <OwnTabs v-if="tabs.length"
                 ><div
                     v-if="childTabs.length"
-                    class="flex flex-col"
+                    class="flex flex-col print:hidden"
                     data-page-module-rows
                 >
                     <PageTabs
@@ -265,6 +265,7 @@ const size = computed(() =>
                 </div>
                 <PageTabs
                     v-else
+                    class="print:hidden"
                     :tabs="tabs"
                     :label="tabsLabel"
                     :variant="tabsVariant"
@@ -321,7 +322,9 @@ const size = computed(() =>
                         :title="headingText"
                         :class="[
                             'font-display line-clamp-1 min-w-0 text-2xl font-(weight:--font-display-weight) tracking-tight break-words sm:flex-1 sm:text-3xl',
-                            !nested && phoneTitle && 'max-md:sr-only',
+                            phoneTitle != null &&
+                                phoneTitle === headingText &&
+                                'max-md:sr-only',
                         ]"
                     >
                         {{ headingText }}

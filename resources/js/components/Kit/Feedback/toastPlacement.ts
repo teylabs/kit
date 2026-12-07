@@ -2,8 +2,9 @@
  * Where the shell's Toaster sits and how a flashed toast meets its trigger. INTERNAL to Toaster; pure, so it is tested without a browser.
  *
  * Position: the shell's `kit.toasts.position` (shared as `kitToasts`): auto, top-center, top-right, bottom-right or bottom-center; an unknown value is auto.
- * Below `sm` it is always bottom-center, lifted above the registered sticky bars (the safe-area inset is added in CSS). Otherwise `auto` is top-center when
- * sticky bottom bars are registered and the shell header has right-aligned actions, top-right with sticky bars only, else bottom-right. A top position's offset
+ * Below `sm` it is always bottom-center, lifted above the registered sticky bars (the safe-area inset is added in CSS). Otherwise `auto` is bottom-right, lifted
+ * the same way, so a toast never covers the page's title or its first card.
+ * A toast may carry its own position (Toast::position()); it wins over the app's except on phones, where every toast is one bottom-center stack. A top position's offset
  * is the gap below the shell's pinned stack: the Toaster adds the shell's live `--shell-top` in CSS, so it never sits over the bar and follows it as it resizes.
  *
  * Trigger: the server names it by action-descriptor key (`from`), and rendered descriptor buttons carry that key as `data-action`. The last activated
@@ -35,9 +36,49 @@ export function resolvePosition(
     if (shell.small) return 'bottom-center';
     if (POSITIONS.includes(position as ResolvedPosition))
         return position as ResolvedPosition;
-    if (shell.bars.count > 0)
-        return shell.headerActions ? 'top-center' : 'top-right';
     return 'bottom-right';
+}
+
+/** One toast's position: phones always bottom-center; else the position the server set on the toast (Toast::position()), else the app's. */
+export function toastPosition(
+    requested: string | null | undefined,
+    app: string | null | undefined,
+    shell: ShellState,
+): ResolvedPosition {
+    return resolvePosition(
+        POSITIONS.includes(requested as ResolvedPosition) ? requested : app,
+        shell,
+    );
+}
+
+/** The gap from each edge, for every stack at once: top is below the shell's pinned stack (`--shell-top` added in CSS); bottom clears the registered sticky
+ * bars and, while a Modal is open, its footer, whichever is taller. */
+export function toastOffsets(
+    shell: ShellState,
+    modalFooter = 0,
+): { top: number; bottom: number } {
+    const lift = Math.max(
+        shell.bars.count > 0 ? Math.max(0, shell.bars.height) : 0,
+        Math.max(0, modalFooter),
+    );
+    return { top: GAP, bottom: GAP + (lift > 0 ? lift + GAP / 2 : 0) };
+}
+
+/** How far down the top stacks start, measured from what sits at the top of the screen when a toast shows: the shell's pinned stack, a layout's own
+ * header bar (a public layout publishes no `--shell-top`) and the page's title row, so a top toast never covers a heading. Only boxes in the top third
+ * count, so a tall hero never pushes toasts down the page. 0 when nothing is there. */
+export function topClearance(
+    boxes: { top: number; bottom: number }[],
+    viewportHeight: number,
+): number {
+    const cap = viewportHeight / 3;
+    return boxes.reduce(
+        (clear, box) =>
+            box.bottom > 0 && box.top < cap && box.bottom <= cap
+                ? Math.max(clear, box.bottom)
+                : clear,
+        0,
+    );
 }
 
 export function toastPlacement(
@@ -68,8 +109,21 @@ export type FlashedToast = {
     };
     from?: string;
     style?: ToastStyle;
+    position?: ResolvedPosition;
+    politeness?: ToastPoliteness;
     duration?: number | null;
 };
+
+// How a screen reader hears a toast, named after aria-live: the server's (Toast::politeness()), else by type (warning and error interrupt). Polite is read at the
+// next pause; assertive at once.
+export type ToastPoliteness = 'polite' | 'assertive';
+export function toastPoliteness(toast: FlashedToast): ToastPoliteness {
+    if (toast.politeness === 'polite' || toast.politeness === 'assertive')
+        return toast.politeness;
+    return toast.type === 'warning' || toast.type === 'error'
+        ? 'assertive'
+        : 'polite';
+}
 
 // A flashed `toast` the Toaster can render, or null: it renders what the server sent and invents nothing.
 export function flashedToast(value: unknown): FlashedToast | null {
@@ -83,6 +137,14 @@ export function flashedToast(value: unknown): FlashedToast | null {
         toast.message === ''
     )
         return null;
+    // An unknown position is dropped, not guessed: the toast takes the app's.
+    if (
+        toast.position !== undefined &&
+        !POSITIONS.includes(toast.position as ResolvedPosition)
+    ) {
+        const { position: _dropped, ...rest } = toast;
+        return rest as FlashedToast;
+    }
     return toast as FlashedToast;
 }
 
@@ -248,7 +310,15 @@ export function fromInertiaUI(value: unknown): FlashedToast | null {
     if (!value || typeof value !== 'object') return null;
     const toast = value as Record<string, unknown>;
     const kit = (
-        toast.data as { kit?: { from?: unknown; style?: unknown } } | undefined
+        toast.data as
+            | {
+                  kit?: {
+                      from?: unknown;
+                      style?: unknown;
+                      politeness?: unknown;
+                  };
+              }
+            | undefined
     )?.kit;
     if (!kit || typeof toast.uuid !== 'string') return null;
     const action = Array.isArray(toast.actions)
@@ -278,7 +348,13 @@ export function fromInertiaUI(value: unknown): FlashedToast | null {
             : {}),
         ...(typeof kit.from === 'string' ? { from: kit.from } : {}),
         style: typeof kit.style === 'string' ? kit.style : 'plain',
+        ...(typeof kit.politeness === 'string'
+            ? { politeness: kit.politeness }
+            : {}),
         duration: toast.duration === undefined ? null : toast.duration,
+        ...(typeof toast.position === 'string'
+            ? { position: toast.position }
+            : {}),
     });
 }
 
@@ -295,6 +371,8 @@ export function toInertiaUI(toast: FlashedToast): {
             type: toast.type,
             ...(toast.description ? { description: toast.description } : {}),
             duration: toast.duration ?? null,
+            politeness: toastPoliteness(toast),
+            ...(toast.position ? { position: toast.position } : {}),
             ...(toast.action
                 ? {
                       actions: [

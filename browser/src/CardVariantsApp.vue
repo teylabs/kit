@@ -7,9 +7,10 @@ import CollectionCard from '@/components/Kit/Card/CollectionCard.vue';
 import List from '@/components/Kit/Layout/List.vue';
 import ListRow from '@/components/Kit/Layout/ListRow.vue';
 import Badge from '@/components/Kit/Feedback/Badge.vue';
+import SettingsSection from '@/components/Kit/Layout/SettingsSection.vue';
 
 // Card variants (?card-variants, docs/cards.md): `&theme=open` sets the open tokens on :root as a host's app.css would; `&dark`. Each case is a CollectionCard
-// and a Card with header, body and footer: following the theme, and overridden to `ruled` and to `open`. Invented copy in a hub's words.
+// and a Card with header, body and footer, and a SettingsSection with body and footer: following the theme, and overridden to `ruled` and to `open`. Invented copy in a hub's words.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 if (query.get('theme') === 'open') {
@@ -34,6 +35,9 @@ const seeAll = { label: 'All activity', url: '/@hub/activity' };
                 <CardBody class="py-4 text-sm">Invoices overdue: $819.25 owed</CardBody>
                 <CardFooter>Updated today</CardFooter>
             </Card>
+            <SettingsSection :title="`Opening hours (${key})`" description="When members can book." :variant="variant" :actions="[{ key: 'save', label: 'Save', url: '/@hub/hours', method: 'post' }]" data-settings>
+                <p class="text-sm">Weekdays 8:00 to 18:00</p>
+            </SettingsSection>
         </div>
     </main>
 </template>

@@ -23,11 +23,23 @@ final class PermissionSync
         $catalog = app(Registry::class)->permissionCatalog();
         $report = ['created' => [], 'granted' => [], 'missing_roles' => [], 'unconfigured_roles' => [], 'skipped_grants' => [], 'custom' => [], 'undeclared' => []];
         $roles = [];
+        // Grants are read and written on the pivot, loaded once: spatie's hasPermissionTo() reloads its whole cache after every create or grant (each flushes
+        // it), which made a fresh sync quadratic in the permission count. Creating goes through the query, not spatie's static create(), whose duplicate
+        // check reloads that cache too: the permissions are already loaded here. The cache is forgotten once, at the end.
+        $pivot = config('permission.table_names.role_has_permissions', 'role_has_permissions');
+        $roleKey = config('permission.column_names.role_pivot_key') ?? 'role_id';
+        $permissionKey = config('permission.column_names.permission_pivot_key') ?? 'permission_id';
+        $permissions = $registrar->getPermissionClass()::query()->where('guard_name', $guard)->get()->keyBy('name');
+        $applied = [];
+        foreach (DB::table('permission_defaults')->get(['permission', 'role']) as $row) {
+            $applied[$row->role."\n".$row->permission] = true;
+        }
+        $grants = [];
 
         foreach ($catalog as $name => $declared) {
-            $permission = $registrar->getPermissionClass()::query()->where('name', $name)->where('guard_name', $guard)->first();
+            $permission = $permissions[$name] ?? null;
             if ($permission === null) {
-                $permission = $registrar->getPermissionClass()::create(['name' => $name, 'guard_name' => $guard]);
+                $permission = $permissions[$name] = $registrar->getPermissionClass()::query()->create(['name' => $name, 'guard_name' => $guard]);
                 $report['created'][] = $name;
             }
             foreach ($declared['roles'] as $roleName) {
@@ -46,15 +58,17 @@ final class PermissionSync
 
                     continue;
                 }
-                $applied = DB::table('permission_defaults');
-                if ($applied->clone()->where('permission', $name)->where('role', $roleName)->exists()) {
+                if (isset($applied[$roleName."\n".$name])) {
                     continue;
                 }
-                if (! $role->hasPermissionTo($permission)) {
-                    $role->givePermissionTo($permission);
+                $held = $grants[$role->getKey()] ??= array_flip(DB::table($pivot)->where($roleKey, $role->getKey())->pluck($permissionKey)->all());
+                if (! isset($held[$permission->getKey()])) {
+                    DB::table($pivot)->insert([$permissionKey => $permission->getKey(), $roleKey => $role->getKey()]);
+                    $grants[$role->getKey()][$permission->getKey()] = true;
                     $report['granted'][] = $roleName.' '.$name;
                 }
-                $applied->insert(['permission' => $name, 'role' => $roleName, 'applied_at' => now()]);
+                DB::table('permission_defaults')->insert(['permission' => $name, 'role' => $roleName, 'applied_at' => now()]);
+                $applied[$roleName."\n".$name] = true;
             }
         }
         $report['missing_roles'] = array_values($report['missing_roles']);

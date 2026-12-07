@@ -14,7 +14,7 @@ use Tey\Kit\Features\SessionUi\Welcome\Onboarding;
 use Tey\Kit\Features\Workspaces\Workspaces;
 
 /**
- * The "You" card: the viewer's photo, name, local time and timezone, with Edit (their profile), and their own onboarding steps until every one is done. The
+ * The "You" card: the viewer's photo, name, local time and timezone, with Edit (their profile). Their own onboarding steps count in the setup banner (SetupWidget). The
  * card shows no title bar; `title()` stays its accessible name. `email`, `role` and `workspace` are still sent for an app's own card.
  */
 #[TypeScript]
@@ -60,7 +60,7 @@ final class YouWidget extends Widget
         ];
     }
 
-    /** @return list<ChecklistItem> the viewer's personal onboarding steps (scope `person`), or none once every one is done */
+    /** @return list<ChecklistItem> the viewer's personal onboarding steps (scope `person`), or none once every one is done. Since 0.93 the kit's card no longer draws them (the setup banner counts them); still sent for an app's own card. */
     public function checklist(): array
     {
         return Onboarding::checklist($this->context->principal->actorId, $this->context->workspace, 'person');

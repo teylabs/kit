@@ -33,6 +33,13 @@ const currentFrom = computed(() => fromLine(props.identity.sender_name ?? props.
 const waitingFor = computed(() => (props.identity.from_mode === 'domain' && props.identity.domain_status !== 'verified' ? props.identity.domain : null));
 const timezone = useTimezone();
 const clock = useClock();
+// With the guide, each record is typed as the DNS host wants it (name relative to the zone); without it, as the provider listed it.
+const records = computed(() =>
+    props.identity.guide
+        ? props.identity.guide.records.map((r) => ({ type: r.type, name: r.host, value: r.value, priority: r.priority, status: r.status, optional: r.optional }))
+        : props.identity.dns_records.map((r) => ({ ...r, optional: false })),
+);
+const fullName = (name: string) => (props.identity.guide ? (name === '@' ? props.identity.guide.zone : `${name}.${props.identity.guide.zone}`) : fullRecordName(name, props.identity.domain ?? ''));
 const lastChecked = computed(() => (props.identity.checked_at ? checkedAtLabel(props.identity.checked_at, timezone.value, undefined, undefined, clock.value) : null));
 </script>
 <template>
@@ -128,18 +135,28 @@ const lastChecked = computed(() => (props.identity.checked_at ? checkedAtLabel(p
                 <h2 id="domain-heading" class="text-base font-semibold break-all">{{ identity.domain }}</h2>
                 <Badge :tone="statusTone[identity.domain_status]" data-domain-status>{{ statusLabel[identity.domain_status] }}</Badge>
             </div>
-            <p v-if="identity.dns_records.length" class="text-muted-foreground mt-2 text-sm">Add these records at your domain's DNS host.</p>
-            <ul v-if="identity.dns_records.length" class="mt-4 divide-y divide-border border-y border-border" aria-label="DNS records to add at your domain's DNS host" data-dns-records>
-                <li v-for="record in identity.dns_records" :key="record.type + record.name + record.value" class="grid gap-3 py-4" data-dns-record>
+            <div v-if="identity.guide && identity.domain_status !== 'verified'" class="mt-4 grid gap-2 text-sm" data-dns-guide>
+                <p class="font-medium" data-dns-host>Your domain's DNS is at {{ identity.guide.host.label }}</p>
+                <ol class="text-muted-foreground grid list-decimal gap-1 pl-5" data-dns-steps>
+                    <li v-for="step in identity.guide.host.steps" :key="step">{{ step }}</li>
+                </ol>
+                <p v-if="identity.guide.host.help_url"><a :href="identity.guide.host.help_url" target="_blank" rel="noopener" class="underline underline-offset-4" data-dns-help>Where do I add DNS records?</a></p>
+            </div>
+            <p v-if="records.length" class="text-muted-foreground mt-4 text-sm">Add these records at your domain's DNS host.</p>
+            <ul v-if="records.length" class="mt-4 divide-y divide-border border-y border-border" aria-label="DNS records to add at your domain's DNS host" data-dns-records>
+                <li v-for="record in records" :key="record.type + record.name + record.value" class="grid gap-3 py-4" data-dns-record>
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <p class="text-sm font-medium" data-record-kind>
                             {{ recordKind(record) }}<span class="text-muted-foreground font-normal">{{ (recordKind(record) !== record.type ? ` ${record.type}` : '') + (record.priority !== null ? `, priority ${record.priority}` : '') }}</span>
                         </p>
-                        <Badge :tone="statusTone[record.status as keyof typeof statusTone] ?? 'neutral'" data-record-status>{{ statusLabel[record.status as keyof typeof statusLabel] ?? record.status }}</Badge>
+                        <div class="flex items-center gap-2">
+                            <Badge v-if="record.optional" tone="neutral" data-record-optional>Optional</Badge>
+                            <Badge :tone="statusTone[record.status as keyof typeof statusTone] ?? 'neutral'" data-record-status>{{ record.optional && record.status === 'pending' ? 'Not added' : (statusLabel[record.status as keyof typeof statusLabel] ?? record.status) }}</Badge>
+                        </div>
                     </div>
                     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 text-sm" data-record-name-row>
                         <span class="text-muted-foreground col-span-2 text-xs">Name</span>
-                        <span class="font-mono break-all select-all" :title="fullRecordName(record.name, identity.domain)" data-record-name>{{ record.name }}</span>
+                        <span class="font-mono break-all select-all" :title="fullName(record.name)" data-record-name>{{ record.name }}</span>
                         <CopyButton icon variant="ghost" :value="record.name" :label="`Copy ${recordKind(record)} name`" />
                     </div>
                     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 text-sm" data-record-value-row>
@@ -149,7 +166,7 @@ const lastChecked = computed(() => (props.identity.checked_at ? checkedAtLabel(p
                     </div>
                 </li>
             </ul>
-            <p v-if="identity.dns_records.length && identity.domain_status !== 'verified'" class="text-muted-foreground mt-3 text-xs">DNS can take a few hours to update after you add the records.</p>
+            <p v-if="records.length && identity.domain_status !== 'verified'" class="text-muted-foreground mt-3 text-xs">DNS can take a few hours to update after you add the records. We check again every 10 minutes for three days, then daily.</p>
             <Form v-if="check && identity.domain_status !== 'verified'" :action="check.url" method="post" :options="{ preserveScroll: true }" class="mt-4 grid justify-items-start gap-3" #default="{ errors, processing }">
                 <Alert v-if="errors.domain" variant="danger" live="alert" data-domain-check-error>{{ errors.domain }}</Alert>
                 <Button type="submit" variant="secondary" :disabled="processing">{{ processing ? 'Checking…' : check.label }}</Button>

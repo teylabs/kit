@@ -2,21 +2,41 @@
 import {
     Bold,
     Code,
+    Heading1,
     Heading2,
     Heading3,
+    Heading4,
+    Heading5,
+    Heading6,
+    Highlighter,
     ImagePlus,
     Italic,
     Link,
     List,
     ListOrdered,
+    Minus,
     Quote,
     Redo,
+    SquareCode,
     Strikethrough,
+    Subscript as SubscriptIcon,
+    Superscript as SuperscriptIcon,
+    Table as TableIcon,
+    Underline,
     Undo,
 } from '@lucide/vue';
 import { mergeAttributes, Node } from '@tiptap/core';
 import CodeMark from '@tiptap/extension-code';
+import Highlight from '@tiptap/extension-highlight';
 import Placeholder from '@tiptap/extension-placeholder';
+import Subscript from '@tiptap/extension-subscript';
+import Superscript from '@tiptap/extension-superscript';
+import {
+    Table,
+    TableCell,
+    TableHeader,
+    TableRow,
+} from '@tiptap/extension-table';
 import TextAlign from '@tiptap/extension-text-align';
 import {
     Color,
@@ -76,6 +96,9 @@ import type {
  * callback, the toolbar's image control picks a file, and pasted or dropped image files are uploaded too. Each becomes an image block at the cursor (or the drop
  * point) with the `src` the callback returns. `image-url` maps a stored `src` to the address the editor shows, and `image-error` reports a failed upload. Any other
  * file is still the host's `file-intent`. The host's server enforces the same `image-sources` rule. Docs: docs/rich-text-images.md.
+ * Fuller notes (opt-in, each with its own control): `allow` naming `headings` (levels 1 and 4–6), `underline`, `codeBlock`, `horizontalRule`, `table` (a Table
+ * menu: insert, add or delete a row or column, delete the table), `highlight`, `subscript` or `superscript` adds that node or mark, its control, and its rule.
+ * Without them the schema, the validation and the toolbar are the strict subset's.
  */
 // Caller attributes (`aria-describedby`, `required`, `data-*` and the rest) land on the editable textbox; its `aria-describedby` joins `described-by` and the
 // content error's id, `required` becomes `aria-required`, and `invalid` sets `aria-invalid`. `class`, listeners and the custom properties (`--*`) of a `style` stay on the outer frame.
@@ -142,6 +165,9 @@ const imagesOn = computed(
         props.imageSources instanceof RegExp &&
         typeof props.uploadImage === 'function',
 );
+// The fuller-notes extensions and controls, as `allow` was when the field mounted (the schema can't change after).
+const allowed = new Set(props.allow);
+const tableOpen = ref(false);
 const uploading = ref(0);
 const imagePicker = ref<HTMLInputElement>();
 // The stored `src` stays in the document (data-src); the editor shows the host's address for it.
@@ -176,7 +202,7 @@ const ImageBlock = Node.create({
 });
 // Whole class strings so Tailwind finds them.
 const surface =
-    'min-h-32 px-3 py-2 text-sm text-foreground outline-none [&_p]:min-h-5 [&_p+p]:mt-2 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left [&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-muted-foreground [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]';
+    'min-h-32 px-3 py-2 text-sm text-foreground outline-none [&_p]:min-h-5 [&_p+p]:mt-2 [&_h1]:text-2xl [&_h1]:font-semibold [&_h4]:text-base [&_h4]:font-semibold [&_h5]:font-semibold [&_h6]:font-semibold [&_h6]:text-muted-foreground [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_pre]:font-mono [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_hr]:my-3 [&_hr]:border-border [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_td]:align-top [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:align-top [&_th]:font-semibold [&_.selectedCell]:bg-accent [&_mark]:rounded-sm [&_mark]:bg-accent [&_mark]:px-0.5 [&_mark]:text-accent-foreground [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left [&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-muted-foreground [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]';
 
 type Tool = {
     label: string;
@@ -184,14 +210,68 @@ type Tool = {
     active?: () => boolean;
     run: () => void;
     can?: () => boolean;
+    /** Shown only with this allow value. */
+    needs?: RichTextAllow;
 };
 const controls = computed<
-    Record<Exclude<RichTextTool, 'link' | 'image'>, Tool>
+    Record<Exclude<RichTextTool, 'link' | 'image' | 'table'>, Tool>
 >(() => {
     const chain = () => editor.value!.chain().focus();
     const is = (name: string, attrs?: Record<string, unknown>) => () =>
         editor.value?.isActive(name, attrs) ?? false;
+    const heading = (level: 1 | 2 | 3 | 4 | 5 | 6, icon: Component) => ({
+        label: `Heading ${level}`,
+        icon,
+        active: is('heading', { level }),
+        run: () => chain().toggleHeading({ level }).run(),
+        needs: level === 2 || level === 3 ? undefined : ('headings' as const),
+    });
     return {
+        heading1: heading(1, Heading1),
+        heading4: heading(4, Heading4),
+        heading5: heading(5, Heading5),
+        heading6: heading(6, Heading6),
+        underline: {
+            label: 'Underline',
+            icon: Underline,
+            active: is('underline'),
+            run: () => chain().toggleUnderline().run(),
+            needs: 'underline',
+        },
+        subscript: {
+            label: 'Subscript',
+            icon: SubscriptIcon,
+            active: is('subscript'),
+            run: () => chain().toggleSubscript().run(),
+            needs: 'subscript',
+        },
+        superscript: {
+            label: 'Superscript',
+            icon: SuperscriptIcon,
+            active: is('superscript'),
+            run: () => chain().toggleSuperscript().run(),
+            needs: 'superscript',
+        },
+        highlight: {
+            label: 'Highlight',
+            icon: Highlighter,
+            active: is('highlight'),
+            run: () => chain().toggleHighlight().run(),
+            needs: 'highlight',
+        },
+        codeBlock: {
+            label: 'Code block',
+            icon: SquareCode,
+            active: is('codeBlock'),
+            run: () => chain().toggleCodeBlock().run(),
+            needs: 'codeBlock',
+        },
+        horizontalRule: {
+            label: 'Horizontal rule',
+            icon: Minus,
+            run: () => chain().setHorizontalRule().run(),
+            needs: 'horizontalRule',
+        },
         heading2: {
             label: 'Heading 2',
             icon: Heading2,
@@ -358,7 +438,10 @@ function syncState(): void {
             attributes: attributes(),
         },
     });
-    if (locked.value) linkOpen.value = false;
+    if (locked.value) {
+        linkOpen.value = false;
+        tableOpen.value = false;
+    }
 }
 
 function hydrate(): void {
@@ -460,11 +543,15 @@ onMounted(() => {
     editor.value = new Editor({
         extensions: [
             StarterKit.configure({
-                heading: { levels: [2, 3] },
-                codeBlock: false,
+                heading: {
+                    levels: allowed.has('headings')
+                        ? [1, 2, 3, 4, 5, 6]
+                        : [2, 3],
+                },
+                codeBlock: allowed.has('codeBlock') ? {} : false,
                 code: false,
-                horizontalRule: false,
-                underline: false,
+                horizontalRule: allowed.has('horizontalRule') ? {} : false,
+                underline: allowed.has('underline') ? {} : false,
                 trailingNode: false,
                 link: {
                     openOnClick: false,
@@ -493,6 +580,19 @@ onMounted(() => {
                 ? [TextStyle, Color, FontFamily, FontSize]
                 : []),
             ...(props.allow.includes('image') ? [ImageBlock] : []),
+            ...(allowed.has('table')
+                ? [Table, TableRow, TableHeader, TableCell]
+                : []),
+            ...(allowed.has('highlight')
+                ? [Highlight.configure({ multicolor: true })]
+                : []),
+            // Subscript and superscript exclude each other, as the document rule does.
+            ...(allowed.has('subscript')
+                ? [Subscript.extend({ excludes: 'superscript' })]
+                : []),
+            ...(allowed.has('superscript')
+                ? [Superscript.extend({ excludes: 'subscript' })]
+                : []),
         ],
         content: { type: 'doc', content: [{ type: 'paragraph' }] },
         editable: false,
@@ -621,6 +721,78 @@ function removeLink(): void {
     editor.value?.chain().focus().extendMarkRange('link').unsetLink().run();
     closeLink();
 }
+const tableCommands = computed(() => {
+    const run =
+        (
+            command: (chain: ReturnType<Editor['chain']>) => unknown,
+            check: (can: ReturnType<Editor['can']>) => boolean,
+        ) =>
+        () => ({
+            run: () => {
+                if (locked.value || !editor.value) return;
+                command(editor.value.chain().focus());
+                tableOpen.value = false;
+            },
+            off:
+                tick.value < 0 ||
+                locked.value ||
+                !editor.value ||
+                !check(editor.value.can()),
+        });
+    return [
+        {
+            name: 'insert',
+            label: 'Insert table',
+            ...run(
+                (c) =>
+                    c
+                        .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                        .run(),
+                (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
+            )(),
+        },
+        {
+            name: 'addRow',
+            label: 'Add row',
+            ...run(
+                (c) => c.addRowAfter().run(),
+                (c) => c.addRowAfter(),
+            )(),
+        },
+        {
+            name: 'deleteRow',
+            label: 'Delete row',
+            ...run(
+                (c) => c.deleteRow().run(),
+                (c) => c.deleteRow(),
+            )(),
+        },
+        {
+            name: 'addColumn',
+            label: 'Add column',
+            ...run(
+                (c) => c.addColumnAfter().run(),
+                (c) => c.addColumnAfter(),
+            )(),
+        },
+        {
+            name: 'deleteColumn',
+            label: 'Delete column',
+            ...run(
+                (c) => c.deleteColumn().run(),
+                (c) => c.deleteColumn(),
+            )(),
+        },
+        {
+            name: 'deleteTable',
+            label: 'Delete table',
+            ...run(
+                (c) => c.deleteTable().run(),
+                (c) => c.deleteTable(),
+            )(),
+        },
+    ];
+});
 const pressed = (tool: Tool) =>
     tick.value >= 0 && tool.active ? String(tool.active()) : undefined;
 const off = (tool: Tool) =>
@@ -744,8 +916,55 @@ defineExpose({
                         />
                     </template>
                 </template>
+                <template v-else-if="name === 'table'">
+                    <Popover
+                        v-if="allowed.has('table')"
+                        v-model:open="tableOpen"
+                        label="Table"
+                        width="sm"
+                        :close-button="false"
+                    >
+                        <template #trigger>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Table"
+                                title="Table"
+                                :aria-pressed="
+                                    tick >= 0 && editor.isActive('table')
+                                        ? 'true'
+                                        : 'false'
+                                "
+                                :disabled="locked"
+                                data-rich-text-tool="table"
+                                @mousedown.prevent
+                            >
+                                <TableIcon class="size-4" aria-hidden="true" />
+                            </Button>
+                        </template>
+                        <div class="grid gap-1" data-rich-text-table-menu>
+                            <Button
+                                v-for="command in tableCommands"
+                                :key="command.name"
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                class="justify-start"
+                                :disabled="command.off"
+                                :data-rich-text-table="command.name"
+                                @mousedown.prevent
+                                @click="command.run"
+                                >{{ command.label }}</Button
+                            >
+                        </div>
+                    </Popover>
+                </template>
                 <Button
-                    v-else
+                    v-else-if="
+                        !controls[name].needs ||
+                        allowed.has(controls[name].needs)
+                    "
                     type="button"
                     variant="ghost"
                     size="icon"

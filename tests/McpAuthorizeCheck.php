@@ -60,6 +60,14 @@ final class EnforcedCsrf extends Illuminate\Foundation\Http\Middleware\PreventRe
 // The kit's concierge defaults name the host's App\Models\User.
 class_alias(HttpUser::class, 'App\Models\User');
 
+final class KitAllowNone
+{
+    public function __invoke(int $workspaceId): bool
+    {
+        return false;
+    }
+}
+
 try {
     $base = sys_get_temp_dir().'/kit-mcp-consent-'.bin2hex(random_bytes(4));
     register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($base)));
@@ -484,6 +492,138 @@ try {
     httpCheck($revoke($people['owner'], $spareConnection) === 'ok' && $revoke($people['member'], $spareConnection) === 'ok', 'revoking an already revoked connection is a no-op for its owner');
     httpCheck($revoke($people['owner'], (int) $pending->id) === '404', 'a connection in another workspace is not found from this one');
     httpCheck($mcp($people['owner'], $token, (int) $pending->id) === 200, 'revokes in Acme leave the Globex connection working');
+    // kit.mcp.allowed: null (the default) lets every workspace in, exactly as before.
+    $allowedProps = fn (): array => (function () use ($app, $globex, $people): array {
+        $request = Request::create('https://kit.test/@globex/settings/connections', 'GET', [], [], [], ['HTTP_ACCEPT' => 'application/json']);
+        $app->instance('request', $request);
+        $request->setUserResolver(fn () => $people['owner']);
+
+        return json_decode((string) Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(Tey\Kit\Features\Mcp\Http\ConnectionController::class)->index($request, $globex->id))->getContent(), true);
+    })();
+    $store = function (Token $with) use ($app, $globex, $people): string {
+        $request = Request::create('https://kit.test/@globex/settings/connections', 'POST', ['token_id' => $with->id, 'scopes' => ['mcp:act'], 'intent_key' => bin2hex(random_bytes(4))], [], [], ['HTTP_ACCEPT' => 'application/json']);
+        $app->instance('request', $request);
+        $request->setUserResolver(fn () => $people['owner']);
+        try {
+            Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(Tey\Kit\Features\Mcp\Http\ConnectionController::class)->store($request, $globex->id));
+
+            return 'ok';
+        } catch (RuntimeException $error) {
+            return $error->getMessage();
+        }
+    };
+    $waiting = fn (): Token => Token::query()->forceCreate(['id' => bin2hex(random_bytes(40)), 'user_id' => $people['owner']->id, 'client_id' => $client->id, 'name' => null, 'scopes' => ['mcp:use'], 'revoked' => false, 'expires_at' => now()->addHour()]);
+    $open = $allowedProps();
+    httpCheck(config('kit.mcp.allowed') === null && Tey\Kit\Features\Mcp\McpProvider::allowed($globex->id) && $open['allowed'] === true && $open['server_url'] === 'https://kit.test/mcp' && $open['assistants'] !== [], 'with kit.mcp.allowed null every workspace is allowed: the page offers the address and cards');
+    httpCheck($mcp($people['owner'], $token, null) === 200 && $store($waiting()) === 'ok', 'with kit.mcp.allowed null /mcp opens and an approval on the page goes ahead');
+
+    // Refused for Globex: no consent, no approval, no /mcp, while Acme carries on. Asked per request: no answer is kept.
+    $config->set('kit.mcp.allowed', fn (int $id): bool => $id !== $globex->id);
+    httpCheck($mcp($people['owner'], $token, null) === 403 && $mcp($people['owner'], $token, (int) $pending->id) === 403, 'a disallowed workspace\'s connection cannot call /mcp, on either address (403)');
+    [$acmeToken, $acmeConnection] = $connectAs($people['member']);
+    httpCheck($mcp($people['member'], $acmeToken, null) === 200, 'an allowed workspace\'s connection still calls /mcp');
+    httpCheck($store($waiting()) === 'connection_denied' && $app->make(Registry::class)->status('connection_denied') === 403, 'approving on a disallowed workspace\'s page is refused with connection_denied (403)');
+    $shown = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true) ?? [];
+    $props = $shown['props'] ?? [];
+    httpCheck(($shown['component'] ?? null) === 'Mcp/Authorize/Page' && isset($props['auth_token']), 'with a live Globex connection, consent is not skipped once Globex is disallowed: the consent page shows');
+    $before = $counts();
+    httpCheck($send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], 'workspace' => $globex->id])->getStatusCode() === 403 && $counts() === $before, 'consent into a disallowed workspace is refused (403) and issues nothing');
+    $props = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+    httpCheck(is_string($query($send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], 'workspace' => $workspace->id]))['code'] ?? null), 'consent into an allowed workspace still issues a code');
+    $closed = $allowedProps();
+    httpCheck($closed['allowed'] === false && $closed['approve'] === null && in_array($pending->id, array_column($closed['table']['rows'], 'id'), true), 'a disallowed workspace\'s page still renders and lists its connections to revoke, with allowed false and no Approve');
+    httpCheck(str_contains((string) file_get_contents(dirname(__DIR__).'/resources/features/mcp/pages/Workspace/Settings/Connections/Page.vue.stub'), '<Section v-else'), 'the page hides the address and cards when agents cannot connect');
+    httpCheck(Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(WorkspaceConnection::class)->revoke(new Principal((int) $people['owner']->id), (int) $pending->id)) !== null && DB::table('mcp_connections')->where('id', $pending->id)->value('revoked_at') !== null, 'a connection in a disallowed workspace can still be revoked');
+    $config->set('kit.mcp.allowed', KitAllowNone::class);
+    httpCheck($mcp($people['member'], $acmeToken, null) === 403, 'an invokable class-string is resolved and asked on each request');
+    $config->set('kit.mcp.allowed', null);
+    httpCheck($mcp($people['member'], $acmeToken, null) === 200, 'back to null, the same connection opens again: nothing was cached');
+
+    // kit.mcp.page: the section, the heading and the breadcrumb parent.
+    $sections = function () use ($app): array {
+        $fresh = new Registry;
+        Tey\Kit\Features\Mcp\McpProvider::contribute($fresh, [], []);
+
+        return array_column($fresh->settingsSections('workspace'), 'key');
+    };
+    httpCheck(in_array('connections', $sections(), true), 'by default the connections page is a settings section');
+    $config->set('kit.mcp.page.section', false);
+    httpCheck(! in_array('connections', $sections(), true), 'kit.mcp.page.section false registers no connections section');
+    $config->set('kit.mcp.page', ['section' => true, 'parent' => 'workspaces.integrations', 'title' => 'Assistants']);
+    httpCheck($allowedProps()['title'] === 'Assistants', 'kit.mcp.page.title is the page\'s heading');
+    $app['router']->get('/integrations', fn () => 'integrations')->name('workspaces.integrations')->breadcrumb('Integrations');
+    require dirname(__DIR__).'/src/Features/Mcp/routes/connections.php';
+    $app['router']->getRoutes()->refreshNameLookups();
+    $gretel = $app->make(Glhd\Gretel\Registry::class);
+    $crumb = $gretel->get('workspaces.connections.index');
+    $parentOf = $crumb?->parent?->resolve([], $gretel);
+    httpCheck($crumb !== null && $crumb->title->resolve([], $gretel) === 'Assistants' && ($parentOf === 'workspaces.integrations' || ($parentOf->name ?? null) === 'workspaces.integrations'), 'kit.mcp.page.title and .parent are the page\'s crumb and its parent');
+    httpCheck($allowedProps()['cards'] === true, 'kit.mcp.page.cards defaults to true: the page offers the address and the cards');
+    $config->set('kit.mcp.page.cards', false);
+    httpCheck($allowedProps()['cards'] === false && $allowedProps()['allowed'] === true, 'kit.mcp.page.cards false lists only the connections, while agents may still connect');
+    $config->set('kit.mcp.page', ['section' => true, 'parent' => null, 'title' => null, 'cards' => true]);
+    // 0.77: choosing workspaces on the consent page.
+    $consent = function (array $post) use ($send, $authorize, $inertia, $people, $counts, $query): array {
+        $props = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+        $before = $counts();
+        $response = $send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], ...$post]);
+        $code = $query($response)['code'] ?? null;
+
+        return [$response->getStatusCode(), is_string($code) ? (int) DB::table('mcp_connections')->max('id') : null, $counts() === $before];
+    };
+    $rows = fn (int $id): array => DB::table('mcp_connection_workspaces')->where('connection_id', $id)->orderBy('id')->pluck('scopes', 'workspace_id')->map(fn ($s) => json_decode($s, true))->all();
+    $shown = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+    httpCheck(array_column($shown['workspaces'], 'id') === [$workspace->id, $globex->id], 'the consent page offers both of the person\'s workspaces');
+    $config->set('kit.mcp.allowed', fn (int $id): bool => $id !== $globex->id);
+    $shown = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];
+    httpCheck(array_column($shown['workspaces'], 'id') === [$workspace->id], 'a workspace agents are kept out of is not offered');
+    $config->set('kit.mcp.allowed', null);
+    [$status, , $nothing] = $consent(['workspaces' => [$workspace->id, $initech->id], 'workspace' => $workspace->id]);
+    httpCheck($status === 403 && $nothing, 'a forged workspace id the person cannot use, beside a real one, refuses the whole approval (403) and issues nothing');
+    [$status, , $nothing] = $consent(['workspaces' => ['x'], 'workspace' => $workspace->id]);
+    httpCheck($status === 403 && $nothing, 'a non-numeric workspace id is refused');
+    [$status, $two] = $consent(['workspaces' => [$workspace->id, $globex->id], 'workspace' => $globex->id]);
+    httpCheck($two !== null && (int) DB::table('mcp_connections')->where('id', $two)->value('workspace_id') === $globex->id && $rows($two) === [$globex->id => ['mcp:act'], $workspace->id => ['mcp:act']], 'two ticked workspaces: one connection, a row each with the consented scopes, the posted default first');
+    httpCheck(DB::table('mcp_connections')->where('id', $two)->value('all_workspaces') === null, 'and it does not cover workspaces joined later');
+    httpCheck(DB::table('audit_events')->where('event', 'workspace.connection.approved')->whereIn('workspace_id', [$workspace->id, $globex->id])->where('details', 'like', '%"connection_id":'.$two.',%')->count() === 2, 'the approval is audited in each workspace');
+    [$status, $every] = $consent(['workspaces' => [$workspace->id], 'workspace' => $workspace->id, 'all_workspaces' => '1']);
+    httpCheck($every !== null && array_keys($rows($every)) === [$workspace->id, $globex->id] && json_decode((string) DB::table('mcp_connections')->where('id', $every)->value('all_workspaces'), true) === ['mcp:act'], '"every workspace" covers each offered workspace with a row, and records the scopes for ones joined later');
+    [$status, $legacy] = $consent(['workspace' => $workspace->id]);
+    httpCheck($legacy !== null && $rows($legacy) === [$workspace->id => ['mcp:act']], 'a page posting only `workspace` (one workspace, as before) still approves that one');
+
+    // 0.82: a connection records when it was made, on the consent page and on the page's Approve.
+    httpCheck(DB::table('mcp_connections')->where('id', $legacy)->value('created_at') !== null && DB::table('mcp_connections')->where('id', $legacy)->value('updated_at') !== null, 'a connection approved on the consent page records created_at and updated_at');
+    $before = (int) DB::table('mcp_connections')->max('id');
+    httpCheck($store($waiting()) === 'ok' && DB::table('mcp_connections')->where('id', '>', $before)->whereNull('created_at')->doesntExist() && DB::table('mcp_connections')->where('id', '>', $before)->exists(), 'a connection approved on the Agent Integration page records created_at');
+    // 0.82: WorkspaceConnection::live(): unrevoked, with an unexpired access token or an unrevoked, unexpired refresh token.
+    $lapsing = function (bool $accessLive, ?bool $refreshLive, bool $revoked = false) use ($client, $workspace, $people): int {
+        $token = Token::query()->forceCreate(['id' => bin2hex(random_bytes(40)), 'user_id' => $people['owner']->id, 'client_id' => $client->id, 'name' => null, 'scopes' => ['mcp:use'], 'revoked' => false, 'expires_at' => $accessLive ? now()->addHour() : now()->subMinute()]);
+        if ($refreshLive !== null) {
+            DB::table('oauth_refresh_tokens')->insert(['id' => bin2hex(random_bytes(40)), 'access_token_id' => $token->id, 'revoked' => false, 'expires_at' => $refreshLive ? now()->addDays(30) : now()->subMinute()]);
+        }
+
+        return DB::table('mcp_connections')->insertGetId(['workspace_id' => $workspace->id, 'actor_id' => $people['owner']->id, 'oauth_token_id' => $token->id, 'oauth_client_id' => (string) $client->id, 'scopes' => json_encode(['mcp:act']), 'expires_at' => $token->expires_at, 'revoked_at' => $revoked ? now() : null, 'created_at' => now()]);
+    };
+    $isLive = fn (int $id): bool => WorkspaceConnection::live(DB::table('mcp_connections'))->where('mcp_connections.id', $id)->exists();
+    $accessOnly = $lapsing(true, null);
+    $refreshOnly = $lapsing(false, true);
+    $revokedLive = $lapsing(true, true, true);
+    $lapsed = $lapsing(false, false);
+    httpCheck($isLive($accessOnly), 'live(): a connection with an unexpired access token is live');
+    httpCheck($isLive($refreshOnly), 'live(): a connection whose access token expired but whose refresh token is live is live');
+    httpCheck(! $isLive($revokedLive), 'live(): a revoked connection is not live, whatever its tokens');
+    httpCheck(! $isLive($lapsed), 'live(): a connection whose access and refresh tokens have both lapsed is not live');
+    $shownIds = array_keys($listed($people['owner']));
+    httpCheck(in_array($refreshOnly, $shownIds, true) && in_array($accessOnly, $shownIds, true) && ! in_array($lapsed, $shownIds, true) && ! in_array($revokedLive, $shownIds, true), 'the Agent Integration page lists live connections and leaves out one whose tokens have all lapsed');
+    $row = collect($connectionsProps()['table']['rows'] ?? [])->firstWhere('id', $accessOnly) ?? collect((function () use ($app, $workspace, $people): array {
+        $request = Request::create('https://kit.test/workspaces/'.$workspace->id.'/settings/connections', 'GET', [], [], [], ['HTTP_ACCEPT' => 'application/json']);
+        $app->instance('request', $request);
+        $request->setUserResolver(fn () => $people['owner']);
+
+        return json_decode((string) Tey\Kit\Features\Workspaces\Workspaces::run($workspace->id, fn () => $app->make(Tey\Kit\Features\Mcp\Http\ConnectionController::class)->index($request, $workspace->id))->getContent(), true)['table']['rows'];
+    })())->firstWhere('id', $accessOnly);
+    httpCheck(is_string($row['createdAt'] ?? null) && $row['connected'] === $row['createdAt'], 'each row carries the connection\'s createdAt, and Connected shows it');
+
     echo "MCP authorize checks on SQLite memory through Passport's real authorize, approve, deny and token routes (session, CSRF), with the kit's Inertia consent page as JSON; no browser render, no consumer app, no MCP transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

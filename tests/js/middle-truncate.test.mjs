@@ -196,7 +196,7 @@ test('the component: the whole value in title, the cut parts kept in the text at
     assert.match(source, /:title="value"/);
     assert.match(source, /data-cut class="[^"]*text-\[0px\]/, 'cut text stays in the DOM, so the accessible name and a copy are the whole value');
     assert.match(source, /aria-hidden="true"\s+data-ellipsis="…"\s+class="before:content-\[attr\(data-ellipsis\)\]"/, 'the ellipsis is drawn from an attribute, so it is not read or copied');
-    assert.match(source, /class="block min-w-0 truncate"/, 'before mount (and on the server) the whole value with an end ellipsis');
+    assert.match(source, /'block min-w-0',\s*open \? 'break-all whitespace-normal' : 'truncate'/, 'before mount (and on the server) the whole value with an end ellipsis; wrapped only once revealed');
     assert.match(source, /<template v-else>\{\{ value \}\}<\/template>/);
     const setup = source.slice(source.indexOf('<script'), source.indexOf('onMounted('));
     assert.doesNotMatch(setup, /new ResizeObserver|document\.|window\.|setTimeout|setInterval/, 'no observer, timer or DOM access outside onMounted');

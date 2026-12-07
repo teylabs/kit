@@ -227,20 +227,20 @@ try {
         httpCheck(($seen = $request('member', '/@acme'))[0] === 403, 'dashboard off: a viewer whose role lacks dashboard.read is still refused, not redirected ('.json_encode($seen).')');
         httpCheck(($seen = $request('outsider', '/@acme'))[0] === 404, 'dashboard off: a non-member is still refused ('.json_encode($seen).')');
         httpCheck(($seen = $request('owner', '/@acme', json: true))[0] === 404, 'dashboard off: a JSON client is refused as before, not redirected ('.json_encode($seen).')');
-        // The owner has one workspace, so the pages the root opens are in the short form; "/" is that workspace's root too.
-        httpCheck(($seen = $request('owner', '/')) === [302, 'https://kit.test/reports'], 'dashboard off: the short form "/" opens the first page, in the short form ('.json_encode($seen).')');
+        // The owner has one workspace: "/" redirects to its root, /@acme, which opens the first page.
+        httpCheck(($seen = $request('owner', '/')) === [302, 'https://kit.test/@acme'], 'dashboard off: "/" for someone in one workspace redirects to its root, which opens the first page ('.json_encode($seen).')');
 
         $capabilities->setForWorkspace('workspace.reports', $workspace, false);
         $capabilities->setForWorkspace('workspace.projects', $workspace, false);
         httpCheck(($seen = $request('owner', '/@acme')) === [302, 'https://kit.test/me/workspaces'], 'dashboard off and no navigation page to open: the root opens the workspace list ('.json_encode($seen).')');
-        httpCheck(($seen = $request('owner', '/')) === [302, 'https://kit.test/me/workspaces'], 'the short form "/" with no page to open: the workspace list ('.json_encode($seen).')');
+        httpCheck(($seen = $request('owner', '/')) === [302, 'https://kit.test/@acme'], '"/" still redirects to the root, which opens the workspace list ('.json_encode($seen).')');
     } finally {
         foreach (['workspace.dashboard', 'workspace.reports', 'workspace.projects'] as $capability) {
             $capabilities->setForWorkspace($capability, $workspace, null);
         }
     }
     httpCheck(($seen = $request('owner', '/@acme')) === [200, 'Workspace/Dashboard/Page'], 'dashboard back on: the root is the dashboard again ('.json_encode($seen).')');
-    httpCheck(($seen = $request('owner', '/')) === [200, 'Workspace/Dashboard/Page'], 'dashboard on: the short form "/" is the dashboard ('.json_encode($seen).')');
+    httpCheck(($seen = $request('owner', '/')) === [302, 'https://kit.test/@acme'], 'dashboard on: "/" redirects to the dashboard, /@acme ('.json_encode($seen).')');
     httpCheck(($seen = $request('member', '/@acme'))[0] === 403, 'dashboard on: a viewer whose role lacks dashboard.read is refused ('.json_encode($seen).')');
     echo "Workspace root checks on SQLite memory with real Concierge, spatie teams and Pennant; Inertia JSON through router dispatch without the global middleware stack, no browser. Placeholder pages stand in for an app's own.\n";
 } catch (Throwable $error) {
