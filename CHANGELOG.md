@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.101.0
+
+Features affected: none (mail views; no re-pin). No ViewModel changes shape.
+
+- To adopt it: pass `powered_by` (and optionally `url`) in the brand you give `FluentMailMessage::as()`, and call `external()` for mail to people without an account.
+
+### Added
+
+- **Tenant mail leads with the tenant.** In `as($brand)`, `powered_by => ['name' => …, 'url' => …]` makes the footer the tenant's name (no ©, no credit line), then its `postal_address` · `support_email`, then a small "Powered by {name}" linking to `url`; the text part matches. The header links to the brand's `url`, else nowhere, instead of `app.url`. Platform mail is unchanged.
+  Features affected: none
+
 ## v0.100.0
 
 Features affected: early-access (new migration; no re-pin). No ViewModel changes shape.
