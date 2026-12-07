@@ -347,6 +347,7 @@ Beyond a record's collection, the kit ships the pieces an adopting app needs to 
   - **Remove confirmation.** `actions.remove.confirm` (`{ title, description, label }`, any of them) words the confirmation, as an Action's `confirm` does. Without it, the dialog reads "Remove Main photo?", "The photo is taken off this slot." and "Remove".
 - More options:
   - `<MediaGallery :thumbnails="false" ref="viewer" />` is a lightbox only, opened with `viewer.show(idOrItem)`.
+  - `#item-actions="{ item }"` puts controls under each tile, such as a per-photo "Show the customer" switch. Name each control by its item (the tile is named "View front.jpg"). Hook: `data-media-item-actions`.
   - Tile actions take `icon` (an actionIcons name or a component) and `attrs`.
   - Tiles take `busy`, `maxFiles` and `indexOffset`. With `sortable` and no `reorder`, they emit `reordered(from, to)` for the host to save.
   - ItemStack's `persist(order, version)` replaces the built-in reorder request and resolves `{ ok, conflict?, version? }`.

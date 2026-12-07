@@ -3583,6 +3583,10 @@
   ],
   "nonSurfaces": [
     {
+      "ref": "@/components/Kit:Meter",
+      "reason": "A labelled amount against a cap (role=meter), placed inside an app's own page such as a billing card; no page or shell of its own."
+    },
+    {
       "ref": "@/components/Kit:Turnstile",
       "reason": "A bot-check widget an app places inside its own public forms; no hand-rolled equivalent to detect."
     },

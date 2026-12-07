@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.105.0
+
+Features affected: shell (re-pinned `sha256:47882a7a…b07a4` → `sha256:71153133…3f14aa`: PublicShell). No ViewModel changes shape.
+
+### Added
+
+- **An app's own workspace setup in the setup banner.** `Registry::workspaceSetupUsing($steps, $continueUrl)`: `$steps` is `fn (Principal, int $workspaceId): list<ChecklistItem>` and `$continueUrl` a string or `fn (int $workspaceId): string`. They replace the welcome flow's workspace steps in the banner's count and in a manager's Continue setup; the person's own steps still come from the welcome flow, and the banner shows even with the `welcome` route group off. An app that forked the dashboard to show its own setup can use the kit's banner instead (docs/dashboard.md).
+  Features affected: none
+- **Meter.** `<Meter label :value :max tone value-text />`: an amount against a cap (usage, storage, seats) as one `role="meter"`, with a kit tone for the fill (docs/text.md).
+  Features affected: none
+- **PageTabs counts.** A tab may carry `count`, drawn small and muted after its label ("Photos 12"), 0 included, and shown in the phone select (docs/shell.md).
+  Features affected: none
+- **MediaGallery `#item-actions`.** Controls under each tile, given the item, such as a per-photo "Show the customer" switch (docs/media.md).
+  Features affected: none
+- **PublicShell `footer-layout="split"`.** The © line and credit stacked at the start, the links at the end, over a top rule, stacked on phones (docs/public-shell.md).
+  Features affected: shell
+
+### Changed
+
+- **PublicShell clips sideways overflow.** Its root is `overflow-x: clip`, so a full-bleed section (`w-screen`, which counts a classic scrollbar) never scrolls the page sideways. An app can drop its own `overflow-x` rule for this.
+  Features affected: shell
+
 ## v0.104.2
 
 Features affected: none (no re-pin). No ViewModel changes shape.
