@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.102.2
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A settings page shows its title once on a phone.** Below md, SettingsFrame draws the page title above its section list, and Page now hides its own h1 (still read by screen readers) whenever that h1 has the same text, also inside a nested Page. Before, a nested Page's h1 stayed visible, so the title showed twice.
+  Features affected: none
+
 ## v0.102.1
 
 Features affected: none (no re-pin). No ViewModel changes shape.

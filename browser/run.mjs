@@ -10852,6 +10852,30 @@ const securityEvents = [
     { type: 'passkey_added', label: 'Passkey added', ip: '203.0.113.5', agent: 'Chrome on macOS', at: '2026-11-08T18:30:00+00:00' },
     { type: 'sign_in', label: 'Signed in', ip: '198.51.100.7', agent: 'Safari on iOS', at: '2026-11-07T07:15:00+00:00' },
 ];
+test('Settings phone title: at 390px the page title shows once (SettingsFrame draws it; the h1 is read but hidden), at 1280px the h1 shows and the phone title is hidden', async () => {
+    const security = securityAccount({ events: securityEvents });
+    const page = () => {
+        const shown = security.pages.Security();
+        const navigation = [{ label: null, items: ['Profile', 'Security'].map((label) => ({ label, url: `/forms.html?form=${label}`, current: label === 'Security', icon: null, badge: null })) }];
+        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, breadcrumbs: [], navigation, navigationHeader: null } } };
+    };
+    await accountPage({ ...security, query: '&shell', pages: { Security: page } }, async ({ tab }) => {
+        const visible = () => tab.evaluate(() => {
+            const shown = (el) => el && el.getBoundingClientRect().width > 1 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+            const h1 = document.querySelector('[data-slot=page-heading]');
+            const phone = document.querySelector('[data-settings-phone-title]');
+            return { h1: shown(h1), phone: shown(phone), same: phone?.textContent.trim() === h1?.textContent.trim() };
+        });
+        await tab.setViewportSize({ width: 390, height: 900 });
+        await tab.locator('[data-slot=page-heading]').waitFor({ state: 'attached' });
+        { const v = await visible(); assert.deepEqual(v, { h1: false, phone: true, same: true }, 'one visible title at 390: ' + JSON.stringify(v)); }
+        assert.equal(await tab.getByRole('heading', { level: 1 }).count(), 1, 'the h1 is still the page heading');
+        if (formsShots) await tab.screenshot({ path: `${formsShots}/settings-title-390.png` });
+        await tab.setViewportSize({ width: 1280, height: 900 });
+        assert.deepEqual(await visible(), { h1: true, phone: false, same: true }, 'one visible title at 1280');
+    });
+});
+
 test('Security log at 1280 and 390px: the title, description and 24px padding of the Section and FormCard above, their left edges on one line; on a phone each date wraps under its event', async () => {
     const security = securityAccount({ events: securityEvents });
     // In the Workspace Layout and the Account folder's Layout (its SettingsFrame sidebar), as an app draws it.
