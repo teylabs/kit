@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.4
+
+Features affected: core (re-pinned `sha256:b1430d12…de00` → `sha256:c171a115…d1fe`: `requires.npm`). No ViewModel changes shape.
+
+### Security
+
+- **DOMPurify `^3.5.1`.** Core's `requires.npm` now asks for `dompurify` `^3.5.1` (was `^3.4.17`), because releases up to 3.4.18 have a high-severity advisory. DOMPurify sanitises TextMarkdown's and EmailMessage's HTML. Run `npm update dompurify` (or `npm install dompurify@^3.5.1`) in an app on an older lock. The kit's browser and typecheck harnesses are pinned to 3.5.1, and the renderMarkdown XSS corpus passes on it.
+  Features affected: core
+
 ## v0.105.3
 
 Features affected: settings (re-pinned `sha256:e2c8b2e9…0a50` → `sha256:00b3a478…6b46`: Settings › Setup). No ViewModel changes shape.
