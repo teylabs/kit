@@ -33,7 +33,7 @@ It needs a DOM. Without one (server rendering) `renderMarkdown` fails closed: it
 
 ## Dependencies
 
-Core lists `micromark` `^4.0.3`, `micromark-extension-gfm` `^3.0.0` and `dompurify` `^3.4.17` under `requires.npm`. Add them to `package.json`; the kit installs no npm packages. Bundled and minified, micromark with GFM is about 22 kB gzipped and DOMPurify about 12 kB. An app that rendered Markdown with its own micromark and sanitizer can drop that code and use these.
+Core lists `micromark` `^4.0.3`, `micromark-extension-gfm` `^3.0.0` and `dompurify` `^3.5.1` under `requires.npm`. Add them to `package.json`; the kit installs no npm packages. Bundled and minified, micromark with GFM is about 22 kB gzipped and DOMPurify about 12 kB. An app that rendered Markdown with its own micromark and sanitizer can drop that code and use these.
 
 ## Checks
 
