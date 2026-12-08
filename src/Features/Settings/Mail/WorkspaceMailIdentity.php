@@ -24,7 +24,11 @@ use Tey\Kit\Features\Workspaces\Workspaces;
  * - Reply-To: the member who sent the mail (`member`, falling back to the platform's reply-to when a mail has no sender), the platform's fixed
  *   reply-to address (`fixed`), or an address the workspace sets (`custom`).
  *
- * `resolve()` is the one place every FluentMailMessage reads it from (see SettingsProvider).
+ * - Shared domain: with `kit.mail_identity.shared_domain` set (a domain the platform verified once at the provider), a workspace without a verified
+ *   domain of its own sends from `<slug>@<shared domain>` in place of the platform address.
+ *
+ * `resolve()` is the one place every FluentMailMessage reads it from (see SettingsProvider). Its `mode` says which address it chose: `domain` (the
+ * workspace's own verified domain), `shared` or `platform`.
  */
 final class WorkspaceMailIdentity
 {
@@ -163,7 +167,7 @@ final class WorkspaceMailIdentity
      * The identity mail from the current workspace uses, or null outside a workspace (account mail keeps the platform's identity).
      *
      * @param  object|null  $sender  the member the mail is sent on behalf of, for a `member` reply-to
-     * @return array{from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null}|null
+     * @return array{mode: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null}|null
      */
     public static function resolve(?object $sender = null): ?array
     {
@@ -181,7 +185,9 @@ final class WorkspaceMailIdentity
             default => filled($sender->email ?? null) ? ['address' => (string) $sender->email, 'name' => filled($sender->name ?? null) ? (string) $sender->name : null] : self::platformReplyTo(),
         };
 
-        return ['from' => ['address' => self::fromAddress($row), 'name' => $name], 'reply_to' => $replyTo];
+        [$mode, $address] = self::from($row, (string) $workspace->slug);
+
+        return ['mode' => $mode, 'from' => ['address' => $address, 'name' => $name], 'reply_to' => $replyTo];
     }
 
     private static function view(): MailIdentityView
@@ -205,17 +211,21 @@ final class WorkspaceMailIdentity
             $row->reply_to_address ?? null,
             (string) config('mail.from.address'),
             config('mail.reply_to.address') ? (string) config('mail.reply_to.address') : null,
-            self::fromAddress($row),
+            self::from($row, (string) $workspace->slug)[1],
             (int) ($row->version ?? 1),
             filled($row->domain ?? null) ? app(DnsHosts::class)->guide((string) $row->domain, $records) : null,
         );
     }
 
-    private static function fromAddress(?object $row): string
+    /** @return array{0: 'domain'|'shared'|'platform', 1: string} the mode and the From address */
+    private static function from(?object $row, string $slug): array
     {
-        $verified = $row !== null && $row->from_mode === 'domain' && $row->domain_status === 'verified' && filled($row->domain);
+        if ($row !== null && $row->from_mode === 'domain' && $row->domain_status === 'verified' && filled($row->domain)) {
+            return ['domain', $row->from_local.'@'.$row->domain];
+        }
+        $shared = strtolower(trim((string) config('kit.mail_identity.shared_domain', '')));
 
-        return $verified ? $row->from_local.'@'.$row->domain : (string) config('mail.from.address');
+        return $shared !== '' && $slug !== '' ? ['shared', strtolower($slug).'@'.$shared] : ['platform', (string) config('mail.from.address')];
     }
 
     /** @return array{address: string, name: ?string}|null */

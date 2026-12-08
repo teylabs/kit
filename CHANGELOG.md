@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.108.0
+
+Features affected: settings (no resource changes, so no re-pin). No ViewModel changes shape.
+
+### Added
+
+- **Workspace mail says which address it chose, and can use a shared sending domain.** `WorkspaceMailIdentity::resolve()` now returns `mode`: `domain` (the workspace's own verified domain), `shared` or `platform`. An app no longer compares `from.address` with `mail.from` to tell them apart. New `kit.mail_identity.shared_domain` (`KIT_MAIL_SHARED_DOMAIN`): a domain the platform verified once at the mail provider. When it is set, a workspace without a verified domain of its own sends from `<slug>@<shared domain>` in place of `mail.from`, and Settings › Email shows that as the effective address. The kit does not verify or re-check the shared domain; verify it at the provider before setting it. Checked in `test:mail-identity`: platform by default, shared with the config set (per workspace), and an own verified domain still wins.
+
 ## v0.107.0
 
 Features affected: core (new data classes), early-access (`EarlyAccessForm::view()`). No ViewModel changes shape; `types/kit.d.ts` gains types and one narrows.

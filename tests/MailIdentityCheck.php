@@ -274,6 +274,13 @@ try {
     httpCheck($m['from'] === ['platform@kit.test', 'Acme'] && $m['reply_to'] === [['support@kit.test', 'Kit support']], 'by default a workspace mail is from the workspace name at the platform address, replying to the platform');
     $m = $mail($workspace, $people['member']);
     httpCheck($m['reply_to'] === [['member@example.test', 'Member']], 'by default replies go to the member who sent it');
+    $mode = fn (Workspace $in): array => $in->execute(fn (): array => array_intersect_key(WorkspaceMailIdentity::resolve() ?? [], ['mode' => 1, 'from' => 1]));
+    httpCheck($mode($workspace) === ['mode' => 'platform', 'from' => ['address' => 'platform@kit.test', 'name' => 'Acme']], 'resolve() says it chose the platform address');
+    $config->set('kit.mail_identity.shared_domain', 'Mail.Kit.Test');
+    httpCheck($mode($workspace) === ['mode' => 'shared', 'from' => ['address' => 'acme@mail.kit.test', 'name' => 'Acme']] && $mail($other)['from'] === ['beta@mail.kit.test', 'Beta'], 'with a shared domain each workspace sends from <slug>@<shared domain>, mode shared');
+    [, $body] = $call('member', 'GET', '');
+    httpCheck($body['effective_from'] === 'acme@mail.kit.test', 'Settings › Email shows the shared address as the effective From ('.$body['effective_from'].')');
+    $config->set('kit.mail_identity.shared_domain', null);
 
     [$status, $body] = $call('member', 'GET', '');
     httpCheck($status === 200 && $body['from_mode'] === 'platform' && $body['sender_name_default'] === 'Acme' && $body['effective_from'] === 'platform@kit.test' && $body['version'] === 1, 'a member can read Email sending, with its defaults');
@@ -373,6 +380,9 @@ try {
     httpCheck($status === 200 && count(array_filter($fake->calls, fn ($c) => $c[0] === 'create')) === 1, 'saving the same domain again does not create it twice');
     $m = $mail($workspace, $people['member']);
     httpCheck($m['from'] === ['reports@send.acme.example', 'Acme'] && $m['reply_to'] === [['desk@acme.example', 'Acme']], 'an empty sender name falls back to the workspace name; a custom reply-to wins over the member');
+    $config->set('kit.mail_identity.shared_domain', 'mail.kit.test');
+    httpCheck($mode($workspace)['mode'] === 'domain' && $mail($workspace)['from'] === ['reports@send.acme.example', 'Acme'], 'a verified own domain wins over the shared domain, mode domain');
+    $config->set('kit.mail_identity.shared_domain', null);
     [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => '', 'from_mode' => 'platform', 'reply_to_mode' => 'fixed', 'expected_version' => $body['version']]);
     $m = $mail($workspace, $people['member']);
     httpCheck($status === 200 && $body['domain'] === 'send.acme.example' && $m['from'] === ['platform@kit.test', 'Acme'] && $m['reply_to'] === [['support@kit.test', 'Kit support']], 'switching back to the platform address keeps the domain for later; the fixed reply-to is the platform\'s');
