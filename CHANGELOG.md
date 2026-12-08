@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.108.1
+
+Features affected: core (adoption inventory only; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **The adoption inventory counts `@inertiaui/notifications-vue` as the kit's.** The kit's default toast driver (`kit.toasts.driver` `inertiaui`, wired as docs/toasts.md says) needs it, but no surface's `replaces` named it, so `standards:adoption` reported `gap npm:@inertiaui/notifications-vue` for every app on the default driver. The toast surface (`feedback.toast`) now claims it, as the modal surface claims `@inertiaui/modal-vue`. Core's own npm list is unchanged: the package is needed only by the `inertiaui` driver, not by the `kit` one. Not covered here: a run of `standards:adoption` against an app (that check lives in tey/standards).
+
 ## v0.108.0
 
 Features affected: settings (no resource changes, so no re-pin). No ViewModel changes shape.
