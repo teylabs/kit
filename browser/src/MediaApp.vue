@@ -101,6 +101,7 @@ async function persist(order: string[], version: string | number | null) {
 </script>
 <template>
     <main class="grid max-w-3xl gap-8 p-6">
+        <MediaCollection :collection="{ ...photos, collection: 'flat', items: photos.items.map((item, i) => ({ ...item, selected: i === 1, dim: i === 0 ? false : undefined, badge: i === 1 ? 'Cover' : undefined, actions: i === 1 ? [{ key: 'own', label: 'Own action' }] : undefined })) }" label="Flat photos" layout="tiles" :selected-ids="['p1']" :dim-ids="['p1']" :badges="{ p1: 'Main photo' }" :tile-actions="[{ key: 'shared', label: 'Shared action' }]" />
         <MediaCollection :collection="{ ...photos, collection: 'customer' }" label="Customer photos" layout="tiles" data-fixture="eye" selected-mark="eye" :selected-ids="['p1']" :labels="{ selected: 'Customer sees it' }" />
         <MediaGallery :items="attachments" label="Note attachments" :max-thumbnails="3" filenames />
         <MediaGallery :items="attachments.slice(0, 2)" label="Job photos" data-fixture="item-actions">

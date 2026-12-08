@@ -37,6 +37,11 @@ export type MediaItem = {
     label?: string | null;
     /** `tiles`: the caption under the file name in the ⋯ menu's subject header, e.g. "Photo 3 · in report". */
     caption?: string | null;
+    /** `tiles`: per-photo state; each wins over `selected-ids`, `dim-ids`, `badges` and `tile-actions` for this item. */
+    selected?: boolean;
+    dim?: boolean;
+    badge?: string | null;
+    actions?: MediaTileAction[];
 };
 /** A tile's own action, emitted as `action(key, item)` for the host to run. */
 export type MediaTileAction = {
@@ -176,10 +181,21 @@ const tiles = computed(() => props.layout === 'tiles');
 const listLayout = computed(() =>
     props.layout === 'tiles' ? 'grid' : props.layout,
 );
+const isSelected = (item: MediaItem) =>
+    item.selected ?? props.selectedIds.includes(item.id);
+const isDim = (item: MediaItem) => item.dim ?? props.dimIds.includes(item.id);
+const badgeFor = (item: MediaItem) =>
+    item.badge !== undefined ? item.badge : props.badges[item.id];
+const selectable = computed(
+    () =>
+        props.selectedIds.length > 0 ||
+        items.value.some((item) => item.selected !== undefined),
+);
 const allActionsFor = (item: MediaItem) =>
-    typeof props.tileActions === 'function'
+    item.actions ??
+    (typeof props.tileActions === 'function'
         ? props.tileActions(item)
-        : props.tileActions;
+        : props.tileActions);
 const actionsFor = (item: MediaItem) =>
     allActionsFor(item).filter((action) => action.kind !== 'toggle');
 const togglesFor = (item: MediaItem) =>
@@ -256,12 +272,12 @@ const itemLabel = (item: MediaItem, index: number) =>
                             ? 'aspect-square'
                             : 'aspect-4/3',
                         'flex flex-col overflow-hidden',
-                        selectedIds.includes(item.id) && 'ring-primary ring-2',
+                        isSelected(item) && 'ring-primary ring-2',
                     ]"
                     :data-media-item="item.id"
                     data-media-tile
-                    :data-selected="selectedIds.includes(item.id) || undefined"
-                    :data-dim="dimIds.includes(item.id) || undefined"
+                    :data-selected="isSelected(item) || undefined"
+                    :data-dim="isDim(item) || undefined"
                 >
                     <div class="relative isolate min-h-0 flex-1">
                         <button
@@ -269,9 +285,7 @@ const itemLabel = (item: MediaItem, index: number) =>
                             class="focus-visible:outline-ring block size-full focus-visible:outline-2 focus-visible:-outline-offset-2"
                             :aria-label="`View ${itemLabel(item, index)}`"
                             :aria-pressed="
-                                selectedIds.length
-                                    ? selectedIds.includes(item.id)
-                                    : undefined
+                                selectable ? isSelected(item) : undefined
                             "
                             data-media-view
                             @click="emit('show', item)"
@@ -281,9 +295,7 @@ const itemLabel = (item: MediaItem, index: number) =>
                                 :src="item.thumb"
                                 :alt="item.name"
                                 class="size-full object-cover"
-                                :class="
-                                    dimIds.includes(item.id) && 'opacity-60'
-                                "
+                                :class="isDim(item) && 'opacity-60'"
                                 loading="lazy"
                                 decoding="async"
                                 draggable="false"
@@ -295,13 +307,13 @@ const itemLabel = (item: MediaItem, index: number) =>
                             />
                         </button>
                         <span
-                            v-if="badges[item.id]"
+                            v-if="badgeFor(item)"
                             class="bg-primary text-primary-foreground pointer-events-none absolute top-1.5 left-1.5 z-10 rounded-sm px-1.5 text-xs leading-5 font-medium shadow-(--kit-elevation-1)"
                             data-media-badge
-                            >{{ badges[item.id] }}</span
+                            >{{ badgeFor(item) }}</span
                         >
                         <span
-                            v-if="selectedIds.includes(item.id)"
+                            v-if="isSelected(item)"
                             class="bg-primary text-primary-foreground pointer-events-none absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded-full shadow-(--kit-elevation-1)"
                             data-media-selected
                             :data-mark="selectedMark"
