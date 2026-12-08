@@ -14338,7 +14338,7 @@ test('MediaCollection tiles: badge, selected check, dimmed pending tile, tile ac
         assert.equal(await tiles.locator('[data-media-item="p1"] [data-media-badge]').innerText(), 'Main photo');
         assert.equal(await tiles.locator('[data-media-item="p2"][data-selected] [data-media-selected]').count(), 1);
         assert.equal(await tiles.locator('[data-media-item="p3"][data-dim] [data-media-pending]').count(), 1);
-        await tiles.locator('[data-media-item="p2"] button[aria-pressed]').click();
+        await tiles.locator('[data-media-item="p2"] [data-media-view]').click();
         await tiles.getByRole('button', { name: /Actions for Photo 1/ }).click();
         await tab.getByRole('menuitem', { name: 'Make main photo' }).click();
         assert.deepEqual(await tab.evaluate(() => window.kitEvents), ['show p2', 'action main p1']);
@@ -14540,6 +14540,24 @@ test('MediaGallery lightbox only: thumbnails=false hides the row, and the expose
         await viewer.locator('[data-open-viewer]').click();
         await tab.locator('[data-media-lightbox]').waitFor();
         assert.match(await tab.getByRole('dialog').innerText(), /back\.jpg[\s\S]*3 of 4/);
+    });
+});
+
+test('MediaCollection tiles: a toggle tile action is a one-tap pressed button in the footer, not a menu row; #tile-footer adds to the footer', async () => {
+    await mediaTab(async tab => {
+        const tiles = tab.locator('[data-media-collection="photos"]');
+        const toggles = tiles.locator('[data-media-toggle="share"]');
+        assert.equal(await toggles.count(), await tiles.locator('[data-media-tile-footer]').count());
+        assert.equal(await toggles.nth(0).getAttribute('aria-pressed'), 'true');
+        assert.equal(await toggles.nth(1).getAttribute('aria-pressed'), 'false');
+        assert.equal((await toggles.nth(1).innerText()).trim(), 'Customer sees it');
+        assert.equal(await toggles.nth(1).getAttribute('aria-label'), 'Customer sees it: Photo 2 (Kitchen)');
+        await toggles.nth(1).click();
+        await tab.waitForFunction(() => window.kitEvents.includes('action share p2'));
+        assert.equal(await tiles.locator('[data-media-tile-footer] [data-test="footer-extra"]').first().innerText(), 'p1');
+        await tiles.getByRole('button', { name: /Actions for Photo 1/ }).click();
+        assert.equal(await tab.locator('[data-media-action="share"]').count(), 0, 'toggles stay out of the menu');
+        await tab.keyboard.press('Escape');
     });
 });
 

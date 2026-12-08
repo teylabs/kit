@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.112.0
+
+Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaCollection tiles: one-tap toggles and a `#tile-footer` slot.** A per-photo switch ("Customer sees it") had to sit in the ⋯ menu, two taps away and with no visible state. A `tile-actions` entry with `kind: 'toggle'` and `pressed` now draws as a pressed or plain button on a second footer row, under the name and menu, and stays out of the menu; it still emits `action(key, item)`. Its accessible name is the label and the photo ("Customer sees it: Photo 2 (Kitchen)"). `#tile-footer="{ item, index }"` puts the host's own content on that row. With neither, tiles render as before.
+
+Browser check on `?media` (each tile has its toggle with the right `aria-pressed`, a click emits the action, the menu holds no toggle row, and the slot renders in the footer).
+
 ## v0.111.0
 
 Features affected: none (library components `Kit/Layout/Page.vue` and `Kit/Comment/CommentThread.vue`; no resource pins change). No ViewModel changes shape.

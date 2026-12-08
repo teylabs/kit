@@ -115,10 +115,10 @@ async function persist(order: string[], version: string | number | null) {
             :selected-ids="['p2']"
             :badges="{ p1: 'Main photo' }"
             :dim-ids="['p3']"
-            :tile-actions="[{ key: 'main', label: 'Make main photo', icon: 'image', attrs: { 'data-test': 'make-main' } }, { key: 'remove', label: 'Remove', destructive: true, icon: 'trash' }]"
+            :tile-actions="(item) => [{ key: 'main', label: 'Make main photo', icon: 'image', attrs: { 'data-test': 'make-main' } }, { key: 'remove', label: 'Remove', destructive: true, icon: 'trash' }, { key: 'share', label: 'Customer sees it', kind: 'toggle', pressed: item.id === 'p1' }]"
             @action="(key, item) => events.push(`action ${key} ${item.id}`)"
             @show="(item) => events.push(`show ${item.id}`)"
-        />
+        ><template #tile-footer="{ item }"><span data-test="footer-extra">{{ item.id }}</span></template></MediaCollection>
         <div data-fixture="labelled" class="bg-background text-foreground p-2" style="width: 420px">
             <MediaCollection
                 :collection="labelled"

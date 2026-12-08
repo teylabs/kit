@@ -47,6 +47,9 @@ export type MediaTileAction = {
     icon?: string | Component | null;
     /** Bound on the menu row, e.g. a test hook. */
     attrs?: Record<string, string | boolean>;
+    /** `toggle`: drawn in the tile's footer as a one-tap button (aria-pressed from `pressed`), not in the ⋯ menu. */
+    kind?: 'item' | 'toggle';
+    pressed?: boolean;
 };
 export type MediaCollectionData = {
     collection: string;
@@ -152,6 +155,8 @@ const emit = defineEmits<{
 defineSlots<{
     /** `tiles`: the tile footer's text in place of `item.label` and the name. */
     'tile-label'?(props: { item: MediaItem; index: number }): unknown;
+    /** `tiles`: extra footer content before the ⋯ menu, e.g. a host's own control. */
+    'tile-footer'?(props: { item: MediaItem; index: number }): unknown;
 }>();
 const subjectFor = (item: MediaItem): MenuSubject => ({
     title: item.name,
@@ -168,10 +173,14 @@ const tiles = computed(() => props.layout === 'tiles');
 const listLayout = computed(() =>
     props.layout === 'tiles' ? 'grid' : props.layout,
 );
-const actionsFor = (item: MediaItem) =>
+const allActionsFor = (item: MediaItem) =>
     typeof props.tileActions === 'function'
         ? props.tileActions(item)
         : props.tileActions;
+const actionsFor = (item: MediaItem) =>
+    allActionsFor(item).filter((action) => action.kind !== 'toggle');
+const togglesFor = (item: MediaItem) =>
+    allActionsFor(item).filter((action) => action.kind === 'toggle');
 const photoTile = computed(() => props.empty === 'photo-tile' || tiles.value);
 const text = computed(() => ({
     item: 'Photo',
@@ -299,7 +308,7 @@ const itemLabel = (item: MediaItem, index: number) =>
                         >
                     </div>
                     <CardFooter
-                        class="shrink-0 px-1! py-0.5!"
+                        class="shrink-0 flex-col! items-stretch! px-1! py-0.5!"
                         data-media-tile-footer
                     >
                         <div class="flex min-w-0 items-center gap-0.5">
@@ -403,6 +412,43 @@ const itemLabel = (item: MediaItem, index: number) =>
                                     >
                                 </DropdownMenuContent>
                             </DropdownMenu>
+                        </div>
+                        <div
+                            v-if="
+                                $slots['tile-footer'] ||
+                                (!disabled && togglesFor(item).length)
+                            "
+                            class="flex min-w-0 flex-wrap items-center gap-0.5"
+                            data-media-tile-extra
+                        >
+                            <slot
+                                name="tile-footer"
+                                :item="item"
+                                :index="index"
+                            />
+                            <template v-if="!disabled">
+                                <button
+                                    v-for="action in togglesFor(item)"
+                                    :key="action.key"
+                                    type="button"
+                                    :aria-pressed="!!action.pressed"
+                                    :aria-label="`${action.label}: ${itemLabel(item, index)}`"
+                                    :title="
+                                        action.icon ? action.label : undefined
+                                    "
+                                    v-bind="action.attrs ?? {}"
+                                    :data-media-toggle="action.key"
+                                    class="focus-visible:outline-ring text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-primary/10 aria-pressed:text-primary inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-xs focus-visible:outline-2"
+                                    @click="emit('action', action.key, item)"
+                                >
+                                    <component
+                                        :is="iconFor(action)!"
+                                        v-if="iconFor(action)"
+                                        class="size-4"
+                                        aria-hidden="true"
+                                    /><span v-else>{{ action.label }}</span>
+                                </button>
+                            </template>
                         </div>
                     </CardFooter>
                 </Card>
