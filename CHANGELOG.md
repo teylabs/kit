@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.106.0
+
+Features affected: none (a library component, `Kit/Form/Field.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Field `labelHidden`: a label for assistive technology only, from a width up.** A grid with a column header row (a live line editor) wants each cell in a Field, so Field owns the error and the `aria-*`, but its label shown only on phones. Hiding it from app code meant reaching into Field's markup and also hid labels inside the control (InputCheckbox's). `labelHidden` makes Field's own label `sr-only`. `true` hides it always, `'lg'` from the viewport's `lg` up, and `'@lg'` from the nearest container's `@lg` up, as Repeater's table layout does. The label still names the control. Browser check on `?field-paths` at 1440 and 390, with `@lg` in a narrow and a wide container.
+
 ## v0.105.9
 
 Features affected: session-ui (no resource changes, so no re-pin). No ViewModel changes shape.

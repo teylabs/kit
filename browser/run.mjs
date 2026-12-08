@@ -14070,6 +14070,21 @@ test('Field reads a Laravel dot-path error for a bracket, mixed or dot name, and
     });
 });
 
+test('Field labelHidden: "lg" shows the label on a phone and hides it visually from lg up, "@lg" follows its container, true always hides it, and the label still names the control', async () => {
+    const hidden = (tab, field) => tab.$eval(`[data-field="${field}"] label`, (el) => getComputedStyle(el).position === 'absolute' && getComputedStyle(el).overflow === 'hidden');
+    for (const [width, lg] of [[1440, true], [390, false]]) {
+        await onPage('field-paths', async (tab) => {
+            assert.equal(await hidden(tab, 'label-lg'), lg, `labelHidden="lg" at ${width}`);
+            assert.equal(await hidden(tab, 'label-always'), true, `labelHidden at ${width}`);
+            assert.equal(await hidden(tab, 'plain'), false, `no labelHidden at ${width}`);
+            assert.equal(await hidden(tab, 'label-container-narrow'), false, `labelHidden="@lg" in a container narrower than @lg, at ${width}`);
+            assert.equal(await hidden(tab, 'label-container-wide'), lg, `labelHidden="@lg" in a container as wide as the page, at ${width}`);
+            assert.equal(await tab.getByLabel('Quantity').getAttribute('id'), 'cell', 'the hidden label still names its input');
+            assert.equal(await tab.getByLabel('Rate').getAttribute('id'), 'cell-always');
+        }, { width, height: 900 });
+    }
+});
+
 test('InputCalendarDate: "Not set" while empty, Clear while it may be emptied (not required, disabled or locked), Clear submits an empty date and focuses the field, a reset restores it (with v-model, through the model)', async () => {
     await onPage('field-paths', async (tab) => {
         const errors = [];
