@@ -5448,6 +5448,8 @@ test('InputRichText: the link popover refuses an unsafe link with a reason', asy
         await tab.keyboard.press('ControlOrMeta+a');
         await tab.getByRole('toolbar', { name: 'Notes formatting' }).getByRole('button', { name: 'Edit link' }).click();
         const form = tab.locator('[data-rich-text-link]');
+        await tab.waitForFunction(() => document.activeElement?.closest('[data-rich-text-link]') && document.activeElement.tagName === 'INPUT', null, { timeout: 2000 }).catch(() => {});
+        assert.equal(await tab.evaluate(() => document.activeElement?.tagName === 'INPUT' && Boolean(document.activeElement.closest('[data-rich-text-link]'))), true, 'the link field takes focus when the popover opens, so it can be typed into by keyboard');
         await form.getByLabel('Link address').fill('javascript:alert(1)');
         await form.locator('button[type="submit"], button:has-text("Apply"), button:has-text("Save")').first().click();
         assert.match(await form.textContent(), /http, https, mailto, tel or relative/);

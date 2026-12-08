@@ -141,12 +141,15 @@ const hidden = ref<HTMLInputElement>();
 const root = ref<HTMLElement>();
 const grid = ref<HTMLElement>();
 const step = props.mode === 'month' ? 1 : 12;
-function focusCell() {
-    nextTick(() =>
-        grid.value
-            ?.querySelector<HTMLElement>(`[data-index="${focused.value}"]`)
-            ?.focus(),
-    );
+// The grid mounts with the popover's content, which reka-ui 2.12 does a frame or more after opening: try within a few frames.
+function focusCell(frames = 10) {
+    nextTick(() => {
+        const cell = grid.value?.querySelector<HTMLElement>(
+            `[data-index="${focused.value}"]`,
+        );
+        if (cell) cell.focus();
+        else if (frames > 0) requestAnimationFrame(() => focusCell(frames - 1));
+    });
 }
 function turn(direction: -1 | 1) {
     page.value += direction * step;
