@@ -14543,6 +14543,24 @@ test('MediaGallery lightbox only: thumbnails=false hides the row, and the expose
     });
 });
 
+test('MediaCollection tiles: an item\'s own selected, dim, badge and actions win over selected-ids, dim-ids, badges and tile-actions', async () => {
+    await mediaTab(async tab => {
+        const flat = tab.locator('[data-media-collection="flat"]');
+        const p1 = flat.locator('[data-media-item="p1"]');
+        const p2 = flat.locator('[data-media-item="p2"]');
+        assert.equal(await p1.getAttribute('data-selected'), null, 'selected: false beats selected-ids');
+        assert.equal(await p1.getAttribute('data-dim'), null, 'dim: false beats dim-ids');
+        assert.equal(await p2.getAttribute('data-selected'), 'true');
+        assert.equal(await p2.locator('[data-media-view]').getAttribute('aria-pressed'), 'true');
+        assert.equal(await p2.locator('[data-media-badge]').innerText(), 'Cover');
+        assert.equal(await p1.locator('[data-media-badge]').innerText(), 'Main photo', 'no own badge falls back to badges');
+        await p2.locator('[data-media-menu]').click();
+        assert.equal(await tab.getByRole('menuitem', { name: 'Own action' }).count(), 1);
+        assert.equal(await tab.getByRole('menuitem', { name: 'Shared action' }).count(), 0, 'own actions replace tile-actions');
+        await tab.keyboard.press('Escape');
+    });
+});
+
 test('MediaCollection tiles: selected-mark="eye" draws an eye named by labels.selected in place of the check', async () => {
     await mediaTab(async tab => {
         const eye = tab.locator('[data-media-collection="customer"] [data-media-selected]');

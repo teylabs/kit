@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.114.0
+
+Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaItem carries its own tile state.** A host had to split each photo's state into `selected-ids`, `dim-ids`, `badges` and `tile-actions`. A `MediaItem` may now set `selected`, `dim`, `badge` and `actions` (beside the existing `label` and `caption`); each wins over the collection-wide prop for that photo, and a photo without one falls back to it. `actions` replaces `tile-actions` for that photo, toggles included. Nothing changes for hosts that set none.
+
+Browser check on `?media` (own `selected: false` and `dim: false` beat the id lists, own badge and actions replace the shared ones, and a photo without them falls back).
+
 ## v0.113.0
 
 Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.
