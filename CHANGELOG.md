@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.109.0
+
+Features affected: none (the kit's TypeScript transformer; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **A ViewModel prop can name its TypeScript type.** A prop whose payload is another package's type (a feed's rows, a chat's props) generated as `Record<string, any>[]` or `unknown`, so the page kept an inline type. `ViewModelTransformer` now honours Spatie's `#[LiteralTypeScriptType('…')]` on a prop method, over its return type and docblock: `#[LiteralTypeScriptType('import("@/components/feed/types").FeedNode[]')]`. An `@return OptionalProp<T>` (or `DeferProp<T>`) still makes the prop optional. Checked in `test:typescript-literals`: a plain prop and an optional one, each failing without the change.
+
 ## v0.108.1
 
 Features affected: core (adoption inventory only; no resource pins change). No ViewModel changes shape.

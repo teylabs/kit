@@ -4,6 +4,7 @@ namespace Tey\Kit\TypeScript;
 
 use PHPStan\PhpDocParser\Ast\Type\GenericTypeNode;
 use PHPStan\PhpDocParser\Ast\Type\TypeNode;
+use Spatie\TypeScriptTransformer\Attributes\LiteralTypeScriptType;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 use Spatie\TypeScriptTransformer\Data\TransformationContext;
 use Spatie\TypeScriptTransformer\PhpNodes\PhpClassNode;
@@ -26,6 +27,9 @@ use Tey\Kit\Features\Core\ViewModels\ViewModel;
  * An Inertia prop object is typed by what it resolves to, from a generic `@return`: `OptionalProp<T>` and `DeferProp<T>` give an optional `name?: T`, since
  * Inertia sends them only when asked (a partial reload, the deferred request); `MergeProp<T>`, `ScrollProp<T>`, `AlwaysProp<T>`, `OnceProp<T>` and
  * `LiveProp<T>` give `name: T`. Without the generic such a prop is `unknown`.
+ *
+ * A prop whose payload is another package's TypeScript type names it with `#[LiteralTypeScriptType('…')]` on the method, which wins over the return type and
+ * docblock (an `OptionalProp<T>` `@return` still makes it optional): `#[LiteralTypeScriptType('import("@/components/feed/types").FeedNode[]')]`.
  */
 class ViewModelTransformer extends ClassTransformer
 {
@@ -72,8 +76,11 @@ class ViewModelTransformer extends ClassTransformer
         foreach (ViewModel::propMethods($phpClassNode->getName()) as $name) {
             $method = $phpClassNode->getMethod($name);
             $annotation = $this->docTypeResolver->method($method)?->returnType;
-            [$annotation, $optional] = self::unwrapProp($annotation, new \ReflectionMethod($phpClassNode->getName(), $name));
+            $reflection = new \ReflectionMethod($phpClassNode->getName(), $name);
+            [$annotation, $optional] = self::unwrapProp($annotation, $reflection);
+            $literal = $reflection->getAttributes(LiteralTypeScriptType::class)[0] ?? null;
             $type = match (true) {
+                $literal !== null => $literal->newInstance()->getType($phpClassNode),
                 $annotation !== null => $this->transpilePhpStanTypeToTypeScriptTypeAction->execute($annotation, $method->getDeclaringClass(), []),
                 $method->getReturnType() !== null => $this->transpilePhpTypeNodeToTypeScriptTypeAction->execute($method->getReturnType(), $method->getDeclaringClass()),
                 default => new TypeScriptUnknown,
