@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.8
+
+Features affected: settings (re-pinned `sha256:00b3a478…6b46` → `sha256:3c1e24b1…faf7`: Settings › Email, Settings › Setup). No ViewModel changes shape.
+
+### Fixed
+
+- **New-tab links say so.** Settings › Setup's off-site row links (new-tab since v0.105.3) and Settings › Email's "Where do I add DNS records?" link now carry the kit's external-link arrow and a screen-reader "(opens in new tab)", as a kit Button does. The DNS link's `rel` is now `noopener noreferrer`. Browser checks on the Setup row (`?setting-blockers=surfaces`) and the guided Email setup's DNS help link.
+  Features affected: settings
+
 ## v0.105.7
 
 Features affected: none (no re-pin). No ViewModel changes shape.

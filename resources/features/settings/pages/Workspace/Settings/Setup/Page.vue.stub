@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
+import { ArrowUpRight } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { Badge, Button, Page, PageSection, SettingFixButton } from '@kit/ui';
 
@@ -53,7 +54,7 @@ const groups = computed(() => {
                         <p v-if="row.fix" class="text-sm break-words" data-fix>{{ row.fix }}</p>
                         <div v-if="row.fixAction || row.link" class="flex flex-wrap items-center gap-3">
                             <SettingFixButton v-if="row.fixAction" :action="row.fixAction" data-fix-action />
-                            <a v-if="row.link" :href="row.link.url" :target="elsewhere(row.link.url) ? '_blank' : undefined" :rel="elsewhere(row.link.url) ? 'noopener noreferrer' : undefined" class="text-sm underline underline-offset-4" data-link>{{ row.link.label }}</a>
+                            <a v-if="row.link" :href="row.link.url" :target="elsewhere(row.link.url) ? '_blank' : undefined" :rel="elsewhere(row.link.url) ? 'noopener noreferrer' : undefined" class="text-sm underline underline-offset-4" data-link>{{ row.link.label }}<template v-if="elsewhere(row.link.url)"><ArrowUpRight class="ml-0.5 inline size-3.5 align-text-top opacity-70" aria-hidden="true" data-new-tab-arrow /><span class="sr-only"> (opens in new tab)</span></template></a>
                         </div>
                     </li>
                 </ul>

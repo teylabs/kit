@@ -18,7 +18,7 @@ final readonly class Catalog
         'core' => 'sha256:c171a1158b148411c510231e8b904ad4b02885d192bd25976ad44d9b5e61d1fe',
         'workspaces' => 'sha256:b9d980603245c47565b9bf0e49064faf6cb29b9863da5db2be2abe0338e576a4',
         'access' => 'sha256:98af2e26dd12f50c7e65dcf10e9692afdbc611248571e12d379e0cc7405a2de6',
-        'settings' => 'sha256:00b3a478426bd2d49e66d35f079e88c05c1e236a000da61fc77416d707e66b46',
+        'settings' => 'sha256:3c1e24b1ef26ec6d19c8b33a84b0974f82ae2e041a5b0a57c853938bc743faf7',
         'shell' => 'sha256:711531330922abf56bbcc2bb2383f7e9d5e3146236b8445abd6dbf120b3f14aa',
         'session-ui' => 'sha256:3fd2fcbd7a35f4ac4ae7e1b063d305889e065e1b03fe16104a31558a1e3249d9',
         'workspace-ui' => 'sha256:0d7681ec119b754606463dcf777db347f91aa0b0a3e6fd7284672e9f852a8f10',
