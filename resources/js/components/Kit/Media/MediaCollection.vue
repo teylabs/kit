@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, Check, MoreHorizontal } from '@lucide/vue';
+import { ArrowLeft, ArrowRight, Check, Eye, MoreHorizontal } from '@lucide/vue';
 import { computed, type Component } from 'vue';
 import type { MenuSubject } from '@/components/Kit/Menu/menuSubject';
 import { actionIcons } from '@/components/Kit/Action/actionIcons';
@@ -100,6 +100,8 @@ const props = withDefaults(
         /** `tiles`: each photo a square (or 4/3) card with its name, a corner badge, a check when selected, dimmed, and its own actions. */
         tileAspect?: 'square' | '4/3';
         selectedIds?: string[];
+        /** `tiles`: the selected tile's corner mark; `eye` reads as "visible" (e.g. the customer sees it), named by `labels.selected`. */
+        selectedMark?: 'check' | 'eye';
         badges?: Record<string, string>;
         dimIds?: string[];
         tileActions?:
@@ -122,6 +124,7 @@ const props = withDefaults(
         layout: 'list',
         tileAspect: 'square',
         selectedIds: () => [],
+        selectedMark: 'check',
         badges: () => ({}),
         dimIds: () => [],
         tileActions: () => [],
@@ -301,10 +304,14 @@ const itemLabel = (item: MediaItem, index: number) =>
                             v-if="selectedIds.includes(item.id)"
                             class="bg-primary text-primary-foreground pointer-events-none absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded-full shadow-(--kit-elevation-1)"
                             data-media-selected
-                            ><Check class="size-3.5" aria-hidden="true" /><span
-                                class="sr-only"
-                                >{{ text.selected }}</span
-                            ></span
+                            :data-mark="selectedMark"
+                            ><component
+                                :is="selectedMark === 'eye' ? Eye : Check"
+                                class="size-3.5"
+                                aria-hidden="true"
+                            /><span class="sr-only">{{
+                                text.selected
+                            }}</span></span
                         >
                     </div>
                     <CardFooter

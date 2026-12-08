@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.113.0
+
+Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaCollection tiles: `selected-mark="eye"`.** A tile marked by `selected-ids` showed a check, which reads as "picked" rather than "the customer sees it". `selected-mark="eye"` draws an eye in the same corner chip, named by `labels.selected` (e.g. "Customer sees it"); the ring and `aria-pressed` stay as they are. The default stays `check`.
+
+Browser check on `?media` (the eye fixture draws one eye named by its label; the default collection still draws a check).
+
 ## v0.112.0
 
 Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.

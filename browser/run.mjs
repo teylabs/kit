@@ -14543,6 +14543,17 @@ test('MediaGallery lightbox only: thumbnails=false hides the row, and the expose
     });
 });
 
+test('MediaCollection tiles: selected-mark="eye" draws an eye named by labels.selected in place of the check', async () => {
+    await mediaTab(async tab => {
+        const eye = tab.locator('[data-media-collection="customer"] [data-media-selected]');
+        assert.equal(await eye.count(), 1);
+        assert.equal(await eye.getAttribute('data-mark'), 'eye');
+        assert.equal(await eye.locator('svg.lucide-eye').count(), 1);
+        assert.equal((await eye.innerText()).trim(), 'Customer sees it');
+        assert.equal(await tab.locator('[data-media-collection="photos"] [data-media-selected] svg.lucide-check').count() >= 1, true, 'the default stays a check');
+    });
+});
+
 test('MediaCollection tiles: a toggle tile action is a one-tap pressed button in the footer, not a menu row; #tile-footer adds to the footer', async () => {
     await mediaTab(async tab => {
         const tiles = tab.locator('[data-media-collection="photos"]');
