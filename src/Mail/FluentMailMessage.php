@@ -40,7 +40,7 @@ class FluentMailMessage extends MailMessage
     /** Whether as() set the sender: the identity resolver (and sentBy()) then leave it alone. */
     private bool $ownIdentity = false;
 
-    /** @var (Closure(?object): ?array{from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null})|null */
+    /** @var (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null})|null */
     private static ?Closure $identity = null;
 
     public function __construct()
@@ -54,7 +54,7 @@ class FluentMailMessage extends MailMessage
      * Where every message's sender comes from: the settings feature registers the workspace mail identity here, so each mail built inside a
      * workspace goes from that workspace's sender name and address, with its reply-to. Null restores the platform identity (`mail.from`).
      *
-     * @param  (Closure(?object): ?array{from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null})|null  $resolver
+     * @param  (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null})|null  $resolver
      */
     public static function resolveIdentityUsing(?Closure $resolver): void
     {

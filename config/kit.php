@@ -186,6 +186,12 @@ return [
     // keys in the order offered. `title` names the landing, its crumb and its sidebar item. Off, the landing is the card grid.
     'settings' => ['home' => false, 'title' => 'Settings', 'shortcuts' => []],
 
+    // Workspace mail identity (Settings › Email). `shared_domain`: a sending domain the platform verified once at the mail provider (e.g. mail.example.com).
+    // Set, a workspace without a verified domain of its own sends from `<slug>@<shared_domain>` in place of mail.from; null keeps mail.from.
+    'mail_identity' => [
+        'shared_domain' => env('KIT_MAIL_SHARED_DOMAIN'),
+    ],
+
     // The kit's dashboard widgets to keep: you, activity, people and setup (docs/dashboard.md). An app registers its own with Registry::widget().
     // `aside` sizes the aside column from md: narrow (8 and 4 of 12, the default) or wide (7 and 5).
     'dashboard' => ['widgets' => ['you', 'activity', 'people', 'setup'], 'aside' => env('KIT_DASHBOARD_ASIDE', 'narrow')],
