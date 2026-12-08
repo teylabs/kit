@@ -101,6 +101,7 @@ async function persist(order: string[], version: string | number | null) {
 </script>
 <template>
     <main class="grid max-w-3xl gap-8 p-6">
+        <MediaCollection :collection="{ ...photos, collection: 'customer' }" label="Customer photos" layout="tiles" data-fixture="eye" selected-mark="eye" :selected-ids="['p1']" :labels="{ selected: 'Customer sees it' }" />
         <MediaGallery :items="attachments" label="Note attachments" :max-thumbnails="3" filenames />
         <MediaGallery :items="attachments.slice(0, 2)" label="Job photos" data-fixture="item-actions">
             <template #item-actions="{ item }"><label class="flex items-center gap-1 text-xs"><input type="checkbox" :aria-label="`Show the customer ${item.name}`" @change="events.push(`share ${item.id}`)" />Show</label></template>
