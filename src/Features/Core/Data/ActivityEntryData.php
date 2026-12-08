@@ -4,6 +4,7 @@ namespace Tey\Kit\Features\Core\Data;
 
 use InvalidArgumentException;
 use Spatie\LaravelData\Data;
+use Spatie\TypeScriptTransformer\Attributes\LiteralTypeScriptType;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 /**
@@ -29,6 +30,7 @@ final class ActivityEntryData extends Data
      */
     public function __construct(
         public string $id,
+        #[LiteralTypeScriptType("'activity' | 'group'")]
         public string $kind,
         public ?array $headline,
         public ?string $occurredAt = null,
