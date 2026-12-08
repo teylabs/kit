@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, Check, Eye, MoreHorizontal } from '@lucide/vue';
-import { computed, type Component } from 'vue';
+import { computed, onBeforeUnmount, ref, watch, type Component } from 'vue';
 import type { MenuSubject } from '@/components/Kit/Menu/menuSubject';
 import { actionIcons } from '@/components/Kit/Action/actionIcons';
 import {
@@ -95,6 +95,7 @@ const props = withDefaults(
                 | 'remove'
                 | 'moveTo'
                 | 'selected'
+                | 'uploading'
                 | 'earlier'
                 | 'later',
                 string
@@ -208,11 +209,51 @@ const text = computed(() => ({
     remove: 'Remove',
     moveTo: 'Move to',
     selected: 'Selected',
+    uploading: 'Uploading',
     earlier: 'Move earlier',
     later: 'Move later',
     ...props.labels,
 }));
 const items = computed(() => props.collection.items);
+// Host uploads: each chosen image shows at once as a local preview tile until the host's fresh props bring its item;
+// an item that arrives after the first render gets a short ring, so the eye finds it.
+const previews = ref<{ key: number; url: string; name: string }[]>([]);
+const freshIds = ref<string[]>([]);
+let previewKey = 0;
+const dropPreviews = (count: number) => {
+    previews.value.splice(0, count).forEach((p) => URL.revokeObjectURL(p.url));
+};
+const onFiles = (files: File[]) => {
+    emit('files', files);
+    if (!props.hostUpload || !tiles.value) return;
+    for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        previews.value.push({
+            key: ++previewKey,
+            url: URL.createObjectURL(file),
+            name: file.name,
+        });
+    }
+};
+watch(
+    () => items.value.map((item) => item.id),
+    (ids, before) => {
+        const added = ids.filter((id) => !before.includes(id));
+        if (!added.length) return;
+        dropPreviews(added.length);
+        freshIds.value = [...freshIds.value, ...added];
+        setTimeout(() => {
+            freshIds.value = freshIds.value.filter((id) => !added.includes(id));
+        }, 1500);
+    },
+);
+watch(
+    () => props.busy,
+    (busy, was) => {
+        if (was && !busy) dropPreviews(previews.value.length);
+    },
+);
+onBeforeUnmount(() => dropPreviews(previews.value.length));
 const targets = computed(() =>
     props.moveTargets.filter(
         (target) => target.collection !== props.collection.collection,
@@ -249,6 +290,7 @@ const itemLabel = (item: MediaItem, index: number) =>
         <SortableList
             v-else-if="!single && items.length"
             :items="items"
+            after-cells
             :item-label="itemLabel"
             :label="label"
             :reorder="reorder"
@@ -272,12 +314,14 @@ const itemLabel = (item: MediaItem, index: number) =>
                             ? 'aspect-square'
                             : 'aspect-4/3',
                         'flex flex-col overflow-hidden',
-                        isSelected(item) && 'ring-primary ring-2',
+                        (isSelected(item) || freshIds.includes(item.id)) &&
+                            'ring-primary ring-2',
                     ]"
                     :data-media-item="item.id"
                     data-media-tile
                     :data-selected="isSelected(item) || undefined"
                     :data-dim="isDim(item) || undefined"
+                    :data-fresh="freshIds.includes(item.id) || undefined"
                 >
                     <div class="relative isolate min-h-0 flex-1">
                         <button
@@ -531,20 +575,39 @@ const itemLabel = (item: MediaItem, index: number) =>
                 </div>
             </template>
             <template v-if="inGrid" #after>
-                <PhotoTile
-                    :name="collection.collection"
-                    :label="items.length ? addLabel : label"
-                    :accept="accept"
-                    :max-bytes="maxBytes"
-                    :multiple="!single"
-                    :aspect="tileAspect"
-                    :max-files="maxFiles"
-                    :busy="busy"
-                    :disabled="!!busy"
-                    :direct="direct ?? undefined"
-                    @files="emit('files', $event)"
-                    @uploaded="emit('uploaded', $event)"
-                />
+                <div
+                    v-for="preview in previews"
+                    :key="preview.key"
+                    :class="[
+                        tileAspect === 'square'
+                            ? 'aspect-square'
+                            : 'aspect-4/3',
+                        'border-border min-w-0 overflow-hidden rounded-xl border',
+                    ]"
+                    data-media-preview
+                >
+                    <img
+                        :src="preview.url"
+                        :alt="`${text.uploading} ${preview.name}`"
+                        class="size-full animate-pulse object-cover opacity-70"
+                    />
+                </div>
+                <div class="min-w-0">
+                    <PhotoTile
+                        :name="collection.collection"
+                        :label="items.length ? addLabel : label"
+                        :accept="accept"
+                        :max-bytes="maxBytes"
+                        :multiple="!single"
+                        :aspect="tileAspect"
+                        :max-files="maxFiles"
+                        :busy="busy"
+                        :disabled="!!busy"
+                        :direct="direct ?? undefined"
+                        @files="onFiles"
+                        @uploaded="emit('uploaded', $event)"
+                    />
+                </div>
             </template>
         </SortableList>
         <div

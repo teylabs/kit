@@ -33,6 +33,8 @@ const props = withDefaults(
         moveButtons?: boolean;
         /** The item draws its own grip (the slot's `grip`, bound to a SortableHandle) and move controls (`move`): no row above or beside it, so a tile is only what the slot renders. */
         gripInSlot?: boolean;
+        /** `#after` renders several cells of the grid (e.g. upload previews before the add tile), not one. */
+        afterCells?: boolean;
         disabled?: boolean;
         reorder?: ReorderAction | null;
         /** The host's own save, used in place of `reorder` (same version and rollback rules). */
@@ -386,7 +388,11 @@ async function moveBy(
                     </span>
                 </li>
             </template>
-            <li v-if="$slots.after" class="min-w-0" data-sortable-after>
+            <li
+                v-if="$slots.after"
+                :class="afterCells ? 'contents' : 'min-w-0'"
+                data-sortable-after
+            >
                 <slot name="after" />
             </li>
         </ul>

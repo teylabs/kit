@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.115.0
+
+Features affected: none (library components `Kit/Media/MediaCollection.vue` and `Kit/Data/SortableList.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaCollection tiles: an instant preview and a fresh ring for host uploads.** With `host-upload`, a picked photo showed nothing until the host's upload and reload came back, so it looked like the tap did nothing. Each picked image now shows at once as a dimmed local preview tile before the add tile, named "Uploading <file>" (`labels.uploading`). A preview goes when its item arrives in the collection, or all go when `busy` turns off. A new item rings for 1.5s (`data-fresh`). Kit-run direct uploads are unchanged.
+- **SortableList `after-cells`.** The `#after` slot may render several grid cells instead of one.
+
+Browser check on `?media` (the preview shows before the host answers, previews and the add tile are tile-sized cells, the item replaces its preview, and only the new item rings, then stops).
+
 ## v0.114.0
 
 Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.

@@ -26,6 +26,15 @@ const json = { 'content-type': 'application/json' };
         return { status: 200, data: JSON.stringify({ version: server.version }), headers: json };
     },
 };
+const hostTiles = ref<{ id: string; name: string; mime: string; src: string; thumb: string }[]>([]);
+const hostTilesSeed = () => { if (!hostTiles.value.length) hostTiles.value = [{ id: 'h1', name: 'Front', mime: 'image/jpeg', src: pixel, thumb: pixel }]; };
+const hostTilesFiles = (files: File[]) => {
+    hostTilesSeed();
+    events.push(`tiles-files:${files.length}`);
+    (window as unknown as { finishHostUpload: () => void }).finishHostUpload = () => {
+        hostTiles.value = [...hostTiles.value, ...files.map((file, i) => ({ id: `h${hostTiles.value.length + i + 1}`, name: file.name, mime: file.type, src: pixel, thumb: pixel }))];
+    };
+};
 const pixel = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="8" height="8"%3E%3Crect width="8" height="8" fill="%23888"/%3E%3C/svg%3E';
 const attachments = [
     { id: 'a1', name: 'front.jpg', url: pixel, mimeType: 'image/jpeg', thumbnail: pixel },
@@ -164,6 +173,15 @@ async function persist(order: string[], version: string | number | null) {
                 :direct="direct"
             />
         </div>
+        <MediaCollection
+            :collection="{ collection: 'host-tiles', version: '1', items: hostTiles.length ? hostTiles : [{ id: 'h1', name: 'Front', mime: 'image/jpeg', src: pixel, thumb: pixel }] }"
+            label="Host tiles"
+            layout="tiles"
+            :accept="['image/jpeg', 'image/png']"
+            :max-bytes="10485760"
+            host-upload
+            @files="hostTilesFiles"
+        />
         <div data-fixture="host-upload">
             <MediaCollection
                 :collection="{ collection: 'host', version: '1', items: [] }"
