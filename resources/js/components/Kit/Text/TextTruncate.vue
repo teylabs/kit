@@ -22,6 +22,15 @@ const root = ref<HTMLElement | null>(null);
 const cut = ref(false);
 const full = ref('');
 let observer: ResizeObserver | null = null;
+// Measured in the next frame, never inside the observer's callback: a measure that restyles the observed box in the same frame is a "ResizeObserver loop" error.
+let frame = 0;
+const later = () => {
+    if (!frame)
+        frame = requestAnimationFrame(() => {
+            frame = 0;
+            measure();
+        });
+};
 
 function measure(): void {
     const el = root.value;
@@ -42,7 +51,7 @@ function measure(): void {
 onMounted(() => {
     measure();
     if (typeof ResizeObserver !== 'undefined' && root.value) {
-        observer = new ResizeObserver(measure);
+        observer = new ResizeObserver(later);
         observer.observe(root.value);
     }
 });
@@ -50,6 +59,7 @@ onUpdated(measure);
 onBeforeUnmount(() => {
     observer?.disconnect();
     observer = null;
+    if (frame) cancelAnimationFrame(frame);
 });
 </script>
 <template>
