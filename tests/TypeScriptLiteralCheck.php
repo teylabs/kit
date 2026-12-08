@@ -46,6 +46,8 @@ try {
     literalCheck(preg_match("/readonly weather\\?: \\{\\s*temp: number,?\\s*sky: 'clear' \\| 'rain',?\\s*\\} \\| null/", $types) === 1, 'an @return OptionalProp<T> (here an aliased import) is an optional property of T (Inertia sends it only when asked)');
     literalCheck(str_contains($types, 'readonly history?: string[]'), 'a DeferProp<T> too');
     literalCheck(str_contains($types, 'readonly feed: number[]'), 'a MergeProp<T> is T, sent like a plain value, so not optional');
+    literalCheck(str_contains($types, 'readonly rows: import("@/components/feed/types").FeedNode[]'), '#[LiteralTypeScriptType] on a prop method names its type, over the return type and docblock');
+    literalCheck(str_contains($types, 'readonly chat?: ChatProps'), '#[LiteralTypeScriptType] on an OptionalProp method keeps it optional');
     literalCheck(str_contains($types, 'readonly own:') && ! str_contains($types, 'own?:') && ! str_contains($types, 'readonly own: number,'), "an app's own generic OptionalProp is not unwrapped (only Inertia's classes, resolved through imports and aliases)");
     literalCheck(preg_match('/readonly upcoming: \\{\\s*next: Tey\\.Kit\\.Fixtures\\.TypeScriptLiterals\\.RunView \\| null/', $types) === 1, "a short imported name in a shape resolves through the file's imports, not a global class of the same name");
     literalCheck(preg_match('/type GlobalRunViewModel = \\{\\s*readonly upcoming: \\{\\s*next: Tey\\.Kit\\.Fixtures\\.TypeScriptLiterals\\.RunView \\| null/', $types) === 1, 'in a class in the global namespace too');
