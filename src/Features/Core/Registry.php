@@ -629,10 +629,11 @@ final class Registry
     /**
      * The inline fix of a registered setup row (docs/settings-blockers.md). `label` is the verb on its button ("Add a key"); `form` an Inertia partial that
      * renders the section's own form without a card around it, opened in a modal at `settings/fix/<key>` (null: the fix is the row's link); `props` builds
-     * that form's props per request inside the workspace (`fn (Workspace $w): array`, with an `action` the section's save URL); `ability` who may fix it.
+     * that form's props per request inside the workspace (`fn (Workspace $w): array`, with an `action` the section's save URL, or a SettingFixViewModel the
+     * form page can name, whose `title` and `return` the kit sets); `ability` who may fix it.
      * `level` is `blocker` (work stops: an alert, and it may bring the dashboard's setup banner back) or `suggestion` (work goes on, less well: a quiet line).
      *
-     * @param  ?callable(\Tey\Concierge\Contracts\Workspace): array<string, mixed>  $props
+     * @param  ?callable(\Tey\Concierge\Contracts\Workspace): (array<string, mixed>|\Tey\Kit\Features\Settings\ViewModels\SettingFixViewModel)  $props
      */
     public function fix(string $key, string $label, ?string $form, ?callable $props, string $ability, string $level = 'blocker'): self
     {

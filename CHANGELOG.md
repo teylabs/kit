@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.110.0
+
+Features affected: settings (no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **A setup fix form can name its props' type.** A fix form (`Registry::fix`) got the props closure's array plus the kit's `title` and `return`, so its page had no ViewModel to name in `defineProps`. The closure may now return a `SettingFixViewModel` (`Tey\Kit\Features\Settings\ViewModels`): extend it with `#[TypeScript]` and the form's props, override `action()`, and the kit sets `title` and `return` before rendering. The generated type then carries all of them. An array still works as before. Checked in `test:dashboard` (the fix route renders exactly the ViewModel's props with the kit's title and return; fails without the change) and `test:typescript-literals` (a subclass generates `title`, `action` and `return` before its own props).
+
 ## v0.109.0
 
 Features affected: none (the kit's TypeScript transformer; no resource pins change). No ViewModel changes shape.
