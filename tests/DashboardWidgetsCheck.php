@@ -841,6 +841,23 @@ try {
     [$bareStatus, $bareBody] = $request('owner', 'GET', '/settings/fix/blocker.bare?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm3']);
     $bare = json_decode($bareBody, true)['props'] ?? [];
     check($bareStatus === 200 && $bare['action'] === null && $bare['return'] === '/notes' && $bare['title'] === 'Set it', 'a form fix with no props renders with only its title, action and return');
+    $registry->setupRow('Mail', 'blocker.vm', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Days', 'failing', 'Days.'), 'workspace')->fix('blocker.vm', 'Confirm your days', 'Workspace/Days/Fix', fn ($w) => new class((string) $w->name) extends Tey\Kit\Features\Settings\ViewModels\SettingFixViewModel {
+        public function __construct(private string $workspace) {}
+
+        public function action(): ?string
+        {
+            return '/settings/days';
+        }
+
+        /** @return list<string> */
+        public function days(): array
+        {
+            return [$this->workspace.' Mon'];
+        }
+    }, 'settings.write');
+    [$vmStatus, $vmBody] = $request('owner', 'GET', '/settings/fix/blocker.vm?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm4']);
+    $vm = json_decode($vmBody, true)['props'] ?? [];
+    check($vmStatus === 200 && array_keys(array_diff_key($vm, $bare)) === ['days'] && array_intersect_key($vm, array_flip(['title', 'action', 'return', 'days'])) === ['title' => 'Confirm your days', 'action' => '/settings/days', 'return' => '/notes', 'days' => ['Acme Mon']], 'a fix whose props are a SettingFixViewModel renders exactly its props, with the kit\'s title and return, and nothing the bare fix lacks but days ('.json_encode($vm).')');
     $ret = fn (array $input) => Tey\Kit\Features\Settings\Integrations\SessionUi\FixReturn::to(Request::create('https://kit.test/settings/email', 'PUT', $input), '/settings/email');
     check($ret(['return' => '/notes?x=1']) === '/notes?x=1' && $ret(['return' => 'https://kit.test/a']) === 'https://kit.test/a' && $ret(['return' => 'https://evil.test/a']) === '/settings/email' && $ret(['return' => '//evil.test']) === '/settings/email' && $ret([]) === '/settings/email', 'FixReturn::to accepts a same-origin return and falls back to the section\'s own redirect otherwise');
     // Dismiss a suggestion: per person, per workspace, per key; a blocker is never dismissed.
