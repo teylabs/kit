@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.6
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **InputRichText's link field takes focus again on reka-ui 2.12.** reka-ui 2.12 mounts a popover's content a frame or more after it opens, so the field `openLink()` focused one tick later didn't exist yet and focus stayed on the panel. It now focuses the field once it has mounted (within a few frames). InputMonth and InputYear (PeriodPicker) had the same one-tick focus on their grid and get the same wait. The kit's browser and typecheck harnesses move to reka-ui 2.12.0, and the link popover's browser check asserts the field has focus; it fails on 2.12 without this fix.
+  Features affected: none
+
 ## v0.105.5
 
 Features affected: none (no re-pin). No ViewModel changes shape.
