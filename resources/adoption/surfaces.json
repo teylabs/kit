@@ -2600,7 +2600,8 @@
           "notiwind",
           "@kyvg/vue3-notification",
           "vue3-toastify",
-          "toastr"
+          "toastr",
+          "@inertiaui/notifications-vue"
         ],
         "components": [
           "Toast*",
