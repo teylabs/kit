@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.7
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **No "ResizeObserver loop" errors from TextTruncate, MiddleTruncate or WorkbenchStage.** v0.105.5 moved DataTable and the sticky bars off measuring inside their ResizeObserver callback; these three did the same (TextTruncate writes `title` and `data-truncated`, MiddleTruncate rewrites its text), which raised loop errors inside a floating select's options. They now measure once in the next animation frame, and cancel a pending frame on unmount. The fake-ResizeObserver browser check now covers `?text`, `?middle-truncate` and `?workbench` too, and asserts repeated notifications schedule at most one frame per observer.
+  Features affected: none
+
 ## v0.105.6
 
 Features affected: none (no re-pin). No ViewModel changes shape.

@@ -43,6 +43,15 @@ const box = ref<{ width: number; font: string } | null>(null);
 const slack = ref(0);
 let context: CanvasRenderingContext2D | null = null;
 let observer: ResizeObserver | null = null;
+// Measured in the next frame, never inside the observer's callback: a measure that restyles the observed box in the same frame is a "ResizeObserver loop" error.
+let frame = 0;
+const later = () => {
+    if (!frame)
+        frame = requestAnimationFrame(() => {
+            frame = 0;
+            update();
+        });
+};
 // Bumped when a web font finishes loading, which changes every width.
 let fontsLoaded = 0;
 const fontsDone = () => {
@@ -133,7 +142,7 @@ onMounted(() => {
     }
     update();
     if (typeof ResizeObserver !== 'undefined') {
-        observer = new ResizeObserver(update);
+        observer = new ResizeObserver(later);
         observer.observe(root.value);
     }
     document.fonts?.ready.then(fontsDone);
@@ -158,6 +167,7 @@ onBeforeUnmount(() => {
     document.removeEventListener('pointerdown', away);
     document.fonts?.removeEventListener('loadingdone', fontsDone);
     observer?.disconnect();
+    if (frame) cancelAnimationFrame(frame);
     observer = null;
     context = null;
 });
