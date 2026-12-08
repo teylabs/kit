@@ -63,7 +63,8 @@ export function useStickyBars() {
             mounted = true;
             measure();
             if (el.value && 'ResizeObserver' in window) {
-                observer = new ResizeObserver(measure);
+                // Next frame, as the window listeners: a measure inside the callback can resize what is observed (a ResizeObserver loop error).
+                observer = new ResizeObserver(later);
                 observer.observe(el.value);
             }
             window.addEventListener('resize', later, { passive: true });

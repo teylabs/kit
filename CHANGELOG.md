@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.5
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **No "ResizeObserver loop" errors from DataTable or sticky bars.** DataTable's sideways-scroll check, the sticky-bar inset (`stickyBars`) and `useStickyWhenFits` measured inside their ResizeObserver callback, and each measure can restyle the element being observed, so Chromium could report "ResizeObserver loop completed with undelivered notifications" as a window error (pest-plugin-browser 5.3 counts those). They now measure once in the next animation frame, as their window listeners and the shell's top bar already did. Plain Playwright doesn't reproduce the error itself; a browser check with a fake ResizeObserver asserts that no layout is read inside an observer callback on DataTable and its sticky bars.
+  Features affected: none
+
 ## v0.105.4
 
 Features affected: core (re-pinned `sha256:b1430d12…de00` → `sha256:c171a115…d1fe`: `requires.npm`). No ViewModel changes shape.

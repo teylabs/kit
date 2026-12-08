@@ -21,18 +21,29 @@ export function useStickyWhenFits(enabled: boolean): {
             parseFloat(getComputedStyle(document.documentElement).fontSize),
         );
     };
+    // Observer and window changes measure in the next frame: `sticky` restyles the element, and a measure inside the callback would resize what is
+    // observed in the same frame (a ResizeObserver loop error).
+    let frame = 0;
+    const later = () => {
+        if (!frame)
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                measure();
+            });
+    };
     onMounted(() => {
         if (!enabled) return;
         measure();
         if (typeof ResizeObserver !== 'undefined' && el.value) {
-            observer = new ResizeObserver(measure);
+            observer = new ResizeObserver(later);
             observer.observe(el.value);
         }
-        window.addEventListener('resize', measure);
+        window.addEventListener('resize', later);
     });
     onBeforeUnmount(() => {
         observer?.disconnect();
-        window.removeEventListener('resize', measure);
+        window.removeEventListener('resize', later);
+        if (frame) cancelAnimationFrame(frame);
     });
     return { el, sticky };
 }
