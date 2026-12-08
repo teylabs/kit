@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.107.0
+
+Features affected: core (new data classes), early-access (`EarlyAccessForm::view()`). No ViewModel changes shape; `types/kit.d.ts` gains types and one narrows.
+
+### Added
+
+- **Typed data for the kit's comment and early-access components.** A ViewModel that returned a discussion generated `Record<string, any>`, since CommentThread's types existed only in TypeScript. `CommentData`, `CommentComposerData`, `CommentAuthor`, `CommentColour` and `CommentAttachment` (`Tey\Kit\Features\Core\Data`, `#[TypeScript]`) mirror `comments.ts`, so a ViewModel returning them generates types CommentThread takes. `EarlyAccessForm::view()` returns `EarlyAccessFormView`, with each field an `EarlyAccessFieldData`, for a ViewModel prop whose generated type EarlyAccessForm takes. `props()` is unchanged, and `view()` holds the same values. `props()`'s docblock now gives each field's shape.
+- **README: register Spatie's `EnumTransformer`.** Without it, a kit enum that a ViewModel returns (`PageWidth`, `ShellKind`) generates as `undefined`.
+
+### Changed
+
+- **`ActivityEntryData::$kind` generates as `'activity' | 'group'`**, the two values its constructor accepts, so the generated entry is assignable to ActivityStream's `ActivityEntry`.
+
+Checked by a type-check fixture (`typecheck/fixtures/KitDataProps.vue`) that hands the generated types to the feed, CommentThread and EarlyAccessForm with no cast. With `kind: string` it fails with TS2322. `test:early-access` checks that `view()` matches `props()`.
+
 ## v0.106.0
 
 Features affected: none (a library component, `Kit/Form/Field.vue`; no resource pins change). No ViewModel changes shape.

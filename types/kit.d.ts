@@ -36,7 +36,7 @@ download: boolean | null,
 };
 export type ActivityEntryData = {
 id: string,
-kind: string,
+kind: 'activity' | 'group',
 headline: {
 text: string,
 } | {
@@ -111,6 +111,61 @@ method: string,
 reload: string[],
 label: string,
 token?: string | null,
+};
+export type CommentAttachment = {
+id: string,
+name: string,
+mime: string,
+url: string,
+size: number | null,
+thumb_url: string | null,
+thumb_pending: boolean,
+};
+export type CommentAuthor = {
+name: string,
+initials: string,
+avatar_url: string | null,
+avatar_url_2x: string | null,
+avatar_color: string | null,
+};
+export type CommentColour = {
+key: string,
+label: string,
+tone: string,
+meaning: string | null,
+};
+export type CommentComposerData = {
+submit: Tey.Kit.Features.Core.Data.Action,
+placeholder: string,
+label: string | null,
+colours: Tey.Kit.Features.Core.Data.CommentColour[],
+default_colour: string | null,
+media: {
+accept: string[],
+max_files: number,
+max_kb: number,
+hint?: string | null,
+} | null,
+fields: Record<string, string | number>,
+author: Tey.Kit.Features.Core.Data.CommentAuthor | null,
+};
+export type CommentData = {
+id: string | number,
+body: string,
+author: Tey.Kit.Features.Core.Data.CommentAuthor | null,
+created_at: string,
+version: number,
+colour: Tey.Kit.Features.Core.Data.CommentColour | null,
+attachments: Tey.Kit.Features.Core.Data.CommentAttachment[],
+subject: {
+label: string,
+url?: string | null,
+} | null,
+noun: string,
+editor: Tey.Kit.Features.Core.Data.CommentComposerData | null,
+reply: Tey.Kit.Features.Core.Data.CommentComposerData | null,
+delete: Tey.Kit.Features.Core.Data.Action | null,
+replies: Tey.Kit.Features.Core.Data.CommentData[],
 };
 export type NavGroup = {
 label: string | null,
@@ -329,6 +384,37 @@ name: string | null,
 role: 'to' | 'cc',
 };
 }
+}
+export namespace EarlyAccess {
+export type EarlyAccessFieldData = {
+key: string,
+label: string,
+type: 'text' | 'email' | 'textarea' | 'select' | 'phone',
+required: boolean,
+options: {
+value: string,
+label: string,
+}[],
+max: number,
+placeholder: string | null,
+autocomplete: string | null,
+};
+export type EarlyAccessFormView = {
+action: string,
+fields: Tey.Kit.Features.EarlyAccess.EarlyAccessFieldData[],
+siteKey: string,
+turnstileAction: string,
+updates: {
+label: string,
+description: string | null,
+},
+submit: string,
+thanks: {
+heading: string,
+body: string,
+},
+sent: boolean,
+};
 }
 export namespace Finalize {
 export namespace Data {

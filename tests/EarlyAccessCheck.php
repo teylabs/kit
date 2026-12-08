@@ -258,6 +258,8 @@ try {
     check(array_keys($rules) === ['name', 'email', 'website', 'token', 'wants_updates', 'source', 'company', 'trade', 'crew_size', 'phone', 'notes'], 'name, email, the trap, the token, the updates box and the page come first, then each configured field');
     check($rules['company'][0] === 'required' && $rules['notes'][0] === 'nullable' && in_array('max:80', $rules['trade'], true) && str_starts_with((string) end($rules['phone']), 'regex:'), 'required, optional, max and the phone pattern come from each field\'s config');
     check(array_column(EarlyAccessForm::props()['fields'], 'key') === ['name', 'email', 'company', 'trade', 'crew_size', 'phone', 'notes'] && EarlyAccessForm::props()['turnstileAction'] === 'notify-subscribe' && EarlyAccessForm::props()['siteKey'] === '0xSHARED', 'the form\'s props carry the same fields, the site key and the action');
+    $view = EarlyAccessForm::view();
+    check([...get_object_vars($view), 'fields' => array_map(fn ($field): array => get_object_vars($field), $view->fields)] === EarlyAccessForm::props() && $view->fields[2] instanceof \Tey\Kit\Features\EarlyAccess\EarlyAccessFieldData, 'view() is props() as typed data: the same values in the same order, each field an EarlyAccessFieldData');
     foreach ([[['key' => 'email'], 'reserved'], [['key' => 'x', 'type' => 'radio'], 'type'], [['key' => 'x', 'type' => 'select'], 'options'], [['key' => 'x'], ['key' => 'x']]] as $bad) {
         $config->set('kit.early_access.fields', isset($bad[0]['key']) && isset($bad[1]['key']) ? $bad : [$bad[0]]);
         $refused = false;
