@@ -13,7 +13,7 @@ import type {
 /*
  * A titled discussion (docs/comments.md): a PageSection with the composer on top (`composer`, for someone who may write), then the comments, each a CommentItem
  * with its replies. `groups` shows runs of comments together (one list per group, keyed by its id) in place of `comments`, even when it is
- * empty; with nothing to show, `empty` shows.
+ * empty; with nothing to show, `empty` shows (`null`: nothing, for a quiet notes field under the composer).
  * `timeFormat`, `attachmentLayout` and `menuIcons` pass to every CommentItem, and its `meta` and `attachments` slots pass through; the `composer-before` and
  * `composer-after` slots are the composer's `before` and `after`.
  * `level` is the heading's, `only` limits each visit's props, and `interactive` false shows no actions. Other attributes land on the section.
@@ -24,7 +24,7 @@ const props = withDefaults(
         comments?: CommentData[];
         groups?: CommentGroup[] | null;
         composer?: CommentComposerData | null;
-        empty?: string;
+        empty?: string | null;
         level?: 2 | 3 | 4 | 5 | 6;
         interactive?: boolean;
         only?: string[];
@@ -118,7 +118,7 @@ const shown = computed(() =>
             </li>
         </ol>
         <EmptyState
-            v-else
+            v-else-if="empty !== null"
             compact
             align="start"
             icon="message-square"
