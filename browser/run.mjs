@@ -10293,6 +10293,11 @@ test('Email sending, guided setup: the DNS host is named with its numbered steps
         assert.equal((await tab.textContent('[data-dns-host]')).trim(), "Your domain's DNS is at Cloudflare");
         assert.equal(await tab.locator('[data-dns-steps] > li').count(), 4);
         assert.equal(await tab.getByRole('link', { name: 'Where do I add DNS records?' }).getAttribute('href'), 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/');
+        const help = tab.locator('[data-dns-help]');
+        assert.equal(await help.getAttribute('target'), '_blank', 'the DNS help opens in a new tab');
+        assert.equal(await help.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await help.locator('[data-new-tab-arrow]').count(), 1, 'with the external-link arrow');
+        assert.match(await help.textContent(), /\(opens in new tab\)/, 'and says so to a screen reader');
         assert.deepEqual(await tab.locator('[data-record-kind]').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim())), ['DKIM TXT', 'MX, priority 10', 'DMARC TXT']);
         assert.deepEqual(await tab.locator('[data-record-name]').evaluateAll((els) => els.map((el) => el.title)), ['resend._domainkey.send.northwind.example', 'send.send.northwind.example', '_dmarc.northwind.example']);
         assert.deepEqual(await tab.locator('[data-record-status]').allTextContents(), ['Waiting for DNS', 'Waiting for DNS', 'Not added']);
@@ -16396,6 +16401,9 @@ test('a form fix opens its modal from Settings → Setup\'s row and from the das
         assert.equal(await own.getAttribute('target'), null, 'a row link on this site opens in place');
         assert.equal(await elsewhere.getAttribute('target'), '_blank', 'a row link to another site opens in a new tab');
         assert.equal(await elsewhere.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await elsewhere.locator('[data-new-tab-arrow]').count(), 1, 'a new-tab link carries the external-link arrow');
+        assert.match(await elsewhere.textContent(), /\(opens in new tab\)/, 'and says so to a screen reader');
+        assert.equal(await own.locator('[data-new-tab-arrow]').count(), 0, 'a same-site link has no arrow');
         assert.equal(await tab.locator('[data-setup-row="mail.relay"] [data-link]').getAttribute('target'), '_blank', 'a protocol-relative link to another site too');
         assert.equal(await tab.locator('[data-setup-row="mail.bad"] [data-link]').getAttribute('target'), null, 'a malformed link renders and stays in place');
         assert.deepEqual(errors, []);
