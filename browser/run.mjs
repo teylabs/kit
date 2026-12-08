@@ -6588,6 +6588,7 @@ test('NoteCard and CommentItem: the colour label is read with the author and tim
         assert.equal(await first.locator('[data-comment-subject][href="/@acme/projects/7"]').textContent(), 'Project 7');
         assert.deepEqual(await tab.locator('[data-comment-thread] [data-comment="3"] [data-comment-subject]').first().evaluate(el => [el.tagName, el.textContent]), ['SPAN', 'Project 8'], 'a subject without a url is text, not a link');
         assert.deepEqual(await tab.locator('[data-empty-groups]').evaluate(el => [el.querySelectorAll('[data-comment], ol').length, el.querySelector('[data-comment-empty]')?.textContent.trim()]), [0, 'No comments yet.'], 'groups with no comments show the empty line, not the comments or an empty list');
+        assert.deepEqual(await tab.locator('[data-quiet-thread]').evaluate(el => [el.querySelectorAll('[data-comment-empty], [data-comment], ol').length, el.textContent.includes('Team notes')]), [0, true], 'empty: null shows no empty state, only the heading');
         assert.equal(await tab.locator('[data-comment-thread] [data-comment="1"] > ol[aria-label="Replies to Sam Reed"] [data-comment="2"]').count(), 1, 'the reply is nested in a labelled list');
         assert.equal(await tab.locator('[data-comment="3"] [data-comment-menu]').count(), 0, 'no menu without editor, reply or delete');
         const compact = tab.locator('[data-look="compact-item"] > [data-note-card]');
@@ -15166,6 +15167,14 @@ test('Page header (?page-title): from sm up a long title wraps in its own column
             assert.equal(shot.faded, 0, `${width}px: the trail draws no reduced-opacity grey text`);
             assert.ok(shot.overflow <= 0, `${width}px: the header overflows by ${shot.overflow}px`);
             if (width >= 640) assert.ok(shot.sameRow && shot.actionsRight, `${width}px: ${JSON.stringify(shot)}`);
+            const meta = await tab.evaluate(() => {
+                const m = document.querySelector('[data-page-meta]');
+                const h = document.querySelector('[data-slot="page-heading"]').getBoundingClientRect();
+                const c = document.querySelector('[data-page-content]').getBoundingClientRect();
+                const r = m.getBoundingClientRect();
+                return { inHead: m.closest('[data-slot="page-head"]') !== null, below: r.top >= h.bottom, aboveGap: r.top - h.bottom, belowGap: c.top - r.bottom };
+            });
+            assert.ok(meta.inHead && meta.below && meta.aboveGap < meta.belowGap, `${width}px: the meta line sits in the head under the title, closer to it than to the content: ${JSON.stringify(meta)}`);
             if (process.env.SHOT_DIR) await tab.locator('[data-slot="page-header"]').screenshot({ path: `${process.env.SHOT_DIR}/page-title-${width}.png` });
         } finally {
             await context.close();

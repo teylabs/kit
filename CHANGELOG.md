@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.111.0
+
+Features affected: none (library components `Kit/Layout/Page.vue` and `Kit/Comment/CommentThread.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Page `meta` slot: one line under the heading, inside the head.** A record's meta strip (customer, phone, address under "#318 Rose back deck") had to be the first content child, a full `gap-6` below the title, as far as the tabs below it, so it read as content rather than header. `<template #meta>` renders in the heading's own column, `gap-1` under it, in muted small text; on a phone the header actions wrap below both. The heading now sits in a `page-title-block` column with the meta; with no meta it renders as before.
+- **CommentThread `:empty="null"` shows no empty state.** For a quiet notes field, where the "No comments yet." icon block outweighs the page's content. A string still sets the line, and the default is unchanged.
+
+Browser checks on `?page-title` (the meta is in the head, under the title and nearer it than the content, at 1280, 768 and 390) and the comments harness (a thread with `empty: null` draws no empty state).
+
 ## v0.110.0
 
 Features affected: settings (no resource pins change). No ViewModel changes shape.
