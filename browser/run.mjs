@@ -14747,6 +14747,28 @@ test('Widget and SegmentLinks: a widget is a section named by its heading on its
     }
 });
 
+test('MediaCollection tiles host-upload: a chosen image shows at once as a preview tile; when its item arrives the preview goes and the new tile rings for 1.5s', async () => {
+    await mediaTab(async tab => {
+        const strip = tab.locator('[data-media-collection="host-tiles"]');
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+        await strip.locator('input[type="file"]').setInputFiles([{ name: 'deck.png', mimeType: 'image/png', buffer: png }]);
+        await tab.waitForFunction(() => window.kitEvents.includes('tiles-files:1'));
+        const preview = strip.locator('[data-media-preview]');
+        assert.equal(await preview.count(), 1, 'the preview shows before the host answers');
+        assert.match(await preview.locator('img').getAttribute('src'), /^blob:/);
+        assert.equal(await preview.locator('img').getAttribute('alt'), 'Uploading deck.png');
+        const cells = await strip.evaluate(el => [...el.querySelectorAll('[data-media-tile], [data-media-preview], [data-photo-tile]')].map(c => Math.round(c.getBoundingClientRect().width)));
+        assert.equal(new Set(cells).size, 1, `previews and the add tile are tile-sized cells: ${cells}`);
+        await tab.evaluate(() => window.finishHostUpload());
+        const fresh = strip.locator('[data-media-item="h2"]');
+        await fresh.waitFor();
+        assert.equal(await preview.count(), 0, 'the item replaces its preview');
+        assert.equal(await fresh.getAttribute('data-fresh'), 'true');
+        assert.equal(await strip.locator('[data-media-item="h1"]').getAttribute('data-fresh'), null, 'only the new item rings');
+        await tab.waitForFunction(() => !document.querySelector('[data-media-item="h2"][data-fresh]'), null, { timeout: 3000 });
+    });
+});
+
 test('MediaCollection host-upload: the add tile shows without direct routes and only emits files; the kit sends nothing', () =>
     mediaTab(async (tab) => {
         const requests = [];
