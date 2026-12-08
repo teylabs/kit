@@ -184,11 +184,24 @@ watch(scroller, (box, _, onCleanup) => {
     const table = box.firstElementChild as HTMLElement;
     const measure = () =>
         (wide.value = table.scrollWidth > box.clientWidth + 1);
-    const observer = new ResizeObserver(measure);
+    // Measured in the next frame, never inside the observer's callback: `wide` changes the box it observes, and a resize in the same frame is a
+    // "ResizeObserver loop" error.
+    let frame = 0;
+    const later = () => {
+        if (!frame)
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                measure();
+            });
+    };
+    const observer = new ResizeObserver(later);
     observer.observe(box);
     observer.observe(table);
     measure();
-    onCleanup(() => observer.disconnect());
+    onCleanup(() => {
+        observer.disconnect();
+        if (frame) cancelAnimationFrame(frame);
+    });
 });
 const current = () => new URLSearchParams(window.location.search);
 const tabKey = computed(

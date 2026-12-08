@@ -3707,6 +3707,33 @@ test('Row actions (People): Make owner asks in a neutral Dialog, Remove in a dan
     }
 });
 
+test('DataTable and sticky bars read no layout inside a ResizeObserver callback (they measure in the next frame), so no "ResizeObserver loop" error', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
+    try {
+        const tab = await context.newPage();
+        // A fake ResizeObserver keeps each callback; a layout read (getBoundingClientRect, scrollWidth, clientWidth) while one runs is counted.
+        await tab.addInitScript(() => {
+            const kit = (window.kitRo = { observers: [], inside: 0, reads: 0 });
+            window.ResizeObserver = class { constructor(cb) { this.cb = cb; this.targets = []; kit.observers.push(this); } observe(t) { this.targets.push(t); } unobserve() {} disconnect() { this.targets = []; } };
+            const count = (proto, name) => { const d = Object.getOwnPropertyDescriptor(proto, name); if (d.get) Object.defineProperty(proto, name, { ...d, get() { if (kit.inside) kit.reads++; return d.get.call(this); } }); else proto[name] = function (...a) { if (kit.inside) kit.reads++; return d.value.apply(this, a); }; };
+            count(Element.prototype, 'getBoundingClientRect'); count(Element.prototype, 'scrollWidth'); count(Element.prototype, 'clientWidth');
+        });
+        await tab.goto(`${url}?datatable=phone`);
+        await tab.waitForSelector('[data-table-card]');
+        const result = await tab.evaluate(async () => {
+            const kit = window.kitRo;
+            const live = kit.observers.filter((o) => o.targets.length);
+            for (let round = 0; round < 3; round++) for (const o of live) { const entries = o.targets.map((target) => ({ target, borderBoxSize: [{ blockSize: 40, inlineSize: 300 }], contentRect: target.getBoundingClientRect() })); kit.inside++; try { o.cb(entries, o); } finally { kit.inside--; } }
+            const reads = kit.reads;
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return { observers: live.length, reads };
+        });
+        assert.ok(result.observers > 0, 'the page has kit ResizeObservers');
+        assert.equal(result.reads, 0, 'no layout read inside a ResizeObserver callback');
+    } finally {
+        await context.close();
+    }
+});
 test('DataTable (?datatable=phone): at phone width the row actions\' visually hidden reasons and menu labels add no scroll past the footer', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
     try {
