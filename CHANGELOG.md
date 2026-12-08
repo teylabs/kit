@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.105.9
+
+Features affected: session-ui (no resource changes, so no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A modal opened directly names the tab.** A modal's props are its own ViewModel, with no `layout`, so a refresh or a shared link to a modal URL (`/@{workspace}/settings/people/invitations`) left the tab showing only the product name. `Inertia::modal()` is now the kit's `ModalPage`, registered after every provider boots. When a modal is opened without the modal request header and has no `layout` of its own, it gets a `layout` that holds only `documentTitle`. The title comes from `PageTitle::name()`, else the modal's string `title` prop, else its breadcrumbs: `Invite member · {Product}`. A modal opened from a page is unchanged, and the page beneath keeps its title. Checked in `test:people-forms`: a direct visit has the title, a modal request adds no `layout`.
+  Features affected: session-ui
+
 ## v0.105.8
 
 Features affected: settings (re-pinned `sha256:00b3a478…6b46` → `sha256:3c1e24b1…faf7`: Settings › Email, Settings › Setup). No ViewModel changes shape.

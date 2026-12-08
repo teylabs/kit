@@ -10,6 +10,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Middleware as InertiaMiddleware;
+use Inertia\ResponseFactory;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
@@ -128,6 +129,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
             // The viewer's timezone for timed values (DateTime, the pickers): a calendar date never uses it.
             'kitTimezone' => fn (): string => ClientTimezone::forViewer(request()),
         ]);
+        // Inertia::modal() names the tab on a direct visit (ModalPage); after every provider has booted, so it replaces inertiaui/modal's own macro.
+        $this->app->booted(fn () => ResponseFactory::macro('modal', fn ($component, $props = []): ModalPage => new ModalPage($component, $props)));
         // Middleware joins `web` through the HTTP kernel, which owns the groups: the router's are rebuilt from it on every kernel change, so a push
         // to the router alone is dropped by the next appendMiddlewareToGroup. Core's StartKitRequest already runs first in `web` (CoreProvider); it is not
         // added again here. The registry's late hooks run once the session has started (PrepareKitRequest).
