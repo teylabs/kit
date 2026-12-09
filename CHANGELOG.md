@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.117.1
+
+Features affected: none (library component `Kit/Form/Input.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **Input no longer hands null to the app's base input.** v0.117.0's nullable `v-model` passed a `null` model straight to the app's own shadcn-vue `Input` (`resources/js/components/ui/input`), whose `modelValue` is `string | number`, so vue-tsc failed in every app on 0.117.0. Input now gives the base input `''` for a `null` model and keeps its own model `null` until the person types, as before. Apps need no re-scaffold and no change to their copy. `Textarea` and the date inputs render their own elements and were not affected.
+
+Checked in the components type-check, which now resolves `@/components/ui/input` to shadcn-vue's Input as Laravel's Vue starter kit writes it into an app (`typecheck/host/ui/input`) instead of the `any` shim; it fails on v0.117.0 with that app's TS2322. The browser job's `?nullable-models` still passes.
+
 ## v0.117.0
 
 Features affected: none (library components `Kit/Form/Input.vue`, `Textarea.vue`, `InputDate.vue`, `InputDateRange.vue` and `dateInput.ts`; no resource pins change). No ViewModel changes shape.
