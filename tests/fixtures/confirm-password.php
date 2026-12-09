@@ -114,7 +114,9 @@ return function ($app, object $user, callable $check, string $label): void {
         $check($response->getStatusCode() === 302 && $response->headers->get('Location') === url($home) && ! str_contains((string) $response->headers->get('Location'), 'evil'), $label.'an off-site intended URL ('.$bad.') redirects to kit.home ('.$response->headers->get('Location').')');
     }
 
-    // A route behind password.confirm: to the page, then back after confirming.
+    // A route behind password.confirm: to the page, then back after confirming. Fortify 1.45 throttles the confirm POST (fortify.limiters.confirm-password,
+    // 6 a minute by default), and the posts above use them up: a fresh limiter, as a minute later.
+    $app['cache']->store()->flush();
     $app['router']->aliasMiddleware('password.confirm', RequirePassword::class);
     $app['router']->middleware(['web', 'auth:web', 'password.confirm'])->get('/fixture-sensitive', fn () => response('sensitive'));
     $app['router']->getRoutes()->refreshNameLookups();
