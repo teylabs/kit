@@ -2296,6 +2296,8 @@
       "uses": {
         "imports": [
           "@/components/Kit:DataTable",
+          "@/components/Kit:useLocalTable",
+          "@/components/Kit:localTable",
           "@/components/Kit:LineItems",
           "@/components/Kit:RowActions",
           "@/components/Kit:IndexToolbar",

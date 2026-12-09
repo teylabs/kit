@@ -295,6 +295,16 @@ export {
     togglePage,
     type Selection,
 } from './Table/selection';
+// DataTable over rows the page holds: the same table shape, built in the browser (docs/data-table.md, "Rows the page already holds").
+export { useLocalTable } from './Table/useLocalTable';
+export {
+    localTable,
+    type LocalTableColumn,
+    type LocalTableFilter,
+    type LocalTableOptions,
+    type LocalTablePatch,
+    type LocalTableQuery,
+} from './Table/localTable';
 export {
     DropdownMenu,
     DropdownMenuContent,

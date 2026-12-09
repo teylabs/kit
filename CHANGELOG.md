@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.119.0
+
+Features affected: none (library component `Kit/Table/DataTable.vue`, new `Kit/Table/localTable.ts` and `useLocalTable.ts`; adoption surface `data.table` counts `useLocalTable`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **DataTable from browser data: `useLocalTable`.** DataTable took only a server-built `TableData` and ran every search, sort, filter and page as an Inertia visit, so an app rendering an index from local rows kept its own table. `const { table, query } = useLocalTable(() => rows, { columns, filters, searchIn, perPage, noun })` builds the same `TableData` in the browser: accent- and case-folding search, numeric-aware stable sort with empty values last, single-value select filters (`match` and `default`), pages, and the `first-use` and `no-results` empty states. A table carrying `apply` (as `useLocalTable`'s does) makes DataTable call it instead of visiting: page links become buttons, and the phone's Filters popover gives way to the toolbar's selects. `localTable(rows, options, query)` is the same build as a plain function. Server tables are unchanged. Recipe in docs/data-table.md.
+
+Checked in `composer test:js` (`local-table.test.mjs`), the browser job (`?local-table`, 2 tests: no visit, sort, search, filter, pages, new rows, phone width, axe light and dark; both fail without the DataTable change) and the components type-check (`typecheck/fixtures/LocalTable.vue`).
+
 ## v0.118.0
 
 Features affected: mcp (`ConsentGate::refusal()`), and new library component `Kit/Form/InputMoney.vue`; adoption surface `form.money-percent` and `has-money-inputs` count it. No resource pins change. No ViewModel changes shape.
