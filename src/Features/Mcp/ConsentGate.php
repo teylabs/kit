@@ -18,6 +18,7 @@ use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use ReflectionClass;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Workspaces\Workspaces;
@@ -273,7 +274,8 @@ final class ConsentGate
         if ($error instanceof ValidationException) {
             return ['error' => 'validation_failed', 'errors' => $error->errors()];
         }
-        if ($error instanceof ModelNotFoundException) {
+        // A missing record, as Eloquent throws it or as an action's abort(404) does (another workspace's record).
+        if ($error instanceof ModelNotFoundException || ($error instanceof HttpExceptionInterface && $error->getStatusCode() === 404)) {
             return ['error' => $notFound];
         }
         report($error);
