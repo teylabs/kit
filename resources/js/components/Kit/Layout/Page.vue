@@ -216,6 +216,11 @@ const headingText = computed(() =>
         ? (props.title ?? page.props.layout?.title ?? page.props.title ?? '')
         : '',
 );
+// The shell already shows this title below md (SettingsFrame's phone title): the heading is read but not shown, and below sm, with no meta line, its block
+// drops out of the wrapping header (display: contents), so it takes no empty row and no row gap above the actions.
+const headingHidden = computed(
+    () => phoneTitle?.value != null && phoneTitle.value === headingText.value,
+);
 // One width at most: more than one is a mistake, warned about in development. The first focused width given wins; `full`, or none, is the whole shell.
 if (
     import.meta.env?.DEV &&
@@ -321,7 +326,10 @@ const size = computed(() =>
                 >
                     <div
                         v-if="headingText || $slots.meta"
-                        class="flex min-w-0 flex-col gap-1 sm:flex-1"
+                        :class="[
+                            'flex min-w-0 flex-col gap-1 sm:flex-1',
+                            headingHidden && !$slots.meta && 'max-sm:contents',
+                        ]"
                         data-slot="page-title-block"
                     >
                         <h1
@@ -330,9 +338,7 @@ const size = computed(() =>
                             :title="headingText"
                             :class="[
                                 'font-display line-clamp-1 min-w-0 text-2xl font-(weight:--font-display-weight) tracking-tight break-words sm:text-3xl',
-                                phoneTitle != null &&
-                                    phoneTitle === headingText &&
-                                    'max-md:sr-only',
+                                headingHidden && 'max-md:sr-only',
                             ]"
                         >
                             {{ headingText }}

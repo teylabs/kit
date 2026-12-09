@@ -15311,6 +15311,53 @@ test('Page header (?page-title&four): four slot actions wrap onto more lines at 
     }
 });
 
+// Below md the settings frame shows the title, so Page's heading is sr-only (absolute). From v0.111 to v0.119.1 its block still took a row of the wrapping
+// header below sm, so the actions sat a row gap (8px) under the header's top on a phone.
+test('Page header (?page-title&people): when the shell shows the title, at 390px the actions start at the header\'s top with no empty row above them and the heading is still read; a visible title is unchanged at 390 and 1280px', async () => {
+    const cases = [
+        ['shell-title', 390],
+        ['visible', 390],
+        ['visible', 1280],
+        ['shell-title', 1280],
+    ];
+    for (const [variant, width] of cases) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?page-title&people${variant === 'shell-title' ? '&shell-title' : ''}`);
+            await tab.waitForSelector('[data-slot="page-header-actions"] button');
+            const box = await tab.evaluate(() => {
+                const rect = (slot) => document.querySelector(`[data-slot="${slot}"]`).getBoundingClientRect();
+                const [header, actions, heading] = [rect('page-header'), rect('page-header-actions'), rect('page-heading')];
+                return {
+                    actionsTop: actions.top - header.top,
+                    headerHeight: Math.round(header.height),
+                    actionsHeight: Math.round(actions.height),
+                    actionsBelowHeading: actions.top - heading.bottom,
+                    besideTitle: actions.left >= heading.right && Math.round(actions.top) === Math.round(header.top),
+                    headingShown: heading.width > 1 && heading.height > 1,
+                };
+            });
+            const name = `${variant} at ${width}px`;
+            assert.equal(await tab.getByRole('heading', { level: 1, name: 'People' }).count(), 1, `${name}: the page's h1 is in the accessibility tree`);
+            if (variant === 'shell-title' && width < 640) {
+                assert.equal(box.headingShown, false, `${name}: the heading is not shown`);
+                assert.equal(box.actionsTop, 0, `${name}: the actions' top is the header's top: ${JSON.stringify(box)}`);
+                assert.equal(box.headerHeight, box.actionsHeight, `${name}: the header is only the actions' row: ${JSON.stringify(box)}`);
+            } else if (width < 640) {
+                assert.equal(box.headingShown, true, `${name}: the heading is shown`);
+                assert.equal(box.actionsBelowHeading, 8, `${name}: the actions sit a row gap under the heading: ${JSON.stringify(box)}`);
+            } else {
+                assert.equal(box.headingShown, true, `${name}: the heading is shown`);
+                assert.ok(box.besideTitle, `${name}: the actions sit beside the title on its row: ${JSON.stringify(box)}`);
+            }
+            if (width === 390 && process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT}-${variant}-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 test('MediaCollection tiles: the add tile in the grid is the only drop zone, and the collection ends at its tiles (no empty child adding a gap below)', () =>
     mediaTab(async (tab) => {
         const strip = tab.locator('[data-media-collection="strip"]');
