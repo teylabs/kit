@@ -352,7 +352,7 @@ const size = computed(() =>
                             status ||
                             actions.length
                         "
-                        class="flex items-center gap-2 max-sm:w-full sm:shrink-0"
+                        class="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap sm:shrink-0"
                         data-slot="page-header-actions"
                     >
                         <HeaderStatus v-if="$slots.status"

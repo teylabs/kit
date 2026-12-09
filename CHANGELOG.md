@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.119.1
+
+Features affected: none (library components `Kit/Overlay/Modal.vue` and `Kit/Layout/Page.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A Popover in a server-driven modal no longer opens its phone sheet on render (#1442).** Since v0.104.0 the kit Modal took itself for a server-driven modal whenever `useModal()` returned a context, and the package's context reaches every component inside a modal page. Below 640px a Popover renders as a local Modal sheet, so inside any server-driven modal that sheet skipped its `open` state and showed at once: an InputRichText showed "Link settings" open under the modal and the sheet took the editor's typing. A Modal is now server-driven only as the root of a modal page: a Modal nested in one (a Popover's sheet, a local `v-model:open` Modal) stays local and opens only when `open` is true. Apps need no change. Checked in the browser job (select-modal.html's `Note/Modal`, at 375px in the native `<dialog>` and the role=dialog panel: no sheet before the link button is pressed, typing reaches the editor, the button opens the sheet and Cancel closes it; fails on v0.119.0).
+- **Page's header actions wrap below `sm`.** The `page-header-actions` row was a flex row with no wrap, so four buttons in the `actions` slot ran off a 390px screen. Below `sm` the row now wraps onto more lines; from `sm` up it is unchanged. Checked in the browser job (`?page-title&four` at 390 and 1280px; fails without the change).
+
 ## v0.119.0
 
 Features affected: none (library component `Kit/Table/DataTable.vue`, new `Kit/Table/localTable.ts` and `useLocalTable.ts`; adoption surface `data.table` counts `useLocalTable`; no resource pins change). No ViewModel changes shape.
