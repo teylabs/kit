@@ -372,6 +372,8 @@ try {
     httpCheck(DB::table('passkeys')->where('id', $passkey)->doesntExist(), 'Passkeys, Remove: the passkey is gone');
     // Fortify guards passkey registration with password.confirm (fortify-options.passkeys.confirmPassword, on by default), and the Security page never
     // asks for it: without a recent confirmation the options and the store answer 423. Confirmed here first, through Fortify's own route.
+    // Fortify 1.45 throttles the confirm POST (6 a minute, keyed by the person like every numeric throttle), and the requests above use them up: a fresh limiter.
+    $app['cache']->store()->flush();
     $result = $send('robin', 'POST', '/user/confirm-password', ['password' => $password]);
     httpCheck(in_array($result[0], [201, 302, 303], true) && $result[2] === [], 'Passkeys, Add: the password is confirmed through Fortify first'.$describe($result));
     $add = $fixture('passkey-add');
