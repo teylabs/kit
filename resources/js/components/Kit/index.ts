@@ -332,6 +332,7 @@ export {
     type NullableDateRange,
 } from './Form/dateInput';
 export { default as InputNumber } from './Form/InputNumber.vue';
+export { default as InputMoney } from './Form/InputMoney.vue';
 /** @deprecated Use InputNumber; removed in 0.4. */
 export { default as NumberInput } from './Form/InputNumber.vue';
 export { default as Amount } from './Form/Amount.vue';

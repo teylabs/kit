@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.118.0
+
+Features affected: mcp (`ConsentGate::refusal()`), and new library component `Kit/Form/InputMoney.vue`; adoption surface `form.money-percent` and `has-money-inputs` count it. No resource pins change. No ViewModel changes shape.
+
+### Added
+
+- **InputMoney: a money amount bound with `v-model` in integer minor units.** `InputNumber kind="money"` renders its own labelled Field and posts a canonical string, so an invoice line's amount column had no kit control. `<InputMoney v-model="line.amount_cents" aria-label="Amount" currency="CAD" />` is a bare input whose model is an integer of minor units or `null`, named by `aria-label` or a Field with `label-hidden`. Typed text is the source of truth while it parses to the model (no reformatting under the cursor); on blur a valid amount shows in the locale's form, and a new model from outside rewrites it. Text it can't read exactly (letters, extra decimals, a negative without `signed`, past a safe integer) stays on screen, `aria-invalid` with the reason as its validity message, and is never committed or rounded. `empty` (default `null`) is what an empty field writes; `name` posts the minor units. It uses InputNumber's codec, so `currency`, `locale`, `kitNumber` and `signed` behave the same. `InputNumber` is unchanged.
+
+Checked in the browser job (`?input-money`, 2 tests) and the components type-check (`typecheck/fixtures/InputMoney.vue`).
+
+### Fixed
+
+- **A capability tool's `abort(404)` is `not_found`.** `ConsentGate::refusal()` mapped only `ModelNotFoundException` to `not_found`, so a kit Action that called `abort(404)` for another workspace's record came back from `operate()` (and the MCP path) as `operation_failed`, and was reported. Any HTTP exception with status 404 (`NotFoundHttpException` included) is now refused with the tool's not-found code, unreported; other statuses stay `operation_failed`. Checked in `test:capability-tool` (abort(404) through MCP and `operate()` is `not_found`, abort(403) stays `operation_failed`; fails without the change).
+
 ## v0.117.1
 
 Features affected: none (library component `Kit/Form/Input.vue`; no resource pins change). No ViewModel changes shape.

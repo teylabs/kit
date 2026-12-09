@@ -74,6 +74,13 @@ class ReadNote extends CapabilityTool
         if ($code !== null) {
             throw $code;
         }
+        // An action's abort(404) for another workspace's record, and abort(403), which is not a missing record.
+        if ($validated['id'] === 411) {
+            abort(404);
+        }
+        if ($validated['id'] === 412) {
+            abort(403);
+        }
 
         return ['id' => $validated['id'], 'actor' => $principal->actorId, 'connection' => $principal->connectionId, 'workspace' => $workspace];
     }
@@ -474,6 +481,8 @@ try {
     httpCheck($call(['id' => 406]) === ['error', 'workspace_not_found'], 'a coded RuntimeException subclass wins over the not_found mapping');
     httpCheck($call(['id' => 409]) === ['error', 'stale_write'], 'a domain code the host registered passes through as it is');
     httpCheck($call(['id' => 410]) === ['error', 'operation_failed'], 'an unregistered domain code becomes operation_failed');
+    httpCheck($call(['id' => 411]) === ['error', 'not_found'], 'an action\'s abort(404) is not_found, as a ModelNotFoundException is');
+    httpCheck($call(['id' => 412]) === ['error', 'operation_failed'], 'another HTTP status (abort(403)) stays operation_failed');
     // The after-call event: once for a call that ran, never for a refusal.
     $fired = [];
     $call(['id' => 7]);
@@ -712,6 +721,7 @@ try {
     $invalid = $app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 'seven']);
     httpCheck(($invalid['error'] ?? null) === 'validation_failed' && isset($invalid['errors']['id']), 'operate() validates through rules() and returns the field errors');
     httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 404]) === ['error' => 'not_found'], 'operate() maps a missing record to the tool\'s not-found code');
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 411]) === ['error' => 'not_found'], 'operate() maps an action\'s abort(404) to not_found, not operation_failed');
     httpCheck($app->make(DeleteNote::class)->confirmation(['id' => 3]) === 'Delete note 3' && $app->make(ReadNote::class)->confirmation(['id' => 3]) === null, 'confirmation() is the summary for a destructive call and null otherwise');
     httpCheck($app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'read']) === null && $app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'delete']) !== null, 'confirmation() follows the tool\'s per-call destructive()');
     $fired = [];
