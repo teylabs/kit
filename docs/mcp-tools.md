@@ -272,6 +272,20 @@ The assistant reads the run back with **`runs_read`** (`{run}`). The kit serves 
 
 **Not covered:** protocol-level MCP tasks (`tasks/get`, `tasks/result`), which wait for `laravel/mcp` support; streaming progress notifications; cancelling a run.
 
+## Running a tool outside MCP
+
+A host's own agent (a chat bot on laravel/ai) can run the same tools for a person it has signed in, without re-wrapping each operation:
+
+```php
+$tools = CapabilityTool::availableTo(new Principal($user->id), $workspaceId); // what this person may run here
+$summary = $tool->confirmation($arguments);                                    // null, or what to put on the Approve card
+$result = $tool->operate(new Principal($user->id), $workspaceId, $arguments, approved: $summary !== null && $personApproved);
+```
+
+`operate()` runs the call the way an MCP call runs: unknown arguments are refused, `rules()` validates, `unavailable()` decides (capability, plan and role), and `call()` runs through the same path, so `ToolCalled` fires, with confirmation `'approval'` for an approved destructive call. The host does the consent: a destructive call without `approved` is refused as `confirmation_required` and runs nothing. A refusal is `ConsentGate::refusal()`'s array (`['error' => code]`, plus `errors` for validation), with the codes above.
+
+It fails closed, with the same admission as an MCP call. The principal carries no connection (one with a connection belongs on the MCP server: `connection_denied`); the tool must be registered, on in `kit.mcp.tools`, and name an ability or scope (`connection_denied`); Access admits the person as it does a connection (an active member, an active and verified account, an admitted workspace not being deleted: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `workspace_deleting`); an explicit-scope tool needs its grant named, which only a connection carries (`scope_required`); and a queued tool needs a connection for its run (`connection_denied`). `availableTo()` leaves those out, so it lists what `operate()` would run. `intent_key` still reaches `intentKey()`, but a retry is not replayed: replay is stored per connection.
+
 ## Moving a hand-written tool onto the attribute
 
 A tool that already extends a base with a `CAPABILITY` constant and the same template (`rules()`, plus `call(Principal, int $workspace, array $validated)`) moves over mechanically:

@@ -489,4 +489,10 @@ try {
     fwrite(STDERR, get_class($error).': '.$error->getMessage().' in '.$error->getFile().':'.$error->getLine()."\n".implode("\n", array_slice(explode("\n", $error->getTraceAsString()), 0, 10))."\n");
     exit(1);
 }
+// Outside MCP (operate()), no connection names the explicit scope, so the tool is refused and never offered.
+$app->instance('request', Illuminate\Http\Request::create('https://kit.test/chat', 'POST'));
+$chat = new Tey\Kit\Features\Core\Principal((int) $people['owner']->id);
+httpCheck($app->make(PublishTool::class)->operate($chat, (int) $workspace->id, []) === ['error' => 'scope_required'], 'operate() refuses an explicit-scope tool: scope_required');
+httpCheck(! in_array(PublishTool::class, array_map(fn ($tool): string => $tool::class, Tey\Kit\Features\Mcp\CapabilityTool::availableTo($chat, (int) $workspace->id)), true), 'availableTo() leaves the explicit-scope tool out');
+
 echo "MCP explicit grant checks on SQLite memory through Passport's real authorize, approve and token routes, the kit's consent page as JSON, the MCP binding and tools/call; no browser render, no consumer app, no MCP transport.\n";

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.116.0
+
+Features affected: mcp (no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Run a capability tool outside MCP.** A host's own agent (a chat bot) had to re-wrap every operation, as `CapabilityTool::handle()` admits only through an MCP connection. `$tool->operate(Principal, int $workspace, array $arguments, bool $approved = false)` runs the tool for a signed-in person: the same unknown-argument refusal, `rules()`, `unavailable()` and `call()`, with `ToolCalled` (confirmation `'approval'`). The host does the consent: `$tool->confirmation($arguments)` is the summary to approve, or null, and a destructive call without `approved` is `confirmation_required`. `CapabilityTool::availableTo(Principal, int $workspace)` lists the tools the person may run there. Refusals are `ConsentGate::refusal()`'s array. It fails closed with the MCP path's admission: a principal with a connection, a tool that is unregistered, turned off in `kit.mcp.tools` or names no ability, a person Access would not admit (membership, account, verification, admission, deletion), an explicit-scope tool and a queued tool are refused, and `intent_key` is not replayed without a connection. `confirmation_required` joins the refusal codes. The MCP path is unchanged.
+
+Checked in `test:capability-tool` (operate() runs and fires ToolCalled; refuses unknown and invalid arguments, a missing record, an unapproved destructive call, a role lacking the ability, a non-member, an unverified person, an unadmitted or turned-off tool, a connection principal and an unknown workspace; confirmation() follows per-call destructive(); availableTo() matches), `test:mcp-explicit-grants` (scope_required, not offered) and `test:mcp-queued` (connection_denied, no run stored, not offered). The approval, admission and registration checks fail with their guard removed.
+
 ## v0.115.0
 
 Features affected: none (library components `Kit/Media/MediaCollection.vue` and `Kit/Data/SortableList.vue`; no resource pins change). No ViewModel changes shape.

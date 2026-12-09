@@ -407,6 +407,13 @@ try {
         Carbon::setTestNow();
     }
 
+    // Outside MCP (operate()), a queued run needs a connection to belong to: refused and never offered.
+    $app->instance('request', Illuminate\Http\Request::create('https://kit.test/chat', 'POST'));
+    $chat = new Principal((int) $owner->id);
+    $runs = DB::table('mcp_runs')->count();
+    httpCheck(($app->make(SlowReport::class)->operate($chat, (int) $workspace->id, ['id' => 1])['error'] ?? null) === 'connection_denied' && DB::table('mcp_runs')->count() === $runs, 'operate() refuses a queued tool and stores no run');
+    httpCheck(! in_array(SlowReport::class, array_map(fn ($tool): string => $tool::class, Tey\Kit\Features\Mcp\CapabilityTool::availableTo($chat, (int) $workspace->id)), true), 'availableTo() leaves the queued tool out');
+
     echo "Queued MCP run checks on SQLite memory with real Passport tables, Concierge and spatie teams, through the real ConsentGate; jobs run by the check on a null queue (no worker, no MCP transport, no protocol-level MCP tasks).\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");
