@@ -45,6 +45,7 @@ import {
     rangeError,
     type DateFormat,
     type DateRange,
+    type NullableDateRange,
 } from './dateInput';
 import { rowErrorsKey } from './repeaterState';
 import { useLocked } from './useLocked';
@@ -52,12 +53,15 @@ import { useLocked } from './useLocked';
 // A span of calendar dates as two plain `YYYY-MM-DD` values, submitted as `name[start]` and `name[end]`: typed segment by segment or chosen as two clicks on one calendar
 // (the APG date picker dialog keys). The ends are wall dates, never converted between zones; `kitTimezone` only decides which day is today. A half-filled or reversed range
 // is reported on the field and through the browser's validity. `format` shows both ends as InputDate's does (`numeric`, `short` or `long`). On phones the calendar opens as a bottom sheet; inside a locked LockedForm it does not open.
+// `v-model` is `{ start, end }`, either end a date, '' or null, or null for the whole range; it wins over `defaultValue`. The model changes only when the person edits,
+// to `{ start, end }` with '' for an empty end, so stored nulls stay null until then. A form reset puts back the value it mounted with, through the model.
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<{
         name: string;
         label: string;
         id?: string;
+        modelValue?: NullableDateRange | null;
         defaultValue?: DateRange;
         min?: string;
         max?: string;
@@ -69,7 +73,10 @@ const props = withDefaults(
     }>(),
     { defaultValue: () => ({ start: '', end: '' }), format: 'numeric' },
 );
-const emit = defineEmits<{ canonical: [value: DateRange] }>();
+const emit = defineEmits<{
+    canonical: [value: DateRange];
+    'update:modelValue': [value: DateRange];
+}>();
 const id = props.id ?? useId();
 const lock = useLocked();
 const locked = computed(() => lock.locked && !props.disabled);
@@ -82,14 +89,23 @@ const toRange = (range: DateRange) => ({
     start: toDate(range.start),
     end: toDate(range.end),
 });
+// A bound model (null included) is the value; otherwise defaultValue.
+const bound = () => props.modelValue !== undefined;
+const fromModel = (v: NullableDateRange | null | undefined): DateRange => ({
+    start: (v?.start ?? '').slice(0, 10),
+    end: (v?.end ?? '').slice(0, 10),
+});
+const mounted = bound() ? fromModel(props.modelValue) : props.defaultValue;
 const value = shallowRef<{
     start: DateValue | undefined;
     end: DateValue | undefined;
-}>(toRange(props.defaultValue));
+}>(toRange(mounted));
 const canonical = computed<DateRange>(() => ({
     start: value.value.start?.toString().slice(0, 10) ?? '',
     end: value.value.end?.toString().slice(0, 10) ?? '',
 }));
+const same = (a: DateRange, b: DateRange) =>
+    a.start === b.start && a.end === b.end;
 const hint = computed(() =>
     rangeError(canonical.value, isDate, {
         incomplete: 'Choose both dates.',
@@ -113,14 +129,24 @@ const root = ref<HTMLElement>();
 async function update(
     next: { start?: DateValue; end?: DateValue } | null | undefined,
 ) {
+    const before = canonical.value;
     value.value = { start: next?.start, end: next?.end };
     emit('canonical', canonical.value);
+    // reka-ui echoes a new model prop back; only a change is an edit.
+    if (bound() && !same(before, canonical.value))
+        emit('update:modelValue', canonical.value);
     await nextTick();
     hidden.value?.dispatchEvent(new Event('input', { bubbles: true }));
 }
 const reset = () =>
     nextTick(() => {
-        value.value = toRange(props.defaultValue);
+        if (!bound()) {
+            value.value = toRange(props.defaultValue);
+            return;
+        }
+        value.value = toRange(mounted);
+        if (!same(canonical.value, fromModel(props.modelValue)))
+            emit('update:modelValue', canonical.value);
     });
 onMounted(() => root.value?.closest('form')?.addEventListener('reset', reset));
 onBeforeUnmount(() =>
@@ -129,7 +155,15 @@ onBeforeUnmount(() =>
 watch(
     () => props.defaultValue,
     (v) => {
-        value.value = toRange(v);
+        if (!bound()) value.value = toRange(v);
+    },
+    { deep: true },
+);
+watch(
+    () => props.modelValue,
+    (v) => {
+        if (v !== undefined && !same(fromModel(v), canonical.value))
+            value.value = toRange(fromModel(v));
     },
     { deep: true },
 );

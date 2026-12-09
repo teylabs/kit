@@ -20,6 +20,8 @@ Seven form controls (from `@kit/ui`) ask for dates and times. Each one submits p
 
 Every control takes `name`, `label`, `id`, `defaultValue`, `min`, `max`, `description`, `error`, `disabled` and `required`, and emits `canonical` with its value (InputCalendarDate requires `id` and defaults `name` to it). Inside Inertia's `<Form>`, the error is `errors[name]`; for a range it is also `errors[name.start]` or `errors[name.end]`. Inside a locked `LockedForm` the control is read-only and its calendar or grid doesn't open, but the hidden value is still submitted.
 
+`InputDate`, `InputCalendarDate` and `InputDateRange` also take `v-model`, which wins over `defaultValue` and may hold `null` for a nullable column (a range's ends may each be `null`). The model stays `null` until the person edits; an edit writes the date or `''` ([Nullable columns](form-fields.md#nullable-columns-v-model-may-hold-null)). With `v-model`, a form reset puts back the value it mounted with, through the model.
+
 ## A date that may be empty: InputCalendarDate
 
 `InputCalendarDate` is `InputDate` for a date that may be left blank. While it has no date it says so under the field (`emptyLabel`, "Not set"): an empty segment group reads as a value to some people, and Safari's native date input even shows today. While it has a date it offers a small × Clear button inside the field, after the segments and before the calendar trigger (a 24px target; `clearLabel`, "Clear", gives it the name and the tooltip "Clear <label>"), unless it is `required`, `disabled` or in a locked `LockedForm`, where emptying it is not allowed.
