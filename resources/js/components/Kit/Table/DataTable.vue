@@ -29,6 +29,7 @@ import IndexToolbar from './IndexToolbar.vue';
 import RowActions from './RowActions.vue';
 import { rowName, type RowLabel } from './rowLabel';
 import { filterKind, type FilterDescriptor } from './filters';
+import type { LocalTablePatch } from './localTable';
 import type { RowActionVariant } from './rowActionLayout';
 import {
     emptySelection,
@@ -51,6 +52,8 @@ import {
  * On a tinted page ground (README, "Tinted page grounds") the whole table, its tabs, toolbar, filters, rows and pages, is one card, unless it already sits on
  * one. Its rows and empty states are then flat, and flat too in a card it sits in there (a PageSection's), so no card is nested. On a white ground nothing
  * changes: the rows sit on their own card.
+ * A table built in the browser (`useLocalTable`, localTable.ts) carries `apply`: its search, filters, sort and pages call it with what changed instead of
+ * visiting, its page links are buttons, and the phone's Filters popover (which visits) is left out, so the toolbar's selects show at every width.
  */
 type Action = {
     key: string | null;
@@ -107,6 +110,7 @@ type Table = {
         trigger?: 'horizontal' | 'vertical' | null;
     } | null;
     noun?: string | null;
+    apply?: (patch: LocalTablePatch) => void;
 };
 // `rowActions` picks the row actions' layout (`{ variant: 'split' | 'overflow' | 'menu', primary: '<action key>', trigger: 'horizontal' | 'vertical' }`, RowActions); it wins over the server's `table.rowActions`, and without either
 // each row takes RowActions' default. The server's `table.noun` (TableQuery::noun()) names the record in an untitled confirmation ("Remove this member?"). `rowLabel` names each row for its controls ("Actions for Ana Lopez", "Select Ana Lopez"): a column key or a function of the row; without it, the row's number.
@@ -207,15 +211,9 @@ const current = () => new URLSearchParams(window.location.search);
 const tabKey = computed(
     () => props.table.tabs.find((tab) => tab.current)?.key ?? null,
 );
-function visit(
-    patch: {
-        search?: string | null;
-        filters?: Record<string, string | null>;
-        sort?: string | null;
-        page?: number;
-    },
-    replace = false,
-) {
+const local = computed(() => Boolean(props.table.apply));
+function visit(patch: LocalTablePatch, replace = false) {
+    if (props.table.apply) return props.table.apply(patch);
     const query: Record<string, unknown> = {};
     const filter: Record<string, string> = { ...props.table.filters };
     if (patch.search !== undefined)
@@ -361,6 +359,15 @@ const pageUrl = (page: number) => {
     page > 1 ? query.set('page', String(page)) : query.delete('page');
     return `${window.location.pathname}${query.size ? `?${query}` : ''}`;
 };
+// A page link: an Inertia Link to the page's URL, or for a local table a button that asks for the page.
+const pageLink = (page: number) =>
+    local.value
+        ? { type: 'button', onClick: () => visit({ page }) }
+        : {
+              href: pageUrl(page),
+              preserveScroll: true,
+              preserveState: true,
+          };
 const showToolbar = computed(
     () => props.toolbar && props.table.emptyState !== 'first-use',
 );
@@ -405,7 +412,7 @@ const showToolbar = computed(
                 :filters="table.filters"
                 :choices="singleChoices"
                 :search-label="searchLabel"
-                :phone-filters="singleChoices.length > 0"
+                :phone-filters="singleChoices.length > 0 && !local"
                 class="flex-1 max-sm:basis-full"
                 @search="(value) => visit({ search: value }, true)"
                 @filter="(name, value) => visit({ filters: { [name]: value } })"
@@ -415,7 +422,7 @@ const showToolbar = computed(
             </IndexToolbar>
             <!-- On a phone the filter selects sit behind one Filters button (a count of those set), which writes the same `filter[key]` params. -->
             <div
-                v-if="singleChoices.length"
+                v-if="singleChoices.length && !local"
                 class="sm:hidden"
                 data-table-phone-filters
             >
@@ -500,7 +507,7 @@ const showToolbar = computed(
                     : onCard
                       ? 'overflow-clip'
                       : 'bg-card text-card-foreground ring-border overflow-clip rounded-lg ring-1',
-                busy ? 'opacity-60' : '',
+                busy && !local ? 'opacity-60' : '',
             ]"
             data-table-card
         >
@@ -514,7 +521,7 @@ const showToolbar = computed(
             >
                 <table
                     class="w-full border-collapse text-sm max-sm:block"
-                    :aria-busy="busy"
+                    :aria-busy="busy && !local"
                     data-table
                 >
                     <thead
@@ -718,21 +725,19 @@ const showToolbar = computed(
                     aria-label="Pages"
                     class="flex items-center gap-1"
                 >
-                    <Link
+                    <component
+                        :is="local ? 'button' : Link"
                         v-if="table.pagination.page > 1"
-                        :href="pageUrl(table.pagination.page - 1)"
-                        preserve-scroll
-                        preserve-state
+                        v-bind="pageLink(table.pagination.page - 1)"
                         class="hover:bg-muted rounded-md px-2 py-1"
                         rel="prev"
-                        >Previous</Link
+                        >Previous</component
                     >
-                    <Link
+                    <component
+                        :is="local ? 'button' : Link"
                         v-for="number in pages"
                         :key="number"
-                        :href="pageUrl(number)"
-                        preserve-scroll
-                        preserve-state
+                        v-bind="pageLink(number)"
                         class="hover:bg-muted hidden rounded-md px-2 py-1 sm:inline"
                         :class="
                             number === table.pagination.page
@@ -744,16 +749,15 @@ const showToolbar = computed(
                                 ? 'page'
                                 : undefined
                         "
-                        >{{ number }}</Link
+                        >{{ number }}</component
                     >
-                    <Link
+                    <component
+                        :is="local ? 'button' : Link"
                         v-if="table.pagination.page < table.pagination.lastPage"
-                        :href="pageUrl(table.pagination.page + 1)"
-                        preserve-scroll
-                        preserve-state
+                        v-bind="pageLink(table.pagination.page + 1)"
                         class="hover:bg-muted rounded-md px-2 py-1"
                         rel="next"
-                        >Next</Link
+                        >Next</component
                     >
                 </nav>
             </div>

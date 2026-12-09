@@ -16670,3 +16670,87 @@ test('InputMoney: named by a hidden Field label, empty writes null (or `empty`),
         assert.deepEqual(JSON.parse(await tab.$eval('form#money', f => f.dataset.posted)), { total: '6000' }, 'name posts the minor units');
     });
 });
+
+// ── DataTable over browser data (?local-table): useLocalTable builds the server's table shape; search, filters, sort and pages change it without a visit ──
+
+async function localTableTab(width, check, query = '') {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?local-table${query}`);
+        await tab.waitForSelector('[data-row]');
+        await check(tab);
+        assert.deepEqual(await tab.evaluate(() => window.kitGets ?? []), [], 'no Inertia visit');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+// The fixture's twelve invoices, worked out here rather than read from it.
+const localInvoices = Array.from({ length: 12 }, (_, i) => ({ number: `INV-${i + 1}`, client: ['Ana Lopez', 'Émile Roy', 'Zed Co', 'Birch Lane'][i % 4], status: ['paid', 'sent', 'draft'][i % 3], total: ((i * 7919) % 50000) + 100 }));
+const localNumbers = tab => tab.$$eval('[data-row] [data-cell="number"]', cells => cells.map(cell => [...cell.childNodes].filter(n => !n.matches?.('[data-cell-label]')).map(n => n.textContent).join('').trim()));
+const localFooter = tab => tab.$eval('[data-table-pagination] > span', el => el.textContent.replace(/\s+/g, ' ').trim());
+
+test('DataTable from useLocalTable: sort headers, search, a status filter and page buttons work on local rows with no Inertia visit; new rows keep the query; axe', async () => {
+    await localTableTab(1280, async (tab) => {
+        assert.deepEqual(await localNumbers(tab), ['INV-1', 'INV-2', 'INV-3', 'INV-4', 'INV-5'], 'the rows\' own order, five a page');
+        assert.equal(await localFooter(tab), '1–5 of 12');
+        const pager = tab.getByRole('navigation', { name: 'Pages' });
+        assert.equal(await pager.locator('[data-stub-link]').count(), 0, 'page links are buttons, not Inertia links');
+        await pager.getByRole('button', { name: '3' }).click();
+        assert.deepEqual(await localNumbers(tab), ['INV-11', 'INV-12']);
+        assert.equal(await localFooter(tab), '11–12 of 12');
+        assert.equal(await pager.getByRole('button', { name: '3' }).getAttribute('aria-current'), 'page');
+
+        await tab.locator('[data-sort="total"]').click();
+        const ascending = [...localInvoices].sort((a, b) => a.total - b.total).map(i => i.number);
+        assert.deepEqual(await localNumbers(tab), ascending.slice(0, 5), 'total ascending by cents, back on page 1');
+        assert.equal(await tab.locator('th[data-column="total"]').getAttribute('aria-sort'), 'ascending');
+        await tab.locator('[data-sort="total"]').click();
+        assert.deepEqual(await localNumbers(tab), [...ascending].reverse().slice(0, 5));
+        assert.equal(await tab.locator('th[data-column="total"]').getAttribute('aria-sort'), 'descending');
+        await tab.locator('[data-sort="number"]').click();
+        assert.deepEqual(await localNumbers(tab), ['INV-1', 'INV-2', 'INV-3', 'INV-4', 'INV-5'], 'numbers sort as numbers, INV-2 before INV-10');
+
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('emile');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 3);
+        assert.deepEqual(await localNumbers(tab), localInvoices.filter(i => i.client === 'Émile Roy').map(i => i.number), 'search folds the accent');
+
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'Sent' }).click();
+        const sent = localInvoices.filter(i => i.client === 'Émile Roy' && i.status === 'sent').map(i => i.number);
+        await tab.waitForFunction(n => document.querySelectorAll('[data-row]').length === n, sent.length);
+        assert.deepEqual(await localNumbers(tab), sent, 'the filter narrows the search');
+        assert.deepEqual(JSON.parse(await tab.evaluate(() => window.localQuery())), { search: 'emile', filters: { status: 'sent' }, sort: 'number', page: 1 });
+
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('nobody');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForSelector('[data-row]', { state: 'detached' });
+        assert.equal(await tab.getByRole('searchbox', { name: 'Search invoices' }).count(), 1, 'no results keeps the toolbar');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForSelector('[data-row]');
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'Paid' }).click();
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 4);
+        await tab.evaluate(() => window.addInvoice());
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 5);
+        assert.equal((await localNumbers(tab)).at(-1), 'INV-13', 'a new row joins on the same query');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe');
+    });
+});
+
+test('DataTable from useLocalTable at 390px: the status filter shows in the toolbar (no visiting Filters popover), it filters, and axe passes in dark', async () => {
+    await localTableTab(390, async (tab) => {
+        assert.equal(await tab.locator('[data-table-phone-filters]').count(), 0, 'no phone Filters popover');
+        assert.equal(await tab.locator('[data-table-filter="status"]').isVisible(), true);
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'Draft' }).click();
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 4);
+        assert.equal(await localFooter(tab), '1–4 of 4');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe, dark');
+    }, '&dark');
+});

@@ -21,6 +21,42 @@ TableQuery::for(Member::query(), $request)
 - **Past the last page:** a request beyond the last page (a bookmark, or rows deleted since) redirects to the last page. It keeps the rest of the query and the session's flashed toast.
 - **The generated TypeScript:** a row is `{ id; actions? } & Record<string, unknown>`, and `emptyState` is `'first-use' | 'no-results' | null`.
 
+## Rows the page already holds: useLocalTable
+
+A page that renders an index from browser data (rows it loaded once, a local store, an offline tier) has no server to run the query. `useLocalTable` builds the same `TableData` from those rows, so the page uses the kit `DataTable` rather than its own:
+
+```vue
+<script setup lang="ts">
+import { DataTable, useLocalTable } from '@kit/ui';
+
+const { table } = useLocalTable(() => invoices.value, {
+    columns: [
+        { key: 'number', label: 'Number', sortable: true },
+        { key: 'client', label: 'Client', value: (invoice) => invoice.client?.name ?? '' },
+        { key: 'total', label: 'Total', sortable: true, align: 'end' },
+        { key: 'issuedOn', label: 'Issued', sortable: true, date: 'date' },
+    ],
+    filters: [{ key: 'status', label: 'Status', options: [{ value: 'draft', label: 'Draft' }, { value: 'paid', label: 'Paid' }] }],
+    searchIn: ['number', 'client'],
+    perPage: 25,
+    noun: 'invoice',
+});
+</script>
+<template>
+    <DataTable :table="table" row-label="number">
+        <template #cell-total="{ row }"><Amount :value="String(row.total)" kind="money" :currency="row.currency" /></template>
+    </DataTable>
+</template>
+```
+
+- **No visits.** The table carries `apply`. DataTable then calls it with what changed (search, a filter, a sort, a page) instead of an Inertia visit, and its page links are buttons. A change other than the page goes back to page 1, as a server visit does. `query` (returned beside `table`) holds `{ search, filters, sort, page }`; pass a third argument to start from a saved view (`{ sort: '-issuedOn' }`). New rows, from an edit or a sync, rebuild the table on the same query.
+- **Search** matches a substring of each `searchIn` key (default every column), ignoring case and accents. A column's `value(row)` is what search and sort read when the cell's value isn't `row[key]`, such as a name for a client id.
+- **Sort** is by a `sortable` column: `key` ascending, `-key` descending. Text compares numerically (INV-2 before INV-10), numbers by value, ties keep the rows' order, and empty values go last either way.
+- **Filters** are single-value selects in the toolbar. A row passes when `String(row[key])` equals the choice, or when `match(row, value)` says so. `default` applies while nothing is chosen. Multi and search filters, FilterPopover and `tabs` need a server, so a local table leaves them out; on a phone its selects stay in the toolbar.
+- **Empty states**: no rows at all is `first-use`, and rows with none matching is `no-results`.
+- Each row needs an `id`. Row actions and `bulkActions` work as on a server table; set them on the rows or the returned table.
+- `localTable(rows, options, query)` is the same build as a plain function, for a page that keeps its own query.
+
 ## Row labels: `row-label`
 
 Each row's controls are named after it. Pass a column key, or a function of the row:
@@ -90,4 +126,6 @@ One page shows one DataTable. When a page has several lists (members and invitat
 - `composer test:typescript`: TableData's generated type.
 - `composer test:js` (`table-2604.test.mjs`): the row label, links versus buttons, and Badge.
 - `composer test:js` (`row-action-layout.test.mjs`): the split and overflow layouts, the default between them, the clamp, the accessible name and the confirmation title.
+- `composer test:js` (`local-table.test.mjs`): useLocalTable's build: the table's shape, numeric-aware and stable sorting with empty values last, accent-folding search and `searchIn`, `value()`, filters with `match` and `default`, both empty states, page clamping, and patches returning to page 1.
+- `browser/run.mjs` (`?local-table`): DataTable over local rows in Chromium. Sort headers with `aria-sort`, search, the status filter, page buttons, a new row on the same query, the toolbar's select at 390px and axe in light and dark, all with no Inertia visit. `typecheck/fixtures/LocalTable.vue` passes the table straight to DataTable.
 - `browser/run.mjs` (`?row-variants`, `?datatable`): both variants, the default rule, accessible names, the clamp and a confirmation carrying a long record name, in Chromium with axe.
