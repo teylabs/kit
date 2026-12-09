@@ -12368,6 +12368,7 @@ async function selectModalPage({ width = 1280, panel = '' } = {}, run) {
             }
             if (!request.headers()['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
             if (request.method() === 'GET' && at.pathname === '/@acme/bookings/new') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Select/Modal', { title: 'New booking', submit: { label: 'Save', url: '/@acme/bookings', method: 'post' } }, at.pathname)) });
+            if (request.method() === 'GET' && at.pathname === '/@acme/notes/new') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Note/Modal', { title: 'New note' }, at.pathname)) });
             if (request.method() === 'POST') posts.push({ url: at.pathname, body: request.postDataJSON() });
             return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Select/Base', {}, '/@acme/bookings')) });
         });
@@ -12528,6 +12529,36 @@ test('InputSelect\'s chevron ends 12px in from the field\'s end border, its star
             assert.ok(clear, `${width}px: the clearable field shows Clear`);
             assert.ok(clear.right <= chevronLeft, `${width}px: Clear (to ${clear.right}) sits before the chevron (from ${chevronLeft})`);
             assert.ok(textEnd <= clear.left, `${width}px: the text (to ${textEnd}) stops before Clear (from ${clear.left})`);
+        });
+    }
+});
+
+// A Popover below 640px is a local kit Modal sheet. Inside a server-driven modal it inherits that modal's context, which v0.104 to v0.119.0 read as "server-driven",
+// so the sheet showed open on render and took the editor's input (#1442).
+test('InputRichText in a server-driven modal at 375px: the "Link settings" sheet stays closed until the link button is pressed, typing reaches the editor, and the button still opens the sheet, in a native <dialog> and a role=dialog panel (#1442)', async () => {
+    for (const [panel, tag] of selectPanels) {
+        await selectModalPage({ width: 375, panel }, async ({ tab }) => {
+            await tab.getByRole('link', { name: 'New note' }).click();
+            const modal = tab.getByRole('dialog', { name: 'New note' });
+            await modal.waitFor();
+            assert.equal(await modal.evaluate((el) => el.tagName), tag);
+            await tab.waitForFunction(() => document.querySelector('[data-inertiaui-modal-entered="true"]'));
+            await tab.waitForTimeout(300);
+            const sheet = tab.getByRole('dialog', { name: 'Link settings' });
+            assert.equal(await sheet.count(), 0, `${tag}: no "Link settings" sheet before the link button is pressed`);
+            assert.equal(await tab.locator('[data-rich-text-link]').count(), 0, `${tag}: the link form is not rendered`);
+            const editor = modal.locator('[data-rich-text-content]');
+            await editor.click({ timeout: 3000 });
+            await tab.keyboard.type('Survey notes');
+            assert.equal(await editor.innerText(), 'Survey notes', `${tag}: typing reaches the editor`);
+            assert.match(await modal.locator('[data-test-model]').textContent(), /Survey notes/, `${tag}: and its model`);
+            await tab.keyboard.press('Shift+Home');
+            await modal.getByRole('button', { name: 'Edit link' }).click();
+            await sheet.waitFor({ timeout: 3000 });
+            assert.equal(await sheet.getByRole('textbox', { name: 'Link address' }).isVisible(), true, `${tag}: pressing the link button opens the sheet with its field`);
+            await sheet.getByRole('button', { name: 'Cancel' }).click();
+            await sheet.waitFor({ state: 'detached', timeout: 3000 });
+            assert.equal(await modal.isVisible(), true, `${tag}: closing the sheet leaves the modal open`);
         });
     }
 });
@@ -15245,6 +15276,35 @@ test('Page header (?page-title): from sm up a long title wraps in its own column
             });
             assert.ok(meta.inHead && meta.below && meta.aboveGap < meta.belowGap, `${width}px: the meta line sits in the head under the title, closer to it than to the content: ${JSON.stringify(meta)}`);
             if (process.env.SHOT_DIR) await tab.locator('[data-slot="page-header"]').screenshot({ path: `${process.env.SHOT_DIR}/page-title-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+test('Page header (?page-title&four): four slot actions wrap onto more lines at 390px and stay inside the screen; from sm up they keep one row beside the title', async () => {
+    for (const width of [390, 1280]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?page-title&four`);
+            await tab.waitForSelector('[data-slot="page-header-actions"] button');
+            const row = await tab.evaluate(() => {
+                const actions = document.querySelector('[data-slot="page-header-actions"]');
+                const boxes = [...actions.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+                const h = document.querySelector('[data-slot="page-heading"]').getBoundingClientRect();
+                return { right: Math.max(...boxes.map((b) => b.right)), tops: new Set(boxes.map((b) => Math.round(b.top))).size, wrap: getComputedStyle(actions).flexWrap, overflow: document.documentElement.scrollWidth - innerWidth, besideTitle: boxes[0].left >= h.right };
+            });
+            if (width < 640) {
+                assert.equal(row.wrap, 'wrap', `${width}px: the actions row wraps`);
+                assert.ok(row.tops > 1, `${width}px: four actions take more than one line (${row.tops})`);
+                assert.ok(row.right <= width, `${width}px: the last action ends inside the screen (at ${row.right})`);
+                assert.ok(row.overflow <= 0, `${width}px: the page overflows by ${row.overflow}px`);
+            } else {
+                assert.equal(row.wrap, 'nowrap', `${width}px: from sm up the row is unchanged`);
+                assert.ok(row.tops === 1 && row.besideTitle, `${width}px: one row beside the title: ${JSON.stringify(row)}`);
+            }
+            if (process.env.KIT_PAGE_ACTIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PAGE_ACTIONS_SCREENSHOT}-${width}.png` });
         } finally {
             await context.close();
         }

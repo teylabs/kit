@@ -7,6 +7,7 @@ import {
 } from '@inertiaui/modal-vue';
 import {
     computed,
+    inject,
     onBeforeUnmount,
     onMounted,
     provide,
@@ -62,8 +63,15 @@ const props = withDefaults(
 const open = defineModel<boolean>('open');
 const emit = defineEmits<{ closed: [] }>();
 
-// Server-driven when rendered by the package's modal renderer (it provides the modal context useModal reads); local otherwise.
-const server = useModal() !== null;
+// Server-driven when it is the root of a modal page: the package's renderer provides that page's context (useModal), unnamed. Every component inside the page
+// inherits the same context, so a Modal nested in one (a Popover's phone sheet, a local `v-model:open` Modal) sees a context a kit Modal above it already
+// renders, and stays local; inside a local modal the context is that modal's, which has a name. Local otherwise.
+const context = useModal();
+const server =
+    context !== null &&
+    context.name === null &&
+    context !== inject<unknown>('kit.modal-context', null);
+provide('kit.modal-context', context);
 const localName = `kit-modal-${useId()}`;
 // The package ships no declaration for its Modal component, so its instance is typed here by the one method used.
 const modal = ref<{ close: () => void } | null>(null);
