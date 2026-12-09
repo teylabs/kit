@@ -16506,3 +16506,73 @@ test('a form fix opens its modal from Settings → Setup\'s row and from the das
 });
 test('setting blockers and suggestions: layout, axe and Dismiss (1280px)', () => settingBlockers(1280));
 test('setting blockers and suggestions: layout, axe and Dismiss (390px)', () => settingBlockers(390));
+
+// ── Nullable models (?nullable-models): Input, Textarea, InputDate, InputCalendarDate and InputDateRange bound to null keep it until the person edits ──
+
+async function nullableTab(check) {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 1000 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?nullable-models`);
+        await tab.waitForSelector('[data-model="stay"]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const nullModels = { reference: null, terms: null, notes: null, issued: null, due: null, period: null, stay: { start: null, end: null } };
+const readModels = tab => tab.evaluate(() => JSON.parse(window.models()));
+const hidden = (tab, name) => tab.$eval(`form#nullable input[name="${name}"]`, el => el.value);
+
+test('Nullable models: a stored null shows empty and stays null through mount, focus, blur and a form reset; Textarea\'s defaultValue does not fill it', async () => {
+    await nullableTab(async (tab) => {
+        assert.deepEqual(await readModels(tab), nullModels, 'nothing is emitted on mount');
+        assert.equal(await tab.inputValue('[data-model="reference"]'), '');
+        assert.equal(await tab.inputValue('[data-model="terms"]'), '');
+        assert.equal(await tab.inputValue('[data-model="notes"]'), '', 'defaultValue fills only an unbound Textarea');
+        assert.deepEqual([await hidden(tab, 'issued'), await hidden(tab, 'due'), await hidden(tab, 'period[start]'), await hidden(tab, 'period[end]')], ['', '', '', '']);
+        for (const field of ['reference', 'terms', 'notes']) {
+            await tab.focus(`[data-model="${field}"]`);
+            await tab.keyboard.press('Tab');
+        }
+        for (const field of ['issued', 'due', 'period', 'stay']) {
+            await tab.locator(`[data-model="${field}"] [role="spinbutton"]`).first().focus();
+            await tab.keyboard.press('Tab');
+        }
+        await tab.getByRole('button', { name: 'Reset' }).click();
+        await tab.waitForTimeout(50);
+        assert.deepEqual(await readModels(tab), nullModels, 'focus, blur and a reset leave every null alone');
+        assert.deepEqual(await tab.evaluate(() => window.modelEvents), [], 'no update:modelValue');
+    });
+});
+
+test('Nullable models: an edit writes the typed value (the text, YYYY-MM-DD, { start, end }) and a server value replaces a null and back', async () => {
+    await nullableTab(async (tab) => {
+        await tab.fill('[data-model="reference"]', 'PO-7');
+        await tab.fill('[data-model="terms"]', '30');
+        await tab.fill('[data-model="notes"]', 'Net 30');
+        await tab.locator('[data-model="issued"] [role="spinbutton"]').first().focus();
+        await tab.keyboard.type('10012026');
+        await tab.locator('[data-model="period"] [role="spinbutton"]').first().focus();
+        await tab.keyboard.type('1001202610152026');
+        await tab.waitForFunction(() => JSON.parse(window.models()).period?.end === '2026-10-15');
+        const edited = await readModels(tab);
+        assert.deepEqual(edited, { ...nullModels, reference: 'PO-7', terms: '30', notes: 'Net 30', issued: '2026-10-01', period: { start: '2026-10-01', end: '2026-10-15' } }, 'each edited model holds what was typed; the untouched ones stay null');
+        await tab.fill('[data-model="reference"]', '');
+        assert.equal((await readModels(tab)).reference, '', 'emptying an edited Input emits \'\', never null');
+        await tab.evaluate(() => window.setModels({ due: '2026-12-31', stay: { start: '2026-11-02', end: null }, notes: null }));
+        await tab.waitForFunction(() => document.querySelector('form#nullable input[name="due"]').value === '2026-12-31');
+        assert.equal(await hidden(tab, 'stay[start]'), '2026-11-02', 'a server value shows');
+        assert.equal(await hidden(tab, 'stay[end]'), '', 'a null end shows empty');
+        assert.equal(await tab.inputValue('[data-model="notes"]'), '', 'a server null empties the Textarea');
+        await tab.evaluate(() => window.setModels({ due: null }));
+        await tab.waitForFunction(() => document.querySelector('form#nullable input[name="due"]').value === '');
+        const after = await readModels(tab);
+        assert.equal(after.due, null, 'a server null stays null');
+        assert.deepEqual(after.stay, { start: '2026-11-02', end: null }, 'the server\'s range is not rewritten by the field');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe');
+    });
+});

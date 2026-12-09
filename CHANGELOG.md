@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.117.0
+
+Features affected: none (library components `Kit/Form/Input.vue`, `Textarea.vue`, `InputDate.vue`, `InputDateRange.vue` and `dateInput.ts`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Nullable models on Input, Textarea and the date inputs.** A record's nullable column had to be bound by hand (`:model-value="form.issue_date ?? undefined"` plus an `@update:model-value` writer), as the models were typed without `null`. `Input` (`string | number | null`), `Textarea` (`string | null`), `InputDate` and `InputCalendarDate` (`string | null`) and `InputDateRange` (`NullableDateRange | null`, exported from `@kit/ui`) now take `v-model` on a nullable value. A stored `null` shows empty and stays `null` until the person edits: mounting, focus, blur, a form reset and a new server value emit nothing. An edit emits the text, the date or `''`, or `{ start, end }`. `InputDate` and `InputDateRange` gain `v-model` (it wins over `defaultValue`; a reset puts back the mounted value through the model). A Textarea's `defaultValue` fills only an unbound one, never a `null` model. Additive: unbound controls and existing string models behave as before.
+
+Checked in the components type-check (`typecheck/fixtures/NullableModels.vue`, which fails on v0.116.1) and the browser job (`?nullable-models`: nulls kept through mount, focus, blur and reset; edits written; a server half range not rewritten; axe).
+
 ## v0.116.1
 
 Features affected: early-access (no resource pins change). No ViewModel changes shape.

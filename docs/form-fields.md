@@ -62,8 +62,22 @@ A short fixed list is never typeable. `searchable` left unset is off for up to 8
 
 The empty choice is the `placeholder`, not an option. A model of `''` counts as no value: the placeholder shows and `clearable` offers no Clear. An option whose value is `''` is left out of the list (Reka refuses it), and in development the console names the field and the option; use `placeholder` and `clearable` instead.
 
+## Nullable columns: v-model may hold null
+
+`Input`, `Textarea`, `InputDate`, `InputCalendarDate` and `InputDateRange` take a model of `null`, so a record's nullable column binds with plain `v-model`, without handing `null` over as `undefined` and writing the emit back by hand:
+
+```vue
+<Input id="reference" v-model="form.reference" />
+<Textarea id="notes" v-model="form.notes" />
+<InputDate name="issue_date" label="Issue date" v-model="form.issue_date" />
+<InputDateRange name="period" label="Period" v-model="form.period" />
+```
+
+A `null` model shows an empty control and stays `null` until the person edits it: mounting, focus, blur, a form reset and a new value from the server emit nothing. An edit emits what the control holds, never `null`: the text (a typed number included, as a string), a date or `''`, or `{ start, end }` with `''` for an empty end. A Textarea's `defaultValue` fills only an unbound Textarea, never a `null` one. `InputDateRange`'s model is `NullableDateRange | null` (either end may be `null`); its `defaultValue` stays a `DateRange`. Without `v-model` these controls behave as before.
+
 ## Coverage
 
+- **Nullable models (vue-tsc, `typecheck/fixtures/NullableModels.vue`; browser, `?nullable-models`):** each control binds to a `string | null`, `number | null` or `NullableDateRange | null` model; in Chromium a stored null shows empty and stays null through mount, focus, blur and a form reset, an edit writes the text, `YYYY-MM-DD` or `{ start, end }`, emptying an edited Input writes `''`, and a server value replaces a null and back without the field rewriting it; axe with contrast.
 - **Node:** `tests/js/number.test.mjs` covers `fieldError`: bracket, mixed and dot names against dot-keyed and bracket-keyed errors, another field of the same row, an index that is a prefix of another (`2` and `20`) and an exact key winning.
 - **Browser (`?field-paths`):** Fields named `title`, `contacts[0][email]`, `contacts[0].email` and `contacts.1.name` show Laravel's dot-path errors, are `aria-invalid` and described by the error; a Field with no error is described by its description only; the default Field's classes are unchanged. A Repeater row's error shows on its row's Field and follows the row when it moves up. The default FormActions bar keeps its border, padding and gap; the compact bar has none of its own and an 8px gap. axe with contrast, light and dark.
 - **Not covered:** a host's real Inertia `<Form>` (the fixture provides the context Inertia does) and a screen-reader run.

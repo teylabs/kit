@@ -329,6 +329,7 @@ export {
     toInstant,
     fromInstant,
     type DateRange,
+    type NullableDateRange,
 } from './Form/dateInput';
 export { default as InputNumber } from './Form/InputNumber.vue';
 /** @deprecated Use InputNumber; removed in 0.4. */
