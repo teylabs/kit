@@ -9,6 +9,10 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
 use RuntimeException;
 use Tey\Kit\Features\Core\Principal;
+use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Access\Access;
+use Tey\Kit\Features\Core\Users;
+use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Mcp\Events\ToolCalled;
 use Throwable;
 
@@ -99,6 +103,138 @@ abstract class CapabilityTool extends Tool
         $capability = Capability::of($this)?->capability;
 
         return $capability === null ? parent::name() : str_replace('.', '_', $capability);
+    }
+
+    /**
+     * What the person is asked to approve before `operate()` runs these arguments, or null when the call is not destructive: for a host's own consent UI (an Approve card).
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    public function confirmation(array $arguments): ?string
+    {
+        $operation = array_diff_key($arguments, ['intent_key' => true, 'confirm_token' => true]);
+
+        return $this->destructive($operation) ? $this->summary($operation) : null;
+    }
+
+    /**
+     * Runs the tool outside MCP for a person the host has signed in, in a workspace: the same arguments, rules, unavailable() and call() as an MCP call, and ToolCalled
+     * with confirmation 'approval' when the host approved a destructive call. The host does the consent: a destructive call (`confirmation()` not null) runs only with
+     * `$approved`, else `confirmation_required`. Fails closed: a principal with a connection (use MCP), a tool that is not registered and on or names no ability,
+     * the person Access would not admit (as BindMcpConnection: membership, account, verification, admission, deletion), an explicit-scope tool
+     * (`scope_required`) and a queued tool (`connection_denied`) are refused. intent_key reaches `intentKey()` but is not replayed (that needs a connection).
+     * A refusal is ConsentGate::refusal()'s array (`error`, and `errors` for validation); anything else is the tool's result.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return array<string, mixed>
+     */
+    final public function operate(Principal $principal, int $workspace, array $arguments, bool $approved = false): array
+    {
+        $gate = app(ConsentGate::class);
+        $this->confirmation = null;
+        try {
+            $user = self::operator($principal, $workspace);
+
+            return Workspaces::run($workspace, function () use ($principal, $workspace, $arguments, $approved, $user): array {
+                $this->operatingUser = $user;
+                try {
+                    $this->admitOutside($principal);
+                    $unavailable = $this->unavailable();
+                    if ($unavailable !== null) {
+                        throw new RuntimeException($unavailable);
+                    }
+                    $rules = $this->rules();
+                    if (array_diff(array_keys($arguments), array_keys($rules)) !== []) {
+                        throw new RuntimeException('unknown_arguments');
+                    }
+                    $validated = Validator::make($arguments, $rules)->validate();
+                    $operation = array_diff_key($validated, ['intent_key' => true, 'confirm_token' => true]);
+                    if ($this->destructive($operation)) {
+                        if (! $approved) {
+                            throw new RuntimeException('confirmation_required');
+                        }
+                        $this->confirmation = 'approval';
+                    }
+
+                    return $this->admitted($principal, $workspace, $operation, $validated);
+                } finally {
+                    $this->operatingUser = null;
+                }
+            });
+        } catch (Throwable $e) {
+            return $gate->refusal($e, $this->notFoundCode());
+        }
+    }
+
+    /**
+     * The registered capability tools a person may `operate()` in a workspace: the ones the MCP server would list for them (role, capability, plan), less explicit-scope
+     * and queued tools, which need a connection. Empty for a principal with a connection, an unknown person or workspace, or someone not an active member.
+     *
+     * @return list<CapabilityTool>
+     */
+    public static function availableTo(Principal $principal, int $workspace): array
+    {
+        try {
+            $user = self::operator($principal, $workspace);
+        } catch (RuntimeException) {
+            return [];
+        }
+
+        return Workspaces::run($workspace, function () use ($principal, $user): array {
+            try {
+                app(Access::class)->authorize($principal, Operations\WorkspaceConnection::baseAbility());
+            } catch (RuntimeException) {
+                return [];
+            }
+            $tools = [];
+            foreach (app(Registry::class)->mcpTools() as $class) {
+                if (! is_subclass_of($class, self::class) || is_subclass_of($class, Runs\QueuedCapabilityTool::class)) {
+                    continue;
+                }
+                $tool = app($class);
+                $tool->operatingUser = $user;
+                try {
+                    if ($tool->admittedAbility() !== null && $tool->unavailable() === null) {
+                        $tools[] = $tool;
+                    }
+                } finally {
+                    $tool->operatingUser = null;
+                }
+            }
+
+            return $tools;
+        });
+    }
+
+    /** The person a call outside MCP runs for; refuses a principal with a connection, an unknown person and an unknown workspace. */
+    private static function operator(Principal $principal, int $workspace): \Illuminate\Database\Eloquent\Model
+    {
+        if ($principal->connectionId !== null) {
+            throw new RuntimeException('connection_denied');
+        }
+        if (Workspaces::find($workspace) === null) {
+            throw new RuntimeException('workspace_not_found');
+        }
+
+        return Users::find($principal->actorId) ?? throw new RuntimeException('account_inactive');
+    }
+
+    /**
+     * The admission an MCP call gets before the tool, for a call outside MCP: the tool is registered and on (`kit.mcp.tools`), it names an ability or scope, and
+     * Access admits the person in the current workspace as BindMcpConnection does (an active member, account and verification, an admitted workspace not being deleted).
+     */
+    private function admitOutside(Principal $principal): void
+    {
+        if (! in_array(static::class, app(Registry::class)->mcpTools(), true) || $this->admittedAbility() === null) {
+            throw new RuntimeException('connection_denied');
+        }
+        app(Access::class)->authorize($principal, Operations\WorkspaceConnection::baseAbility());
+    }
+
+    /** The ability the tool is admitted under: its scope, else its ABILITY; null when it has neither (never admitted). */
+    private function admittedAbility(): ?string
+    {
+        return Capability::of($this)?->scope ?? (defined(static::class.'::ABILITY') ? static::ABILITY : null);
     }
 
     public function handle(Request $request): mixed

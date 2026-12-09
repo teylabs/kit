@@ -702,6 +702,41 @@ try {
         }
         httpCheck($refused, 'capabilityTools() refuses a tool with '.$what);
     }
+    // operate(): the same tool outside MCP, for a host that signed the person in (a chat agent), from a plain request with no user and no connection, as a queued job would.
+    $app->instance('request', Request::create('https://kit.test/chat', 'POST'));
+    $chat = fn (string $who): Principal => new Principal((int) $people[$who]->id);
+    $fired = [];
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 7]) === ['id' => 7, 'actor' => (int) $owner->id, 'connection' => null, 'workspace' => (int) $workspace->id]
+        && count($fired) === 1 && $fired[0]->confirmation === null && $fired[0]->workspaceId === (int) $workspace->id, 'operate() runs call() for the principal in the given workspace and dispatches ToolCalled');
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 7, 'extra' => 1]) === ['error' => 'unknown_arguments'], 'operate() refuses an argument rules() does not name');
+    $invalid = $app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 'seven']);
+    httpCheck(($invalid['error'] ?? null) === 'validation_failed' && isset($invalid['errors']['id']), 'operate() validates through rules() and returns the field errors');
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 404]) === ['error' => 'not_found'], 'operate() maps a missing record to the tool\'s not-found code');
+    httpCheck($app->make(DeleteNote::class)->confirmation(['id' => 3]) === 'Delete note 3' && $app->make(ReadNote::class)->confirmation(['id' => 3]) === null, 'confirmation() is the summary for a destructive call and null otherwise');
+    httpCheck($app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'read']) === null && $app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'delete']) !== null, 'confirmation() follows the tool\'s per-call destructive()');
+    $fired = [];
+    httpCheck($app->make(DeleteNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 3]) === ['error' => 'confirmation_required'] && $fired === [], 'a destructive operate() without approval is refused and runs nothing');
+    httpCheck($app->make(DeleteNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 3], approved: true) === ['deleted' => 3] && count($fired) === 1 && $fired[0]->confirmation === 'approval', 'with approval it runs, and ToolCalled says approval');
+    httpCheck($app->make(WriteNote::class)->operate($chat('member'), (int) $workspace->id, ['title' => 'Plan']) === ['error' => 'permission_denied'], 'operate() refuses a role lacking the tool\'s ability');
+    httpCheck($app->make(ReadNote::class)->operate($chat('outsider'), (int) $workspace->id, ['id' => 7]) === ['error' => 'workspace_not_found'], 'operate() refuses someone who is not a member, as Access does on the MCP path');
+    httpCheck($app->make(UnadmittedNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 7]) === ['error' => 'connection_denied'], 'operate() refuses a tool that is not registered or names no ability or scope');
+    $config->set('kit.mcp.tools', ['workspace_settings' => false]);
+    $fired = [];
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 7]) === ['error' => 'connection_denied'] && $fired === [], 'operate() refuses a tool the host turned off in kit.mcp.tools');
+    httpCheck(! in_array(ReadNote::class, array_map(fn (CapabilityTool $tool): string => $tool::class, CapabilityTool::availableTo($chat('owner'), (int) $workspace->id)), true), 'availableTo() leaves the turned-off tool out');
+    $config->set('kit.mcp.tools', []);
+    HttpUser::query()->whereKey($owner->id)->update(['email_verified_at' => null]);
+    Tey\Kit\Features\Core\RequestMemo::instance()->flush();
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 7]) === ['error' => 'verification_required'] && CapabilityTool::availableTo($chat('owner'), (int) $workspace->id) === [], 'operate() and availableTo() apply Access\'s admission: an unverified person is refused and offered nothing');
+    HttpUser::query()->whereKey($owner->id)->update(['email_verified_at' => now()]);
+    Tey\Kit\Features\Core\RequestMemo::instance()->flush();
+    httpCheck($app->make(ReadNote::class)->operate(new Principal((int) $owner->id, $connection), (int) $workspace->id, ['id' => 7]) === ['error' => 'connection_denied'], 'operate() refuses a principal with a connection (that goes through MCP)');
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), 999999, ['id' => 7]) === ['error' => 'workspace_not_found'], 'operate() refuses an unknown workspace');
+    $names = fn (string $who): array => array_map(fn (CapabilityTool $tool): string => $tool::class, CapabilityTool::availableTo($chat($who), (int) $workspace->id));
+    httpCheck(in_array(WriteNote::class, $names('owner'), true) && in_array(ReadNote::class, $names('owner'), true), 'availableTo() lists the tools the owner may run');
+    httpCheck(! in_array(WriteNote::class, $names('member'), true) && in_array(ReadNote::class, $names('member'), true), 'availableTo() leaves out a tool the member\'s role lacks');
+    httpCheck($names('outsider') === [] && CapabilityTool::availableTo(new Principal((int) $owner->id, $connection), (int) $workspace->id) === [], 'availableTo() is empty for a non-member and for a connection principal');
+
     echo "CapabilityTool checks on SQLite memory with real Passport tables, Concierge and spatie teams, through the real ConsentGate on an acts-as-me connection whose token holds only mcp:use and mcp:act; the connection is bound as BindMcpConnection binds it. Elicitation and token confirmation go as JSON-RPC through WorkspaceServer::handle() with a recording transport; no HTTP transport, OAuth exchange or real MCP client.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

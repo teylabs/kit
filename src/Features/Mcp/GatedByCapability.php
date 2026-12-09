@@ -16,6 +16,9 @@ use Tey\Kit\Features\Workspaces\Workspaces;
  */
 trait GatedByCapability
 {
+    /** The person a call outside MCP runs for (CapabilityTool::operate()), in place of the request's user; null on the MCP path. */
+    private ?\Illuminate\Database\Eloquent\Model $operatingUser = null;
+
     public function shouldRegister(): bool
     {
         return $this->unavailable() === null;
@@ -35,7 +38,7 @@ trait GatedByCapability
         $ability = $attribute?->scope ?? (defined(static::class.'::ABILITY') ? static::ABILITY : null);
         if ($ability !== null) {
             $principal = request()->attributes->get('mcp.principal');
-            $bound = $principal instanceof \Tey\Kit\Features\Core\Principal && $principal->connectionId !== null;
+            $bound = $this->operatingUser === null && $principal instanceof \Tey\Kit\Features\Core\Principal && $principal->connectionId !== null;
             // Read once per request (RequestMemo), not once per tool: a list or call weighs every registered tool. A revoke is a write, which empties the memo.
             // Per workspace: a connection's scopes may differ in each workspace it covers (0.76).
             $current = (int) Workspaces::current()?->getKey();
@@ -51,7 +54,7 @@ trait GatedByCapability
         if ($capability === null || $workspace === null) {
             return null;
         }
-        $user = request()->user();
+        $user = $this->operatingUser ?? request()->user();
         if (! app(Capabilities::class)->active($capability, $workspace, Users::is($user) ? $user : null)) {
             return 'capability_unavailable';
         }
