@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.119.2
+
+Features affected: none (library component `Kit/Layout/Page.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A Page whose title the shell already shows starts its header actions at the header's top on a phone.** Since v0.111.0, when the settings frame shows the page title on a phone, Page's heading is read but not shown (`sr-only`). Its title block still took an empty row of the wrapping header, so below `sm` the actions sat a row gap (8px) lower, as the starter app's People › "Invite member" did. With the heading hidden and no `meta` slot, the title block now drops out of the layout below `sm` (`display: contents`), and the heading stays in the accessibility tree. A visible title is unchanged. Checked in the browser job (`?page-title&people`, with `&shell-title` at 390px: the actions' top is the header's top and the h1 is still read; the visible title at 390 and 1280px; fails on v0.119.1).
+
 ## v0.119.1
 
 Features affected: none (library components `Kit/Overlay/Modal.vue` and `Kit/Layout/Page.vue`; no resource pins change). No ViewModel changes shape.
