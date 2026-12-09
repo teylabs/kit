@@ -16,6 +16,10 @@ final class HttpTurnstileVerifier implements TurnstileVerifier
 {
     public function verify(string $token, string $action, string $hostname, ?string $remoteIp = null): Verdict
     {
+        // A widget that never solved sends no token: the visitor is unverified, not the kit's request malformed, so no call and no report.
+        if (trim($token) === '') {
+            return new Verdict(false, 'missing');
+        }
         // The endpoint refuses a malformed action as a validation 422, which would read as unreachable: a wrong action is the caller's bug, so it throws.
         if (preg_match('/\A[A-Za-z0-9_-]{1,32}\z/', $action) !== 1) {
             throw new InvalidArgumentException('A Turnstile action is 1 to 32 of A-Za-z0-9_-: '.$action);

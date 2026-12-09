@@ -49,6 +49,17 @@ try {
     $v = app(TurnstileVerifier::class)->verify('t', 'send-code', 'a.test');
     turnstileCheck(! $v->ok && $v->reason === 'unreachable', 'a validation 422 without ok is unreachable, never a pass');
 
+    $reported = 0;
+    app(Illuminate\Contracts\Debug\ExceptionHandler::class)->reportable(function () use (&$reported): void { $reported++; });
+    $sent = [];
+    Http::swap(new Illuminate\Http\Client\Factory);
+    Http::fake(function (ClientRequest $r) use (&$sent) { $sent[] = $r->data(); return Http::response(['message' => 'The token field is required.'], 422); });
+    foreach (['', '  '] as $blank) {
+        $v = app(TurnstileVerifier::class)->verify($blank, 'send-code', 'a.test');
+        turnstileCheck(! $v->ok && $v->reason === 'missing' && $v->unverified() && ! $v->refused(), 'a blank token ('.json_encode($blank).') is missing: unverified, not refused');
+    }
+    turnstileCheck($sent === [] && $reported === 0, 'a blank token sends nothing and reports nothing');
+
     $threw = false;
     try {
         app(TurnstileVerifier::class)->verify('t', 'has space', 'a.test');

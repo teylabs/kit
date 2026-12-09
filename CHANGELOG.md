@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.116.1
+
+Features affected: early-access (no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A blank Turnstile token is `missing`, not a reported kit error.** A visitor whose widget never solved posts no token; both verifiers (`Tey\\Kit\\Turnstile` and EarlyAccess's) sent it anyway, teylabs.com answered 422 "The token field is required.", and the kit reported it as a malformed request. A blank token now returns `Verdict(false, 'missing')` with no call and no report; it counts as unverified, not refused. Checked in `test:turnstile` and `test:early-access`.
+
 ## v0.116.0
 
 Features affected: mcp (no resource pins change). No ViewModel changes shape.

@@ -431,6 +431,11 @@ try {
     $answer = Http::response(['message' => 'The hostname field format is invalid.', 'errors' => ['hostname' => ['The hostname field format is invalid.']]], 422);
     $verdict = $http->verify('tok', 'h.test', null, null);
     check($verdict->reason === 'unreachable' && $verdict->unverified() && count(array_filter($logged, fn ($l): bool => $l[0] === 'error' && str_contains($l[1], 'refused the kit\'s request as malformed'))) === 1, 'a 422 with no ok (Laravel validation JSON, the kit\'s own bug) is reported and kept unverified');
+    $logged = [];
+    $sentBefore = count($bodies);
+    $answer = Http::response(['message' => 'The token field is required.', 'errors' => ['token' => ['The token field is required.']]], 422);
+    $verdict = $http->verify('', 'h.test', null, null);
+    check($verdict->reason === 'missing' && $verdict->unverified() && count($bodies) === $sentBefore && $logged === [], 'a blank token (a widget that never solved) is missing: nothing sent, nothing reported, kept unverified');
     $answer = Http::failedConnection('could not resolve teylabs.com');
     check($http->verify('tok', 'h.test', null, null)->reason === 'unreachable', 'a connection failure reads as unreachable');
     check((new Verdict(false, 'invalid_token'))->refused() && (new Verdict(false, 'rate_limited'))->rateLimited() && (new Verdict(false, 'unknown_hostname'))->unverified() && ! (new Verdict(true))->unverified(), 'the verdict maps each reason');

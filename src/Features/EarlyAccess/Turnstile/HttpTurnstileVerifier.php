@@ -15,6 +15,10 @@ final class HttpTurnstileVerifier implements TurnstileVerifier
 {
     public function verify(string $token, string $hostname, ?string $remoteIp, ?array $subscribe): Verdict
     {
+        // A widget that never solved sends no token: the visitor is unverified, not the kit's request malformed, so no call and no report.
+        if (trim($token) === '') {
+            return new Verdict(false, 'missing');
+        }
         $payload = array_filter(['token' => $token, 'hostname' => self::bare($hostname), 'remote_ip' => $remoteIp, 'subscribe' => $subscribe], fn ($value): bool => $value !== null);
         try {
             $response = Http::acceptJson()->asJson()->timeout((int) config('kit.early_access.verify_timeout', 5))
