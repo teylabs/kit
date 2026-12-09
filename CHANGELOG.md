@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.118.0
+
+Features affected: none (new library component `Kit/Form/InputMoney.vue`; adoption surface `form.money-percent` and `has-money-inputs` count it; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **InputMoney: a money amount bound with `v-model` in integer minor units.** `InputNumber kind="money"` renders its own labelled Field and posts a canonical string, so an invoice line's amount column had no kit control. `<InputMoney v-model="line.amount_cents" aria-label="Amount" currency="CAD" />` is a bare input whose model is an integer of minor units or `null`, named by `aria-label` or a Field with `label-hidden`. Typed text is the source of truth while it parses to the model (no reformatting under the cursor); on blur a valid amount shows in the locale's form, and a new model from outside rewrites it. Text it can't read exactly (letters, extra decimals, a negative without `signed`, past a safe integer) stays on screen, `aria-invalid` with the reason as its validity message, and is never committed or rounded. `empty` (default `null`) is what an empty field writes; `name` posts the minor units. It uses InputNumber's codec, so `currency`, `locale`, `kitNumber` and `signed` behave the same. `InputNumber` is unchanged.
+
+Checked in the browser job (`?input-money`, 2 tests) and the components type-check (`typecheck/fixtures/InputMoney.vue`).
+
 ## v0.117.1
 
 Features affected: none (library component `Kit/Form/Input.vue`; no resource pins change). No ViewModel changes shape.

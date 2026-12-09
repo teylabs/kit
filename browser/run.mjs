@@ -16576,3 +16576,97 @@ test('Nullable models: an edit writes the typed value (the text, YYYY-MM-DD, { s
         assert.deepEqual(await axeWithContrast(tab), [], 'axe');
     });
 });
+
+// ── InputMoney (?input-money): v-model in integer minor units, label-less in a row; invalid typing stays on screen and is never committed or rounded ──
+
+async function moneyTab(check) {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?input-money`);
+        await tab.waitForSelector('[data-money="posted"]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const money = tab => tab.evaluate(() => JSON.parse(window.money()));
+const moneyState = (tab, key) => tab.$eval(`[data-money="${key}"]`, el => ({ text: el.value, invalid: el.getAttribute('aria-invalid'), message: el.validationMessage }));
+
+test('InputMoney: typed dollars become integer cents as typed, a valid amount is tidied on blur, and text it cannot read exactly stays on screen, invalid and uncommitted', async () => {
+    await moneyTab(async (tab) => {
+        const line = tab.getByRole('textbox', { name: 'Amount for Design work' });
+        assert.equal(await line.inputValue(), '12.50', 'a model of 1250 shows 12.50');
+        assert.equal(await line.getAttribute('inputmode'), 'decimal');
+        await line.fill('1,234.5');
+        assert.equal((await money(tab)).line, 123450, '1,234.5 is 123450 cents');
+        assert.equal(await line.inputValue(), '1,234.5', 'the typing is not reformatted under the cursor');
+        await line.blur();
+        assert.equal(await line.inputValue(), '1,234.50', 'blur shows the locale\'s form');
+        await line.fill('12.345');
+        assert.deepEqual(await moneyState(tab, 'line'), { text: '12.345', invalid: 'true', message: 'Use at most 2 decimal places.' }, 'three decimals stay on screen with the reason');
+        assert.equal((await money(tab)).line, 123450, 'never rounded into the model');
+        await line.blur();
+        assert.equal(await line.inputValue(), '12.345', 'blur keeps invalid text');
+        await line.fill('12a');
+        assert.equal((await moneyState(tab, 'line')).message, 'Enter a valid number.');
+        await line.fill('-5');
+        assert.equal((await moneyState(tab, 'line')).message, 'Enter a positive number.', 'a negative needs `signed`');
+        await line.fill('99999999999999999');
+        assert.equal((await moneyState(tab, 'line')).message, 'Enter a smaller amount.', 'past a safe integer');
+        assert.equal((await money(tab)).line, 123450, 'none of them committed');
+        await line.fill('12');
+        assert.deepEqual(await moneyState(tab, 'line'), { text: '12', invalid: null, message: '' }, 'valid again clears the mark');
+        assert.equal((await money(tab)).line, 1200);
+        const credit = tab.getByRole('textbox', { name: 'Credit' });
+        await credit.fill('(25)');
+        assert.equal((await money(tab)).credit, -2500, 'accounting parentheses are negative');
+        await credit.fill('−3.10');
+        assert.equal((await money(tab)).credit, -310, 'a real minus sign too');
+        const yen = tab.getByRole('textbox', { name: 'Yen' });
+        await yen.fill('1,200');
+        assert.equal((await money(tab)).yen, 1200, 'yen has no minor unit');
+        await yen.fill('12.5');
+        assert.equal((await moneyState(tab, 'yen')).message, 'Use at most 0 decimal places.');
+        assert.equal((await money(tab)).yen, 1200);
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe, with an invalid field on the page');
+    });
+});
+
+test('InputMoney: named by a hidden Field label, empty writes null (or `empty`), a value from outside rewrites the text only when it differs, and `name` posts the cents', async () => {
+    await moneyTab(async (tab) => {
+        const deposit = tab.getByRole('textbox', { name: 'Deposit' });
+        assert.equal(await tab.locator('label[for="deposit"]').evaluate(el => getComputedStyle(el).position), 'absolute', 'the Field label is visually hidden');
+        assert.equal(await deposit.inputValue(), '', 'a null model shows empty');
+        await deposit.fill('0.10');
+        assert.equal((await money(tab)).field, 10, "0.10 is 10 cents");
+        await deposit.fill('');
+        assert.equal((await money(tab)).field, null, 'empty writes null');
+        const required = tab.getByRole('textbox', { name: 'Required' });
+        assert.equal(await required.inputValue(), '0.00');
+        await required.fill('');
+        assert.equal(await tab.evaluate(() => window.moneyEvents.filter(e => e.startsWith('required')).length), 0, 'empty is `empty` (0), the model already, so nothing is emitted');
+        await required.fill('7');
+        await required.fill('');
+        assert.equal((await money(tab)).required, 0, ':empty="0" writes 0');
+        const line = tab.getByRole('textbox', { name: 'Amount for Design work' });
+        await line.fill('12.5');
+        await tab.evaluate(() => window.setMoney({ line: 1250 }));
+        await tab.waitForTimeout(20);
+        assert.equal(await line.inputValue(), '12.5', 'the same value from outside keeps the typing');
+        await tab.evaluate(() => window.setMoney({ line: 999, field: 250000 }));
+        await tab.waitForFunction(() => document.querySelector('[data-money="line"]').value === '9.99');
+        assert.equal(await deposit.inputValue(), '2,500.00', 'a new value from outside rewrites the text');
+        await line.fill('1.2.3');
+        await tab.evaluate(() => window.setMoney({ line: 500 }));
+        await tab.waitForFunction(() => document.querySelector('[data-money="line"]').value === '5.00');
+        assert.equal(await line.getAttribute('aria-invalid'), null, 'and clears an invalid mark');
+        const posted = tab.getByRole('textbox', { name: 'Posted' });
+        await posted.fill('60');
+        await tab.getByRole('button', { name: 'Save' }).click();
+        assert.deepEqual(JSON.parse(await tab.$eval('form#money', f => f.dataset.posted)), { total: '6000' }, 'name posts the minor units');
+    });
+});

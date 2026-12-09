@@ -264,6 +264,7 @@
             "kind": "import",
             "specifiers": [
               "@/components/Kit#Amount",
+              "@/components/Kit#InputMoney",
               "numeral",
               "vue-numerals"
             ]
@@ -1684,6 +1685,7 @@
           "@/components/Kit:InputSelect",
           "@/components/Kit:Textarea",
           "@/components/Kit:InputNumber",
+          "@/components/Kit:InputMoney",
           "@/components/Kit:NumberInput",
           "@/components/Kit:PasswordInput",
           "@/components/Kit:PasswordRules",
@@ -1941,7 +1943,8 @@
       "uses": {
         "imports": [
           "@/components/Kit:Amount",
-          "@/components/Kit:InputNumber"
+          "@/components/Kit:InputNumber",
+          "@/components/Kit:InputMoney"
         ],
         "components": [
           "Amount"
