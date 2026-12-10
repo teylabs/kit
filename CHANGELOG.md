@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.120.0
+
+Features affected: core (re-pinned `sha256:c171a115…d1fe` → `sha256:f18bb26b…bd2b`: `requires.npm`), and library component `Kit/Table/DataTable.vue`. No ViewModel changes shape.
+
+### Changed
+
+- **DataTable runs on `@tanstack/vue-table` 9; core's `requires.npm` asks for `^9.3.1` (was `^8.0.0`).** Version 9 removes what DataTable called on 8: `useVueTable` is now `useTable`, `getCoreRowModel()` is gone (the core row model is built in), `ColumnDef` takes the table's features as its first type argument, and a table gets only the features it registers. That last change would have broken hideable columns silently: without `columnVisibilityFeature`, version 9 ignores the `columnVisibility` state and renders every column. DataTable now registers that feature and nothing else. Search, sort, filters and pages are already applied by the server or `useLocalTable`, so the `manual*` flags go with the row models they switched off. Rendering, the `cell-<key>` slots, `apply` and the query DataTable sends are unchanged.
+
+**Apps must bump the npm package. They need no re-scaffold.** DataTable loads from the package, and on this release it imports names that 8 lacks, so an app's build fails until its `package.json` asks for `"@tanstack/vue-table": "^9.3.1"` and `npm install` has run. Apps held on 8.21.3 by v0.2.0's "9 breaks `DataTable`" can move now. The re-pin changes only core's manifest; no stub changes. An app that imports `@tanstack/vue-table` in its own code has to port that code to 9 itself. An app that bridges its own query keys onto DataTable through `table.apply` (such as `filter[q]` and `page` in place of `filter[search]`) keeps that bridge unchanged.
+
+Checked in the components type-check on 9.3.1 (vue-tsc 3 and 2, Inertia 3.11 and 3.7). The unported DataTable fails it with TS2724 on `useVueTable` and `getCoreRowModel`, and its browser build fails with `MISSING_EXPORT`. The browser job runs on 9.3.1 and adds 2 tests. `?local-table`'s Status column now starts hidden: the Columns menu shows its header and cells in place and hides them again, and this fails on a port that registers no visibility feature. `?local-table&bridge` checks that search, a page button, a sort and a filter each send the app's own GET with `filter[q]` and `page` and never `filter[search]`; it fails when the table carries no `apply`. The existing server and local DataTable tests pass unchanged.
+
 ## v0.119.2
 
 Features affected: none (library component `Kit/Layout/Page.vue`; no resource pins change). No ViewModel changes shape.

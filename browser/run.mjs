@@ -16850,6 +16850,54 @@ test('DataTable from useLocalTable: sort headers, search, a status filter and pa
     });
 });
 
+test('DataTable through an app\'s own `apply` (?local-table&bridge): search, a page button, a sort and a filter each send the app\'s GET with `filter[q]` and `page`, never `filter[search]`', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?local-table&bridge`);
+        await tab.waitForSelector('[data-row]');
+        assert.equal(await tab.getByRole('searchbox', { name: 'Search invoices' }).inputValue(), 'ink', 'the search box shows the app\'s `q`');
+        const last = async () => (await gets(tab)).at(-1);
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('acme');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForFunction(() => (window.kitGets ?? []).length === 1);
+        assert.deepEqual(await last(), { url: '/invoices', data: { filter: { q: 'acme', status: 'sent' } }, options: { preserveState: true, preserveScroll: true, replace: true } }, 'search goes out as filter[q]');
+        await tab.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: '2' }).click();
+        await tab.waitForFunction(() => window.kitGets.length === 2);
+        assert.deepEqual((await last()).data, { filter: { q: 'ink', status: 'sent' }, page: 2 }, 'a page button goes out as page, keeping filter[q]');
+        await tab.locator('[data-sort="number"]').click();
+        await tab.waitForFunction(() => window.kitGets.length === 3);
+        assert.deepEqual((await last()).data, { filter: { q: 'ink', status: 'sent' }, sort: 'number' });
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'paid' }).click();
+        await tab.waitForFunction(() => window.kitGets.length === 4);
+        assert.deepEqual((await last()).data, { filter: { q: 'ink', status: 'paid' } });
+        assert.ok((await gets(tab)).every(g => !('search' in (g.data.filter ?? {})) && g.url === '/invoices'), 'nothing visits with the kit\'s filter[search]');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
+test('DataTable columns: a column hidden by default has no header or cells until the Columns menu shows it, and hides again', async () => {
+    await localTableTab(1280, async (tab) => {
+        const shown = async () => ({ header: await tab.locator('th[data-column="status"]').count(), cells: await tab.locator('[data-row] [data-cell="status"]').count() });
+        assert.deepEqual(await shown(), { header: 0, cells: 0 }, 'Status starts hidden');
+        assert.deepEqual(await tab.$$eval('th[data-column]', ths => ths.map(th => th.dataset.column)), ['number', 'client', 'total']);
+        await tab.locator('[data-columns-menu]').click();
+        await tab.getByRole('menuitemcheckbox', { name: 'Status' }).click();
+        await tab.waitForSelector('th[data-column="status"]');
+        assert.deepEqual(await shown(), { header: 1, cells: 5 }, 'the menu shows it on every row');
+        assert.deepEqual(await tab.$$eval('th[data-column]', ths => ths.map(th => th.dataset.column)), ['number', 'client', 'status', 'total'], 'in its own place');
+        assert.equal((await tab.locator('[data-row] [data-cell="status"]').first().textContent()).replace('Status', '').trim(), 'paid');
+        await tab.getByRole('menuitemcheckbox', { name: 'Status' }).click();
+        await tab.waitForSelector('th[data-column="status"]', { state: 'detached' });
+        assert.deepEqual(await shown(), { header: 0, cells: 0 }, 'and hides it again');
+    });
+});
+
 test('DataTable from useLocalTable at 390px: the status filter shows in the toolbar (no visiting Filters popover), it filters, and axe passes in dark', async () => {
     await localTableTab(390, async (tab) => {
         assert.equal(await tab.locator('[data-table-phone-filters]').count(), 0, 'no phone Filters popover');

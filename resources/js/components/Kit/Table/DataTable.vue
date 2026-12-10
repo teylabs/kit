@@ -2,8 +2,9 @@
 import { Link, router } from '@inertiajs/vue3';
 import {
     type ColumnDef,
-    getCoreRowModel,
-    useVueTable,
+    columnVisibilityFeature,
+    tableFeatures,
+    useTable,
 } from '@tanstack/vue-table';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -299,7 +300,10 @@ function toggle(column: Column, visible: boolean) {
         // a per-viewer convenience: without storage the server's defaults apply
     }
 }
-const definitions = computed<ColumnDef<Row>[]>(() =>
+// TanStack 9 gives a table only the features it registers: column visibility, for hideable columns. Search, sort,
+// filters and pages come already applied, from the server or useLocalTable, so the core row model shows rows as given.
+const features = tableFeatures({ columnVisibilityFeature });
+const definitions = computed<ColumnDef<typeof features, Row>[]>(() =>
     props.table.columns.map((column) => ({
         id: column.key,
         accessorFn: (row) => row[column.key],
@@ -315,7 +319,8 @@ const visibility = computed(() =>
         ]),
     ),
 );
-const tanstack = useVueTable({
+const tanstack = useTable({
+    features,
     get data() {
         return props.table.rows;
     },
@@ -327,11 +332,7 @@ const tanstack = useVueTable({
             return visibility.value;
         },
     },
-    getRowId: (row) => String(row[props.itemKey]),
-    getCoreRowModel: getCoreRowModel(),
-    manualSorting: true,
-    manualPagination: true,
-    manualFiltering: true,
+    getRowId: (row: Row) => String(row[props.itemKey]),
 });
 const meta = (column: unknown) =>
     (column as { columnDef: { meta: Column } }).columnDef.meta;
