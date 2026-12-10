@@ -325,3 +325,10 @@ One section per UI component, in the format the specs set. The form set below wa
 - Sources: FullCalendar v7 (MIT, `@fullcalendar/vue3`, the host's dependency, passed in); the class-name options are forked from FullCalendar's own Shadcn registry "classic" flavour (MIT, `event-calendar-views.tsx`), moved onto the kit's tokens and tones; the kit's own Button, tones and clock. Fresh Tailwind utilities; no Tailwind Plus source.
 - Tests: browser/run.mjs › Calendar (`?calendar`, light and dark, 1280 and 390px); `composer test:adoption-fixtures` (`calendar-hand-rolled`, `calendar-adopted`)
 - Reviewed: pending
+
+### ResourceBoard (`resources/js/components/Kit/Calendar/ResourceBoard.vue`, `ResourceBoardCell.vue`, `resourceBoard.ts`)
+- Author: kit, harvested from a Tey Labs trades app's crew schedule, 2026-12-10
+- Spec: the board as that app shipped it: beforeMove warn and refuse, "Move to…", slotBadge, cell labels and the phone list; emits only
+- Sources: the app's own ResourceBoard (Tey Labs) on FullCalendar v7 (MIT, `@fullcalendar/vue3`, the host's dependency, passed in) and the kit's own Badge, Dropdown, DropdownItem, Dialog and avatarColor, with Reka UI's menu label (MIT). Changes on harvest: FullCalendar is a prop, the title is styled through FullCalendar v7's `toolbarTitleClass` instead of `.fc-*` selectors, every border names the border token, and the rows' default label is "Resource". Fresh Tailwind utilities; no Tailwind Plus source.
+- Tests: browser/run.mjs › ResourceBoard (`?resource-board`, light and dark, 1280 and 390px); `composer test:adoption-fixtures` (`resource-board-hand-rolled`, `resource-board-adopted`)
+- Reviewed: pending

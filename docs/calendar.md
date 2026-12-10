@@ -57,3 +57,53 @@ The times follow the viewer's clock (`kitClock`: 12h, 24h or the locale's).
 Below `md`, a week or a month is a list of its days, with each event's time, tone dot and title (when the page passes the list plugin). A day stays a time grid. The period's name takes its own row above the buttons.
 
 Hooks: `data-calendar` (with `data-view`), `data-calendar-title`, `data-calendar-nav="previous|next|today|day|week|month"`, `data-calendar-grid`.
+
+# ResourceBoard
+
+`<ResourceBoard>` (from `@kit/ui`) puts resources down and days across, with each event as a card in its resource's day: crews by day, rooms by day, machines by day. It is a custom view on the app's own FullCalendar, which only names the period. The board draws the grid itself, so it follows the page's props. It moves nothing itself: a move asks the page first, then emits `move`, and the page saves.
+
+```vue
+<script setup lang="ts">
+import FullCalendar from '@fullcalendar/vue3';
+import '@fullcalendar/vue3/skeleton.css';
+import { router } from '@inertiajs/vue3';
+import { ResourceBoard, type BoardDay, type BoardEvent, type BoardMove, type BoardMoveCheck, type BoardResource } from '@kit/ui';
+
+defineProps<{ resources: BoardResource[]; days: BoardDay[]; events: BoardEvent[] }>();
+const beforeMove = async (move: BoardMove): Promise<BoardMoveCheck> =>
+    move.to.date === '2026-12-12' ? { refuse: 'Saturday is a day off.' } : undefined;
+const save = (move: BoardMove) => router.patch(`/jobs/${move.eventId}`, move.to, { preserveScroll: true });
+</script>
+
+<template>
+    <ResourceBoard :full-calendar="FullCalendar" caption="Crews by day" resource-label="Crew" :resources="resources" :days="days" :events="events" :before-move="beforeMove" @move="save">
+        <template #event="{ event }"><div class="p-2 pr-9 text-sm">{{ event.title }}</div></template>
+    </ResourceBoard>
+</template>
+```
+
+FullCalendar is the app's dependency, as for [Calendar](#calendar): pass the component as `full-calendar` and import `skeleton.css` once. No plugin is needed beyond the board's own view, and no theme stylesheet.
+
+## Props
+
+- `resources`: the rows, `{ id, title, colour?, tone?, quiet? }`. `colour` is a stored `#rrggbb`, read through the kit's `avatarColor()` (a resource without one gets a colour from its id). `quiet` mutes a catch-all row such as "No crew", which still takes drops.
+- `days`: the columns as the server names them, `{ date, weekday, label, today, off? }`. The board does no date math. `today` marks the column `aria-current="date"`. `off` is why no work is planned that day: the column reads Day off (with the reason for a screen reader) and its cells are muted.
+- `events`: the cards, `{ id, title, start, resourceId, extendedProps }`, where `start` is the day, `YYYY-MM-DD`.
+- `caption`: the table's caption and the phone list's name.
+- `resource-label`: the rows' heading, such as Crew or Room ("Resource" by default). "Move to…" uses it too.
+- `before-move(move)`: asked before every move. Return nothing to go ahead, `{ warn }` (one message or several) to ask in a Dialog ("Move it anyway?"), or `{ refuse }` to put the card back and show the reason in an alert above the grid.
+- `slot-badge(resourceId, date, moving)`: a small note in a cell, such as the weather, and beside the day in "Move to…". `moving` is the card being dragged, so the note can say how that card would fit there.
+- `read-only`: no drag and no "Move to…".
+- Slots: `#event` `{ event, resource }` draws a card's body (leave room on the right for the "Move to…" button), and `#empty` `{ resource, day }` an empty cell.
+
+## Moving a card
+
+A card moves by drag, or by its "Move to…" menu: the same resource on another day, or another resource on the same day, so two steps reach any cell. The menu is the keyboard and touch path (drag alone fails WCAG 2.5.7). Either way the board asks `before-move` first, then emits `move` `{ eventId, from: { resourceId, date }, to: { resourceId, date } }`. The card stays where the server put it until the page saves and the server redraws.
+
+Every cell is labelled with its resource and day ("North crew, Tue Dec 8").
+
+## On a phone
+
+Below `md`, the same period is a day-by-day list. Each card keeps its resource's colour on its edge, and an empty day says "Nothing booked."
+
+Hooks: `data-resource-board`, `data-board-row`, `data-board-cell` (`resourceId|date`), `data-board-event` (the event's id), `data-board-move`, `data-board-slot-badge`, `data-board-day-off`, `data-board-day`, `data-resource-board-refusal`.

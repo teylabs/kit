@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.129.0
+
+Features affected: none (new library components `Kit/Calendar/ResourceBoard.vue` and `Kit/Calendar/ResourceBoardCell.vue`, and `Kit/Calendar/resourceBoard.ts`, exported from the barrel; adoption surface `calendar.resources`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ResourceBoard: resources down, days across, on the app's own FullCalendar.** A trades app drew its own crew schedule. The kit now has it, harvested from that app. `<ResourceBoard :full-calendar="FullCalendar" caption :resources :days :events :before-move @move />` shows each event as a card in its resource's day. A card moves by drag or by its "Move to…" menu, the keyboard and touch path. Every move asks `before-move` first: nothing goes ahead, `{ warn }` asks in a Dialog, and `{ refuse }` puts the card back with the reason in an alert. Then the board emits `move` and never saves. `slot-badge` notes a cell (the weather, say) and the same day in "Move to…". Every cell is labelled ("North crew, Tue Dec 8"), today is `aria-current`, a day off reads its reason, and `read-only` has no drag or menu. Below `md` the period is a day-by-day list.
+- FullCalendar is the app's dependency, as for Calendar: the page passes the component in and imports `skeleton.css`. FullCalendar only names the period. Docs in docs/calendar.md › ResourceBoard. The adoption row `calendar.resources` counts it, and reads an app's own `*ResourceBoard*` or `*ResourceCalendar*` component as hand-rolled.
+
+Checked in the browser job (`?resource-board`, light and dark, 1280 and 390px: the period's name, labelled cells, today, the day off, slot badges, "Move to…" by keyboard going ahead, refused with its alert, and warned in the Dialog (Cancel emits nothing, Move anyway emits), a drag onto the quiet row and a refused drop, cards never moved by the board, `read-only`, axe with contrast, and the day-by-day list at 390px) and `composer test:adoption-fixtures` (`resource-board-hand-rolled`, `resource-board-adopted`). Both fail on v0.128.0, which has no ResourceBoard.
+
 ## v0.128.0
 
 Features affected: none (new library component `Kit/Calendar/Calendar.vue` and `Kit/Calendar/calendar.ts`, exported from the barrel; adoption fact `has-calendars` and surface `calendar.events`; no resource pins change). No ViewModel changes shape.
