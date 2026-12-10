@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none (docs only; no resource pins change). No ViewModel changes shape.
+
+### Docs
+
+- **Textarea: bind both ways or not at all.** Since v0.117.0 a bound Textarea always shows its `modelValue`, so a one-way `:model-value` saved on `@change` lost the person's text on the next re-render. docs/form-fields.md now says to bind with `v-model` or `@update:model-value`, or, on an Inertia `<Form>` that posts by name, to leave it unbound with `:default-value`. No other kit form control behaves this way.
+
 ## v0.120.0
 
 Features affected: core (re-pinned `sha256:c171a115…d1fe` → `sha256:f18bb26b…bd2b`: `requires.npm`), and library component `Kit/Table/DataTable.vue`. No ViewModel changes shape.
