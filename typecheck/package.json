@@ -40,5 +40,10 @@
     "vue-sonner": "2.0.9",
     "vue-tsc": "3.3.13",
     "vue-tsc-2": "npm:vue-tsc@2.2.12"
+  },
+  "overrides": {
+    "@vue/language-core@2.2.12": {
+      "minimatch": "11.0.12"
+    }
   }
 }
