@@ -410,17 +410,8 @@ const open = (bar: Bar, event: MouseEvent) => {
 const hover = ref<{ resourceId: string; start: number; end: number } | null>(
     null,
 );
-const slotAt = (resourceId: string, lane: HTMLElement, clientX: number) => {
-    const rect = lane.getBoundingClientRect();
-    const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
-    const start =
-        from.value +
-        Math.min(
-            Math.floor((ratio * span.value) / props.stepMinutes),
-            Math.floor(span.value / props.stepMinutes) - 1,
-        ) *
-            props.stepMinutes;
-
+/** The slot a booking at `start` would take: the default length, cut short by the next taken stretch; null over taken time. */
+const slotFrom = (resourceId: string, start: number) => {
     if (clashes(resourceId, start, start + props.stepMinutes)) {
         return null;
     }
@@ -438,7 +429,22 @@ const slotAt = (resourceId: string, lane: HTMLElement, clientX: number) => {
         end: Math.min(start + props.defaultMinutes, next),
     };
 };
+const slotAt = (resourceId: string, lane: HTMLElement, clientX: number) => {
+    const rect = lane.getBoundingClientRect();
+    const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
+
+    return slotFrom(
+        resourceId,
+        from.value +
+            Math.min(
+                Math.floor((ratio * span.value) / props.stepMinutes),
+                Math.floor(span.value / props.stepMinutes) - 1,
+            ) *
+                props.stepMinutes,
+    );
+};
 const hoverAt = (resourceId: string, event: PointerEvent) => {
+    keyed.value = false;
     hover.value =
         props.canCreate && !drag.value
             ? slotAt(
@@ -467,6 +473,66 @@ const createAt = (resourceId: string, event: MouseEvent) => {
             start: timeOf(slot.start),
             end: timeOf(slot.end),
         });
+    }
+};
+
+// The keyboard path to book on the grid: a focused lane offers its first free slot as the ghost (and says so); ← and → move it a step, skipping taken
+// time; Enter asks to book it, as a click would.
+const keyed = ref(false);
+const seek = (resourceId: string, at: number, direction: 1 | -1) => {
+    for (
+        let m = at;
+        m >= from.value && m + props.stepMinutes <= to.value;
+        m += direction * props.stepMinutes
+    ) {
+        const slot = slotFrom(resourceId, m);
+
+        if (slot) {
+            return slot;
+        }
+    }
+
+    return null;
+};
+const laneFocus = (resourceId: string) => {
+    if (props.canCreate) {
+        keyed.value = true;
+        hover.value = seek(resourceId, from.value, 1);
+    }
+};
+const laneBlur = () => {
+    if (keyed.value) {
+        hover.value = null;
+        keyed.value = false;
+    }
+};
+const laneKey = (resourceId: string, event: KeyboardEvent) => {
+    if (!props.canCreate) {
+        return;
+    }
+
+    const current = hover.value?.resourceId === resourceId ? hover.value : null;
+
+    if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+
+        if (current) {
+            emit('create', {
+                resourceId,
+                start: timeOf(current.start),
+                end: timeOf(current.end),
+            });
+        }
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const direction = event.key === 'ArrowLeft' ? -1 : 1;
+        keyed.value = true;
+        hover.value =
+            seek(
+                resourceId,
+                (current?.start ?? from.value) + direction * props.stepMinutes,
+                direction,
+            ) ?? current;
     }
 };
 
@@ -640,13 +706,41 @@ const barClass = (bar: Bar) => [
                                 <div
                                     :class="[
                                         'relative h-14 bg-[repeating-linear-gradient(to_right,var(--border)_0_1px,transparent_1px_calc(100%/var(--hours)))]',
-                                        canCreate && 'cursor-pointer',
+                                        canCreate &&
+                                            'focus-visible:outline-ring cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2',
                                     ]"
+                                    :tabindex="canCreate ? 0 : undefined"
+                                    :role="canCreate ? 'group' : undefined"
+                                    :aria-label="
+                                        canCreate
+                                            ? `Book ${resource.title}`
+                                            : undefined
+                                    "
+                                    :aria-describedby="
+                                        canCreate
+                                            ? `${resource.id}-timeline-slot`
+                                            : undefined
+                                    "
                                     data-timeline-lane
                                     @click.self="createAt(resource.id, $event)"
                                     @pointermove="hoverAt(resource.id, $event)"
-                                    @pointerleave="hover = null"
+                                    @pointerleave="!keyed && (hover = null)"
+                                    @focus="laneFocus(resource.id)"
+                                    @blur="laneBlur"
+                                    @keydown.self="laneKey(resource.id, $event)"
                                 >
+                                    <span
+                                        v-if="canCreate"
+                                        :id="`${resource.id}-timeline-slot`"
+                                        class="sr-only"
+                                        aria-live="polite"
+                                        >{{
+                                            keyed &&
+                                            hover?.resourceId === resource.id
+                                                ? `${range(hover.start, hover.end)}. Enter books it; ← and → choose another time.`
+                                                : ''
+                                        }}</span
+                                    >
                                     <span
                                         v-if="hover?.resourceId === resource.id"
                                         class="border-primary bg-primary/10 text-foreground pointer-events-none absolute inset-y-1.5 left-(--left) z-10 flex w-(--width) items-center overflow-hidden rounded-sm border border-dashed px-1.5 text-xs whitespace-nowrap"
@@ -717,6 +811,7 @@ const barClass = (bar: Bar) => [
                                             :aria-label="
                                                 barLabel(bar, resource)
                                             "
+                                            :title="barLabel(bar, resource)"
                                             :aria-keyshortcuts="
                                                 bar.movable
                                                     ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight'
@@ -748,7 +843,7 @@ const barClass = (bar: Bar) => [
                                         />
                                         <div
                                             v-if="bar.movable"
-                                            class="absolute top-0.5 right-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                                            class="absolute inset-y-0 right-2 flex items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
                                         >
                                             <Dropdown
                                                 :aria-label="`Move ${bar.event.title} to…`"

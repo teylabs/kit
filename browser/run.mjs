@@ -4433,6 +4433,23 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
                 p = await at('board', 0.12);
                 await tab.mouse.click(p.x, p.y);
                 assert.deepEqual(await log(), [], 'and no booking there');
+                const studio = lane('studio');
+                await studio.focus();
+                const ghost = async () => plain(await tab.locator('[data-timeline-ghost]').textContent());
+                assert.equal(await ghost(), '8:00 AM – 9:00 AM', 'a focused lane offers its first free slot');
+                assert.equal(plain(await tab.locator('#studio-timeline-slot').textContent()), '8:00 AM – 9:00 AM. Enter books it; ← and → choose another time.', 'and says so');
+                for (let i = 0; i < 4; i++) await tab.keyboard.press('ArrowRight');
+                assert.equal(await ghost(), '10:00 AM – 11:00 AM', '→ steps on, skipping taken time');
+                await tab.keyboard.press('ArrowLeft');
+                assert.equal(await ghost(), '8:45 AM – 9:00 AM', '← steps back');
+                await tab.keyboard.press('ArrowRight');
+                await tab.keyboard.press('Enter');
+                assert.deepEqual(await log(), [{ create: { resourceId: 'studio', start: '10:00', end: '11:00' } }], 'Enter asks to book it');
+                await tab.locator('h1').click();
+                assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, 'leaving the lane drops the ghost');
+                const shortBar = tab.locator('[data-timeline-event="b4"] > button');
+                assert.equal(plain(await shortBar.getAttribute('title')), 'Missed call, Nook, 10:00 AM – 10:30 AM, No-show', 'a short bar shows its whole title and time on hover');
+                assert.equal(await shortBar.getAttribute('title'), await shortBar.getAttribute('aria-label'), 'as its name');
 
                 await tab.locator('[data-timeline-event="b2"] > button').click();
                 await tab.locator('[data-timeline-event="b2"] > button').click({ modifiers: ['Control'] });
@@ -4477,6 +4494,9 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
                 await tab.keyboard.press('Shift+ArrowLeft');
                 assert.deepEqual((await log()).map((l) => l.move.to), [{ resourceId: 'studio', start: '09:15', end: '10:15' }, { resourceId: 'studio', start: '09:00', end: '10:15' }, { resourceId: 'studio', start: '09:00', end: '09:45' }], 'arrow keys step the time, Shift the length');
                 await tab.locator('[data-timeline-event="b1"] [data-timeline-move]').focus();
+                const menuBox = await tab.locator('[data-timeline-event="b1"] [data-timeline-move]').boundingBox();
+                const barBox = await tab.locator('[data-timeline-event="b1"]').boundingBox();
+                assert.equal(menuBox.y >= barBox.y && menuBox.y + menuBox.height <= barBox.y + barBox.height + 0.5 && Math.abs((menuBox.y + menuBox.height / 2) - (barBox.y + barBox.height / 2)) < 1.5, true, '"Move to…" sits centred inside its bar');
                 await tab.keyboard.press('Enter');
                 await tab.getByRole('menuitem', { name: 'Board room · taken' }).waitFor();
                 await tab.getByRole('menuitem', { name: 'Nook' }).focus();
@@ -4518,6 +4538,7 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
     }
     await onTimeline('resource-timeline&read-only', async (tab) => {
         assert.equal(await tab.locator('[data-timeline-move], [data-timeline-resize]').count(), 0, 'read-only: no "Move to…" and no resize');
+        assert.equal(await tab.locator('[data-timeline-lane][tabindex]').count(), 0, 'read-only: no lane to book from');
         await tab.locator('[data-timeline-event="b1"] > button').focus();
         await tab.keyboard.press('ArrowRight');
         const l = await tab.locator('[data-timeline-row="nook"] [data-timeline-lane]').boundingBox();
@@ -4526,6 +4547,87 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
         await tab.waitForTimeout(250);
         assert.deepEqual(await tab.evaluate(() => window.kitTimelineLog), [], 'read-only: no keys move, no click books');
     });
+});
+
+// SlotField (?slot-field): a booking's From ('HH:mm') and For (minutes) bound two ways to one control over a 6-hour view of an 8 am to 8 pm day (docs/form-fields.md).
+// ← and → step From, Shift with them steps For; a drag moves it and its right edge resizes it, on the step; typing in From moves it, and the view follows
+// once it leaves. Over taken time it is red, aria-invalid and names the clash. KIT_SLOT_FIELD_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('SlotField: two-way From and For, keys, drag and resize on the step, a view that follows, a named clash, Field label and error', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'slot-field&dark' : 'slot-field', async (tab) => {
+            const block = tab.getByRole('slider', { name: 'When' });
+            const value = () => tab.evaluate(() => window.kitSlot());
+            const text = async () => (await block.getAttribute('aria-valuetext')).replace(/\s+/g, ' ');
+            assert.equal(await text(), '11:00 AM to 12:00 PM', 'the Field labels it; it reads its time');
+            assert.equal(await tab.locator('[data-slot-field-taken]').count(), 2, 'taken and blocked time hatched');
+            const lane = await tab.locator('[data-slot-field-lane]').boundingBox();
+            const box = await block.boundingBox();
+            assert.deepEqual([Math.round(((box.x - lane.x) / lane.width) * 100), Math.round((box.width / lane.width) * 100)], [33, 17], 'two hours before From in a six-hour view');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                await block.focus();
+                await tab.keyboard.press('ArrowLeft');
+                assert.deepEqual(await value(), ['10:45', 60], '← steps From back');
+                assert.equal(await block.getAttribute('aria-invalid'), 'true', 'over taken time it is invalid');
+                assert.equal(await tab.locator('[data-slot-field-clash]').count(), 1);
+                assert.equal((await tab.locator('#slot-clash').textContent()).replace(/\s+/g, ' ').trim(), 'Clashes with Team sync, 10:00 AM – 11:00 AM.', 'and names the clash');
+                assert.match(await block.getAttribute('aria-describedby'), /slot-clash/, 'which describes it');
+                assert.equal(await block.evaluate((b) => getComputedStyle(b).borderColor), await tab.evaluate(() => { const p = document.createElement('span'); p.className = 'border border-destructive'; document.body.append(p); const c = getComputedStyle(p).borderColor; p.remove(); return c; }), 'and red');
+                await tab.keyboard.press('ArrowRight');
+                assert.deepEqual(await value(), ['11:00', 60]);
+                assert.equal(await block.getAttribute('aria-invalid'), null, 'clear again');
+                await tab.keyboard.press('Shift+ArrowRight');
+                assert.deepEqual(await value(), ['11:00', 75], 'Shift+→ lengthens For');
+                for (let i = 0; i < 20; i++) await tab.keyboard.press('Shift+ArrowRight');
+                assert.deepEqual(await value(), ['11:00', 240], 'up to max-minutes');
+                for (let i = 0; i < 20; i++) await tab.keyboard.press('Shift+ArrowLeft');
+                assert.deepEqual(await value(), ['11:00', 15], 'down to one step');
+                await tab.locator('#minutes').fill('60');
+                await tab.locator('#from').fill('08:00');
+                await block.focus();
+                await tab.keyboard.press('ArrowLeft');
+                assert.deepEqual(await value(), ['08:00', 60], 'never before the day starts');
+
+                await tab.locator('#from').fill('16:30');
+                await tab.locator('#minutes').fill('90');
+                assert.equal(await text(), '4:30 PM to 6:00 PM', 'typing in From and For moves it');
+                assert.equal(await tab.locator('[data-slot-field] [aria-hidden="true"] span').first().textContent(), '2 PM', 'and the view follows it out of view');
+                await tab.locator('#from').fill('11:00');
+                await tab.locator('#minutes').fill('60');
+                const drag = async (selector, dx) => {
+                    const b = await tab.locator(selector).boundingBox();
+                    const x = selector.includes('resize') ? b.x + b.width - 3 : b.x + 10;
+                    const y = b.y + b.height / 2;
+                    await tab.mouse.move(x, y);
+                    await tab.mouse.down();
+                    for (let i = 1; i <= 5; i++) await tab.mouse.move(x + (dx * i) / 5, y);
+                    await tab.mouse.up();
+                };
+                const hour = (await tab.locator('[data-slot-field-lane]').boundingBox()).width / 6;
+                await drag('[data-slot-field-block]', hour);
+                assert.deepEqual(await value(), ['12:00', 60], 'a drag moves From on the step');
+                await drag('[data-slot-field-resize]', hour / 2);
+                assert.deepEqual(await value(), ['12:00', 90], 'the right edge changes For');
+                await drag('[data-slot-field-block]', hour * 2);
+                assert.deepEqual(await value(), ['14:00', 90], 'onto blocked time');
+                assert.match((await tab.locator('#slot-clash').textContent()).replace(/\s+/g, ' '), /Clashes with Blocked by Studio, 2:00 PM – 3:00 PM\./);
+                await tab.locator('#from').fill('11:00');
+                await tab.locator('#minutes').fill('60');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 700 });
+                await tab.waitForTimeout(300);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) assert.deepEqual(await axeWithContrast(tab), [], `${scheme} 390px: axe with contrast`);
+                if (process.env.KIT_SLOT_FIELD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SLOT_FIELD_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 700 });
+    }
+    await onPage('slot-field&error', async (tab) => {
+        const block = tab.getByRole('slider', { name: 'When' });
+        assert.equal(await block.getAttribute('aria-invalid'), 'true', "the Field's error marks it invalid");
+        assert.deepEqual((await block.getAttribute('aria-describedby')).split(' ').sort(), ['slot-clash', 'slot-error'], 'and describes it');
+    }, { width: 1280, height: 700 });
 });
 
 // Calendar's v0.130 options (?calendar): `hide-title` drops the heading but keeps the calendar's name (and drops the toolbar row when nothing is left in it);

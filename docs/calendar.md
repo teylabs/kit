@@ -147,7 +147,7 @@ Every time is the location's wall clock as `'HH:mm'` on the shown day, and is sh
 - `blocked`: `{ resourceId, start, end, label }`, time a room can't be booked though nothing of its own is there, such as a combined space's booking on its parts. It is hatched, and a screen reader reads its label and time. The page works out which rooms a booking blocks.
 - `time-zone`: the location's IANA zone. While it is the shown day there, a now-line marks the time across every row.
 - `default-minutes` (60): how long the slot a click asks for is.
-- `can-create`: a click on a free stretch emits `create` `{ resourceId, start, end }`. A ghost shows the slot under the cursor first, cut short by the next booking, and nothing is offered over taken time.
+- `can-create`: a click on a free stretch emits `create` `{ resourceId, start, end }`. A ghost shows the slot under the cursor first, cut short by the next booking, and nothing is offered over taken time. From the keyboard, each room's lane is a stop ("Book Studio"): focus shows its first free slot as the ghost, ← and → move it a step and skip taken time, and Enter (or Space) books it. A screen reader hears the slot's time.
 - `read-only`: no drag, no resize, no step keys and no "Move to…".
 - `before-move(move)`, `caption` and `resource-label` ("Room" by default) work as for ResourceBoard. The `#toolbar` slot sits beside the title.
 
@@ -155,7 +155,7 @@ Every time is the location's wall clock as `'HH:mm'` on the shown day, and is sh
 
 Drag a bar to another time or another room, or drag its right edge to change its length. A drag that changes nothing doesn't open the bar. From the keyboard, a focused bar moves a step earlier or later with ← and →, and a step shorter or longer with Shift+← and Shift+→. Its "Move to…" menu lists every other room, with taken ones marked. Every move asks `before-move` first, then emits `move` `{ eventId, from: { resourceId, start, end }, to: { resourceId, start, end } }`. The bar stays where the server put it until the page saves.
 
-A click (or a ctrl, cmd or middle click) on a bar emits `open` `{ id, extendedProps, jsEvent }`, as Calendar's does.
+A bar too short for its text shows its whole title, room, time and state as a tooltip, and that is also its accessible name. A click (or a ctrl, cmd or middle click) on a bar emits `open` `{ id, extendedProps, jsEvent }`, as Calendar's does.
 
 The room column stays put and the hour header follows while the rows scroll sideways. The header also sticks under the app's shell as the page scrolls. It is built for a tablet and up. Sized for about 40 rooms on several floors and 200 bookings in a day.
 

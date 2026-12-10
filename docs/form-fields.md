@@ -104,6 +104,25 @@ On an Inertia `<Form>` page that posts by name, it can stay unbound:
 
 It is uncontrolled and keeps the person's text across re-renders.
 
+## SlotField: a booking's time on a slice of the day
+
+`<SlotField>` shows a few hours of one room's day around a booking. The booking is a block the person drags (From) or stretches by its right edge (For), on the step, with the room's taken time hatched. It is two-way bound to the form's own From and For fields: moving the block changes them, and typing in them moves the block.
+
+```vue
+<Field id="slot" label="When" name="from">
+    <SlotField v-model:from="form.from" v-model:for="form.minutes" day-starts="08:00" day-ends="20:00" :step-minutes="15" :taken="taken" :blocked="blocked" :max-minutes="240" />
+</Field>
+```
+
+- `from` is an `'HH:mm'` string and `for` is a duration in minutes. `day-starts`, `day-ends`, `taken` and `blocked` (`{ start, end, label? }`) are `'HH:mm'` too, all in the location's wall clock. Labels follow the viewer's 12- or 24-hour clock.
+- `hours` (6 by default) is how wide the view is: two hours before From, the rest after, kept inside the day. It stays put while the block is in view and follows it when it leaves.
+- `step-minutes` (15), `min-minutes` (one step) and `max-minutes` (the whole day) bound every drag, resize and key.
+- From the keyboard, ← and → step From, and Shift+← and Shift+→ step For.
+- A block over taken or blocked time turns red, is `aria-invalid`, and says what it clashes with ("Clashes with Team sync, 10:00 AM – 11:00 AM."). The server still decides on save.
+- Inside a Field, the Field's label names it and its error marks it invalid, as for every Kit/Form control. Outside one, pass `label`. `disabled` stops every change.
+
+Hooks: `data-slot-field`, `data-slot-field-lane`, `data-slot-field-block`, `data-slot-field-resize`, `data-slot-field-taken`, `data-slot-field-hint`, `data-slot-field-clash` (while it clashes).
+
 ## Coverage
 
 - **Nullable models (vue-tsc, `typecheck/fixtures/NullableModels.vue`, with `@/components/ui/input` resolved to the starter kit's real Input in `typecheck/host`; browser, `?nullable-models`):** each control binds to a `string | null`, `number | null` or `NullableDateRange | null` model; in Chromium a stored null shows empty and stays null through mount, focus, blur and a form reset, an edit writes the text, `YYYY-MM-DD` or `{ start, end }`, emptying an edited Input writes `''`, and a server value replaces a null and back without the field rewriting it; axe with contrast.
@@ -111,6 +130,7 @@ It is uncontrolled and keeps the person's text across re-renders.
 - **Node:** `tests/js/number.test.mjs` covers `fieldError`: bracket, mixed and dot names against dot-keyed and bracket-keyed errors, another field of the same row, an index that is a prefix of another (`2` and `20`) and an exact key winning.
 - **Browser (`?field-paths`):** Fields named `title`, `contacts[0][email]`, `contacts[0].email` and `contacts.1.name` show Laravel's dot-path errors, are `aria-invalid` and described by the error; a Field with no error is described by its description only; the default Field's classes are unchanged. A Repeater row's error shows on its row's Field and follows the row when it moves up. The default FormActions bar keeps its border, padding and gap; the compact bar has none of its own and an 8px gap. axe with contrast, light and dark.
 - **Browser (`?form-error`, light and dark, 1280 and 390px):** each named Field carries `data-field-name`; a FormCard over useSubmitForm shows `lock_version` and then `_form` (before `version`) on one alert line, nothing for errors its Fields claim (a dot key against a bracket name too), and an unclaimed `venue_id` once; a bare FormActions with `form-error-keys` `['stale']` renders its `form-error` slot with `{ message, key }` and no default line, and treats `_form` as unclaimed. The line sits above the buttons inside the bar; axe with contrast. Fails without the change.
+- **Browser (`?slot-field`, light and dark, 1280 and 390px):** From and For bound both ways; ← and → step From and Shift with them steps For, within the day and `max-minutes`; a drag and a right-edge resize land on the step; typing in From moves the block and the view follows it; over taken or blocked time it is red, `aria-invalid` and described by the named clash; a Field's label names it and its error marks it invalid; axe with contrast. Fails on v0.132.0.
 - **Not covered:** a host's real Inertia `<Form>` (the fixture provides the context Inertia does) and a screen-reader run.
 
 ## Secret fields (API keys, tokens)
