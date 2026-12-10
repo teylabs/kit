@@ -17,9 +17,21 @@ export type CalendarEvent<Extra = Record<string, unknown>> = {
     allDay?: boolean;
     /** A kit tone for the event's colour: its pale background, strong text and border. Without one it is the primary colour. */
     tone?: Tone | null;
+    /** `held` (provisional, such as a booking awaiting payment) is hatched; `noShow` (the guest didn't come) is faded to a dashed outline and struck through. Each also reads its
+     * state to a screen reader ("Held", "No-show"), so the pattern never carries the meaning alone. */
+    variant?: CalendarEventVariant | null;
     /** false keeps this one event still when the calendar is `editable`. */
     editable?: boolean;
     extendedProps?: Extra;
+};
+
+/** How an event is drawn beyond its tone: hatched while held, faded once a no-show. */
+export type CalendarEventVariant = 'held' | 'noShow';
+
+/** The words a screen reader hears after a variant's title. */
+export const CALENDAR_VARIANT_LABEL: Record<CalendarEventVariant, string> = {
+    held: 'Held',
+    noShow: 'No-show',
 };
 
 /** The server's real URLs for moving the calendar: the period before and after, today's, and each view of this period. Each is a visit. */
@@ -39,6 +51,8 @@ export type CalendarSlot = { start: string; allDay: boolean };
 export type CalendarOpen<Extra = Record<string, unknown>> = {
     id: string;
     extendedProps: Extra;
+    /** The click (or middle-click) itself, so the page can open a new tab on ctrl, cmd or the middle button. */
+    jsEvent: MouseEvent;
 };
 
 /** An event dragged or resized: where the person put it. The calendar has already put it back; the page saves it and the server redraws. */
@@ -137,6 +151,13 @@ const TONE_EVENT: Record<
     },
 };
 
+// Whole class strings per variant: held hatches the event in its own text colour at 10%; a no-show loses its fill (a dashed outline in its tone) and
+// strikes its title through, its text still at full strength so it keeps its contrast.
+const VARIANT_EVENT: Record<CalendarEventVariant, string> = {
+    held: 'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,var(--fc-event-contrast-color)_10%,transparent)_6px_12px)]',
+    noShow: 'border-dashed bg-transparent line-through',
+};
+
 /** The server's event as FullCalendar's input: its tone as FullCalendar's colour variables. */
 export const fullCalendarEvent = (event: CalendarEvent) => ({
     id: event.id,
@@ -147,6 +168,14 @@ export const fullCalendarEvent = (event: CalendarEvent) => ({
     ...(event.editable !== undefined ? { editable: event.editable } : {}),
     extendedProps: event.extendedProps ?? {},
     ...(event.tone ? TONE_EVENT[event.tone] : {}),
+    ...(event.variant
+        ? {
+              className: [
+                  event.tone ? TONE_EVENT[event.tone].className : '',
+                  VARIANT_EVENT[event.variant],
+              ].join(' '),
+          }
+        : {}),
 });
 
 type State = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any

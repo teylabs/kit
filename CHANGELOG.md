@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.130.0
+
+Features affected: none (library component `Kit/Calendar/Calendar.vue` and `Kit/Calendar/calendar.ts`; the type `CalendarEventVariant` is exported; the adoption row `calendar.events` drops a signal; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Calendar: `hide-title`, `held` and `noShow` events, and the click with `open`.** Four asks from an app that adopted v0.128.0 ([L] Hubcommons).
+  - `hide-title` drops the visible heading for a page whose own toolbar already names the period. `title` still names the calendar for a screen reader, and with no `nav` and no `#actions` the toolbar row isn't drawn.
+  - An event's `variant`: `held` is hatched in the event's own text colour, and `noShow` is a dashed outline in its tone with the title struck through. Its text keeps full contrast, so it isn't dimmed. A screen reader hears the state after the title ("Pending wedding, Held"). The phone list draws both.
+  - `open` now carries `jsEvent`, the click itself, and a middle click opens too (FullCalendar only reports a left click). So the page can open a new tab on ctrl, cmd or the middle button. A right click opens nothing.
+
+### Changed
+
+- **The adoption row `calendar.events` no longer reads any `*Schedule*.vue` as a hand-rolled calendar.** That glob caught files that aren't calendars, such as an opening-hours form. `*Calendar*.vue` and a page's own `<FullCalendar>` still count.
+
+Checked in the browser job (`?calendar&hide-title`, `&no-nav`, and the variants light and dark at 1280 and 390px: no heading but the calendar's name, no empty toolbar row, held hatched and read "Held", no-show outlined, struck and read "No-show" with nothing dimmed, axe with contrast over both, and `open` with ctrl, cmd and a middle click but not a right click; the existing Calendar test now reads the click's keys too) and `composer test:adoption-fixtures` (`calendar-schedule-not-calendar`: a kit Calendar app with an `OpeningSchedule.vue` form stays adopted). Both fail on v0.129.0.
+
 ## v0.129.0
 
 Features affected: none (new library components `Kit/Calendar/ResourceBoard.vue` and `Kit/Calendar/ResourceBoardCell.vue`, and `Kit/Calendar/resourceBoard.ts`, exported from the barrel; adoption surface `calendar.resources`; no resource pins change). No ViewModel changes shape.

@@ -3705,8 +3705,7 @@
         {
           "kind": "file-name",
           "globs": [
-            "resources/js/**/*Calendar*.vue",
-            "resources/js/**/*Schedule*.vue"
+            "resources/js/**/*Calendar*.vue"
           ],
           "except": [
             "resources/js/components/Kit/**",
