@@ -1,0 +1,151 @@
+import { h } from 'vue';
+import type { Tone } from '@/components/Kit/Feedback/tones';
+import { hourCycle, type Clock } from '@/components/Kit/Data/dateTime';
+import type { BoardMoveCheck } from './resourceBoard';
+
+// ResourceTimeline's types, its FullCalendar plugin and its time arithmetic (docs/calendar.md › ResourceTimeline). FullCalendar is the host's dependency, as
+// for ResourceBoard: it names the day in its toolbar, its own grid collapses to nothing, and the timeline draws rooms × hours itself (FullCalendar's
+// resource timeline is premium). Every time is the location's wall clock as 'HH:mm' on the shown day, never shifted.
+
+/** A row: a room, a desk, a person. `detail` is a muted second line, such as "8 people · combined". */
+export type TimelineResource = {
+    id: string;
+    title: string;
+    detail?: string | null;
+};
+
+/** Rows grouped under a heading the person can collapse, such as a floor. */
+export type TimelineGroup = {
+    id: string;
+    title: string;
+    resources: TimelineResource[];
+};
+
+/**
+ * A bar, from `start` to `end` ('HH:mm', `end` may be '24:00'). `tone` is a kit tone (the primary colour without one). `variant` is `held` (hatched, read
+ * "Held") or `noShow` (outlined and struck through, read "No-show"; it doesn't take the room). `editable: false` keeps one bar still on a board that moves.
+ */
+export type TimelineEvent<Extra = Record<string, unknown>> = {
+    id: string;
+    title: string;
+    start: string;
+    end: string;
+    resourceId: string;
+    tone?: Tone | null;
+    variant?: 'held' | 'noShow' | null;
+    editable?: boolean;
+    extendedProps: Extra;
+};
+
+/** Time a room can't be booked though nothing of its own is there, such as a combined space's booking on its parts: hatched, labelled, never moved. */
+export type TimelineBlock = {
+    resourceId: string;
+    start: string;
+    end: string;
+    label: string;
+};
+
+/** A drag, a resize, a step key or a "Move to…" choice: from where to where. */
+export type TimelineMove = {
+    eventId: string;
+    from: { resourceId: string; start: string; end: string };
+    to: { resourceId: string; start: string; end: string };
+};
+
+/** The host's answer before a move, as for ResourceBoard: nothing to go ahead, `{ warn }` to ask in a Dialog, `{ refuse }` to put the bar back. */
+export type TimelineMoveCheck = BoardMoveCheck;
+
+/** A free stretch clicked (or tapped on a phone): where a new booking would go. */
+export type TimelineSlot = { resourceId: string; start: string; end: string };
+
+/** 'HH:mm' to minutes after midnight. */
+export const minutesOf = (time: string): number => {
+    const [hours, minutes] = time.split(':').map(Number);
+
+    return hours * 60 + minutes;
+};
+
+/** Minutes after midnight to 'HH:mm' ('24:00' for the end of the day). */
+export const timeOf = (minutes: number): string =>
+    `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/** Minutes as the viewer reads a time of day: their 12- or 24-hour clock, in their locale. Formatted in UTC so nothing shifts. */
+export const clockLabel = (
+    minutes: number,
+    clock: Clock,
+    locale: string,
+    hourOnly = false,
+): string =>
+    new Intl.DateTimeFormat(locale, {
+        hour: 'numeric',
+        ...(hourOnly ? {} : { minute: '2-digit' }),
+        timeZone: 'UTC',
+        ...hourCycle(clock),
+    }).format(new Date(Date.UTC(2000, 0, 1, 0, minutes % 1440)));
+
+/** The stretches of [from, to) no span covers, in order. */
+export const freeStretches = (
+    spans: [number, number][],
+    from: number,
+    to: number,
+): [number, number][] => {
+    const free: [number, number][] = [];
+    let at = from;
+
+    for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+        if (start > at) {
+            free.push([at, Math.min(start, to)]);
+        }
+
+        at = Math.max(at, end);
+
+        if (at >= to) {
+            break;
+        }
+    }
+
+    if (at < to) {
+        free.push([at, to]);
+    }
+
+    return free.filter(([start, end]) => end > start);
+};
+
+/** The date and minute it is now in an IANA zone, for the now-line. */
+export const nowIn = (
+    timeZone: string,
+    at: number = Date.now(),
+): { date: string; minutes: number } => {
+    const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-CA', {
+            timeZone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+        })
+            .formatToParts(new Date(at))
+            .map((part) => [part.type, part.value]),
+    );
+
+    return {
+        date: `${parts.year}-${parts.month}-${parts.day}`,
+        minutes: Number(parts.hour) * 60 + Number(parts.minute),
+    };
+};
+
+/** The plugin: one view, `resourceTimeline`, one day long, so FullCalendar's toolbar title names the day. Its own grid collapses to nothing (`height: 0`). */
+export function resourceTimelinePlugin() {
+    return {
+        name: 'resource-timeline',
+        views: {
+            resourceTimeline: {
+                duration: { days: 1 },
+                content: () => h('span', { hidden: true }),
+                height: 0,
+            },
+        },
+    };
+}

@@ -524,6 +524,7 @@
             "specifiers": [
               "@/components/Kit#Calendar",
               "@/components/Kit#ResourceBoard",
+              "@/components/Kit#ResourceTimeline",
               "@fullcalendar/vue3",
               "@fullcalendar/core",
               "fullcalendar",
@@ -3765,6 +3766,50 @@
         "components": [
           "*ResourceBoard*",
           "*ResourceCalendar*"
+        ]
+      }
+    },
+    {
+      "id": "calendar.timeline",
+      "layer": "ui",
+      "group": "data",
+      "label": "One day, rooms down and hours across: bars dragged, resized or moved by keyboard, asked of the host first, and a free stretch clicked to book",
+      "feature": "core",
+      "applies": "has-calendars",
+      "uses": {
+        "imports": [
+          "@/components/Kit:ResourceTimeline",
+          "@/components/Kit:resourceTimelinePlugin"
+        ],
+        "components": [
+          "ResourceTimeline"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*RoomSchedule*.vue",
+            "resources/js/**/*RoomTimeline*.vue",
+            "resources/js/**/*ResourceTimeline*.vue",
+            "app/Modules/*/resources/js/**/*RoomSchedule*.vue",
+            "app/Modules/*/resources/js/**/*RoomTimeline*.vue",
+            "app/Modules/*/resources/js/**/*ResourceTimeline*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/calendar.md",
+      "status": "new",
+      "since": "0.132.0",
+      "replaces": {
+        "components": [
+          "*RoomSchedule*",
+          "*RoomTimeline*",
+          "*ResourceTimeline*"
         ]
       }
     },

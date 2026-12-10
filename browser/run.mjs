@@ -4371,6 +4371,163 @@ test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go
     }, { width: 1280, height: 900 });
 });
 
+// ResourceTimeline (?resource-timeline): one day, rooms down in collapsible floors, hours across, on the host's FullCalendar (docs/calendar.md). Bars sit by
+// start and end; a blocked span is hatched and read; the now-line sits at the location's time (the clock is fixed at 2:30 pm in Toronto). A free stretch
+// shows a ghost and a click asks to book it; a bar opens on a click (ctrl and middle carried). Drag moves (time and room) and the right edge resizes, in
+// steps; the keyboard path is the arrow keys and "Move to…"; every move asks beforeMove (go, refuse, warn) and only emits. Below md, a room picker and that
+// room's day. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and create, open, drag, resize and keys asking beforeMove, floors, sticky column, phone list', async () => {
+    const onTimeline = async (query, run, viewport = { width: 1280, height: 900 }) => {
+        const context = await browser.newContext({ viewport });
+        await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?${query}`);
+            await tab.waitForSelector('[data-timeline-event]');
+            await tab.waitForTimeout(300);
+            await run(tab);
+        } finally {
+            await context.close();
+        }
+    };
+    const plain = (t) => t.replace(/\s+/g, ' ').trim();
+    for (const scheme of ['light', 'dark']) {
+        await onTimeline(scheme === 'dark' ? 'resource-timeline&dark' : 'resource-timeline', async (tab) => {
+            const log = async () => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitTimelineLog.splice(0)); };
+            const lane = (room) => tab.locator(`[data-timeline-row="${room}"] [data-timeline-lane]`);
+            const share = async (room, selector) => {
+                const l = await lane(room).boundingBox();
+                const b = await tab.locator(`[data-timeline-row="${room}"] ${selector}`).first().boundingBox();
+                return [Math.round(((b.x - l.x) / l.width) * 1000) / 10, Math.round((b.width / l.width) * 1000) / 10];
+            };
+            assert.equal(await tab.getByRole('heading', { level: 2 }).textContent(), 'Thursday, Dec 10, 2026', 'FullCalendar names the day');
+            assert.deepEqual(await share('studio', '[data-timeline-event]'), [10, 10], '9 to 10 am on an 8 am to 6 pm day');
+            assert.deepEqual(await share('pod', '[data-timeline-event]'), [30, 15], '11 to 12:30');
+            assert.equal(plain(await tab.locator('[data-timeline-event="b3"] > button').getAttribute('aria-label')), 'Pending workshop, Loft, 1:00 PM – 3:00 PM, Held', 'a bar reads its room, time and state');
+            assert.equal(await tab.locator('[data-timeline-event="b3"]').evaluate((e) => getComputedStyle(e).backgroundImage.includes('repeating-linear-gradient')), true, 'held is hatched');
+            assert.equal(await tab.locator('[data-timeline-event="b4"]').evaluate((e) => getComputedStyle(e).textDecorationLine), 'line-through', 'a no-show is struck through');
+            assert.equal(plain(await tab.locator('[data-timeline-row="board"] [data-timeline-blocked]').textContent()), 'Blocked by Studio, 9:00 AM – 10:00 AM', 'a blocked span is read');
+            assert.equal(await tab.locator('[data-timeline-now]').count(), 5, 'a now-line in every row');
+            assert.deepEqual((await share('studio', '[data-timeline-now]'))[0], 65, 'at 2:30 pm in the location, whatever the browser zone');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                const toggle = tab.getByRole('button', { name: /Second floor/ });
+                await toggle.click();
+                assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+                assert.equal(await tab.locator('[data-timeline-row="loft"]').isVisible(), false, 'a floor collapses');
+                await toggle.click();
+                assert.equal(await tab.locator('[data-timeline-row="loft"]').isVisible(), true, 'and opens again');
+
+                const at = async (room, ratio) => { const l = await lane(room).boundingBox(); return { x: l.x + l.width * ratio, y: l.y + l.height / 2 }; };
+                let p = await at('nook', 0.405);
+                await tab.mouse.move(p.x, p.y);
+                assert.equal(plain(await tab.locator('[data-timeline-ghost]').textContent()), '12:00 PM – 1:00 PM', 'a ghost of the default length, snapped to the step');
+                await tab.mouse.click(p.x, p.y);
+                assert.deepEqual(await log(), [{ create: { resourceId: 'nook', start: '12:00', end: '13:00' } }], 'a click asks to book it');
+                p = await at('pod', 0.255);
+                await tab.mouse.move(p.x, p.y);
+                assert.equal(plain(await tab.locator('[data-timeline-ghost]').textContent()), '10:30 AM – 11:00 AM', 'cut short by the next booking');
+                p = await at('studio', 0.12);
+                await tab.mouse.move(p.x, p.y);
+                assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, 'nothing over taken time');
+                p = await at('board', 0.12);
+                await tab.mouse.click(p.x, p.y);
+                assert.deepEqual(await log(), [], 'and no booking there');
+
+                await tab.locator('[data-timeline-event="b2"] > button').click();
+                await tab.locator('[data-timeline-event="b2"] > button').click({ modifiers: ['Control'] });
+                await tab.locator('[data-timeline-event="b2"] > button').click({ button: 'middle' });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', button: 0, ctrl: false } }, { open: { id: 'b2', button: 0, ctrl: true } }, { open: { id: 'b2', button: 1, ctrl: false } }], 'a click opens, ctrl and middle carried');
+
+                const dragBy = async (selector, dx, toRoom) => {
+                    const b = await tab.locator(selector).boundingBox();
+                    const x = selector.includes('resize') ? b.x + b.width / 2 : b.x + 6;
+                    const y = b.y + b.height / 2;
+                    const target = toRoom ? (await lane(toRoom).boundingBox()) : null;
+                    await tab.mouse.move(x, y);
+                    await tab.mouse.down();
+                    for (let i = 1; i <= 5; i++) await tab.mouse.move(x + (dx * i) / 5, target ? target.y + target.height / 2 : y);
+                    await tab.mouse.up();
+                };
+                const hour = (await lane('studio').boundingBox()).width / 10;
+                await dragBy('[data-timeline-event="b1"] > button', hour, null);
+                assert.deepEqual(await log(), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'studio', start: '10:00', end: '11:00' } } }], 'a drag moves the time in steps, and does not open');
+                await dragBy('[data-timeline-event="b1"] > button', 0, 'loft');
+                assert.deepEqual(await log(), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'loft', start: '09:00', end: '10:00' } } }], 'across rooms and floors');
+                await dragBy('[data-timeline-event="b2"] [data-timeline-resize]', hour / 2, null);
+                assert.deepEqual(await log(), [{ move: { eventId: 'b2', from: { resourceId: 'pod', start: '11:00', end: '12:30' }, to: { resourceId: 'pod', start: '11:00', end: '13:00' } } }], 'the right edge resizes');
+                await dragBy('[data-timeline-event="b1"] > button', 0, 'board');
+                assert.deepEqual(await log(), [], 'a refused drop emits nothing');
+                assert.equal(await tab.locator('[data-resource-timeline-refusal]').textContent().then((t) => t.trim()), 'The Board room is leased.', 'and says why');
+                assert.equal(await tab.locator('[data-resource-timeline-refusal]').getAttribute('role'), 'alert');
+                await dragBy('[data-timeline-event="b3"] > button', hour * 2.5, null);
+                const dialog = tab.getByRole('alertdialog').or(tab.getByRole('dialog'));
+                await dialog.waitFor();
+                assert.match(await dialog.innerText(), /Move it anyway\?[\s\S]*past the 5 pm close/, 'a warning asks in a Dialog');
+                await tab.getByRole('button', { name: 'Cancel' }).click();
+                assert.deepEqual(await log(), [], 'Cancel emits nothing');
+                await dragBy('[data-timeline-event="b3"] > button', hour * 2.5, null);
+                await tab.getByRole('button', { name: 'Move anyway' }).click();
+                assert.deepEqual(await log(), [{ move: { eventId: 'b3', from: { resourceId: 'loft', start: '13:00', end: '15:00' }, to: { resourceId: 'loft', start: '15:30', end: '17:30' } } }], 'Move anyway emits');
+                assert.deepEqual(await share('studio', '[data-timeline-event]'), [10, 10], 'the bar stays where the server put it');
+
+                await tab.locator('[data-timeline-event="b1"] > button').focus();
+                await tab.keyboard.press('ArrowRight');
+                await tab.keyboard.press('Shift+ArrowRight');
+                await tab.keyboard.press('Shift+ArrowLeft');
+                assert.deepEqual((await log()).map((l) => l.move.to), [{ resourceId: 'studio', start: '09:15', end: '10:15' }, { resourceId: 'studio', start: '09:00', end: '10:15' }, { resourceId: 'studio', start: '09:00', end: '09:45' }], 'arrow keys step the time, Shift the length');
+                await tab.locator('[data-timeline-event="b1"] [data-timeline-move]').focus();
+                await tab.keyboard.press('Enter');
+                await tab.getByRole('menuitem', { name: 'Board room · taken' }).waitFor();
+                await tab.getByRole('menuitem', { name: 'Nook' }).focus();
+                await tab.keyboard.press('Enter');
+                assert.deepEqual(await log(), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'nook', start: '09:00', end: '10:00' } } }], '"Move to…" another room by keyboard, a taken one marked');
+                assert.equal(await tab.locator('[data-timeline-event="b5"] [data-timeline-resize], [data-timeline-event="b5"] [data-timeline-move]').count(), 0, 'editable: false stays still');
+
+                await tab.setViewportSize({ width: 800, height: 900 });
+                await tab.waitForTimeout(300);
+                const body = tab.locator('[data-timeline-body]');
+                const before = { room: (await tab.locator('[data-timeline-row="studio"] > div').first().boundingBox()).x, label: (await tab.locator('[data-timeline-head]').getByText('Room', { exact: true }).boundingBox()).x, hour: (await tab.locator('[data-timeline-head] span').nth(3).boundingBox()).x };
+                await body.evaluate((b) => { b.scrollLeft = 120; b.dispatchEvent(new Event('scroll')); });
+                await tab.waitForTimeout(200);
+                const after = { room: (await tab.locator('[data-timeline-row="studio"] > div').first().boundingBox()).x, label: (await tab.locator('[data-timeline-head]').getByText('Room', { exact: true }).boundingBox()).x, hour: (await tab.locator('[data-timeline-head] span').nth(3).boundingBox()).x };
+                assert.deepEqual([after.room - before.room, after.label - before.label, Math.round(before.hour - after.hour)], [0, 0, 120], 'the room column stays put, the hour header follows the lanes');
+                assert.equal(await tab.locator('[data-timeline-head]').evaluate((h) => getComputedStyle(h).position), 'sticky', 'the hour header sticks');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) {
+                    assert.equal(await tab.locator('[data-timeline-lane]').first().isVisible(), false, `${scheme} 390px: no grid`);
+                    const items = () => tab.$$eval('[data-timeline-item]', (is) => is.filter((i) => i.offsetParent).map((i) => `${i.dataset.timelineItem}: ${i.innerText.replace(/\s+/g, ' ').trim()}`));
+                    assert.deepEqual(await items(), ['free: 8:00 AM – 9:00 AM Free Book', 'event: 9:00 AM – 10:00 AM Team sync', 'free: 10:00 AM – 6:00 PM Free Book'], `${scheme} 390px: the first room's day`);
+                    assert.deepEqual(await axeWithContrast(tab), [], `${scheme} 390px: axe with contrast`);
+                    if (scheme === 'light') {
+                        await tab.getByRole('button', { name: 'Book Studio at 10:00 AM' }).click();
+                        assert.deepEqual(await log(), [{ create: { resourceId: 'studio', start: '10:00', end: '11:00' } }], 'a tap on a free stretch asks to book it');
+                        await tab.locator('[data-timeline-picker]').click();
+                        await tab.getByRole('option', { name: 'Nook · Second floor' }).click();
+                        await tab.waitForTimeout(200);
+                        assert.deepEqual(await items(), ['free: 8:00 AM – 6:00 PM Free Book', 'event: 10:00 AM – 10:30 AM Missed call'], 'another room by the picker; a no-show leaves the room free');
+                    }
+                }
+                if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+    await onTimeline('resource-timeline&read-only', async (tab) => {
+        assert.equal(await tab.locator('[data-timeline-move], [data-timeline-resize]').count(), 0, 'read-only: no "Move to…" and no resize');
+        await tab.locator('[data-timeline-event="b1"] > button').focus();
+        await tab.keyboard.press('ArrowRight');
+        const l = await tab.locator('[data-timeline-row="nook"] [data-timeline-lane]').boundingBox();
+        await tab.mouse.click(l.x + l.width * 0.405, l.y + l.height / 2);
+        assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0);
+        await tab.waitForTimeout(250);
+        assert.deepEqual(await tab.evaluate(() => window.kitTimelineLog), [], 'read-only: no keys move, no click books');
+    });
+});
+
 // Calendar's v0.130 options (?calendar): `hide-title` drops the heading but keeps the calendar's name (and drops the toolbar row when nothing is left in it);
 // a `held` event is hatched and a `noShow` one faded and struck through, each read as such; `open` carries the click, so ctrl, cmd and a middle click
 // reach the page. KIT_CALENDAR_VARIANTS_SCREENSHOT=<path prefix> saves the variants in each scheme at 1280 and 390px.

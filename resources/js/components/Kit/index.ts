@@ -36,6 +36,19 @@ export {
     type BoardResource,
     type BoardSlotBadge,
 } from './Calendar/resourceBoard';
+// One day, rooms down (grouped, collapsible) and hours across on the host's FullCalendar: bars by start and end, drag, resize, "Move to…" and step keys,
+// asked of `beforeMove` first; click-to-book; emits move, create and open, never saves (docs/calendar.md).
+export { default as ResourceTimeline } from './Calendar/ResourceTimeline.vue';
+export {
+    resourceTimelinePlugin,
+    type TimelineBlock,
+    type TimelineEvent,
+    type TimelineGroup,
+    type TimelineMove,
+    type TimelineMoveCheck,
+    type TimelineResource,
+    type TimelineSlot,
+} from './Calendar/resourceTimeline';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';

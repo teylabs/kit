@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.132.0
+
+Features affected: none (new library components `Kit/Calendar/ResourceTimeline.vue` and `Kit/Calendar/resourceTimeline.ts`, exported from the barrel; adoption surface `calendar.timeline`, and the fact `has-calendars` also reads `ResourceTimeline`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ResourceTimeline: one day, rooms down and hours across.** It replaces an app's hand-rolled room timeline ([L] Hubcommons). Rooms are grouped under collapsible headings such as floors. A bar sits at its start and end, and every edit snaps to `step-minutes`.
+  - A drag moves a bar to another time or room, and its right edge resizes it. From the keyboard, ← and → step the time, Shift+← and Shift+→ the length, and "Move to…" picks another room. Every move asks `before-move` (go, warn or refuse, as for ResourceBoard), then emits `move`. Nothing is saved.
+  - A click on a free stretch emits `create` (with `can-create`), with a ghost of the slot first. A click on a bar emits `open` with the click, so ctrl, cmd and the middle button reach the page.
+  - `blocked` spans (a combined space's booking on its parts) are hatched and read. A now-line marks the time in the location's `time-zone`. `held` and `noShow` bars are drawn and read as on Calendar.
+  - The room column and hour header stay put over the sideways scroll. Below `md`, a room picker and that room's day as a list, with a free stretch tapped to book.
+
+Checked in the browser job (`?resource-timeline` light and dark at 1280 and 390px: bars placed by start and end, held, no-show and blocked read, the now-line at 2:30 pm Toronto on a fixed clock, a floor collapsed and reopened, the ghost and create, open with ctrl and the middle button, drag across time, rooms and floors, resize, refuse, warn with Cancel and Move anyway, the arrow keys and "Move to…", the sticky room column and header over a sideways scroll, the phone picker and list with Book, axe with contrast at both widths; `&read-only`: no keys, menu, resize or booking) and `composer test:adoption-fixtures` (`resource-timeline-hand-rolled`: a bookings module's own RoomSchedule.vue is hand-rolled; `resource-timeline-adopted`). Both fail on v0.131.0.
+
 ## v0.131.0
 
 Features affected: none (library components `Kit/Calendar/ResourceBoard.vue` and `Kit/Calendar/ResourceBoardCell.vue`; no resource pins change). No ViewModel changes shape.
