@@ -4,16 +4,13 @@
 
 Features affected: none (adoption surface `form.blade` names its components as tey/standards reads them; no resource pins change). No ViewModel changes shape.
 
-Released notes corrected: v0.134.0
-
-Its note that an app's use of the Blade components can't show as adopted is gone: it can now.
+Blade components now count as adopted (standards ^0.33); this lifts v0.134.0's caveat.
 
 ### Fixed
 
 - **An app's Blade pages on `<x-kit::form-card>`, field, input and button read as adopted for `form.blade`.** tey/standards v0.33.0 counts a Blade view under `resources/views` that renders `<x-kit::kebab-name>` as using a component (`<x-kit::button>` for `Button`; a longer tag such as `<x-kit::button-group>` doesn't count). The surface now names `Button`, `Input`, `Field` and `FormCard`, so standards reads them; the `x-kit::…` names it carried matched nothing. Kit's dev floor for tey/standards is `^0.33` (was `^0.14.2`, which held it on 0.14.x). A Vue app that renders the kit's Vue `FormCard`, `Field`, `Input` or `Button` also reads as adopted for `form.blade`, where it read missing.
-- **The changelog guard accepts a correction line in the release that makes it**, as well as under `## Unreleased`, so a patch can release and correct the notes before it in one pull request.
 
-Checked by `composer test:adoption-fixtures`, which now covers `blade-no-js-adopted`: the two email-link pages of `blade-no-js-hand-rolled` rebuilt on the components, with no raw `<button>` or `<label>` left. It fails on tey/standards 0.14.5, without the fixture, and with the old `x-kit::…` names. `composer test:changelog-guard` covers the guard. Not covered: a run against a real app.
+Checked by `composer test:adoption-fixtures`, which now covers `blade-no-js-adopted`: the two email-link pages of `blade-no-js-hand-rolled` rebuilt on the components, with no raw `<button>` or `<label>` left. It fails on tey/standards 0.14.5, without the fixture, and with the old `x-kit::…` names. Not covered: a run against a real app.
 
 ## v0.134.0
 
@@ -27,7 +24,7 @@ Features affected: none (new Blade components in `resources/views/components`, r
   - Buttons are primary, outline, ghost or destructive, at least 44px tall. `href` makes one a link styled as a button.
   - An app adds `@source '../../vendor/tey/kit/resources/views/components';` to its `app.css`.
 
-Checked by `composer test:blade` (the renders on a synthetic app, against the snapshots in `browser/blade/`) and in the browser job with JavaScript off: Enter and the buttons post the token and the spoofed `PUT`, and the label focuses the input. axe with contrast runs light and dark at 1280 and 390px. `composer test:adoption-fixtures` covers `blade-no-js-hand-rolled`. All fail on v0.133.0.
+Checked by `composer test:blade` (the renders on a synthetic app, against the snapshots in `browser/blade/`) and in the browser job with JavaScript off: Enter and the buttons post the token and the spoofed `PUT`, and the label focuses the input. axe with contrast runs light and dark at 1280 and 390px. `composer test:adoption-fixtures` covers `blade-no-js-hand-rolled`. All fail on v0.133.0. An app's use of the components can't show as adopted until tey/standards reads Blade component tags.
 
 ### Changed
 
