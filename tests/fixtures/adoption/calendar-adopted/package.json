@@ -1,0 +1,6 @@
+{
+    "private": true,
+    "dependencies": {
+        "@fullcalendar/vue3": "^7.1.5"
+    }
+}

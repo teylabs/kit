@@ -318,3 +318,10 @@ One section per UI component, in the format the specs set. The form set below wa
 - Statement: "Written without reading Tailwind Plus or the client app's UI library source; only the spec and the candidate were used."
 - Tests: tests/js/split-drop.test.mjs (storage precedence, preference payload, fallbacks, blocked storage, selection limits). Rendering, keyboard resize, the drawer and the dropzone were checked in a throwaway headless build, not in the kit's suites.
 - Reviewed: pending
+
+### Calendar (`resources/js/components/Kit/Calendar/`)
+- Author: kit, HubCommons gap 7, 2026-12-10
+- Spec: the route-driven calendar from a hub's bookings calendar (FullCalendar v7 under Inertia): the server's period, nav URLs and wall-clock events; emits only
+- Sources: FullCalendar v7 (MIT, `@fullcalendar/vue3`, the host's dependency, passed in); the class-name options are forked from FullCalendar's own Shadcn registry "classic" flavour (MIT, `event-calendar-views.tsx`), moved onto the kit's tokens and tones; the kit's own Button, tones and clock. Fresh Tailwind utilities; no Tailwind Plus source.
+- Tests: browser/run.mjs › Calendar (`?calendar`, light and dark, 1280 and 390px); `composer test:adoption-fixtures` (`calendar-hand-rolled`, `calendar-adopted`)
+- Reviewed: pending

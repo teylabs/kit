@@ -940,6 +940,24 @@
       "facts": {},
       "row": "adopted",
       "why": "The upload shows the kit ProgressBar, indeterminate until its first progress event."
+    },
+    {
+      "app": "calendar-hand-rolled",
+      "surface": "calendar.events",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "hand-rolled",
+      "why": "The bookings calendar wraps FullCalendar itself, InertiaCalendar.vue with the classic theme, as a hub's room bookings page draws it."
+    },
+    {
+      "app": "calendar-adopted",
+      "surface": "calendar.events",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "The page passes its FullCalendar to the kit Calendar."
     }
   ]
 }

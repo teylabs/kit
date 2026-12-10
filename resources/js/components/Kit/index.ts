@@ -12,6 +12,17 @@ export { default as ToneLabel } from './Feedback/ToneLabel.vue';
 export { default as Meter } from './Feedback/Meter.vue';
 // How far a task that finishes has got (an upload, an import); `value` null is indeterminate while it starts (docs/text.md).
 export { default as ProgressBar } from './Feedback/ProgressBar.vue';
+// A route-driven calendar on the host's free FullCalendar: the server's period, nav URLs and events; emits select, open and change, never saves (docs/calendar.md).
+export { default as Calendar } from './Calendar/Calendar.vue';
+export {
+    calendarClasses,
+    type CalendarChange,
+    type CalendarEvent,
+    type CalendarNav,
+    type CalendarOpen,
+    type CalendarSlot,
+    type CalendarView,
+} from './Calendar/calendar';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';

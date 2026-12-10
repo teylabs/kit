@@ -515,6 +515,26 @@
       }
     },
     {
+      "id": "has-calendars",
+      "description": "An app-owned page shows events on a day, week or month calendar.",
+      "computed": {
+        "signals": [
+          {
+            "kind": "import",
+            "specifiers": [
+              "@/components/Kit#Calendar",
+              "@fullcalendar/vue3",
+              "@fullcalendar/core",
+              "fullcalendar",
+              "vue-cal",
+              "v-calendar",
+              "@schedule-x/vue"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "has-sequence-editors",
       "description": "An app-owned page edits an ordered sequence of items with a live preview.",
       "computed": {
@@ -3652,6 +3672,59 @@
         "components": [
           "*ProgressBar*",
           "*UploadProgress*"
+        ]
+      }
+    },
+    {
+      "id": "calendar.events",
+      "layer": "ui",
+      "group": "data",
+      "label": "A route-driven day, week or month calendar of events on the host's FullCalendar",
+      "feature": "core",
+      "applies": "has-calendars",
+      "uses": {
+        "imports": [
+          "@/components/Kit:Calendar",
+          "@/components/Kit:calendarClasses"
+        ],
+        "components": [
+          "Calendar"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "FullCalendar"
+          ],
+          "in": [
+            "vue"
+          ]
+        },
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*Calendar*.vue",
+            "resources/js/**/*Schedule*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/calendar.md",
+      "status": "new",
+      "since": "0.128.0",
+      "replaces": {
+        "npm": [
+          "vue-cal",
+          "v-calendar",
+          "@schedule-x/vue"
+        ],
+        "components": [
+          "*InertiaCalendar*",
+          "*EventCalendar*"
         ]
       }
     },
