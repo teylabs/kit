@@ -1,12 +1,16 @@
 # Changelog
 
-## Unreleased
+## v0.120.1
 
-Features affected: none (docs only; no resource pins change). No ViewModel changes shape.
+Features affected: none (library component `Kit/Form/Textarea.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A Textarea bound one way keeps the person's text again.** Since v0.117.0 (#1438) a bound Textarea always showed its `modelValue`, so one bound with `:model-value` and saved on `@change` put the old value back on its next re-render (an error flag appearing, say) and lost what the person typed. Two apps hit this. Textarea is back on Vue's own model (`useModel`, what `defineModel` compiles to), as before v0.117.0: with no update listener it keeps its own text until the parent passes a new value. The #1438 null contract is unchanged: a `null` model shows empty and stays `null` until the person types, an edit emits the text, never `null`, and `defaultValue` fills only an unbound model. `v-model` behaves as before. Apps need no change. Checked in the browser job (`?textarea`: a one-way Textarea and a one-way `null` one are typed into, blurred and re-rendered, and keep the text; fails on v0.120.0); the `?nullable-models` and `?textarea` tests pass unchanged.
 
 ### Docs
 
-- **Textarea: bind both ways or not at all.** Since v0.117.0 a bound Textarea always shows its `modelValue`, so a one-way `:model-value` saved on `@change` lost the person's text on the next re-render. docs/form-fields.md now says to bind with `v-model` or `@update:model-value`, or, on an Inertia `<Form>` that posts by name, to leave it unbound with `:default-value`. No other kit form control behaves this way.
+- **Textarea: v-model, one way or unbound.** docs/form-fields.md recommends `v-model` whenever the page reads the text back, says a one-way bind keeps the typed text (lost from v0.117.0 to v0.120.0), and shows the unbound form for an Inertia `<Form>` that posts by name: `<Textarea name="notes" :default-value="page.notes ?? ''" />`.
 
 ## v0.120.0
 

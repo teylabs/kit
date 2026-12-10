@@ -75,21 +75,22 @@ The empty choice is the `placeholder`, not an option. A model of `''` counts as 
 
 A `null` model shows an empty control and stays `null` until the person edits it: mounting, focus, blur, a form reset and a new value from the server emit nothing. An edit emits what the control holds, never `null`: the text (a typed number included, as a string), a date or `''`, or `{ start, end }` with `''` for an empty end. A Textarea's `defaultValue` fills only an unbound Textarea, never a `null` one. `InputDateRange`'s model is `NullableDateRange | null` (either end may be `null`); its `defaultValue` stays a `DateRange`. Without `v-model` these controls behave as before. The app's own base input (shadcn-vue's `ui/input`, typed `string | number`) never sees `null`: `Input` hands it `''`, so an app's existing copy type-checks unchanged.
 
-## Textarea: bind both ways or not at all
+## Textarea: v-model, one way or unbound
 
-Since v0.117.0 a bound `Textarea` always shows its `modelValue`, `null` included, and uses its own text only while unbound. Bind it with `v-model` or `@update:model-value`, never a one-way `:model-value` with `@change`: the person's typing never reaches the parent, so the next re-render (an error flag appearing, say) puts the old value back and the typed text is lost.
+Bind `Textarea` with `v-model` (or `:model-value` with `@update:model-value`) whenever the page reads the text back. Bound one way (`:model-value` with no update listener, saved on `@change`, say), it keeps its own text, as `InputSelect` above does: a re-render with the same model (an error flag appearing) leaves the person's typing in place, and a new value from the parent replaces it. v0.117.0 to v0.120.0 put the old model back on that re-render and lost the typed text; v0.120.1 fixes it.
 
-On an Inertia `<Form>` page that posts by name, leave it unbound:
+On an Inertia `<Form>` page that posts by name, it can stay unbound:
 
 ```vue
 <Textarea name="notes" :default-value="page.notes ?? ''" />
 ```
 
-It stays uncontrolled and keeps the person's text across re-renders. No other kit form control does this: the rest keep their own value under a one-way binding (as `InputSelect` above) and take a new one only when the parent's changes.
+It is uncontrolled and keeps the person's text across re-renders.
 
 ## Coverage
 
 - **Nullable models (vue-tsc, `typecheck/fixtures/NullableModels.vue`, with `@/components/ui/input` resolved to the starter kit's real Input in `typecheck/host`; browser, `?nullable-models`):** each control binds to a `string | null`, `number | null` or `NullableDateRange | null` model; in Chromium a stored null shows empty and stays null through mount, focus, blur and a form reset, an edit writes the text, `YYYY-MM-DD` or `{ start, end }`, emptying an edited Input writes `''`, and a server value replaces a null and back without the field rewriting it; axe with contrast.
+- **Textarea bound one way (browser, `?textarea`):** a Textarea with `:model-value` saved on `@change`, and one bound to `null` with a `defaultValue`, are typed into and blurred; the change flags them invalid and they re-render with the old model, keeping the typed text. The `null` one starts empty. Fails on v0.120.0.
 - **Node:** `tests/js/number.test.mjs` covers `fieldError`: bracket, mixed and dot names against dot-keyed and bracket-keyed errors, another field of the same row, an index that is a prefix of another (`2` and `20`) and an exact key winning.
 - **Browser (`?field-paths`):** Fields named `title`, `contacts[0][email]`, `contacts[0].email` and `contacts.1.name` show Laravel's dot-path errors, are `aria-invalid` and described by the error; a Field with no error is described by its description only; the default Field's classes are unchanged. A Repeater row's error shows on its row's Field and follows the row when it moves up. The default FormActions bar keeps its border, padding and gap; the compact bar has none of its own and an 8px gap. axe with contrast, light and dark.
 - **Not covered:** a host's real Inertia `<Form>` (the fixture provides the context Inertia does) and a screen-reader run.
