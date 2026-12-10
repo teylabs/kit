@@ -70,7 +70,7 @@ Each row's controls are named after it. Pass a column key, or a function of the 
 
 ## Link the row's name: a column's `href`
 
-A row's name usually opens the row. Give that column `href` and each cell links there, a real `<a>` (an Inertia Link) in the kit's link style, in that cell only. The row itself is never a link: rows already carry selection and row actions, and a clickable row hides both.
+A row's name usually opens the row. Give that column `href` and each cell links there, a real `<a>` (an Inertia Link) in that cell only. It takes the ink tone: the text's own colour, told apart by its underline, never `text-primary` (standards' `ui.quiet-links`). The row itself is never a link: rows already carry selection and row actions, and a clickable row hides both.
 
 On the server, `href` names the row key that holds the URL:
 
@@ -151,5 +151,5 @@ One page shows one DataTable. When a page has several lists (members and invitat
 - `composer test:js` (`row-action-layout.test.mjs`): the split and overflow layouts, the default between them, the clamp, the accessible name and the confirmation title.
 - `composer test:js` (`local-table.test.mjs`): useLocalTable's build: the table's shape, numeric-aware and stable sorting with empty values last, accent-folding search and `searchIn`, `value()`, filters with `match` and `default`, both empty states, page clamping, and patches returning to page 1.
 - `browser/run.mjs` (`?local-table`): DataTable over local rows in Chromium. Sort headers with `aria-sort`, search, the status filter, page buttons, a new row on the same query, the toolbar's select at 390px and axe in light and dark, all with no Inertia visit. `typecheck/fixtures/LocalTable.vue` passes the table straight to DataTable.
-- `browser/run.mjs` (`?row-link`, light and dark, 1280 and 390px): a server column's `href: 'url'` and a local table's `href` function link each name with an Inertia `<a>` in that cell only; a row with no URL keeps its text; a `cell-owner` slot gets `href`; no row is a link; the link takes focus; axe with contrast. `composer test:tables` checks TableQuery's `column(href:)`. Both fail without the change.
+- `browser/run.mjs` (`?row-link`, light and dark, 1280 and 390px): a server column's `href: 'url'` and a local table's `href` function link each name with an Inertia `<a>` in that cell only; a row with no URL keeps its text; a `cell-owner` slot gets `href`; no row is a link; the link takes the ink tone, underlined and not `text-primary`; the link takes focus; axe with contrast. `composer test:tables` checks TableQuery's `column(href:)`. Both fail without the change.
 - `browser/run.mjs` (`?row-variants`, `?datatable`): both variants, the default rule, accessible names, the clamp and a confirmation carrying a long record name, in Chromium with axe.

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.123.1
+
+Features affected: none (library component `Kit/Table/DataTable.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A DataTable row-name link no longer trips `ui.quiet-links`.** Since v0.122.0 a column's `href` link was `text-primary`, which standards' `ui.quiet-links` (RUI T6) flags on every text link, so an app that adopted it failed its lint. The link now takes the ink tone: the text's own colour with an underline at 40% that turns solid on hover. Its focus outline, weight and markup are unchanged. docs/data-table.md says so.
+
+Checked in the browser job (`?row-link`, light and dark, 1280 and 390px): the link's colour is the text's, it is underlined, and it has no `text-primary`; axe with contrast. That check fails on v0.123.0.
+
 ## v0.123.0
 
 Features affected: none (new `Tey\Kit\Honeypot\Honeypot` and `HoneypotField`, config `kit.honeypot.min_seconds` and `max_seconds`, the `kit::validation.honeypot` message, and new library component `Kit/Form/Honeypot.vue`; adoption surface `form.honeypot`; `types/kit.d.ts` regenerated; no resource pins change). No ViewModel changes shape.
