@@ -143,17 +143,22 @@ Every time is the location's wall clock as `'HH:mm'` on the shown day, and is sh
 - `date`: the shown day, `YYYY-MM-DD`. `day-starts` and `day-ends` (`'HH:mm'`, `'24:00'` allowed) are the location's hours, the span of the axis.
 - `step-minutes` (15 by default): every drag, resize, step key and click snaps to it.
 - `groups`: `{ id, title, resources: [{ id, title, detail? }] }`. `detail` is a muted second line under the room's name, such as "8 people · combined".
-- `events`: `{ id, title, start, end, resourceId, tone?, variant?, editable?, extendedProps }`. `tone` is a kit tone (info without one). `variant` is `held` (hatched, read "Held") or `noShow` (a dashed outline, struck through, read "No-show"). A no-show doesn't take the room. `editable: false` keeps a bar still, such as a lease.
+- `events`: `{ id, title, start, end, resourceId, tone?, variant?, editable?, extendedProps }`. `tone` is a kit tone or `primary`, the theme's primary colour filled with its foreground (info without one). `variant` is `held` (hatched, read "Held") or `noShow` (a dashed outline, struck through, read "No-show"). A no-show doesn't take the room. `editable: false` keeps a bar still, such as a lease.
 - `blocked`: `{ resourceId, start, end, label }`, time a room can't be booked though nothing of its own is there, such as a combined space's booking on its parts. It is hatched, and a screen reader reads its label and time. The page works out which rooms a booking blocks.
 - `time-zone`: the location's IANA zone. While it is the shown day there, a now-line marks the time across every row.
 - `default-minutes` (60): how long the slot a click asks for is.
 - `can-create`: a click on a free stretch emits `create` `{ resourceId, start, end }`. A ghost shows the slot under the cursor first, cut short by the next booking, and nothing is offered over taken time. From the keyboard, each room's lane is a stop ("Book Studio"): focus shows its first free slot as the ghost, ← and → move it a step and skip taken time, and Enter (or Space) books it. A screen reader hears the slot's time.
 - `read-only`: no drag, no resize, no step keys and no "Move to…".
-- `before-move(move)`, `caption` and `resource-label` ("Room" by default) work as for ResourceBoard. The `#toolbar` slot sits beside the title.
+- `before-move(move)`, `caption` and `resource-label` ("Room" by default) work as for ResourceBoard. The `#toolbar` slot sits beside the title; its controls wrap onto more lines on a narrow screen.
+- `hide-title`: no visible day name, for a page whose own toolbar already names the day. `caption` still names the grid for a screen reader, and the floor headings become `h2`. With no `#toolbar` either, the row isn't drawn.
+
+A bar that starts before `day-starts` or ends after `day-ends` is cut at the edge of the day. That edge is square with a chevron, and its text, tooltip, accessible name and the phone list give its real times. A drag or a step key keeps the part outside the day; its right edge can't be resized past `day-ends`.
+
+`minutesOf('HH:mm')` and `timeOf(minutes)` are exported for a page's own time arithmetic, such as checking a move in `before-move`.
 
 ## Moving a bar
 
-Drag a bar to another time or another room, or drag its right edge to change its length. A drag that changes nothing doesn't open the bar. From the keyboard, a focused bar moves a step earlier or later with ← and →, and a step shorter or longer with Shift+← and Shift+→. Its "Move to…" menu lists every other room, with taken ones marked. Every move asks `before-move` first, then emits `move` `{ eventId, from: { resourceId, start, end }, to: { resourceId, start, end } }`. The bar stays where the server put it until the page saves.
+Drag a bar to another time or another room, or drag its right edge to change its length. Held near the lanes' left or right edge, the lanes scroll toward the hours out of view; near the window's top or bottom, the page scrolls toward the rooms out of view. A drag that changes nothing doesn't open the bar, and the click after a drop always lands. From the keyboard, a focused bar moves a step earlier or later with ← and →, and a step shorter or longer with Shift+← and Shift+→. Its "Move to…" menu lists every other room, with taken ones marked. Every move asks `before-move` first, then emits `move` `{ eventId, from: { resourceId, start, end }, to: { resourceId, start, end } }`. The bar stays where the server put it until the page saves.
 
 A bar too short for its text shows its whole title, room, time and state as a tooltip, and that is also its accessible name. A click (or a ctrl, cmd or middle click) on a bar emits `open` `{ id, extendedProps, jsEvent }`, as Calendar's does.
 
@@ -163,4 +168,4 @@ The room column stays put and the hour header follows while the rows scroll side
 
 Below `md`, a room picker and that room's day as a list: bookings, blocked time, and each free stretch with a Book button (with `can-create`). There is no drag on a phone.
 
-Hooks: `data-resource-timeline`, `data-timeline-head`, `data-timeline-body`, `data-timeline-group`, `data-timeline-group-toggle`, `data-timeline-row` (the room's id), `data-timeline-lane`, `data-timeline-event` (the event's id), `data-timeline-resize`, `data-timeline-move`, `data-timeline-blocked`, `data-timeline-ghost`, `data-timeline-drop`, `data-timeline-now`, `data-timeline-picker`, `data-timeline-item` (`event`, `blocked` or `free`), `data-timeline-book`, `data-resource-timeline-refusal`.
+Hooks: `data-resource-timeline`, `data-timeline-head`, `data-timeline-body`, `data-timeline-group`, `data-timeline-group-toggle`, `data-timeline-row` (the room's id), `data-timeline-lane`, `data-timeline-event` (the event's id), `data-timeline-resize`, `data-timeline-move`, `data-timeline-blocked`, `data-timeline-ghost`, `data-timeline-drop`, `data-timeline-now`, `data-timeline-continues` (`start` or `end`), `data-timeline-toolbar`, `data-timeline-picker`, `data-timeline-item` (`event`, `blocked` or `free`), `data-timeline-book`, `data-resource-timeline-refusal`.

@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.135.0
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue` and its `resourceTimeline.ts`; the barrel adds `minutesOf` and `timeOf`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **ResourceTimeline: the click after a drop on another row is no longer swallowed** ([L] Hubcommons). A drag released over another row, whether the move went ahead, was refused or its warning was cancelled, left the drag flag set. Only a click on the dragged bar cleared it, so the next click-to-book on a lane or the next click on a bar that can't move did nothing. The flag now clears on the tick after release.
+- **ResourceTimeline: the `#toolbar` slot shrinks and wraps**, as ResourceBoard's does, so a page's own controls no longer overflow a 390px screen.
+
+### Added
+
+- **ResourceTimeline: `hide-title`**, as Calendar's, for a page whose own toolbar already names the day. `caption` still names the grid, and the floor headings become `h2`.
+- **ResourceTimeline: a drag scrolls near an edge.** Held near the lanes' left or right edge it scrolls to the hours out of view, and near the window's top or bottom to the rooms out of view. "Move to…" and the step keys stay the keyboard path.
+- **ResourceTimeline: a `primary` tone**, the theme's `--primary` filled with `--primary-foreground` (a primary no-show is outlined in it). Held stripes on it keep 4.5:1, as `test:token-contrast` already checks.
+- **ResourceTimeline: a bar past `day-starts` or `day-ends` shows that it continues.** The clipped edge is square with a chevron, and its text, tooltip, accessible name and the phone list give its real times. A drag or step key keeps the part outside the day.
+- **`minutesOf` and `timeOf` from the barrel**, ResourceTimeline's `'HH:mm'` arithmetic.
+
+Checked in the browser job (`?resource-timeline`: a click on a lane books after a refused drop on another row and after a cancelled warning, and a lease opens after an accepted one; held at the lanes' right edge at 800px the lanes scroll and the drop reaches 5 pm, and at the window's bottom the page scrolls and the drop lands in a row that was out of view; `&clipped&toolbar&hide-title` light and dark at 1280 and 390px: no day heading but the caption, every toolbar control in view and no sideways scroll, a primary bar on the primary colour, chevrons on the clipped edges, real times in label, tooltip, text and phone list, and axe with contrast; `&clipped`: a step key moves a clipped bar from its real times) and `bin/typecheck-components.sh` (`TimelineExports.vue`: the exports and a `primary` event). All fail on v0.134.1; the drop check fails as Hubcommons saw it, the click booking nothing.
+
 ## v0.134.1
 
 Features affected: none (adoption surface `form.blade` names its components as tey/standards reads them; no resource pins change). No ViewModel changes shape.

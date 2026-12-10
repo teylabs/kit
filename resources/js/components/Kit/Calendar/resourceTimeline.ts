@@ -22,8 +22,9 @@ export type TimelineGroup = {
 };
 
 /**
- * A bar, from `start` to `end` ('HH:mm', `end` may be '24:00'). `tone` is a kit tone (the primary colour without one). `variant` is `held` (hatched, read
- * "Held") or `noShow` (outlined and struck through, read "No-show"; it doesn't take the room). `editable: false` keeps one bar still on a board that moves.
+ * A bar, from `start` to `end` ('HH:mm', `end` may be '24:00'). `tone` is a kit tone or `primary` (the theme's primary colour, filled; info without one).
+ * `variant` is `held` (hatched, read "Held") or `noShow` (outlined and struck through, read "No-show"; it doesn't take the room). `editable: false` keeps one
+ * bar still on a board that moves.
  */
 export type TimelineEvent<Extra = Record<string, unknown>> = {
     id: string;
@@ -31,7 +32,7 @@ export type TimelineEvent<Extra = Record<string, unknown>> = {
     start: string;
     end: string;
     resourceId: string;
-    tone?: Tone | null;
+    tone?: Tone | 'primary' | null;
     variant?: 'held' | 'noShow' | null;
     editable?: boolean;
     extendedProps: Extra;

@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="Extra">
+import { ChevronLeft, ChevronRight } from '@lucide/vue';
 import { type Component, computed, ref, shallowRef, watch } from 'vue';
 import { DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import {
@@ -49,6 +50,8 @@ const props = withDefaults(
         /** The location's IANA zone: the now-line is drawn while it is the shown day there. Without one, no now-line. */
         timeZone?: string | null;
         caption: string;
+        /** No visible day name, for a page whose own toolbar already names it; `caption` still names the grid. */
+        hideTitle?: boolean;
         resourceLabel?: string;
         /** How long the slot under the cursor is drawn, and what a click asks for. */
         defaultMinutes?: number;
@@ -62,6 +65,7 @@ const props = withDefaults(
         stepMinutes: 15,
         blocked: () => [],
         timeZone: null,
+        hideTitle: false,
         resourceLabel: 'Room',
         defaultMinutes: 60,
         canCreate: false,
@@ -126,10 +130,13 @@ const toggle = (group: TimelineGroup) => {
     collapsed.value = next;
 };
 
+/** `start` and `end` are what's drawn, cut to the day; `begins` and `ends` are the event's own times, which every move works from. */
 type Bar = {
     event: TimelineEvent<Extra>;
     start: number;
     end: number;
+    begins: number;
+    ends: number;
     movable: boolean;
 };
 const VARIANT = { held: 'Held', noShow: 'No-show' } as const;
@@ -137,14 +144,18 @@ const barsOf = computed(() => {
     const rows: Record<string, Bar[]> = {};
 
     for (const event of props.events) {
-        const start = Math.max(minutesOf(event.start), from.value);
-        const end = Math.min(minutesOf(event.end), to.value);
+        const begins = minutesOf(event.start);
+        const ends = minutesOf(event.end);
+        const start = Math.max(begins, from.value);
+        const end = Math.min(ends, to.value);
 
         if (end > start) {
             (rows[event.resourceId] ??= []).push({
                 event,
                 start,
                 end,
+                begins,
+                ends,
                 movable: !props.readOnly && event.editable !== false,
             });
         }
@@ -260,6 +271,26 @@ const cancel = () => {
     confirming.value = false;
 };
 
+/** Where a bar may go: within the day, or as far past it as the bar already runs, so a move never cuts off the part outside the day. */
+const reach = (bar: Bar) => ({
+    low: Math.min(bar.begins, from.value),
+    high: Math.max(bar.ends, to.value),
+});
+/** A bar moved by `delta` minutes, its length kept, within its reach. */
+const shifted = (bar: Bar, delta: number) => {
+    const { low, high } = reach(bar);
+    const length = bar.ends - bar.begins;
+    const start = Math.min(Math.max(bar.begins + delta, low), high - length);
+
+    return { start, end: start + length };
+};
+/** A bar's end moved by `delta` minutes, at least a step long, within its reach. */
+const stretched = (bar: Bar, delta: number) =>
+    Math.min(
+        Math.max(bar.ends + delta, bar.begins + props.stepMinutes),
+        reach(bar).high,
+    );
+
 // The keyboard path on a focused bar: ←/→ a step earlier or later, Shift+←/→ a step shorter or longer, within the day.
 const stepKey = (bar: Bar, key: KeyboardEvent) => {
     if (!bar.movable || !['ArrowLeft', 'ArrowRight'].includes(key.key)) {
@@ -268,36 +299,43 @@ const stepKey = (bar: Bar, key: KeyboardEvent) => {
 
     key.preventDefault();
     const step = (key.key === 'ArrowLeft' ? -1 : 1) * props.stepMinutes;
-    const length = bar.end - bar.start;
 
     if (key.shiftKey) {
-        const end = Math.min(
-            Math.max(bar.end + step, bar.start + props.stepMinutes),
-            to.value,
+        void request(
+            bar.event,
+            bar.event.resourceId,
+            bar.begins,
+            stretched(bar, step),
         );
-        void request(bar.event, bar.event.resourceId, bar.start, end);
     } else {
-        const start = Math.min(
-            Math.max(bar.start + step, from.value),
-            to.value - length,
-        );
-        void request(bar.event, bar.event.resourceId, start, start + length);
+        const { start, end } = shifted(bar, step);
+        void request(bar.event, bar.event.resourceId, start, end);
     }
 };
 
-// Drag: a pointer down on a movable bar (its right edge for a resize) follows the pointer in steps across lanes; up asks to move when anything changed,
-// and the click the pointer also fires is swallowed so the bar doesn't open.
+// Drag: a pointer down on a movable bar (its right edge for a resize) follows the pointer in steps across lanes; up asks to move when anything changed.
+// The click the pointer also fires is swallowed so the bar doesn't open. `dragged` clears on the tick after release: a release over another row fires its
+// click on neither the bar nor a lane, and the flag must not outlive it to eat the next click. `start` and `end` are the event's own times, past the day
+// when it runs past it. Near the lanes' left or right edge the scroller follows, and near the top or bottom, toward rows out of view, the page does.
 type Drag = {
     bar: Bar;
     mode: 'move' | 'resize';
     laneWidth: number;
     originX: number;
+    originScroll: number;
+    x: number;
+    y: number;
     start: number;
     end: number;
     lane: string;
 };
 const drag = shallowRef<Drag | null>(null);
+const body = ref<HTMLElement | null>(null);
+const head = ref<HTMLElement | null>(null);
 let dragged = false;
+let scrolling = 0;
+/** How near an edge, in px, the pointer starts the scroll; the room column (12rem) is not lane. */
+const EDGE = 40;
 const snap = (minutes: number) =>
     Math.round(minutes / props.stepMinutes) * props.stepMinutes;
 const startDrag = (bar: Bar, mode: Drag['mode'], event: PointerEvent) => {
@@ -320,63 +358,114 @@ const startDrag = (bar: Bar, mode: Drag['mode'], event: PointerEvent) => {
         mode,
         laneWidth: lane.getBoundingClientRect().width,
         originX: event.clientX,
-        start: bar.start,
-        end: bar.end,
+        originScroll: body.value?.scrollLeft ?? 0,
+        x: event.clientX,
+        y: event.clientY,
+        start: bar.begins,
+        end: bar.ends,
         lane: bar.event.resourceId,
     };
     window.addEventListener('pointermove', onDrag);
     window.addEventListener('pointerup', endDrag, { once: true });
     window.addEventListener('pointercancel', cancelDrag, { once: true });
 };
-const onDrag = (event: PointerEvent) => {
+/** The drop under the pointer: the time from how far it has come, the scroll included, and the room from the row under it. */
+const follow = () => {
     const current = drag.value;
 
     if (!current) {
         return;
     }
 
-    const delta = snap(
-        ((event.clientX - current.originX) / current.laneWidth) * span.value,
-    );
-    const { start, end } = current.bar;
+    const moved =
+        current.x -
+        current.originX +
+        (body.value?.scrollLeft ?? 0) -
+        current.originScroll;
+    const delta = snap((moved / current.laneWidth) * span.value);
 
     if (current.mode === 'move') {
-        const at = Math.min(
-            Math.max(start + delta, from.value),
-            to.value - (end - start),
-        );
         const row = document
-            .elementFromPoint(event.clientX, event.clientY)
+            .elementFromPoint(current.x, current.y)
             ?.closest<HTMLElement>('[data-timeline-row]');
         drag.value = {
             ...current,
-            start: at,
-            end: at + (end - start),
+            ...shifted(current.bar, delta),
             lane: row?.dataset.timelineRow ?? current.lane,
         };
     } else {
-        drag.value = {
-            ...current,
-            end: Math.min(
-                Math.max(end + delta, start + props.stepMinutes),
-                to.value,
-            ),
-        };
+        drag.value = { ...current, end: stretched(current.bar, delta) };
+    }
+};
+/** One frame of the edge scroll: faster the nearer the edge, and on while the pointer stays there. */
+const edgeScroll = () => {
+    scrolling = 0;
+    const current = drag.value;
+    const scroller = body.value;
+
+    if (!current || !scroller) {
+        return;
     }
 
+    const rect = scroller.getBoundingClientRect();
+    const speed = (gap: number) =>
+        Math.ceil(((EDGE - Math.max(gap, 0)) / EDGE) * 16);
+    const left = current.x - (rect.left + 192);
+    const right = rect.right - current.x;
+    // Up only while rows hide under the sticky hour header, down only while they run past the window.
+    const ceiling = head.value?.getBoundingClientRect().bottom ?? 0;
+    const top = rect.top < ceiling ? current.y - ceiling : EDGE;
+    const bottom =
+        rect.bottom > window.innerHeight
+            ? window.innerHeight - current.y
+            : EDGE;
+    const dx = left < EDGE ? -speed(left) : right < EDGE ? speed(right) : 0;
+    const dy = top < EDGE ? -speed(top) : bottom < EDGE ? speed(bottom) : 0;
+    const before = [scroller.scrollLeft, window.scrollY];
+
+    if (dx) {
+        scroller.scrollLeft += dx;
+    }
+
+    if (dy) {
+        window.scrollBy(0, dy);
+    }
+
+    if (scroller.scrollLeft !== before[0] || window.scrollY !== before[1]) {
+        follow();
+        scrolling = requestAnimationFrame(edgeScroll);
+    }
+};
+const onDrag = (event: PointerEvent) => {
+    if (!drag.value) {
+        return;
+    }
+
+    drag.value = { ...drag.value, x: event.clientX, y: event.clientY };
+    follow();
     dragged = true;
+
+    if (!scrolling) {
+        scrolling = requestAnimationFrame(edgeScroll);
+    }
 };
 const stopListening = () => {
     window.removeEventListener('pointermove', onDrag);
     window.removeEventListener('pointerup', endDrag);
     window.removeEventListener('pointercancel', cancelDrag);
+    cancelAnimationFrame(scrolling);
+    scrolling = 0;
+    drag.value = null;
+    setTimeout(() => {
+        dragged = false;
+    });
 };
 const endDrag = () => {
     const current = drag.value;
+    const moved = dragged;
     stopListening();
-    drag.value = null;
 
-    if (current && dragged) {
+    if (current && moved) {
         void request(
             current.bar.event,
             current.lane,
@@ -385,15 +474,9 @@ const endDrag = () => {
         );
     }
 };
-const cancelDrag = () => {
-    stopListening();
-    drag.value = null;
-    dragged = false;
-};
+const cancelDrag = () => stopListening();
 const open = (bar: Bar, event: MouseEvent) => {
     if (dragged) {
-        dragged = false;
-
         return;
     }
 
@@ -456,8 +539,6 @@ const hoverAt = (resourceId: string, event: PointerEvent) => {
 };
 const createAt = (resourceId: string, event: MouseEvent) => {
     if (!props.canCreate || dragged) {
-        dragged = false;
-
         return;
     }
 
@@ -586,13 +667,19 @@ const barLabel = (bar: Bar, resource: TimelineResource) =>
     [
         bar.event.title,
         resource.title,
-        range(bar.start, bar.end),
+        range(bar.begins, bar.ends),
         bar.event.variant ? VARIANT[bar.event.variant] : null,
     ]
         .filter(Boolean)
         .join(', ');
 const barClass = (bar: Bar) => [
-    TONE_BADGE[bar.event.tone ?? 'info'],
+    bar.event.tone !== 'primary'
+        ? TONE_BADGE[bar.event.tone ?? 'info']
+        : bar.event.variant === 'noShow'
+          ? 'border-primary text-foreground'
+          : 'border-primary bg-primary text-primary-foreground',
+    bar.begins < from.value && 'rounded-l-none',
+    bar.ends > to.value && 'rounded-r-none',
     bar.event.variant === 'held' &&
         'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_18%,transparent)_6px_12px)]',
     bar.event.variant === 'noShow' &&
@@ -602,14 +689,22 @@ const barClass = (bar: Bar) => [
 
 <template>
     <div class="flex min-w-0 flex-col gap-3" data-resource-timeline>
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div
+            v-if="!hideTitle || $slots.toolbar"
+            class="flex flex-wrap items-center justify-between gap-3"
+        >
             <component
                 :is="fullCalendar"
+                v-if="!hideTitle"
                 :key="date"
                 :options="options"
                 class="min-w-0 flex-1"
             />
-            <div v-if="$slots.toolbar" class="flex shrink-0 items-center gap-2">
+            <div
+                v-if="$slots.toolbar"
+                class="flex min-w-0 flex-wrap items-center gap-2"
+                data-timeline-toolbar
+            >
                 <slot name="toolbar" />
             </div>
         </div>
@@ -630,6 +725,7 @@ const barClass = (bar: Bar) => [
             }"
         >
             <div
+                ref="head"
                 class="bg-card border-border sticky top-(--shell-top,0px) z-20 overflow-hidden rounded-t-xl border-b"
                 aria-hidden="true"
                 data-timeline-head
@@ -656,6 +752,7 @@ const barClass = (bar: Bar) => [
                 </div>
             </div>
             <div
+                ref="body"
                 class="overflow-x-auto"
                 data-timeline-body
                 @scroll="scrolled = ($event.target as HTMLElement).scrollLeft"
@@ -667,7 +764,10 @@ const barClass = (bar: Bar) => [
                         :aria-label="group.title"
                         data-timeline-group
                     >
-                        <h3 class="bg-muted/60 border-border border-b">
+                        <component
+                            :is="hideTitle ? 'h2' : 'h3'"
+                            class="bg-muted/60 border-border border-b"
+                        >
                             <button
                                 type="button"
                                 class="text-foreground sticky left-0 flex w-48 items-center gap-2 px-4 py-1.5 text-left text-xs font-semibold"
@@ -683,7 +783,7 @@ const barClass = (bar: Bar) => [
                                     >· {{ group.resources.length }}</span
                                 >
                             </button>
-                        </h3>
+                        </component>
                         <ul v-show="!collapsed.has(group.id)" role="list">
                             <li
                                 v-for="resource in group.resources"
@@ -807,6 +907,8 @@ const barClass = (bar: Bar) => [
                                             :class="[
                                                 'focus-visible:outline-ring flex size-full min-w-0 flex-col justify-center overflow-hidden rounded-sm px-1.5 text-left text-xs leading-tight select-none focus-visible:outline-2 focus-visible:outline-offset-1',
                                                 bar.movable && 'cursor-grab',
+                                                bar.begins < from && 'pl-3.5',
+                                                bar.ends > to && 'pr-3.5',
                                             ]"
                                             :aria-label="
                                                 barLabel(bar, resource)
@@ -829,11 +931,23 @@ const barClass = (bar: Bar) => [
                                                 >{{ bar.event.title }}</span
                                             >
                                             <span class="truncate">{{
-                                                range(bar.start, bar.end)
+                                                range(bar.begins, bar.ends)
                                             }}</span>
                                         </button>
+                                        <ChevronLeft
+                                            v-if="bar.begins < from"
+                                            class="pointer-events-none absolute top-1/2 -left-0.5 size-3.5 -translate-y-1/2"
+                                            aria-hidden="true"
+                                            data-timeline-continues="start"
+                                        />
+                                        <ChevronRight
+                                            v-if="bar.ends > to"
+                                            class="pointer-events-none absolute top-1/2 -right-0.5 size-3.5 -translate-y-1/2"
+                                            aria-hidden="true"
+                                            data-timeline-continues="end"
+                                        />
                                         <span
-                                            v-if="bar.movable"
+                                            v-if="bar.movable && bar.ends <= to"
                                             class="absolute inset-y-0 right-0 w-2 cursor-ew-resize"
                                             aria-hidden="true"
                                             data-timeline-resize
@@ -893,10 +1007,12 @@ const barClass = (bar: Bar) => [
                                         v-if="drag && drag.lane === resource.id"
                                         class="border-ring bg-card/80 pointer-events-none absolute inset-y-1.5 left-(--left) z-20 flex w-(--width) min-w-0 items-center overflow-hidden rounded-sm border-2 border-dashed px-1.5 text-xs whitespace-nowrap"
                                         :style="{
-                                            '--left': at(drag.start),
+                                            '--left': at(
+                                                Math.max(drag.start, from),
+                                            ),
                                             '--width': length(
-                                                drag.start,
-                                                drag.end,
+                                                Math.max(drag.start, from),
+                                                Math.min(drag.end, to),
                                             ),
                                         }"
                                         aria-hidden="true"
@@ -933,7 +1049,11 @@ const barClass = (bar: Bar) => [
                 >
                     <span
                         class="text-muted-foreground w-32 shrink-0 text-xs tabular-nums"
-                        >{{ range(item.start, item.end) }}</span
+                        >{{
+                            item.kind === 'event'
+                                ? range(item.bar.begins, item.bar.ends)
+                                : range(item.start, item.end)
+                        }}</span
                     >
                     <button
                         v-if="item.kind === 'event'"
