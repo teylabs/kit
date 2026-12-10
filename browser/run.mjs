@@ -4268,6 +4268,10 @@ test('Calendar: kit toolbar over nav URLs, tone colours, border-token lines, sel
                     assert.equal(await tab.getByText('8am', { exact: true }).count(), 0, `${scheme} 390px: no time grid`);
                     assert.equal(await tab.getByText('Board meeting').isVisible(), true, `${scheme} 390px: the week is a list of its events`);
                     assert.equal(await tab.locator('[data-calendar-title]').evaluate((h) => h.scrollWidth <= h.clientWidth), true, `${scheme} 390px: the period's name is whole`);
+                    // v0.134: a list row's time range wraps rather than being cut off ("9:00AM – 1…").
+                    const times = await tab.$$eval('[data-calendar-grid] .max-w-50', (cells) => cells.filter((c) => c.offsetParent).map((c) => ({ text: c.textContent.trim(), wraps: getComputedStyle(c).whiteSpace !== 'nowrap', whole: c.scrollWidth <= c.clientWidth })));
+                    assert.ok(times.length > 0, `${scheme} 390px: the list has time cells`);
+                    assert.deepEqual(times.filter((t) => !t.wraps || !t.whole), [], `${scheme} 390px: every time range may wrap and is never cut off`);
                 }
                 if (process.env.KIT_CALENDAR_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_CALENDAR_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
             }

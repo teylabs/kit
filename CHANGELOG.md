@@ -14,6 +14,13 @@ Features affected: none (new Blade components in `resources/views/components`, r
 
 Checked by `composer test:blade` (the renders on a synthetic app, against the snapshots in `browser/blade/`) and in the browser job with JavaScript off: Enter and the buttons post the token and the spoofed `PUT`, and the label focuses the input. axe with contrast runs light and dark at 1280 and 390px. `composer test:adoption-fixtures` covers `blade-no-js-hand-rolled`. All fail on v0.133.0. An app's use of the components can't show as adopted until tey/standards reads Blade component tags.
 
+### Changed
+
+- **Calendar and ResourceTimeline: a held event's hatch is easier to see.** Its stripes take 18% of the text colour, up from 10% on Calendar and 12% on ResourceTimeline. 18% is the strongest share that keeps the event's text at 4.5:1 on a stripe in every tone and the primary colour, light and dark ([L] Hubcommons).
+- **Calendar on a phone: a list row's time wraps instead of being cut off**, so "9:00AM – 12:00PM" is never "9:00AM – 1…". Its digits are tabular.
+
+Checked by `composer test:token-contrast` (the held share read from both sources: text at 4.5:1 or better on a stripe and a stripe at 1.3:1 or better off its fill, every tone, light and dark) and in the browser job (Calendar at 390px: every list time wraps and none is clipped). Both fail on v0.133.0.
+
 ## v0.133.0
 
 Features affected: none (new library component `Kit/Form/SlotField.vue`, exported from the barrel; adoption surface `form.slot`, and the fact `takes-times` also reads `SlotField`; no resource pins change). No ViewModel changes shape.
