@@ -75,6 +75,18 @@ The empty choice is the `placeholder`, not an option. A model of `''` counts as 
 
 A `null` model shows an empty control and stays `null` until the person edits it: mounting, focus, blur, a form reset and a new value from the server emit nothing. An edit emits what the control holds, never `null`: the text (a typed number included, as a string), a date or `''`, or `{ start, end }` with `''` for an empty end. A Textarea's `defaultValue` fills only an unbound Textarea, never a `null` one. `InputDateRange`'s model is `NullableDateRange | null` (either end may be `null`); its `defaultValue` stays a `DateRange`. Without `v-model` these controls behave as before. The app's own base input (shadcn-vue's `ui/input`, typed `string | number`) never sees `null`: `Input` hands it `''`, so an app's existing copy type-checks unchanged.
 
+## Textarea: bind both ways or not at all
+
+Since v0.117.0 a bound `Textarea` always shows its `modelValue`, `null` included, and uses its own text only while unbound. Bind it with `v-model` or `@update:model-value`, never a one-way `:model-value` with `@change`: the person's typing never reaches the parent, so the next re-render (an error flag appearing, say) puts the old value back and the typed text is lost.
+
+On an Inertia `<Form>` page that posts by name, leave it unbound:
+
+```vue
+<Textarea name="notes" :default-value="page.notes ?? ''" />
+```
+
+It stays uncontrolled and keeps the person's text across re-renders. No other kit form control does this: the rest keep their own value under a one-way binding (as `InputSelect` above) and take a new one only when the parent's changes.
+
 ## Coverage
 
 - **Nullable models (vue-tsc, `typecheck/fixtures/NullableModels.vue`, with `@/components/ui/input` resolved to the starter kit's real Input in `typecheck/host`; browser, `?nullable-models`):** each control binds to a `string | null`, `number | null` or `NullableDateRange | null` model; in Chromium a stored null shows empty and stays null through mount, focus, blur and a form reset, an edit writes the text, `YYYY-MM-DD` or `{ start, end }`, emptying an edited Input writes `''`, and a server value replaces a null and back without the field rewriting it; axe with contrast.
