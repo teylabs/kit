@@ -96,6 +96,9 @@ FullCalendar is the app's dependency, as for [Calendar](#calendar): pass the com
 - `slot-badge(resourceId, date, moving)`: a small note in a cell, such as the weather, and beside the day in "Move to…". `moving` is the card being dragged, so the note can say how that card would fit there.
 - `read-only`: no drag and no "Move to…".
 - Slots: `#event` `{ event, resource }` draws a card's body (leave room on the right for the "Move to…" button), and `#empty` `{ resource, day }` an empty cell.
+- `#toolbar`: the page's own controls, such as week links, in a row beside FullCalendar's title. On a narrow screen it wraps under the title.
+
+A card's left edge takes its resource's colour only when there is more than one resource. With one, there is nothing to tell apart, so no edge. Today wears a "Today" badge.
 
 ## Moving a card
 
@@ -105,6 +108,6 @@ Every cell is labelled with its resource and day ("North crew, Tue Dec 8").
 
 ## On a phone
 
-Below `md`, the same period is a day-by-day list. Each card keeps its resource's colour on its edge, and an empty day says "Nothing booked."
+Below `md`, the same period is a day-by-day list. A card has the same colour edge as on the grid. An empty day is one line, with "Nothing booked" or "Day off" on the right.
 
-Hooks: `data-resource-board`, `data-board-row`, `data-board-cell` (`resourceId|date`), `data-board-event` (the event's id), `data-board-move`, `data-board-slot-badge`, `data-board-day-off`, `data-board-day`, `data-resource-board-refusal`.
+Hooks: `data-resource-board`, `data-board-row`, `data-board-cell` (`resourceId|date`), `data-board-event` (the event's id), `data-board-move`, `data-board-slot-badge`, `data-board-day-off`, `data-board-day`, `data-board-today`, `data-resource-board-refusal`.

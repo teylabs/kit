@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.131.0
+
+Features affected: none (library components `Kit/Calendar/ResourceBoard.vue` and `Kit/Calendar/ResourceBoardCell.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ResourceBoard: a `#toolbar` slot** beside FullCalendar's title, for the page's own controls such as week links. On a narrow screen it wraps under the title.
+
+### Changed
+
+- **ResourceBoard reads more quietly.** This is a Refactoring UI pass from an app on v0.130.0.
+  - Today is an info "Today" badge beside a semibold weekday, on the column head and the phone list's day. The phone day is `aria-current="date"` too. The " · Today" suffix is gone.
+  - A card's colour edge shows only when there is more than one resource, since one resource has nothing to tell apart. ResourceBoardCell's `colour` prop is now `string | null`.
+  - Cards are opaque and raised: `bg-card` with a small shadow, and the full `muted` fill in dark.
+  - On a phone, an empty day is one line, with a muted "Nothing booked" or "Day off" on the right. Days are ruled apart.
+  - The resource column's heading sits at the top.
+
+Checked in the browser job (`?resource-board` light and dark at 1280 and 390px: the Today badge and semibold weekday, opaque raised cards with their edge, `#toolbar` level with the title, the phone list's one-line empty days, rules and `aria-current`, and axe with contrast at both widths; `&one`: no edge on the grid or the phone). It fails on v0.130.0.
+
 ## v0.130.0
 
 Features affected: none (library component `Kit/Calendar/Calendar.vue` and `Kit/Calendar/calendar.ts`; the type `CalendarEventVariant` is exported; the adoption row `calendar.events` drops a signal; no resource pins change). No ViewModel changes shape.

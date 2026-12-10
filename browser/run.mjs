@@ -4278,6 +4278,7 @@ test('Calendar: kit toolbar over nav URLs, tone colours, border-token lines, sel
 // ResourceBoard (?resource-board): resources down, days across, on the host's FullCalendar (docs/calendar.md). FullCalendar names the period; every cell is
 // labelled; a move by "Move to…" (the keyboard path) or by drag asks beforeMove first: go emits move, refuse shows the reason and emits nothing, warn asks in
 // a Dialog (Move anyway emits, Cancel doesn't). Nothing saves, so cards stay put. &read-only has no drag and no menu. At 390px the week is a day-by-day list.
+// v0.131: a Today badge, opaque raised cards, #toolbar beside the title, the colour edge only with several resources (&one has none), empty days on one line.
 // KIT_RESOURCE_BOARD_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
 test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go, refuse, warn), emits move only, read-only, and a list on a phone', async () => {
     for (const scheme of ['light', 'dark']) {
@@ -4289,7 +4290,17 @@ test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go
             assert.equal(await tab.getByRole('heading', { level: 2 }).textContent(), 'Dec 7 – 12, 2026', 'FullCalendar names the period');
             assert.equal(await tab.locator('[data-resource-board] table caption').textContent(), 'Crews by day, Dec 7 to 12');
             assert.equal(await tab.locator('[data-board-cell="north|2026-12-07"]').getAttribute('aria-label'), 'North crew, Mon Dec 7', 'every cell is labelled');
-            assert.equal(await tab.locator('th[aria-current="date"]').innerText(), 'Thu\nDec 10 · Today');
+            const today = tab.locator('th[aria-current="date"]');
+            assert.equal(await today.locator('[data-board-today]').textContent().then((t) => t.trim()), 'Today', 'today wears a Today badge');
+            assert.equal(await today.textContent().then((t) => t.includes('·')), false, 'and no " · Today" suffix');
+            assert.equal(await today.locator('span', { hasText: /^Thu$/ }).evaluate((e) => getComputedStyle(e).fontWeight), '600', "today's weekday is semibold");
+            assert.equal(await tab.locator('thead th').first().evaluate((e) => getComputedStyle(e).verticalAlign), 'top', 'the resource heading sits at the top');
+            const cards = await tab.$$eval('[data-board-cell] [data-board-event]', (cs) => cs.map((c) => { const s = getComputedStyle(c); return { edge: s.borderLeftWidth, bg: s.backgroundColor, shadow: s.boxShadow }; }));
+            assert.deepEqual([...new Set(cards.map((c) => c.edge))], ['4px'], `${scheme}: with several resources every card has its colour edge`);
+            assert.equal(cards.every((c) => !/rgba\(.*, 0(\.\d+)?\)$/.test(c.bg) && c.shadow !== 'none'), true, `${scheme}: cards are opaque and raised`);
+            const title = await tab.getByRole('heading', { level: 2 }).boundingBox();
+            const prev = await tab.getByRole('button', { name: 'Previous week' }).boundingBox();
+            assert.equal(Math.abs((title.y + title.height / 2) - (prev.y + prev.height / 2)) < 8 && prev.x > title.x, true, '#toolbar sits beside the title');
             assert.equal(await tab.locator('[data-board-day-off]').textContent(), "Day off: Saturday isn't one of your work days.", 'a day off reads its reason');
             assert.equal(await tab.locator('[data-board-slot-badge]').count(), 4, 'slotBadge notes every Wednesday cell');
             assert.deepEqual(await where(), home);
@@ -4332,8 +4343,14 @@ test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go
                 assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
                 if (width === 390) {
                     assert.equal(await tab.locator('[data-resource-board] table').isVisible(), false, `${scheme} 390px: no grid`);
-                    assert.deepEqual(await tab.$$eval('[data-board-day] h3', (hs) => hs.map((h) => h.textContent.trim())), ['Mon, Dec 7', 'Tue, Dec 8', 'Wed, Dec 9', 'Thu, Dec 10 · Today', 'Fri, Dec 11', 'Sat, Dec 12'], `${scheme} 390px: a day-by-day list`);
-                    assert.equal(await tab.locator('[data-board-day]').nth(4).innerText().then((t) => t.includes('Nothing booked.')), true, 'an empty day says so');
+                    const days = await tab.$$eval('[data-board-day]', (ds) => ds.map((d) => { const s = getComputedStyle(d); return { head: d.querySelector('h3').innerText.replace(/\s+/g, ' ').trim(), current: d.querySelector('h3').getAttribute('aria-current'), rule: s.borderBottomWidth, pad: s.paddingTop }; }));
+                    assert.deepEqual(days.map((d) => d.head), ['Mon, Dec 7', 'Tue, Dec 8', 'Wed, Dec 9', 'Thu, Dec 10 Today', 'Fri, Dec 11 Nothing booked', 'Sat, Dec 12 Day off'], `${scheme} 390px: a day-by-day list, an empty day on one line, no full stop`);
+                    assert.deepEqual(days.map((d) => d.current), [null, null, null, 'date', null, null], 'today is aria-current on the phone too');
+                    assert.deepEqual(days.map((d) => d.rule), ['1px', '1px', '1px', '1px', '1px', '0px'], 'a rule between days, none after the last');
+                    assert.deepEqual(days.map((d) => d.pad), ['12px', '12px', '12px', '12px', '8px', '8px'], 'an empty day is tighter');
+                    assert.equal(await tab.locator('[data-board-day] [data-board-today]').isVisible(), true, 'the Today badge on the phone');
+                    assert.deepEqual(await tab.$$eval('[data-board-day] li', (cs) => [...new Set(cs.map((c) => getComputedStyle(c).borderLeftWidth))]), ['4px'], 'phone cards keep the edge');
+                    assert.deepEqual(await axeWithContrast(tab), [], `${scheme} 390px: axe with contrast`);
                 }
                 if (process.env.KIT_RESOURCE_BOARD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_BOARD_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
             }
@@ -4343,6 +4360,14 @@ test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go
         await tab.waitForSelector('[data-board-event]');
         assert.deepEqual(await tab.$$eval('[data-board-event]', (cards) => [...new Set(cards.map((c) => c.getAttribute('draggable')))]), ['false'], 'read-only: no card drags');
         assert.equal(await tab.locator('[data-board-move]').count(), 0, 'read-only: no "Move to…"');
+    }, { width: 1280, height: 900 });
+    await onPage('resource-board&one', async (tab) => {
+        await tab.waitForSelector('[data-board-event]');
+        const edges = () => tab.$$eval('[data-board-event], [data-board-day] li', (cs) => [...new Set(cs.filter((c) => c.offsetParent).map((c) => getComputedStyle(c).borderLeftWidth))]);
+        assert.deepEqual(await edges(), ['1px'], 'one resource: nothing to tell apart, so no colour edge');
+        await tab.setViewportSize({ width: 390, height: 900 });
+        await tab.waitForTimeout(300);
+        assert.deepEqual(await edges(), ['1px'], 'nor on the phone');
     }, { width: 1280, height: 900 });
 });
 
