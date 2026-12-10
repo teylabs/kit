@@ -4162,6 +4162,31 @@ test('ProgressBar: role=progressbar named by its label, indeterminate while star
     }
 });
 
+// mcp's AI assistants page (auth.html?auth=Workspace/Settings/Connections): the Amp card sits beside the others with its command and a Copy command button that
+// copies it. KIT_MCP_CARDS_SCREENSHOT=<path prefix> saves it at 1280 and 390px.
+test('AI assistants page: the Amp card sits after Claude Code with its amp mcp remote command, copied by its button, and the page passes axe', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections`);
+        await tab.waitForSelector('[data-assistant="amp"]');
+        assert.deepEqual(await tab.$$eval('[data-assistant]', (cards) => cards.map((card) => card.dataset.assistant)), ['claude-ai', 'chatgpt', 'claude-code', 'amp', 'cursor', 'vscode']);
+        assert.deepEqual(await tab.$eval('[data-assistant="amp"]', (card) => ({ title: card.querySelector('h3').textContent, command: card.querySelector('code').textContent, install: card.querySelectorAll('[data-install]').length, steps: card.querySelectorAll('ol li').length })), { title: 'Amp', command: 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', install: 0, steps: 3 }, 'the Amp card is a command to copy and three steps');
+        await tab.click('[data-copy="amp"]');
+        await tab.waitForFunction(() => document.querySelector('[data-copy="amp"]').textContent.trim() === 'Copied');
+        assert.equal(await tab.evaluate(() => navigator.clipboard.readText()), 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', 'Copy command copies the command');
+        // The page's h1 is the shell's, which this harness leaves out.
+        assert.deepEqual((await axeWithContrast(tab)).filter((violation) => violation.id !== 'page-has-heading-one'), []);
+        for (const width of [1280, 390]) {
+            await tab.setViewportSize({ width, height: 900 });
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+            if (process.env.KIT_MCP_CARDS_SCREENSHOT) await tab.locator('[data-assistant="amp"]').scrollIntoViewIfNeeded().then(() => tab.screenshot({ path: `${process.env.KIT_MCP_CARDS_SCREENSHOT}-${width}.png`, fullPage: true }));
+        }
+    } finally {
+        await context.close();
+    }
+});
+
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
 const workbenchFormSave = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {

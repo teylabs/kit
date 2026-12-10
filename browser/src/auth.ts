@@ -11,7 +11,7 @@ import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
 // view model; without it, Fortify's open /register. `?register` gives Login its "Create an account" link. Any other page a response names (the invitation page
 // a redirect lands on) is a stand-in that shows its `status`, unless the page under test is that page (`?auth=Auth/Invitation/Show`). `?passkey` gives Login
 // Fortify's passkey sign-in endpoints, so Sign in with a passkey shows where the browser can.
-const pages = import.meta.glob(['@/pages/Auth/*/Page.vue', '@/pages/Mcp/Authorize/Page.vue', '@/pages/Workspace/Account/Security/Page.vue', '@/pages/Workspace/Sections/Index/Page.vue'], { eager: true }) as Record<string, { default: object }>;
+const pages = import.meta.glob(['@/pages/Auth/*/Page.vue', '@/pages/Mcp/Authorize/Page.vue', '@/pages/Workspace/Account/Security/Page.vue', '@/pages/Workspace/Sections/Index/Page.vue', '@/pages/Workspace/Settings/Connections/Page.vue'], { eager: true }) as Record<string, { default: object }>;
 // ?auth=PasskeyOffer: the post-sign-up passkey offer (core's PasskeyOffer) on a bare page, with the shared `passkeyOffer` as session-ui shares it: Fortify's
 // registration and its password confirmation (`&noconfirm`: the host turned that off, so no confirm_url).
 const invitationPage = Object.values(import.meta.glob('@/pages/Auth/Invitation/Show/Page.vue', { eager: true }))[0] as { default: object };
@@ -20,7 +20,7 @@ const elsewhere = { default: { props: ['status'], render(this: { status: string 
 const query = new URLSearchParams(window.location.search);
 const name = query.get('auth') ?? 'Login';
 const flow = query.get('flow');
-const urls: Record<string, string> = { Login: '/login', Register: flow === 'invited' ? '/invitations/token/register' : flow === 'workspace' ? '/invite/token/register' : '/register', ForgotPassword: '/forgot-password', ResetPassword: '/reset-password/token', ConfirmPassword: '/user/confirm-password', VerifyEmail: '/email/verify', PasskeyOffer: '/dashboard', 'Workspace/Account/Security': '/me/security' };
+const urls: Record<string, string> = { Login: '/login', Register: flow === 'invited' ? '/invitations/token/register' : flow === 'workspace' ? '/invite/token/register' : '/register', ForgotPassword: '/forgot-password', ResetPassword: '/reset-password/token', ConfirmPassword: '/user/confirm-password', VerifyEmail: '/email/verify', PasskeyOffer: '/dashboard', 'Workspace/Account/Security': '/me/security', 'Workspace/Settings/Connections': '/@acme/settings/connections' };
 const register = {
     heading: flow ? 'Create your account' : 'Create an account',
     lead: flow === 'invited' ? 'You have been invited to join Northwind Farms.' : flow ? null : 'Enter your details below to create your account',
@@ -37,6 +37,28 @@ const register = {
 // ?auth=Mcp/Authorize: mcp's consent page with an invented assistant, two scopes, one workspace (`&two`: a second) and one opt-in grant; `&unchosen`: no
 // workspace chosen yet.
 const consent = { client: 'Acme Assistant', scopes: [{ key: 'read', label: 'Read your workspace data' }, { key: 'write', label: 'Create and edit records' }], workspaces: [{ id: 1, name: 'Northwind Farms' }, ...(query.has('two') ? [{ id: 2, name: 'Globex Labs' }] : [])], workspace: query.has('unchosen') ? null : 1, approve_url: '/oauth/authorize', deny_url: '/oauth/authorize', auth_token: 't', csrf_token: 'c', redirect_host: 'assistant.example.com', registered: false, grants: [{ scope: 'files', label: 'Files', explains: 'read uploaded files', checked: false }] };
+// ?auth=Workspace/Settings/Connections: mcp's AI assistants page with no connection yet, so it offers the address and the "add an assistant" cards, as
+// AssistantClients::for('https://northwind.example.com/mcp', 'Northwind Farms') builds them (tests/McpServerConfigCheck.php checks the server's side).
+const mcpUrl = 'https://northwind.example.com/mcp';
+const steps = (who: string) => [`Sign in when ${who} asks, then come back here to approve it.`];
+const connections = {
+    pending: [],
+    scopes: [],
+    table: { rows: [], columns: [], sort: null, search: null, filters: {}, tabs: [], pagination: { page: 1, perPage: 10, total: 0, from: null, to: null, lastPage: 1 }, emptyState: 'first-use' },
+    approve: null,
+    intent_key: 'k',
+    server_url: mcpUrl,
+    allowed: true,
+    cards: true,
+    assistants: [
+        { key: 'claude-ai', label: 'Claude', summary: 'In Claude on the web or the desktop app.', install: null, command: null, steps: ['Open Claude, then Settings → Connectors → Add custom connector.', 'Paste the address above and name it "Northwind Farms".', ...steps('Claude')] },
+        { key: 'chatgpt', label: 'ChatGPT', summary: 'In ChatGPT on the web.', install: null, command: null, steps: ['Open ChatGPT, then Settings → Connectors, and turn on developer mode if it asks.', 'Create a connector, paste the address above and name it "Northwind Farms".', ...steps('ChatGPT')] },
+        { key: 'claude-code', label: 'Claude Code', summary: 'In your terminal.', install: null, command: `claude mcp add --transport http northwind-farms ${mcpUrl}`, steps: ['Run the command in your terminal.', 'Run /mcp in Claude Code and choose to sign in.', 'Come back here to approve it.'] },
+        { key: 'amp', label: 'Amp', summary: 'In your terminal, for every Amp client.', install: null, command: `amp mcp remote --personal add northwind-farms ${mcpUrl}`, steps: ['Run the command in your terminal.', 'Sign in when an Amp thread asks, or run amp mcp remote --personal login northwind-farms.', 'Come back here to approve it.'] },
+        { key: 'cursor', label: 'Cursor', summary: 'One click, in the Cursor app.', install: { key: null, label: 'Add to Cursor', url: 'cursor://anysphere.cursor-deeplink/mcp/install?name=northwind-farms&config=e30=', method: 'get' }, command: null, steps: ['Choose Add to Cursor and confirm in the app.', ...steps('Cursor')] },
+        { key: 'vscode', label: 'VS Code', summary: 'One click, in VS Code.', install: { key: null, label: 'Add to VS Code', url: 'vscode:mcp/install?%7B%7D', method: 'get' }, command: null, steps: ['Choose Add to VS Code and confirm in the editor.', 'Sign in when it asks, then come back here to approve it.'] },
+    ],
+};
 // ?auth=Auth/Invitation/Show: workspace-ui's invitation page, invented names, in `&state=` (`ready` by default; `&other`: signed in as another account than the
 // one invited, so it offers Join as, Switch account and Cancel; `&note`: the inviter's note; `wrong_account`).
 const invitation = { title: query.get('title') ?? 'Join Northwind Farms', state: query.get('state') ?? 'ready', message: '', invitation: { workspace: 'Northwind Farms', inviter: 'Grace Hopper', role: 'member', email: 'ada@example.com', message: query.has('note') ? 'Welcome aboard! The spring planting schedule is in Projects.' : null }, signed_in_as: query.has('other') || query.get('state') === 'wrong_account' ? 'ada@work.example.com' : 'ada@example.com', other_email: query.has('other'), accept_url: '/invitations/token/accept', register_url: '/invitations/token/register', login_url: '/login', workspace_url: null, verify_url: null };
@@ -75,6 +97,7 @@ const props = {
     ...(name === 'Mcp/Authorize' ? consent : {}),
     ...(name === 'Auth/Invitation/Show' ? invitation : {}),
     ...(name === 'Workspace/Account/Security' ? security : {}),
+    ...(name === 'Workspace/Settings/Connections' ? connections : {}),
     ...(name === 'PasskeyOffer' ? { passkeyOffer: { options_url: '/user/passkeys/options', store_url: '/user/passkeys', confirm_url: query.has('noconfirm') ? null : '/user/confirm-password', dismiss_url: '/me/passkey-offer' } } : {}),
     email: name === 'ResetPassword' || (name === 'Register' && flow) ? 'ada@example.com' : null,
     register: query.has('register') ? '/register' : null,
@@ -85,6 +108,8 @@ const props = {
     errors: {},
     kitUi: { form: { throttled: 'Too many requests. Try again in a moment.', throttled_retry: 'Too many requests. Try again in :seconds seconds.' } },
 };
+// The AI assistants page is a settings page, not a guest card: give it a settings column's width.
+if (name === 'Workspace/Settings/Connections') document.querySelector('main')?.setAttribute('class', 'mx-auto max-w-3xl p-4 sm:p-8');
 (window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: name.includes('/') ? `${name}/Page` : `Auth/${name}/Page`, props, url: urls[name] ?? '/', version: null, flash: {}, clearHistory: false, encryptHistory: false };
 // `&form-defaults`: the app's entry calls applyFormDefaults(), as bridgeInertiaUIToasts() does.
 if (query.has('form-defaults')) applyFormDefaults();

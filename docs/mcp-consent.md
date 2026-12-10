@@ -62,6 +62,8 @@ A connection's own address, `/mcp/connections/{connection}`, still works. It mus
 
 Passport sends the person straight back to the assistant after Approve, so there is no success screen. The address is on the AI assistants page, with a Copy address button (the `server_url` prop).
 
+Below the address, the "add an agent" cards (`AssistantClients`) show how to connect each assistant, in the order `kit.mcp.assistants` lists them: `claude-ai`, `chatgpt`, `claude-code`, `amp`, `cursor` and `vscode` by default. Claude and ChatGPT get steps; Cursor and VS Code get a one-click install link; Claude Code and Amp get a command to copy. Amp's is `amp mcp remote --personal add <workspace-slug> <address>`: a definition ampcode.com keeps for every Amp client, orbs included, which signs in through ampcode.com's OAuth the first time a thread uses it (or with `amp mcp remote --personal login <workspace-slug>`). An app that published `config/kit.php` before v0.125.0 keeps its own list; add `'amp'` to it to offer the card.
+
 ## Connected assistants and revoking
 
 The AI assistants page (`Workspace/Settings/Connections/Page`, behind `kit.mcp.ui`) lists the workspace's live connections. A person sees their own. Someone Access grants `kit.mcp.manage_ability` sees every member's, with who connected each. That is the `connections.manage` ability by default, backed by the `workspace.connections.manage` permission, which owners and admins hold. It is its own permission, apart from `settings.write`. After an upgrade, run `php artisan kit:permissions:sync` so existing workspaces' roles get it.

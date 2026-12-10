@@ -72,6 +72,14 @@ try {
     mcpServerCheck($context()->perPage() === 1, 'a page_size below one is one');
     config(['kit.mcp.server.page_size' => 50]);
 
+    // The "add an AI assistant" cards: Amp sits beside the others by default, and its card is the command that keeps the address on ampcode.com for every Amp client.
+    $cards = fn (): array => Tey\Kit\Features\Mcp\AssistantClients::for('https://kit.test/mcp', 'Acme Studio');
+    mcpServerCheck(array_column($cards(), 'key') === ['claude-ai', 'chatgpt', 'claude-code', 'amp', 'cursor', 'vscode'], 'the default cards are Claude, ChatGPT, Claude Code, Amp, Cursor and VS Code, in that order');
+    $amp = array_values(array_filter($cards(), fn ($card) => $card->key === 'amp'))[0];
+    mcpServerCheck($amp->label === 'Amp' && $amp->install === null && $amp->command === 'amp mcp remote --personal add acme-studio https://kit.test/mcp' && count($amp->steps) === 3 && str_contains($amp->steps[1], 'amp mcp remote --personal login acme-studio'), 'the Amp card is a command to copy: a personal remote definition named by the workspace\'s slug, then sign in');
+    config(['kit.mcp.assistants' => ['amp', 'claude-code']]);
+    mcpServerCheck(array_column($cards(), 'key') === ['amp', 'claude-code'], 'an app\'s kit.mcp.assistants picks and orders the cards, Amp included');
+
     echo "MCP server config checks: the server context only; no transport traffic.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");
