@@ -4074,6 +4074,8 @@ test('DataTable: a column href links the row name with a real <a> in that cell o
                 { text: 'INV-41', href: '/invoices/41', cell: 'number', inertia: true },
                 { text: 'INV-42', href: '/invoices/42', cell: 'number', inertia: true },
             ], `${scheme}: a local table's href function links each number`);
+            // The ink tone (ui.quiet-links): the link is the text's own colour, told apart by its underline, never text-primary.
+            assert.deepEqual(await tab.$eval('[data-test-table="clients"] a[data-row-link]', (a) => ({ ink: getComputedStyle(a).color === getComputedStyle(a.closest('main')).color, underline: getComputedStyle(a).textDecorationLine, primary: a.classList.contains('text-primary') })), { ink: true, underline: 'underline', primary: false }, `${scheme}: the link takes the ink tone with an underline`);
             await tab.focus('[data-test-table="clients"] a[data-row-link]');
             assert.equal(await tab.evaluate(() => document.activeElement.textContent.trim()), 'Ana Lopez', 'the link takes focus');
             assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);

@@ -724,7 +724,7 @@ const showToolbar = computed(
                                                 row.original,
                                             )!
                                         "
-                                        class="text-primary focus-visible:outline-ring min-w-0 rounded-sm font-medium underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                        class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring min-w-0 rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
                                         data-row-link
                                         ><DateTime
                                             v-if="
