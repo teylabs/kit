@@ -6,7 +6,7 @@ import { TONE_DOT, toneOf } from './tones';
 // them, read as one `role="meter"` named by the label. `max` defaults to 100; a value past it fills the bar, reads as the cap in
 // aria-valuenow, and is still told as it is in the value text. `tone` is a kit tone
 // name (a nearly full plan in warning, an exceeded one in danger); without one the bar is the primary colour. `value-text` words the amount, both shown
-// and read (default "12 of 50"). Not a progress bar for a task that finishes: use BusyIndicator for waiting.
+// and read (default "12 of 50"). Not a progress bar for a task that finishes: that's ProgressBar, and BusyIndicator is for waiting.
 const props = withDefaults(
     defineProps<{
         value: number;

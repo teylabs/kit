@@ -926,6 +926,20 @@
       },
       "row": "adopted",
       "why": "The contact form places the kit Honeypot from the server's Honeypot::field()."
+    },
+    {
+      "app": "progress-hand-rolled",
+      "surface": "feedback.progress",
+      "facts": {},
+      "row": "hand-rolled",
+      "why": "An upload's own bar component, UploadProgress.vue (a div with role=\"progressbar\" and an inline width), as a front desk's photo upload draws it."
+    },
+    {
+      "app": "progress-adopted",
+      "surface": "feedback.progress",
+      "facts": {},
+      "row": "adopted",
+      "why": "The upload shows the kit ProgressBar, indeterminate until its first progress event."
     }
   ]
 }

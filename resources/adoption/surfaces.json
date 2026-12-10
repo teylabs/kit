@@ -3592,6 +3592,70 @@
       }
     },
     {
+      "id": "feedback.progress",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "Progress of a task that finishes (an upload, an import), indeterminate while it starts",
+      "feature": "core",
+      "applies": true,
+      "uses": {
+        "imports": [
+          "@/components/Kit:ProgressBar"
+        ],
+        "components": [
+          "ProgressBar"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "div",
+            "span"
+          ],
+          "in": [
+            "vue",
+            "blade"
+          ],
+          "where": {
+            "role": [
+              "progressbar"
+            ]
+          }
+        },
+        {
+          "kind": "template-tag",
+          "tags": [
+            "progress"
+          ],
+          "in": [
+            "vue",
+            "blade"
+          ]
+        },
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*ProgressBar*.vue",
+            "resources/js/**/*UploadProgress*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/text.md",
+      "status": "new",
+      "since": "0.124.0",
+      "replaces": {
+        "components": [
+          "*ProgressBar*",
+          "*UploadProgress*"
+        ]
+      }
+    },
+    {
       "id": "layout.reveal",
       "layer": "ui",
       "group": "layout",
