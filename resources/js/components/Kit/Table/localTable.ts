@@ -13,6 +13,8 @@ export type LocalTableColumn<R> = {
     date?: 'relative' | 'local' | 'datetime' | 'date' | 'time' | 'ymd' | null;
     // The value it sorts and searches by, when that isn't `row[key]` (a name for a client id, cents for a formatted amount).
     value?: (row: R) => unknown;
+    // The URL the cell links to (the row's name, as a real <a>): a row key holding it, or a function of the row.
+    href?: string | ((row: R) => string | null | undefined);
 };
 export type LocalTableFilter<R> = {
     key: string;
@@ -150,6 +152,7 @@ export function localTable<R extends { id: string | number }>(
             srOnlyLabel: c.srOnlyLabel ?? false,
             sortBy: null,
             date: c.date ?? null,
+            href: c.href ?? null,
         })),
         sort: sortable
             ? { column: sortable, direction: descending ? 'desc' : 'asc' }

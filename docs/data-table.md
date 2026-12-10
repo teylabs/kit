@@ -68,6 +68,29 @@ Each row's controls are named after it. Pass a column key, or a function of the 
 - The actions trigger reads "Actions for Ana Lopez" and the select checkbox "Select Ana Lopez".
 - Without `row-label`, or when the row's value is empty, it's the row's number ("Actions for row 3").
 
+## Link the row's name: a column's `href`
+
+A row's name usually opens the row. Give that column `href` and each cell links there, a real `<a>` (an Inertia Link) in the kit's link style, in that cell only. The row itself is never a link: rows already carry selection and row actions, and a clickable row hides both.
+
+On the server, `href` names the row key that holds the URL:
+
+```php
+TableQuery::for(Client::query(), $request)
+    ->column('name', 'Client', 'name', href: 'url')
+    ->column('owner', 'Owner')
+    ->build(fn (Client $client) => ['id' => $client->id, 'name' => $client->name, 'url' => route('clients.show', $client), 'owner' => $client->owner->name]);
+```
+
+In `useLocalTable`, or on columns the page builds itself, `href` is a row key or a function of the row:
+
+```ts
+{ key: 'number', label: 'Number', sortable: true, href: (invoice) => `/invoices/${invoice.id}` }
+```
+
+- A row whose URL is empty or null keeps its name as text, so a row the viewer can't open isn't a link.
+- A `cell-<key>` slot replaces the link, as it replaces the text, and gets the URL as `href` beside `row` and `value`.
+- On a phone the name is the row's card title, linked the same way.
+
 ## Row actions: links and buttons
 
 A `get` action descriptor without a `confirm` renders as a **link**, so it can be opened in a new tab, copied, and is announced as a link:
@@ -128,4 +151,5 @@ One page shows one DataTable. When a page has several lists (members and invitat
 - `composer test:js` (`row-action-layout.test.mjs`): the split and overflow layouts, the default between them, the clamp, the accessible name and the confirmation title.
 - `composer test:js` (`local-table.test.mjs`): useLocalTable's build: the table's shape, numeric-aware and stable sorting with empty values last, accent-folding search and `searchIn`, `value()`, filters with `match` and `default`, both empty states, page clamping, and patches returning to page 1.
 - `browser/run.mjs` (`?local-table`): DataTable over local rows in Chromium. Sort headers with `aria-sort`, search, the status filter, page buttons, a new row on the same query, the toolbar's select at 390px and axe in light and dark, all with no Inertia visit. `typecheck/fixtures/LocalTable.vue` passes the table straight to DataTable.
+- `browser/run.mjs` (`?row-link`, light and dark, 1280 and 390px): a server column's `href: 'url'` and a local table's `href` function link each name with an Inertia `<a>` in that cell only; a row with no URL keeps its text; a `cell-owner` slot gets `href`; no row is a link; the link takes focus; axe with contrast. `composer test:tables` checks TableQuery's `column(href:)`. Both fail without the change.
 - `browser/run.mjs` (`?row-variants`, `?datatable`): both variants, the default rule, accessible names, the clamp and a confirmation carrying a long record name, in Chromium with axe.
