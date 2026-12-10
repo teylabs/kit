@@ -3771,6 +3771,38 @@
       }
     },
     {
+      "id": "form.blade",
+      "layer": "ui",
+      "group": "form",
+      "label": "A Blade page that must work with JavaScript off: button, input, field and form card",
+      "feature": "core",
+      "applies": "has-forms",
+      "uses": {
+        "components": [
+          "x-kit::button",
+          "x-kit::input",
+          "x-kit::field",
+          "x-kit::form-card"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "button",
+            "label"
+          ],
+          "in": [
+            "blade"
+          ],
+          "min": 1
+        }
+      ],
+      "docs": "docs/blade.md",
+      "status": "new",
+      "since": "0.134.0"
+    },
+    {
       "id": "form.slot",
       "layer": "ui",
       "group": "form",

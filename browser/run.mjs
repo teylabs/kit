@@ -4630,6 +4630,78 @@ test('SlotField: two-way From and For, keys, drag and resize on the step, a view
     }, { width: 1280, height: 700 });
 });
 
+// The no-JavaScript Blade components (docs/blade.md; tests/BladeComponentsCheck.php writes the snapshots in blade/ and fails when they fall behind the
+// components), opened in Chromium with JavaScript OFF on a stand-in origin, styled by this build's Tailwind: each form submits as a plain POST with the CSRF
+// token (and `_method=PUT` where spoofed), the label focuses its input, the error is an alert the input names. Then, in a context with scripts, axe with
+// contrast in light and dark at 390 and 1280px. KIT_BLADE_SCREENSHOT=<path prefix> saves each page in each scheme at both widths.
+test('Blade components with JavaScript off: plain forms that post the token and the spoofed method, labelled and described inputs, axe light and dark', async () => {
+    const assets = path.join(here, 'dist/assets');
+    const css = readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => readFileSync(path.join(assets, f), 'utf8')).find((c) => c.includes('text-destructive-text') && c.includes('bg-muted\\/40'));
+    assert.ok(css, 'the build has the Blade snapshots\' classes');
+    const blade = async ({ js, scheme = 'light', width = 1280 }) => {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled: js });
+        const posts = [];
+        await context.route('https://kit.test/**', async (route) => {
+            const request = route.request();
+            if (request.method() !== 'GET') {
+                posts.push({ url: request.url(), method: request.method(), body: Object.fromEntries(new URLSearchParams(request.postData() ?? '')) });
+                return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Done</title><h1>Done</h1>' });
+            }
+            const name = path.basename(new URL(request.url()).pathname);
+            let html = readFileSync(path.join(here, 'blade', name), 'utf8').replace('</head>', `<style>${css}</style></head>`);
+            if (scheme === 'dark') html = html.replace('<html lang="en">', '<html lang="en" class="dark">');
+            return route.fulfill({ contentType: 'text/html', body: html });
+        });
+        return { context, tab: await context.newPage(), posts };
+    };
+    const off = await blade({ js: false });
+    try {
+        const { tab, posts } = off;
+        await tab.goto('https://kit.test/sign-in.html');
+        assert.equal(await tab.getByRole('alert').textContent(), 'Enter an email address like name@example.com.', 'the error is an alert');
+        const email = tab.getByRole('textbox', { name: 'Email' });
+        assert.equal(await email.inputValue(), 'fern@', 'the old input is kept');
+        assert.equal(await email.getAttribute('aria-invalid'), 'true');
+        assert.equal(await email.getAttribute('aria-describedby'), 'email-description email-error', 'described by the description and the error');
+        await tab.getByText('Email', { exact: true }).click();
+        assert.equal(await tab.locator('#email:focus').count(), 1, 'the label focuses the input');
+        await email.fill('fern@example.com');
+        await email.press('Enter');
+        await tab.waitForURL('https://kit.test/sign-in');
+        assert.deepEqual(posts.splice(0), [{ url: 'https://kit.test/sign-in', method: 'POST', body: { _token: 'blade-check-token', email: 'fern@example.com' } }], 'Enter posts the form with its token, no script needed');
+        for (const [page, button, action] of [['sign-in-confirm', 'Sign in', 'https://kit.test/sign-in/abc'], ['proposal', 'Approve', 'https://kit.test/proposals/7']]) {
+            await tab.goto(`https://kit.test/${page}.html`);
+            await tab.getByRole('button', { name: button }).click();
+            await tab.waitForURL(action);
+            assert.deepEqual(posts.splice(0), [{ url: action, method: 'POST', body: { _token: 'blade-check-token', _method: 'PUT' } }], `${page}: ${button} posts the spoofed PUT`);
+        }
+        await tab.goto('https://kit.test/gone.html');
+        assert.equal(await tab.locator('form').count(), 0, 'gone: no form');
+        assert.equal(await tab.getByRole('link', { name: 'Back to Fern Kitchen' }).getAttribute('href'), 'https://kit.test/', 'gone: a link styled as a button');
+        assert.equal(await tab.getByRole('heading', { level: 1 }).textContent(), 'This link no longer works', 'the card is named by its h1');
+    } finally {
+        await off.context.close();
+    }
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            const on = await blade({ js: true, scheme, width });
+            try {
+                for (const page of ['sign-in', 'sign-in-confirm', 'proposal', 'gone']) {
+                    await on.tab.goto(`https://kit.test/${page}.html`);
+                    assert.equal(await on.tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${page} ${scheme} ${width}px: no sideways scroll`);
+                    const card = await on.tab.locator('[data-kit-form-card]').evaluate((c) => { const s = getComputedStyle(c); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius }; });
+                    assert.notEqual(card.bg, 'rgba(0, 0, 0, 0)', `${page} ${scheme}: the card is painted (the build has its classes)`);
+                    if (page !== 'gone') assert.ok((await on.tab.locator('[data-kit-button]').boundingBox()).height >= 44, `${page}: the button is a 44px target`);
+                    assert.deepEqual(await axeWithContrast(on.tab), [], `${page} ${scheme} ${width}px: axe with contrast`);
+                    if (process.env.KIT_BLADE_SCREENSHOT) await on.tab.screenshot({ path: `${process.env.KIT_BLADE_SCREENSHOT}-${page}-${scheme}-${width}.png`, fullPage: true });
+                }
+            } finally {
+                await on.context.close();
+            }
+        }
+    }
+});
+
 // Calendar's v0.130 options (?calendar): `hide-title` drops the heading but keeps the calendar's name (and drops the toolbar row when nothing is left in it);
 // a `held` event is hatched and a `noShow` one faded and struck through, each read as such; `open` carries the click, so ctrl, cmd and a middle click
 // reach the page. KIT_CALENDAR_VARIANTS_SCREENSHOT=<path prefix> saves the variants in each scheme at 1280 and 390px.

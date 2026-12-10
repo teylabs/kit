@@ -254,6 +254,9 @@ jobs:
       - name: Honeypot (a public form's bot trap, on the real validator)
         timeout-minutes: 4
         run: composer test:honeypot
+      - name: Blade components with JavaScript off (renders and snapshots)
+        timeout-minutes: 4
+        run: composer test:blade
       - name: Feature manifests and selections
         timeout-minutes: 4
         run: composer test:features

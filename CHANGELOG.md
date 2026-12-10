@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.134.0
+
+Features affected: none (new Blade components in `resources/views/components`, registered under `kit`; adoption surface `form.blade`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Blade components for pages that must work with JavaScript off:** `<x-kit::button>`, `<x-kit::input>`, `<x-kit::field>` and `<x-kit::form-card>` (docs/blade.md). They suit a link opened from an email, such as a customer's sign-in or a one-tap approval ([L] Hubcommons).
+  - The form card is a plain `<form>` with `@csrf`, and spoofs `put`, `patch` and `delete`. Without `action` it is only the card.
+  - The field shows its label, description and error as the Vue Field does, and its input reads that error. Only rendered lines are named in `aria-describedby`.
+  - Buttons are primary, outline, ghost or destructive, at least 44px tall. `href` makes one a link styled as a button.
+  - An app adds `@source '../../vendor/tey/kit/resources/views/components';` to its `app.css`.
+
+Checked by `composer test:blade` (the renders on a synthetic app, against the snapshots in `browser/blade/`) and in the browser job with JavaScript off: Enter and the buttons post the token and the spoofed `PUT`, and the label focuses the input. axe with contrast runs light and dark at 1280 and 390px. `composer test:adoption-fixtures` covers `blade-no-js-hand-rolled`. All fail on v0.133.0. An app's use of the components can't show as adopted until tey/standards reads Blade component tags.
+
 ## v0.133.0
 
 Features affected: none (new library component `Kit/Form/SlotField.vue`, exported from the barrel; adoption surface `form.slot`, and the fact `takes-times` also reads `SlotField`; no resource pins change). No ViewModel changes shape.

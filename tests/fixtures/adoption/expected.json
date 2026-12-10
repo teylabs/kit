@@ -996,6 +996,15 @@
       "why": "The rooms page passes its FullCalendar to the kit ResourceTimeline and saves the moves and bookings it emits."
     },
     {
+      "app": "blade-no-js-hand-rolled",
+      "surface": "form.blade",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "hand-rolled",
+      "why": "Two pages opened from an email, a customer's sign-in link and a menu owner's approval, draw their own buttons, label and input so they work with JavaScript off."
+    },
+    {
       "app": "slot-field-hand-rolled",
       "surface": "form.slot",
       "facts": {
