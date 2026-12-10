@@ -112,5 +112,63 @@ foreach ($grounds as $theme => $tokens) {
         check($ratio >= $minimum, sprintf('%s: --%s against %s is %.2f:1 (%.2f:1)', $theme, $token, $name, $ratio, $minimum));
     }
 }
+
+// The held hatch (Calendar's `held` event and ResourceTimeline's held bar): stripes of the event's own text colour mixed into transparent over its fill. The
+// share each ships with is read from the source; in every tone and the primary colour, light and dark, the text keeps 4.5:1 on a stripe (the worst spot)
+// and a stripe stands off the fill by at least 1.3:1, so it reads as hatched at 1x and isn't taken for an empty outline. Mixed in OKLab, as color-mix does.
+$oklab = function (array $c): array {
+    [$r, $g, $b] = array_map(fn (float $v): float => $v <= 0.04045 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4, $c);
+    [$l, $m, $s] = [(0.4122214708 * $r + 0.5363325363 * $g + 0.0514459929 * $b) ** (1 / 3), (0.2119034982 * $r + 0.6806995451 * $g + 0.1073969566 * $b) ** (1 / 3), (0.0883024619 * $r + 0.2817188376 * $g + 0.6299787005 * $b) ** (1 / 3)];
+
+    return [0.2104542553 * $l + 0.7936177850 * $m - 0.0040720468 * $s, 1.9779984951 * $l - 2.4285922050 * $m + 0.4505937099 * $s, 0.0259040371 * $l + 0.7827717662 * $m - 0.8086757660 * $s];
+};
+$hex = function (array $lab): string {
+    [$L, $a, $b] = $lab;
+    [$l, $m, $s] = [($L + 0.3963377774 * $a + 0.2158037573 * $b) ** 3, ($L - 0.1055613458 * $a - 0.0638541728 * $b) ** 3, ($L - 0.0894841775 * $a - 1.2914855480 * $b) ** 3];
+    $rgb = [4.0767416621 * $l - 3.3077115913 * $m + 0.2309699292 * $s, -1.2684380046 * $l + 2.6097574011 * $m - 0.3413193965 * $s, -0.0041960863 * $l - 0.7034186147 * $m + 1.7076147010 * $s];
+
+    return '#'.implode('', array_map(fn (float $v): string => sprintf('%02x', (int) round(255 * ($v <= 0.0031308 ? 12.92 * max(0, $v) : 1.055 * min(1, $v) ** (1 / 2.4) - 0.055))), $rgb));
+};
+$all = function (string $selector) use ($css): array {
+    preg_match_all('/^'.preg_quote($selector, '/').'\s*\{([^}]*)\}/m', $css, $blocks);
+    $tokens = [];
+    foreach ($blocks[1] as $body) {
+        preg_match_all('/--([a-z0-9-]+):\s*([^;]+);/', $body, $pairs, PREG_SET_ORDER);
+        foreach ($pairs as [, $name, $value]) {
+            $tokens[$name] = trim($value);
+        }
+    }
+
+    return $tokens;
+};
+$hatchLight = $all(':where(:root)');
+$hatchThemes = ['light' => $hatchLight, 'dark' => [...$hatchLight, ...$all(':where(.dark)')]];
+$resolve = function (array $tokens, string $name): string {
+    $value = $tokens[$name];
+    while (preg_match('/\Avar\(--([a-z0-9-]+)\)\z/', $value, $m)) {
+        $value = $tokens[$m[1]];
+    }
+
+    return $value;
+};
+$sources = ['Calendar (calendar.ts)' => 'resources/js/components/Kit/Calendar/calendar.ts', 'ResourceTimeline' => 'resources/js/components/Kit/Calendar/ResourceTimeline.vue'];
+foreach ($sources as $label => $file) {
+    check((bool) preg_match('/repeating-linear-gradient\(135deg,transparent_0_6px,color-mix\(in_oklab,(?:var\(--fc-event-contrast-color\)|currentColor)_(\d+)%,transparent\)_6px_12px\)/', (string) file_get_contents(__DIR__.'/../'.$file), $share), "{$label} hatches a held event in its own text colour");
+    $share = (int) $share[1] / 100;
+    $worstText = $worstStripe = [INF, ''];
+    foreach ($hatchThemes as $theme => $tokens) {
+        foreach (['neutral', 'info', 'success', 'warning', 'error', 'purple', 'teal', 'pink', 'orange', 'slate', 'primary'] as $tone) {
+            [$fg, $bg] = $tone === 'primary' ? [$resolve($tokens, 'primary-foreground'), $resolve($tokens, 'primary')] : [$resolve($tokens, "kit-tone-{$tone}-fg"), $resolve($tokens, "kit-tone-{$tone}-bg")];
+            [$text, $fill] = [$oklab(hslToRgb($fg)), $oklab(hslToRgb($bg))];
+            $stripe = $hex(array_map(fn (float $t, float $f): float => $t * $share + $f * (1 - $share), $text, $fill));
+            $onStripe = contrast($fg, $stripe);
+            $offFill = contrast($stripe, $bg);
+            $worstText = $onStripe < $worstText[0] ? [$onStripe, "{$theme} {$tone}"] : $worstText;
+            $worstStripe = $offFill < $worstStripe[0] ? [$offFill, "{$theme} {$tone}"] : $worstStripe;
+        }
+    }
+    check($worstText[0] >= 4.5, sprintf('%s held hatch at %d%%: text on a stripe is at least %.2f:1 (%s; 4.5:1)', $label, $share * 100, ...$worstText));
+    check($worstStripe[0] >= 1.3, sprintf('%s held hatch at %d%%: a stripe stands off its fill by at least %.2f:1 (%s; 1.3:1, visible at 1x)', $label, $share * 100, ...$worstStripe));
+}
 echo "Token contrast is computed from the stub's hsl() and the sample's hex values (WCAG 2.x relative luminance); no browser.\n"
 ;

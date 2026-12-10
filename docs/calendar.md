@@ -38,7 +38,7 @@ Import no theme or palette stylesheet. The kit's look is Tailwind classes on the
 - `date`: a day in the period, `YYYY-MM-DD`.
 - `title`: the period's name as the server says it ("Dec 7 – 13, 2026"), the calendar's heading. `level` sets the heading's level (2 by default).
 - `hide-title`: no visible heading, for a page whose own toolbar already names the period. `title` still names the calendar for a screen reader. With no `nav` and no `#actions` either, the toolbar row isn't drawn.
-- `events`: `{ id, title, start, end?, allDay?, tone?, variant?, editable?, extendedProps? }`. Times are the location's wall clock (`YYYY-MM-DDTHH:mm:ss`), shown as given, never shifted. `tone` is a kit tone, such as `info`: the tone's pale background, strong text and border. Without one, an event is the primary colour. `variant` is `held` (provisional, such as a booking awaiting payment: hatched in its own text colour) or `noShow` (the guest didn't come: a dashed outline in its tone with the title struck through, its text still at full contrast). A screen reader hears the state after the title ("Pending wedding, Held"), so the pattern never carries the meaning alone. The phone list draws both too.
+- `events`: `{ id, title, start, end?, allDay?, tone?, variant?, editable?, extendedProps? }`. Times are the location's wall clock (`YYYY-MM-DDTHH:mm:ss`), shown as given, never shifted. `tone` is a kit tone, such as `info`: the tone's pale background, strong text and border. Without one, an event is the primary colour. `variant` is `held` (provisional, such as a booking awaiting payment: hatched in its own text colour, at a share that keeps the text at AA contrast on every stripe) or `noShow` (the guest didn't come: a dashed outline in its tone with the title struck through, its text still at full contrast). A screen reader hears the state after the title ("Pending wedding, Held"), so the pattern never carries the meaning alone. The phone list draws both too.
 - `nav`: `{ previous, next, today, day, week, month }`, each a URL. A missing one has no button. The current view's button is `aria-current="page"`.
 - `slot-min-time` and `slot-max-time`: the hours shown, such as the location's opening hours (06:00 to 23:00 by default).
 - `first-day`: the location's first day of the week, 0 Sunday to 6 Saturday (1 by default).
@@ -55,7 +55,7 @@ The times follow the viewer's clock (`kitClock`: 12h, 24h or the locale's).
 
 ## On a phone
 
-Below `md`, a week or a month is a list of its days, with each event's time, tone dot and title (when the page passes the list plugin). A day stays a time grid. The period's name takes its own row above the buttons.
+Below `md`, a week or a month is a list of its days, with each event's time, tone dot and title (when the page passes the list plugin). A long time, such as "9:00AM – 12:00PM", wraps rather than being cut off. A day stays a time grid. The period's name takes its own row above the buttons.
 
 Hooks: `data-calendar` (with `data-view`), `data-calendar-toolbar`, `data-calendar-title`, `data-calendar-variant` (on a `held` or `noShow` event), `data-calendar-nav="previous|next|today|day|week|month"`, `data-calendar-grid`.
 

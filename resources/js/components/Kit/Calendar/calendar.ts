@@ -151,10 +151,11 @@ const TONE_EVENT: Record<
     },
 };
 
-// Whole class strings per variant: held hatches the event in its own text colour at 10%; a no-show loses its fill (a dashed outline in its tone) and
+// Whole class strings per variant: held hatches the event in its own text colour at 18% (the strongest that keeps that text at 4.5:1 on a stripe in every
+// tone, light and dark; tests/KitTokenContrastCheck.php); a no-show loses its fill (a dashed outline in its tone) and
 // strikes its title through, its text still at full strength so it keeps its contrast.
 const VARIANT_EVENT: Record<CalendarEventVariant, string> = {
-    held: 'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,var(--fc-event-contrast-color)_10%,transparent)_6px_12px)]',
+    held: 'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,var(--fc-event-contrast-color)_18%,transparent)_6px_12px)]',
     noShow: 'border-dashed bg-transparent line-through',
 };
 
@@ -420,7 +421,7 @@ export const calendarClasses = {
             listItemEventBeforeClass: 'border-5',
             listItemEventInnerClass: '[display:contents]',
             listItemEventTimeClass:
-                'text-muted-foreground -order-1 w-1/3 max-w-50 shrink-0 overflow-hidden text-sm text-ellipsis whitespace-nowrap',
+                'text-muted-foreground -order-1 w-1/3 max-w-50 shrink-0 text-sm tabular-nums',
             listItemEventTitleClass:
                 'min-w-0 grow overflow-hidden text-sm whitespace-nowrap',
             noEventsClass:

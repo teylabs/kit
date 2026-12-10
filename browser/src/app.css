@@ -11,3 +11,5 @@
 }
 @source '../.kit';
 @source './';
+/* The Blade components' snapshots (blade/, from tests/BladeComponentsCheck.php), opened with JavaScript off. */
+@source '../blade';

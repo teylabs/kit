@@ -336,6 +336,8 @@ final class FeaturesServiceProvider extends ServiceProvider
         $this->callAfterResolving(BladeCompiler::class, function (BladeCompiler $blade): void {
             $blade->component('kit::fonts', Fonts::class);
             $blade->component('kit::brand', BrandHead::class);
+            // The no-JavaScript components (docs/blade.md): <x-kit::button>, <x-kit::input>, <x-kit::field> and <x-kit::form-card>, anonymous Blade views.
+            $blade->anonymousComponentPath(dirname(__DIR__, 2).'/resources/views/components', 'kit');
         });
         if ($branded) {
             $this->bootBrand();

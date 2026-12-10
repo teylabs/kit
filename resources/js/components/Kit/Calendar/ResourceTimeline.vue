@@ -594,7 +594,7 @@ const barLabel = (bar: Bar, resource: TimelineResource) =>
 const barClass = (bar: Bar) => [
     TONE_BADGE[bar.event.tone ?? 'info'],
     bar.event.variant === 'held' &&
-        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_12%,transparent)_6px_12px)]',
+        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_18%,transparent)_6px_12px)]',
     bar.event.variant === 'noShow' &&
         'border-dashed bg-transparent line-through',
 ];
