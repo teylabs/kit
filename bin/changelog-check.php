@@ -3,7 +3,7 @@
 // Fails a pull request whose CHANGELOG.md breaks the release notes: `## Unreleased` must be the top section and appear at most once, and every released
 // `## vX.Y.Z` section the base branch has must be byte-for-byte the same. A merge that splices lines under a released heading fails here. A release (a new
 // `## vX.Y.Z` above every released section, in place of `## Unreleased`) and a change that leaves CHANGELOG.md alone both pass. A deliberate correction of a
-// released section passes only when `## Unreleased` names it on a line `Released notes corrected: v0.20.0` (several separated by commas), so the review sees it.
+// released section passes only when `## Unreleased`, or the release this change makes, names it on a line `Released notes corrected: v0.20.0` (several separated by commas), so the review sees it.
 //   php bin/changelog-check.php <base CHANGELOG.md> [<head CHANGELOG.md>]
 // CI: git fetch --depth=1 origin "$GITHUB_BASE_REF" && git show FETCH_HEAD:CHANGELOG.md > /tmp/base-changelog.md && php bin/changelog-check.php /tmp/base-changelog.md
 
@@ -30,8 +30,15 @@ function changelogProblems(string $base, string $head): array
     $sections = changelogSections($head);
     $released = fn (array $section): bool => (bool) preg_match('/^## v\d+\.\d+\.\d+\b/', $section['heading']);
     $unreleased = array_values(array_filter($sections, fn (array $section): bool => $section['heading'] === '## Unreleased'));
+    $baseReleased = [];
+    foreach (changelogSections($base) as $section) {
+        if ($released($section)) {
+            $baseReleased[$section['heading']] = $section['body'];
+        }
+    }
     $corrected = [];
-    foreach ($unreleased as $section) {
+    // The correction line counts under "## Unreleased" or in a release this change makes (a version the base branch doesn't have).
+    foreach ([...$unreleased, ...array_filter($sections, fn (array $section): bool => $released($section) && ! isset($baseReleased[$section['heading']]))] as $section) {
         preg_match_all('/^Released notes corrected: (.+)$/m', $section['body'], $lines);
         foreach ($lines[1] as $line) {
             foreach (preg_split('/\s*,\s*/', trim($line)) ?: [] as $version) {
@@ -41,12 +48,6 @@ function changelogProblems(string $base, string $head): array
     }
     if (count($unreleased) > 1) {
         $problems[] = 'CHANGELOG.md has '.count($unreleased).' "## Unreleased" sections; keep one, at the top.';
-    }
-    $baseReleased = [];
-    foreach (changelogSections($base) as $section) {
-        if ($released($section)) {
-            $baseReleased[$section['heading']] = $section['body'];
-        }
     }
     $newReleases = 0;
     $seenOld = false;

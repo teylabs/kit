@@ -1005,6 +1005,15 @@
       "why": "Two pages opened from an email, a customer's sign-in link and a menu owner's approval, draw their own buttons, label and input so they work with JavaScript off."
     },
     {
+      "app": "blade-no-js-adopted",
+      "surface": "form.blade",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "adopted",
+      "why": "The same two pages rebuilt on <x-kit::form-card>, field, input and button, with no raw button or label left (tey/standards 0.33 reads <x-kit::…> tags in Blade views)."
+    },
+    {
       "app": "slot-field-hand-rolled",
       "surface": "form.slot",
       "facts": {
