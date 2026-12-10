@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.134.1
+
+Features affected: none (adoption surface `form.blade` names its components as tey/standards reads them; no resource pins change). No ViewModel changes shape.
+
+Blade components now count as adopted (standards ^0.33); this lifts v0.134.0's caveat.
+
+### Fixed
+
+- **An app's Blade pages on `<x-kit::form-card>`, field, input and button read as adopted for `form.blade`.** tey/standards v0.33.0 counts a Blade view under `resources/views` that renders `<x-kit::kebab-name>` as using a component (`<x-kit::button>` for `Button`; a longer tag such as `<x-kit::button-group>` doesn't count). The surface now names `Button`, `Input`, `Field` and `FormCard`, so standards reads them; the `x-kit::…` names it carried matched nothing. Kit's dev floor for tey/standards is `^0.33` (was `^0.14.2`, which held it on 0.14.x). A Vue app that renders the kit's Vue `FormCard`, `Field`, `Input` or `Button` also reads as adopted for `form.blade`, where it read missing.
+
+Checked by `composer test:adoption-fixtures`, which now covers `blade-no-js-adopted`: the two email-link pages of `blade-no-js-hand-rolled` rebuilt on the components, with no raw `<button>` or `<label>` left. It fails on tey/standards 0.14.5, without the fixture, and with the old `x-kit::…` names. Not covered: a run against a real app.
+
 ## v0.134.0
 
 Features affected: none (new Blade components in `resources/views/components`, registered under `kit`; adoption surface `form.blade`; no resource pins change). No ViewModel changes shape.

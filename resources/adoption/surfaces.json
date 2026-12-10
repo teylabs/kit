@@ -3779,10 +3779,10 @@
       "applies": "has-forms",
       "uses": {
         "components": [
-          "x-kit::button",
-          "x-kit::input",
-          "x-kit::field",
-          "x-kit::form-card"
+          "Button",
+          "Input",
+          "Field",
+          "FormCard"
         ]
       },
       "handRolled": [
