@@ -397,7 +397,7 @@ return [
     'honeypot' => ['min_seconds' => 3, 'max_seconds' => 86400],
 
     // MCP: the ability every connection must hold, the AI assistants settings page (hidden until the connection rework), the address the "add an assistant" cards use (default: this app's
-    // /mcp) and which cards it offers, in order (claude-ai, chatgpt, claude-code, cursor, vscode), and how long, in seconds, a call's result is replayed for a retry with its intent_key.
+    // /mcp) and which cards it offers, in order (claude-ai, chatgpt, claude-code, amp, cursor, vscode), and how long, in seconds, a call's result is replayed for a retry with its intent_key.
     // Turnstile (docs/turnstile.md): teylabs.com's shared widget (`site_key`) and verify endpoint. The app holds no secret; each form names its own action.
     'turnstile' => [
         'site_key' => env('KIT_TURNSTILE_SITE_KEY', '0x4AAAAAAE8GJhB4mSxoxMpk'),
@@ -412,7 +412,7 @@ return [
         // Who runs the OAuth consent: 'kit' (the kit's Authorize page and connection row) or 'host' (an app with its own consent page and grants; Passport's approve as shipped).
         'consent' => env('KIT_MCP_CONSENT', 'kit'),
         'server_url' => env('KIT_MCP_SERVER_URL'),
-        'assistants' => ['claude-ai', 'chatgpt', 'claude-code', 'cursor', 'vscode'],
+        'assistants' => ['claude-ai', 'chatgpt', 'claude-code', 'amp', 'cursor', 'vscode'],
         'intent_ttl' => 86400,
         // Queued runs (QueuedCapabilityTool, read back with runs_read): how long a run and its result can be read, and how long the assistant is told to wait between reads.
         'run_ttl' => 86400,

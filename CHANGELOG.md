@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.125.0
+
+Features affected: mcp's PHP (`AssistantClients` gains an `amp` card; `kit.mcp.assistants` lists it by default). No resource pins change. No ViewModel changes shape.
+
+### Added
+
+- **An Amp card on the AI assistants page.** The "add an agent" cards covered Claude, ChatGPT, Claude Code, Cursor and VS Code, so a workspace whose people use Amp had no steps for it. `kit.mcp.assistants` now lists `amp` after `claude-code`. Its card is a command to copy, `amp mcp remote --personal add <workspace-slug> <address>`. That makes a remote definition ampcode.com keeps for every Amp client, orbs included, which signs in through ampcode.com's OAuth the first time a thread uses it, or with `amp mcp remote --personal login <workspace-slug>`. Then the person comes back to approve it, as with the others. **An app that published `config/kit.php` keeps its own list;** add `'amp'` to `kit.mcp.assistants` to offer the card. Docs in docs/mcp-consent.md.
+
+Checked in `composer test:mcp-server-config` (the default cards in order, the Amp card's command and steps, and an app's own list picking Amp; fails on v0.124.1) and the browser job (`auth.html?auth=Workspace/Settings/Connections`, at 1280 and 390px: the cards in order, the Amp card's command copied by its Copy command button, axe with contrast).
+
 ## v0.124.1
 
 Features affected: none (library component `Kit/Form/FormActions.vue`; no resource pins change). No ViewModel changes shape.
