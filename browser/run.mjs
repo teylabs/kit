@@ -4054,6 +4054,38 @@ test('FormActions shows a lock_version, _form or unclaimed error on one alert li
     }
 });
 
+// A column's `href` links the row's name (?row-link): a real <a> (an Inertia Link) in that cell only, from a row key the server sends or a function of the
+// row; a row without a URL keeps its text, the row itself is not a link, and a cell slot gets `href`. KIT_ROW_LINK_SCREENSHOT=<path prefix> saves each scheme
+// at 1280 and 390px.
+test('DataTable: a column href links the row name with a real <a> in that cell only, from a row key or a function, and a cell slot gets href', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'row-link&dark' : 'row-link', async (tab) => {
+            const links = (table) => tab.$$eval(`[data-test-table="${table}"] tbody a[data-row-link]`, (as) => as.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href'), cell: a.closest('td').dataset.cell, inertia: a.hasAttribute('data-stub-link') })));
+            assert.deepEqual(await links('clients'), [
+                { text: 'Ana Lopez', href: '/clients/1', cell: 'name', inertia: true },
+                { text: 'Northwind Farms Cooperative of the Upper Valley', href: '/clients/2', cell: 'name', inertia: true },
+            ], `${scheme}: the server's href key links each name; Birch Lane has no URL`);
+            assert.deepEqual(await tab.$eval('[data-test-table="clients"] tbody tr:nth-child(3) td[data-cell="name"]', (td) => [td.querySelectorAll('a').length, td.textContent.endsWith('Birch Lane')]), [0, true], 'a row with no URL keeps its name as text');
+            assert.deepEqual(await tab.$$eval('[data-test-table="clients"] [data-owner-link]', (as) => as.map((a) => a.getAttribute('href'))), ['/people/7', '/people/8'], 'the cell slot gets the column href');
+            assert.equal(await tab.locator('[data-test-table="clients"] td[data-cell="owner"] a[data-row-link]').count(), 0, 'a slot replaces the default link');
+            assert.equal(await tab.locator('[data-test-table="clients"] td[data-cell="since"] a').count(), 0, 'a column without href links nothing');
+            assert.deepEqual(await tab.$$eval('[data-test-table="clients"] tbody tr', (rows) => rows.map((row) => [row.getAttribute('role'), row.getAttribute('tabindex'), row.onclick])), [[null, null, null], [null, null, null], [null, null, null]], 'the row itself is not a link');
+            assert.deepEqual(await links('invoices'), [
+                { text: 'INV-41', href: '/invoices/41', cell: 'number', inertia: true },
+                { text: 'INV-42', href: '/invoices/42', cell: 'number', inertia: true },
+            ], `${scheme}: a local table's href function links each number`);
+            await tab.focus('[data-test-table="clients"] a[data-row-link]');
+            assert.equal(await tab.evaluate(() => document.activeElement.textContent.trim()), 'Ana Lopez', 'the link takes focus');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_ROW_LINK_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_ROW_LINK_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
 const workbenchFormSave = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {

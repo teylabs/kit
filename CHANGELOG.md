@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.122.0
+
+Features affected: core's PHP (`TableColumn` gains `href`, `TableQuery::column()` takes `href:`), and library components `Kit/Table/DataTable.vue` and `localTable.ts`; `types/kit.d.ts` regenerated. No resource pins change. `TableColumn` changes shape by one nullable field (`href`, null by default); no ViewModel changes shape.
+
+### Added
+
+- **DataTable links the row's name: a column's `href`.** An index whose name opens the row needed a `cell-<key>` slot with its own Link on every page (45 times in one app). A column with `href` now links each cell itself: a real `<a>` (an Inertia Link) in the kit's link style, in that cell only, never a clickable row, since rows already carry selection and row actions. On the server, `->column('name', 'Client', 'name', href: 'url')` names the row key holding the URL; in `useLocalTable` (or columns a page builds) `href` is a row key or a function of the row. A row with an empty or null URL keeps its name as text. A `cell-<key>` slot still replaces the cell and now gets `href` beside `row` and `value`. Recipe in docs/data-table.md › Link the row's name.
+
+Checked in the browser job (`?row-link`, light and dark, 1280 and 390px: the server key and the local function each link the names with an Inertia `<a>` in that cell only, a row with no URL keeps its text, a cell slot gets `href`, no row is a link, axe with contrast), `composer test:tables` (`column(href:)` sends the key; other columns send null) and the components type-check (`typecheck/fixtures/LocalTable.vue` with an `href` function). The browser and PHP checks fail on v0.121.0.
+
 ## v0.121.0
 
 Features affected: none (library components `Kit/Form/FormActions.vue`, `FormCard.vue`, `Field.vue` and `Kit/Comment/CommentForm.vue`, and `contract.ts`'s `FormActionsProps`; no resource pins change). No ViewModel changes shape.

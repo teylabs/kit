@@ -462,7 +462,8 @@ export interface DialogProps {
 /**
  * A server-driven index table (TanStack headless, Tailwind). `table` is the server's TableData: rows, columns, sort, search, filters, tabs, pagination and the empty state, with each
  * row's `actions` already decided, plus the filter `choices` the toolbar shows and the `bulkActions` that make rows selectable. Every change is an Inertia visit with the state in the URL.
- * Slots: `cell-<key>` ({ row, value }), `row-actions`, `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs itself
+ * A column's `href` (a row key holding the URL, or a function of the row) links that cell, the row's name, with a real <a>; the row itself is never a link.
+ * Slots: `cell-<key>` ({ row, value, href }), `row-actions`, `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs itself
  * (`@act`, `@bulk` with the selected ids). Nothing here checks a permission. `rowActions.variant` lays out each row's actions: `split` (the primary joined to a chevron
  * menu) or `overflow` (quiet inline actions plus "…"); it wins over the server's `table.rowActions`, and without either a row of one primary plus menu items is split.
  */

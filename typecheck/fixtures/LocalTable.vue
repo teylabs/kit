@@ -7,7 +7,7 @@ type Invoice = { id: number; number: string; clientName: string | null; totalCen
 const invoices = ref<Invoice[]>([]);
 const options: LocalTableOptions<Invoice> = {
     columns: [
-        { key: 'number', label: 'Number', sortable: true },
+        { key: 'number', label: 'Number', sortable: true, href: (row) => `/invoices/${row.id}` },
         { key: 'client', label: 'Client', value: (row) => row.clientName ?? '' },
         { key: 'totalCents', label: 'Total', sortable: true, align: 'end' },
     ],

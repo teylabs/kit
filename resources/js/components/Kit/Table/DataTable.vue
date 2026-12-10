@@ -48,7 +48,9 @@ import {
  * A column with `date` (a DateTime format) shows its value, a calendar date or an RFC 3339 instant, through DateTime: the viewer's zone, the full value in `title`.
  * The toolbar is IndexToolbar (search and the server's filter `choices`). With `bulkActions` the rows are selectable: a checkbox column, a page checkbox, and BulkBar
  * at the viewport's foot while anything is selected (the selection survives pages, sorts and filters until cleared or acted on).
- * Slots: `cell-<key>` ({ row, value }), `row-actions` ({ row }), `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs
+ * A column with `href` links each row's cell (the row's name) to that row: a real <a> (an Inertia Link) in that cell only, never a clickable row, since rows
+ * already carry selection and RowActions. `href` names the row key holding the URL (what a server's TableColumn sends) or is a function of the row.
+ * Slots: `cell-<key>` ({ row, value, href }), `row-actions` ({ row }), `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs
  * itself (it listens to `act` and `bulk`), such as one that opens a dialog. Nothing here checks a permission: an action that is not in the row or the table is not shown.
  * On a tinted page ground (README, "Tinted page grounds") the whole table, its tabs, toolbar, filters, rows and pages, is one card, unless it already sits on
  * one. Its rows and empty states are then flat, and flat too in a card it sits in there (a PageSection's), so no card is nested. On a white ground nothing
@@ -79,6 +81,10 @@ type Column = {
     srOnlyLabel: boolean;
     sortBy: string | null;
     date?: DateTimeFormat | null;
+    // The URL the cell links to (the row's name, as a real <a>): the row key holding it (what a server column sends), or a function of the row. An
+    // empty URL leaves that row's cell as text.
+    // Any row type's function (a typed useLocalTable's), so `never`: DataTable calls it only with rows of the same table.
+    href?: string | ((row: never) => string | null | undefined) | null;
 };
 type Table = {
     rows: Row[];
@@ -348,6 +354,15 @@ const align = (column: Column) =>
     column.align === 'end' ? 'text-right' : 'text-left';
 const text = (value: unknown) =>
     value === null || value === undefined ? '' : String(value);
+const cellHref = (column: Column, row: Row) => {
+    const href =
+        typeof column.href === 'function'
+            ? (column.href as (row: Row) => string | null | undefined)(row)
+            : column.href
+              ? row[column.href]
+              : null;
+    return typeof href === 'string' && href !== '' ? href : undefined;
+};
 const pages = computed(() => {
     const { page, lastPage } = props.table.pagination;
     return Array.from({ length: lastPage }, (_, index) => index + 1).filter(
@@ -690,8 +705,45 @@ const showToolbar = computed(
                                     :name="`cell-${cell.column.id}`"
                                     :row="row.original"
                                     :value="cell.getValue()"
-                                    ><DateTime
+                                    :href="
+                                        cellHref(
+                                            meta(cell.column),
+                                            row.original,
+                                        )
+                                    "
+                                    ><Link
                                         v-if="
+                                            cellHref(
+                                                meta(cell.column),
+                                                row.original,
+                                            )
+                                        "
+                                        :href="
+                                            cellHref(
+                                                meta(cell.column),
+                                                row.original,
+                                            )!
+                                        "
+                                        class="text-primary focus-visible:outline-ring min-w-0 rounded-sm font-medium underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                        data-row-link
+                                        ><DateTime
+                                            v-if="
+                                                meta(cell.column).date &&
+                                                typeof cell.getValue() ===
+                                                    'string' &&
+                                                cell.getValue()
+                                            "
+                                            :value="cell.getValue() as string"
+                                            :format="
+                                                meta(cell.column)
+                                                    .date as DateTimeFormat
+                                            "
+                                            class="whitespace-nowrap"
+                                        /><template v-else>{{
+                                            text(cell.getValue())
+                                        }}</template></Link
+                                    ><DateTime
+                                        v-else-if="
                                             meta(cell.column).date &&
                                             typeof cell.getValue() ===
                                                 'string' &&

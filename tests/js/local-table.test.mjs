@@ -28,7 +28,7 @@ test('the table has the server shape: columns filled in, no sort, page 1 of 2, t
     const table = localTable(rows, options);
     assert.deepEqual(ids(table), [1, 2], 'the rows\' own order, first page');
     assert.deepEqual(table.pagination, { page: 1, perPage: 2, total: 4, from: 1, to: 2, lastPage: 2 });
-    assert.deepEqual(table.columns[2], { key: 'total', label: 'Total', sortable: true, hideable: false, hiddenByDefault: false, align: 'end', srOnlyLabel: false, sortBy: null, date: null });
+    assert.deepEqual(table.columns[2], { key: 'total', label: 'Total', sortable: true, hideable: false, hiddenByDefault: false, align: 'end', srOnlyLabel: false, sortBy: null, date: null, href: null });
     assert.equal(table.columns[3].date, 'date');
     assert.deepEqual(table.choices, [{ key: 'status', label: 'Status', options: options.filters[0].options, kind: 'select', default: null, narrows: null }]);
     assert.deepEqual([table.sort, table.search, table.filters, table.tabs, table.emptyState], [null, null, {}, [], null]);
