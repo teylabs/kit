@@ -4217,6 +4217,64 @@ test('AI assistants page: the Amp card sits after Claude Code with its amp mcp r
     }
 });
 
+// Calendar (?calendar): the host's FullCalendar under the kit's toolbar and Tailwind classes (docs/calendar.md). The toolbar visits the server's nav URLs;
+// events take their tone; every line in the grid is the border token, never the text colour; no theme stylesheet loads; a slot click emits select, an
+// event click emits open, and a drag emits change with the event already put back. At 390px a week is a list. KIT_CALENDAR_SCREENSHOT=<path prefix> saves
+// each scheme at 1280 and 390px.
+test('Calendar: kit toolbar over nav URLs, tone colours, border-token lines, select, open, and a drag handed back already reverted; a list on a phone', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'calendar&dark' : 'calendar', async (tab) => {
+            await tab.waitForSelector('[data-calendar-grid] :text("Board meeting")');
+            const log = async () => { await tab.waitForTimeout(300); return tab.evaluate(() => window.kitCalendarLog.splice(0)); };
+            assert.equal(await tab.locator('[data-calendar-title]').evaluate((h) => `${h.tagName} ${h.textContent}`), 'H2 Dec 7 – 13, 2026', 'the server names the period');
+            assert.deepEqual(await tab.$$eval('[data-calendar-nav]', (links) => links.map((a) => [a.dataset.calendarNav, a.tagName, a.getAttribute('href'), a.getAttribute('aria-current')])), [
+                ['previous', 'A', '?calendar&date=2026-11-30', null], ['next', 'A', '?calendar&date=2026-12-14', null], ['today', 'A', '?calendar&date=2026-12-10', null],
+                ['day', 'A', '?calendar&view=day', null], ['week', 'A', '?calendar&view=week', 'page'], ['month', 'A', '?calendar&view=month', null],
+            ], 'each control is a link to the server\'s URL, the current view marked');
+            assert.equal(await tab.evaluate(() => [...document.styleSheets].some((sheet) => [...sheet.cssRules].some((rule) => /fc-(classic|breezy|forma|monarch|pulse)/.test(rule.cssText)))), false, 'no FullCalendar theme stylesheet');
+            const colours = await tab.evaluate(() => {
+                const probe = (value) => { const el = document.createElement('i'); el.style.color = value; document.body.append(el); const c = getComputedStyle(el).color; el.remove(); return c; };
+                const grid = document.querySelector('[data-calendar-grid]');
+                const lines = new Set([grid, ...grid.querySelectorAll('*')].filter((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0 && !el.closest('[style*="--fc-event-color"]')).map((el) => getComputedStyle(el).borderTopColor));
+                const filled = (text) => { let el = [...grid.querySelectorAll('*')].find((e) => e.childNodes.length === 1 && e.textContent === text); while (el && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)') el = el.parentElement; return el && getComputedStyle(el).backgroundColor; };
+                return { lines: [...lines], border: probe('var(--border)'), major: probe('color-mix(in oklab, var(--foreground) 20%, transparent)'), now: probe('var(--destructive)'), text: probe('var(--foreground)'), info: [filled('Board meeting'), probe('var(--kit-tone-info-bg)')], primary: [filled('Locked hold'), probe('var(--primary)')] };
+            });
+            assert.ok(colours.lines.length > 0 && colours.lines.every((c) => [colours.border, colours.major, colours.now, 'rgba(0, 0, 0, 0)'].includes(c)), `${scheme}: every grid line is the border token (or the now-line's), never the text colour ${colours.text}: ${colours.lines.join(', ')}`);
+            assert.equal(colours.info[0], colours.info[1], `${scheme}: an info event takes the info tone's background`);
+            assert.equal(colours.primary[0], colours.primary[1], `${scheme}: an event with no tone is the primary colour`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                await tab.getByText('Board meeting').click();
+                assert.deepEqual(await log(), [{ open: { id: 'b1', extendedProps: { room: 'Boardroom' } } }], 'an event click opens it, with its props');
+                const monday = await tab.getByText('Mon 7').boundingBox();
+                const eight = await tab.getByText('8am', { exact: true }).boundingBox();
+                await tab.mouse.click(monday.x + monday.width / 2, eight.y + eight.height / 2 + 2, { delay: 50 });
+                assert.deepEqual(await log(), [{ select: { start: '2026-12-07T08:00:00', allDay: false } }], 'an empty slot click selects its wall-clock start');
+                const yoga = await tab.getByText('Yoga').boundingBox();
+                const slot = (await tab.getByText('9am', { exact: true }).boundingBox()).y - eight.y;
+                await tab.mouse.move(yoga.x + 20, yoga.y + 4);
+                await tab.mouse.down();
+                for (let step = 1; step <= 10; step++) { await tab.mouse.move(yoga.x + 20, yoga.y + 4 + (slot * step) / 10); await tab.waitForTimeout(30); }
+                await tab.mouse.up();
+                await tab.waitForTimeout(300);
+                assert.deepEqual(await log(), [{ change: { id: 'b2', start: '2026-12-09T13:00:00', end: '2026-12-09T14:00:00', allDay: false, extendedProps: { room: 'Studio' } } }], 'a drag an hour later is handed back as the new times');
+                assert.equal(Math.round((await tab.getByText('Yoga').boundingBox()).y), Math.round(yoga.y), 'and the event is back where it was until the server redraws it');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(400);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) {
+                    assert.equal(await tab.getByText('8am', { exact: true }).count(), 0, `${scheme} 390px: no time grid`);
+                    assert.equal(await tab.getByText('Board meeting').isVisible(), true, `${scheme} 390px: the week is a list of its events`);
+                    assert.equal(await tab.locator('[data-calendar-title]').evaluate((h) => h.scrollWidth <= h.clientWidth), true, `${scheme} 390px: the period's name is whole`);
+                }
+                if (process.env.KIT_CALENDAR_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_CALENDAR_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 900 });
+    }
+});
+
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
 const workbenchFormSave = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.128.0
+
+Features affected: none (new library component `Kit/Calendar/Calendar.vue` and `Kit/Calendar/calendar.ts`, exported from the barrel; adoption fact `has-calendars` and surface `calendar.events`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Calendar: a route-driven day, week or month calendar on the app's own FullCalendar.** Apps drew their own wrapper around FullCalendar (a hub's room bookings) with FullCalendar's theme stylesheets. `<Calendar :full-calendar="FullCalendar" :plugins="plugins" view="week" :date :title :events :nav />` puts the kit's toolbar over the grid. Its previous, next, today and view buttons are links to the server's `nav` URLs, the current view is `aria-current`, and the server names the period. It only emits: `select` for an empty slot, `open` for an event, and with `editable`, `change` for an event dragged or resized, already put back so the page saves and the server redraws. Times are the location's wall clock, shown as given, in the viewer's 12h or 24h clock. Events take a kit `tone`. Below `md` a week or a month is a list of its days.
+- FullCalendar (`@fullcalendar/vue3` 7.x, free and MIT) is the app's dependency. The kit neither installs it nor imports it, so an app without a calendar builds as before. The app imports `skeleton.css` only. The look is Tailwind on the kit's tokens, as FullCalendar's class-name options (`calendarClasses`, forked from FullCalendar's MIT Shadcn classic flavour), so no theme stylesheet loads and dark mode follows the tokens. Docs in docs/calendar.md.
+- The adoption row `calendar.events` counts it, and reads a page's own `<FullCalendar>` or a `*Calendar*` or `*Schedule*` component of the app's own as hand-rolled.
+
+Checked in the browser job (`?calendar`, light and dark, 1280 and 390px: the toolbar's links and `aria-current`, no theme stylesheet, every grid line on the border token, tone and primary colours, axe with contrast, an event click's `open`, an empty slot's `select` with its wall-clock start, a drag an hour later handed back as `change` with the event still in place, and a list with the whole period name at 390px) and `composer test:adoption-fixtures` (`calendar-hand-rolled`, `calendar-adopted`). Both fail on v0.127.0, which has no Calendar.
+
 ## v0.127.0
 
 Features affected: workspace-ui (re-pinned `sha256:0d7681ec…8f10` → `sha256:7472a8a8…77ca`: `Dashboard/Partials/WidgetGrid.vue` and `Dashboard/Partials/types.ts`), and session-ui's `Widget` gains `lead()`. Every widget frame gains `lead` (false by default); `types/kit.d.ts` regenerated.
