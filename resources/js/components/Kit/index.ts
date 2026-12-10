@@ -151,6 +151,8 @@ export { default as FormCard } from './Form/FormCard.vue';
 export { default as Composer } from './Form/Composer.vue';
 export { default as FormFieldset } from './Form/FormFieldset.vue';
 export { default as FormStatus } from './Form/FormStatus.vue';
+// A public form's bot trap, from the server's Honeypot::field() (docs/honeypot.md).
+export { default as Honeypot } from './Form/Honeypot.vue';
 // A download or new-tab submit by a native hidden form on <body>, which outlives a closing modal (docs/form-link.md): the control, the function, and validate-then-open.
 export { default as FormLink } from './Form/FormLink.vue';
 export { default as ScriptForm } from './Form/ScriptForm.vue';

@@ -392,6 +392,10 @@ return [
     // The hands-free deploy: the role and permission syncs run when migrations end. They skip under unit tests unless a test turns this on.
     'deploy' => ['sync_in_tests' => false],
 
+    // A public form's bot trap (docs/honeypot.md): a submission sooner than `min_seconds` after the page was built is a bot (Honeypot::caught()); one later
+    // than `max_seconds` (a day) is a person asked to send it again.
+    'honeypot' => ['min_seconds' => 3, 'max_seconds' => 86400],
+
     // MCP: the ability every connection must hold, the AI assistants settings page (hidden until the connection rework), the address the "add an assistant" cards use (default: this app's
     // /mcp) and which cards it offers, in order (claude-ai, chatgpt, claude-code, cursor, vscode), and how long, in seconds, a call's result is replayed for a retry with its intent_key.
     // Turnstile (docs/turnstile.md): teylabs.com's shared widget (`site_key`) and verify endpoint. The app holds no secret; each form names its own action.

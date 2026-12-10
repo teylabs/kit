@@ -54,6 +54,7 @@
     "scripts": {
         "test:scaffold": "@php tests/KitScaffoldCheck.php vendor/autoload.php",
         "test:turnstile": "@php tests/TurnstileCheck.php vendor/autoload.php",
+        "test:honeypot": "@php tests/HoneypotCheck.php vendor/autoload.php",
         "test:features": "@php tests/FeatureCheck.php vendor/autoload.php",
         "test:catalog": "@php tests/CatalogCheck.php vendor/autoload.php",
         "test:pint-stubs": "sh bin/pint-stubs.sh",
