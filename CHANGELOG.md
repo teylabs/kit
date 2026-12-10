@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.127.0
+
+Features affected: workspace-ui (re-pinned `sha256:0d7681ec…8f10` → `sha256:7472a8a8…77ca`: `Dashboard/Partials/WidgetGrid.vue` and `Dashboard/Partials/types.ts`), and session-ui's `Widget` gains `lead()`. Every widget frame gains `lead` (false by default); `types/kit.d.ts` regenerated.
+
+### Added
+
+- **A main widget can lead the dashboard on a phone: `Widget::lead()`.** Below `md`, the dashboard's aside (You, the counts and the status cards) stacks before the main column, so a main card a page should open with (a demo's welcome, [L] Bluecone) sat under all of them. A widget whose `lead()` returns true (false by default, sent as the frame's `lead`) makes the main column come first on a phone when it is in `main`. From `md` nothing changes, a phone with no lead widget is unchanged, and `lead()` on an aside widget does nothing. docs/dashboard.md says so.
+
+**To adopt it, run `kit:update` for the workspace-ui stubs.** Since 0.18 a stub fix never reaches the files an app already has, so an app's `WidgetGrid.vue` keeps the aside first until it takes the new stub. An older grid ignores the `lead` prop.
+
+Checked in the browser job (`dashboard.html?setup&lead`, at 390 and 1280px: a lead card in main is the first card and main sits above the aside at 390; with no lead, and with `lead` only on the You card, the aside stays first; at 1280 main and aside sit side by side as before) and `composer test:dashboard` (`lead` false by default in every frame, true where a widget returns it). Both fail on v0.126.0.
+
 ## v0.126.0
 
 Features affected: none (library component `Kit/Table/LineItems.vue`, and core's `ReportTable::column()` gains `href`; no resource pins change). No ViewModel changes shape.
