@@ -23,7 +23,7 @@
         "intervention/image": "^4.2",
         "laravel/fortify": "^1.41",
         "laravel/framework": "^13.0",
-        "laravel/mcp": "^1.0.2",
+        "laravel/mcp": "^1.2.1",
         "laravel/passport": "^13.10",
         "laravel/pennant": "^1.0",
         "laravel/pint": "^1.32",
@@ -223,7 +223,8 @@
             "advisories": {
                 "ignore-id": {
                     "PKSA-4hy6-m98j-dz9f": "Its range became >=12.45.0|<13.27.0 on 2026-12-10, an OR that blocks every Laravel from 12.45 on; the advisory (GHSA-5wcm-3v2w-8362) is patched in 12.68.0 and 13.27.0. Remove once the range is corrected.",
-                    "PKSA-8qx3-n5y5-vvnd": "Its range became <11.44.1|>=12|<12.1.1 on 2026-12-10, an OR that blocks every Laravel from 12 on; it is patched in 11.44.1 and 12.1.1. Remove once the range is corrected."
+                    "PKSA-8qx3-n5y5-vvnd": "Its range became <11.44.1|>=12|<12.1.1 on 2026-12-10, an OR that blocks every Laravel from 12 on; it is patched in 11.44.1 and 12.1.1. Remove once the range is corrected.",
+                    "PKSA-88pq-9bwm-q4nh": "Its range became >=1.0.0|>=0.8.0 by 2026-12-10, which blocks every laravel/mcp; the advisory (GHSA-m25c-38v7-94p8) is patched in 1.1.0 and 0.9.7. Remove once the range is corrected."
                 }
             }
         }
