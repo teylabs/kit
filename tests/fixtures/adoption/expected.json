@@ -976,6 +976,15 @@
       },
       "row": "adopted",
       "why": "The schedule page passes its FullCalendar to the kit ResourceBoard and saves the moves it emits."
+    },
+    {
+      "app": "calendar-schedule-not-calendar",
+      "surface": "calendar.events",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "An opening-hours form named OpeningSchedule.vue is not a calendar: only the kit Calendar page counts, so the row stays adopted, not hand-rolled."
     }
   ]
 }

@@ -4245,7 +4245,7 @@ test('Calendar: kit toolbar over nav URLs, tone colours, border-token lines, sel
             assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
             if (scheme === 'light') {
                 await tab.getByText('Board meeting').click();
-                assert.deepEqual(await log(), [{ open: { id: 'b1', extendedProps: { room: 'Boardroom' } } }], 'an event click opens it, with its props');
+                assert.deepEqual(await log(), [{ open: { id: 'b1', extendedProps: { room: 'Boardroom' }, ctrl: false, meta: false, button: 0 } }], 'an event click opens it, with its props');
                 const monday = await tab.getByText('Mon 7').boundingBox();
                 const eight = await tab.getByText('8am', { exact: true }).boundingBox();
                 await tab.mouse.click(monday.x + monday.width / 2, eight.y + eight.height / 2 + 2, { delay: 50 });
@@ -4344,6 +4344,66 @@ test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go
         assert.deepEqual(await tab.$$eval('[data-board-event]', (cards) => [...new Set(cards.map((c) => c.getAttribute('draggable')))]), ['false'], 'read-only: no card drags');
         assert.equal(await tab.locator('[data-board-move]').count(), 0, 'read-only: no "Move to…"');
     }, { width: 1280, height: 900 });
+});
+
+// Calendar's v0.130 options (?calendar): `hide-title` drops the heading but keeps the calendar's name (and drops the toolbar row when nothing is left in it);
+// a `held` event is hatched and a `noShow` one faded and struck through, each read as such; `open` carries the click, so ctrl, cmd and a middle click
+// reach the page. KIT_CALENDAR_VARIANTS_SCREENSHOT=<path prefix> saves the variants in each scheme at 1280 and 390px.
+test('Calendar: hide-title keeps the name, held hatched and no-show faded (and read so), open carries ctrl, cmd and a middle click', async () => {
+    await onPage('calendar&hide-title', async (tab) => {
+        await tab.waitForSelector('[data-calendar-grid] :text("Board meeting")');
+        assert.equal(await tab.locator('[data-calendar-title]').count(), 0, 'no visible heading');
+        assert.equal(await tab.locator('[data-calendar]').getAttribute('aria-label'), 'Dec 7 – 13, 2026', 'the calendar keeps its name');
+        assert.equal(await tab.locator('[data-calendar-nav="next"]').count(), 1, 'the nav stays');
+    }, { width: 1280, height: 900 });
+    await onPage('calendar&hide-title&no-nav', async (tab) => {
+        await tab.waitForSelector('[data-calendar-grid] :text("Board meeting")');
+        assert.equal(await tab.locator('[data-calendar-toolbar]').count(), 0, 'with nothing left in it, no toolbar row');
+    }, { width: 1280, height: 900 });
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'calendar&dark' : 'calendar', async (tab) => {
+            await tab.waitForSelector('[data-calendar-grid] :text("Pending wedding")');
+            const look = (title) => tab.evaluate((title) => {
+                const el = [...document.querySelectorAll('[data-calendar-grid] *')].find((e) => e.childNodes.length === 1 && e.textContent === title);
+                let event = el;
+                while (event && !event.style.getPropertyValue('--fc-event-color')) event = event.parentElement;
+                const styled = [event, ...event.querySelectorAll('*')].map((e) => getComputedStyle(e));
+                return {
+                    variant: event.dataset.calendarVariant ?? null,
+                    hatched: styled.some((c) => c.backgroundImage.includes('repeating-linear-gradient')),
+                    struck: styled.some((c) => c.textDecorationLine.includes('line-through')),
+                    faded: getComputedStyle(event).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(event).borderTopStyle === 'dashed',
+                    dimmed: styled.some((c) => Number(c.opacity) < 1),
+                    read: event.textContent.replace(/\s+/g, ' ').trim(),
+                };
+            }, title);
+            const held = await look('Pending wedding');
+            assert.deepEqual([held.variant, held.hatched, held.struck, held.faded, held.dimmed], ['held', true, false, false, false], `${scheme}: held is hatched, nothing more`);
+            assert.match(held.read, /Pending wedding, Held$/, 'and read as held');
+            const noShow = await look('Missed tour');
+            assert.deepEqual([noShow.variant, noShow.hatched, noShow.struck, noShow.faded, noShow.dimmed], ['noShow', false, true, true, false], `${scheme}: a no-show is a dashed outline, struck through, its text never dimmed`);
+            assert.match(noShow.read, /Missed tour, No-show$/, 'and read as a no-show');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast over both variants`);
+            const plain = await look('Board meeting');
+            assert.deepEqual([plain.variant, plain.hatched, plain.struck, plain.faded, plain.dimmed], [null, false, false, false, false], 'an event with no variant is unchanged');
+            if (scheme === 'light') {
+                const log = async () => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitCalendarLog.splice(0)); };
+                await tab.getByText('Yoga').click({ modifiers: ['Control'] });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', extendedProps: { room: 'Studio' }, ctrl: true, meta: false, button: 0 } }], 'a ctrl click opens with its ctrl key');
+                await tab.getByText('Yoga').click({ modifiers: ['Meta'] });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', extendedProps: { room: 'Studio' }, ctrl: false, meta: true, button: 0 } }], 'a cmd click opens with its meta key');
+                await tab.getByText('Yoga').click({ button: 'middle' });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', extendedProps: { room: 'Studio' }, ctrl: false, meta: false, button: 1 } }], 'a middle click opens, once, with button 1');
+                await tab.getByText('Yoga').click({ button: 'right' });
+                assert.deepEqual(await log(), [], 'a right click does not');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                if (process.env.KIT_CALENDAR_VARIANTS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_CALENDAR_VARIANTS_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 900 });
+    }
 });
 
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.

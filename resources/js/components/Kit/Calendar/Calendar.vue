@@ -5,6 +5,7 @@ import Button from '@/components/Kit/Form/Button.vue';
 import { hourCycle } from '@/components/Kit/Data/dateTime';
 import { useClock } from '@/components/Kit/Data/useTimezone';
 import {
+    CALENDAR_VARIANT_LABEL,
     calendarClasses,
     fullCalendarEvent,
     fullCalendarView,
@@ -46,6 +47,8 @@ const props = withDefaults(
         editable?: boolean;
         /** The heading's level, one below the heading the calendar sits under. */
         level?: 2 | 3 | 4;
+        /** No visible heading, for a page whose own toolbar already names the period; `title` still names the calendar for a screen reader. */
+        hideTitle?: boolean;
     }>(),
     {
         nav: () => ({}),
@@ -54,6 +57,7 @@ const props = withDefaults(
         firstDay: 1,
         editable: false,
         level: 2,
+        hideTitle: false,
     },
 );
 const emit = defineEmits<{
@@ -61,7 +65,7 @@ const emit = defineEmits<{
     open: [event: CalendarOpen<Extra>];
     change: [change: CalendarChange<Extra>];
 }>();
-defineSlots<{
+const slots = defineSlots<{
     /** Beside the view buttons: the page's own actions, such as New booking. */
     actions?(): unknown;
 }>();
@@ -116,6 +120,25 @@ function changed(info: Moved) {
     emit('change', change);
 }
 
+function open(
+    event: { id: string; extendedProps: Record<string, unknown> },
+    jsEvent: MouseEvent,
+) {
+    emit('open', {
+        id: String(event.id),
+        extendedProps: { ...event.extendedProps } as Extra,
+        jsEvent,
+    });
+}
+const variants = computed(
+    () =>
+        new Map(
+            props.events
+                .filter((event) => event.variant)
+                .map((event) => [event.id, event.variant!]),
+        ),
+);
+
 const options = computed(() => ({
     ...calendarClasses,
     plugins: props.plugins,
@@ -147,13 +170,31 @@ const options = computed(() => ({
     eventResize: changed,
     eventClick(info: {
         event: { id: string; extendedProps: Record<string, unknown> };
-        jsEvent: Event;
+        jsEvent: MouseEvent;
     }) {
         info.jsEvent.preventDefault();
-        emit('open', {
-            id: String(info.event.id),
-            extendedProps: { ...info.event.extendedProps } as Extra,
+        open(info.event, info.jsEvent);
+    },
+    // A middle click fires auxclick, never click: hand it back as an open too, so the page can open a new tab. A variant reads its state after the title.
+    eventDidMount(info: {
+        el: HTMLElement;
+        event: { id: string; extendedProps: Record<string, unknown> };
+    }) {
+        info.el.addEventListener('auxclick', (jsEvent: MouseEvent) => {
+            if (jsEvent.button !== 1) return;
+            jsEvent.preventDefault();
+            open(info.event, jsEvent);
         });
+        const variant = variants.value.get(String(info.event.id));
+        if (variant) {
+            info.el.dataset.calendarVariant = variant;
+            info.el.append(
+                Object.assign(document.createElement('span'), {
+                    className: 'sr-only',
+                    textContent: `, ${CALENDAR_VARIANT_LABEL[variant]}`,
+                }),
+            );
+        }
     },
     dateClick(info: { date: Date; allDay: boolean }) {
         emit('select', {
@@ -174,6 +215,10 @@ const views = computed(() =>
         })),
 );
 const heading = computed(() => `h${props.level}`);
+// With the title hidden and no nav or actions, the toolbar row isn't drawn at all.
+const hasToolbar = computed(
+    () => Object.values(props.nav).some(Boolean) || !!slots.actions,
+);
 </script>
 
 <template>
@@ -183,7 +228,11 @@ const heading = computed(() => `h${props.level}`);
         data-calendar
         :data-view="view"
     >
-        <div class="flex flex-wrap items-center gap-2">
+        <div
+            v-if="!hideTitle || hasToolbar"
+            class="flex flex-wrap items-center gap-2"
+            data-calendar-toolbar
+        >
             <div class="flex items-center gap-1">
                 <Button
                     v-if="nav.previous"
@@ -217,10 +266,12 @@ const heading = computed(() => `h${props.level}`);
             </div>
             <component
                 :is="heading"
+                v-if="!hideTitle"
                 class="min-w-0 flex-1 truncate text-base font-semibold max-sm:order-first max-sm:basis-full"
                 data-calendar-title
                 >{{ title }}</component
             >
+            <span v-else class="flex-1" aria-hidden="true" />
             <nav
                 v-if="views.length > 1"
                 aria-label="Calendar view"

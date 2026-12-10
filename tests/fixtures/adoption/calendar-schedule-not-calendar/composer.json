@@ -1,0 +1,6 @@
+{
+    "name": "fixture/calendar-schedule-not-calendar",
+    "require": {
+        "tey/kit": "^0.130"
+    }
+}

@@ -18,6 +18,7 @@ export {
     calendarClasses,
     type CalendarChange,
     type CalendarEvent,
+    type CalendarEventVariant,
     type CalendarNav,
     type CalendarOpen,
     type CalendarSlot,
