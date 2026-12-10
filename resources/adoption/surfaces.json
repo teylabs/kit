@@ -927,6 +927,7 @@
             "specifiers": [
               "@/components/Kit#InputTime",
               "@/components/Kit#InputTimeRange",
+              "@/components/Kit#SlotField",
               "vue3-timepicker"
             ]
           },
@@ -3766,6 +3767,48 @@
         "components": [
           "*ResourceBoard*",
           "*ResourceCalendar*"
+        ]
+      }
+    },
+    {
+      "id": "form.slot",
+      "layer": "ui",
+      "group": "form",
+      "label": "A booking's time on a slice of the day: dragged, resized or stepped by keys, red over taken time",
+      "feature": "core",
+      "applies": "takes-times",
+      "uses": {
+        "imports": [
+          "@/components/Kit:SlotField"
+        ],
+        "components": [
+          "SlotField"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*SlotSlice*.vue",
+            "resources/js/**/*SlotPicker*.vue",
+            "resources/js/**/*SlotField*.vue",
+            "app/Modules/*/resources/js/**/*SlotSlice*.vue",
+            "app/Modules/*/resources/js/**/*SlotPicker*.vue",
+            "app/Modules/*/resources/js/**/*SlotField*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/form-fields.md",
+      "status": "new",
+      "since": "0.133.0",
+      "replaces": {
+        "components": [
+          "*SlotSlice*",
+          "*SlotPicker*"
         ]
       }
     },

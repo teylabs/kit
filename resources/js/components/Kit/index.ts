@@ -367,6 +367,8 @@ export {
 export { default as InputDate } from './Form/InputDate.vue';
 // InputDate with an empty state ("Not set") and Clear, v-model and a FormCard span (docs/date-pickers.md).
 export { default as InputCalendarDate } from './Form/InputCalendarDate.vue';
+// A booking's time on a few hours of one room's day: two-way bound to From ('HH:mm') and For (minutes), dragged, resized or stepped by keys, red over taken time.
+export { default as SlotField } from './Form/SlotField.vue';
 export { default as InputDateRange } from './Form/InputDateRange.vue';
 export { default as InputMonth } from './Form/InputMonth.vue';
 export { default as InputYear } from './Form/InputYear.vue';

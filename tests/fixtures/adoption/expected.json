@@ -996,6 +996,24 @@
       "why": "The rooms page passes its FullCalendar to the kit ResourceTimeline and saves the moves and bookings it emits."
     },
     {
+      "app": "slot-field-hand-rolled",
+      "surface": "form.slot",
+      "facts": {
+        "takes-times": true
+      },
+      "row": "hand-rolled",
+      "why": "A booking form draws its own slice of the room's day (SlotSlice.vue) beside its From and For inputs, as a coworking app did before the kit had one."
+    },
+    {
+      "app": "slot-field-adopted",
+      "surface": "form.slot",
+      "facts": {
+        "takes-times": true
+      },
+      "row": "adopted",
+      "why": "The booking form binds the kit SlotField to its From and For fields."
+    },
+    {
       "app": "calendar-schedule-not-calendar",
       "surface": "calendar.events",
       "facts": {

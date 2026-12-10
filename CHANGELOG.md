@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.133.0
+
+Features affected: none (new library component `Kit/Form/SlotField.vue`, exported from the barrel; adoption surface `form.slot`, and the fact `takes-times` also reads `SlotField`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **SlotField: a booking's time on a slice of the day.** It replaces an app's hand-rolled booking slice ([L] Hubcommons). It is two-way bound to the form's From (`'HH:mm'`) and For (minutes) fields, over a few hours of one room's day that follow From.
+  - A drag moves From and the right edge changes For, on `step-minutes`. ← and → step From, and Shift with them steps For, within the day and `min-minutes`/`max-minutes`.
+  - `taken` and `blocked` time is hatched. A block over it turns red, is `aria-invalid`, and names the clash in text.
+  - Inside a Field it takes the Field's label and error. Labels follow the viewer's 12- or 24-hour clock.
+- **ResourceTimeline: Enter books from the keyboard.** With `can-create`, each room's lane is a focus stop. It offers its first free slot as the ghost, ← and → move it a step and skip taken time, and Enter asks to book it, as a click does. Before this, Book existed only in the phone list.
+
+### Changed
+
+- **ResourceTimeline: a bar's "Move to…" button is centred inside the bar**, instead of sitting at its top edge and spilling over the row line.
+- **ResourceTimeline: every bar has its whole title, room, time and state as a tooltip**, so a short bar that truncates to "Mis…" can still be read. It was already the bar's accessible name.
+
+Checked in the browser job (`?resource-timeline`: a focused lane's ghost, ← and → past taken time, Enter emitting `create`, the menu centred in its bar, a short bar's tooltip, and no lane stop when read-only; `?slot-field` light and dark at 1280 and 390px: both bindings, the keys and their limits, drag and resize on the step, the view following a typed From, a named clash on taken and on blocked time, the Field's label and `&error`, axe with contrast at both widths) and `composer test:adoption-fixtures` (`slot-field-hand-rolled`: a bookings module's own SlotSlice.vue; `slot-field-adopted`). Both fail on v0.132.0.
+
 ## v0.132.0
 
 Features affected: none (new library components `Kit/Calendar/ResourceTimeline.vue` and `Kit/Calendar/resourceTimeline.ts`, exported from the barrel; adoption surface `calendar.timeline`, and the fact `has-calendars` also reads `ResourceTimeline`; no resource pins change). No ViewModel changes shape.
