@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.126.0
+
+Features affected: none (library component `Kit/Table/LineItems.vue`, and core's `ReportTable::column()` gains `href`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **LineItems links a row's name: a column's `href`.** A LineItems cell had no link option, so apps hand-styled one ([L] Hubcommons). A column now takes the same `href` DataTable's columns got in v0.122.0: the row key holding the URL, or a function of the row. The cell renders a real `<a>` (an Inertia Link) in the ink tone from v0.123.1, the text's own colour with an underline. A row with no URL and an empty cell keep their text, and the cell slot gets `href`. On the server, `ReportTable`'s `->column(..., href: 'url')` sends it and keeps each row's URL field, which rows otherwise drop. Guide in docs/line-items.md.
+
+Checked in the browser job (`?line-items`, light and dark, 1280 and 390px: a row key and a function link their cells, no URL and an empty cell stay text, the slot gets `href`, the ink tone, focus, axe with contrast) and `composer test:report-table` (`column(href:)` and the kept URL field). Both fail on v0.125.0.
+
 ## v0.125.0
 
 Features affected: mcp's PHP (`AssistantClients` gains an `amp` card; `kit.mcp.assistants` lists it by default). No resource pins change. No ViewModel changes shape.

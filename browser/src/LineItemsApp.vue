@@ -44,6 +44,18 @@ const reportColumns = [
     { key: 'occupancy', label: 'Occupancy', kind: 'percent' as const, sortable: true },
     { key: 'note', label: 'Note', sortable: true },
 ];
+// Row-name links (?line-items): a row key (ReportTable's column(href:)) and a function of the row; Annex has no URL and an empty Garden note has nothing to link.
+const linkedColumns = [
+    { key: 'room', label: 'Room', href: 'url' },
+    { key: 'note', label: 'Note', href: (row: { room: string }) => (row.room === 'Loft' ? null : `/notes/${row.room.toLowerCase()}`) },
+    { key: 'nights', label: 'Nights', kind: 'number' as const, href: 'url' },
+];
+const linkedRows = [
+    { room: 'Harbour', url: '/rooms/harbour', note: 'Busy', nights: 12 },
+    { room: 'Garden', url: '/rooms/garden', note: null, nights: 3 },
+    { room: 'Loft', url: '/rooms/loft', note: 'Adjusted', nights: 20 },
+    { room: 'Annex', url: null, note: 'Closed', nights: null },
+];
 const reportRows = [
     { room: 'Harbour', nights: 12, revenue: '1840.50', currency: 'CAD', occupancy: 81.25, note: 'Busy' },
     { room: 'Garden', nights: 3, revenue: 420, currency: 'USD', occupancy: null, note: null },
@@ -75,6 +87,9 @@ const reportRows = [
         <LineItems :columns="reportColumns" :rows="reportRows" caption="Revenue by room" row-header="room" :totals="[{ label: 'Total', value: '$2,225.00', emphasis: true }]" data-test-report />
         <LineItems :columns="reportColumns" :rows="[]" caption="Empty report" caption-hidden data-test-empty-slot>
             <template #empty><span data-test-empty-text>No stays in this period.</span></template>
+        </LineItems>
+        <LineItems :columns="linkedColumns" :rows="linkedRows" caption="Rooms" data-test-linked>
+            <template #cell-nights="{ value, href }"><span data-test-slot-href :data-href="href ?? ''">{{ value ?? '' }}</span></template>
         </LineItems>
     </main>
 </template>

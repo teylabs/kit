@@ -26,7 +26,7 @@
 
 | Prop | |
 | --- | --- |
-| `columns` | `{ key, label, align?, kind?, nowrap?, currency?, currencyKey?, sortable? }[]`. `kind` is `text` (the default), `money`, `number`, `percent` or `date`. money, number and percent are end-aligned; they and date use tabular figures and do not wrap. `align` (`start`, `end`, `center`) overrides. `currency` and `currencyKey` format a money column (below); `sortable` sorts by it (below). |
+| `columns` | `{ key, label, align?, kind?, nowrap?, currency?, currencyKey?, sortable?, href? }[]`. `kind` is `text` (the default), `money`, `number`, `percent` or `date`. money, number and percent are end-aligned; they and date use tabular figures and do not wrap. `align` (`start`, `end`, `center`) overrides. `currency` and `currencyKey` format a money column (below); `sortable` sorts by it (below). |
 | `rows` | `Record<string, unknown>[]`. A value renders as given (format dates on the server, or fill the column's slot), except a numeric money or percent value, which is formatted (below). A `null` or missing value shows an em dash, read as "none"; an empty string stays empty. |
 | `caption` | The table's `<caption>`, which also names its scroll region. Required. |
 | `captionHidden` | Keeps the caption for assistive technology only (`sr-only`), when a heading above already says it. |
@@ -34,7 +34,19 @@
 | `totals` | `{ label, value, emphasis? }[]`, drawn in a `<tfoot>`: each value under the last end-aligned column (the amount or the balance), its label a `<th scope="row">` spanning the columns before it. `emphasis` sets the row in bold with a rule above the value. |
 | `empty` | The text of the one row shown when `rows` is empty. Default "Nothing here." |
 
-Slots: `#cell-<key>="{ row, value }"` for any column, `#empty` in place of the `empty` text, and `#footer`, a full-width row at the end of the `<tfoot>`.
+Slots: `#cell-<key>="{ row, value, href }"` for any column (`href` is the cell's link, if any), `#empty` in place of the `empty` text, and `#footer`, a full-width row at the end of the `<tfoot>`.
+
+## Link the row's name: a column's `href`
+
+As on DataTable, a column's `href` links each cell to its row: a real `<a>` (an Inertia Link) in that cell only, in the ink tone (the text's own colour with an underline, never `text-primary`, so standards' `ui.quiet-links` passes). `href` is the row key holding the URL, or a function of the row. A row with no URL, and an empty cell, keep their text.
+
+```vue
+<LineItems caption="Bookings" :columns="[{ key: 'room', label: 'Room', href: 'url' }, { key: 'guest', label: 'Guest', href: (row) => row.guestUrl }]" :rows="rows" />
+```
+
+From the server, `ReportTable`'s `->column('room', 'Room', href: 'url')` sends the column and keeps each row's `url`. A cell slot gets `href` and replaces the link, so it draws its own.
+
+Browser checks: `browser/run.mjs` (`?line-items`, light and dark, 1280 and 390px): a row key and a function link their cells, a row with no URL and an empty cell stay text, the slot gets `href`, the ink tone, focus, and axe with contrast. `composer test:report-table` checks `column(href:)` and that rows keep the URL field.
 
 ## Semantics and the phone
 
