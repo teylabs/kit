@@ -218,6 +218,14 @@
         "league/flysystem-aws-s3-v3": "S3 multipart for large direct uploads (kit.media.multipart, docs/media.md)."
     },
     "config": {
-        "sort-packages": true
+        "sort-packages": true,
+        "policy": {
+            "advisories": {
+                "ignore-id": {
+                    "PKSA-4hy6-m98j-dz9f": "Its range became >=12.45.0|<13.27.0 on 2026-12-10, an OR that blocks every Laravel from 12.45 on; the advisory (GHSA-5wcm-3v2w-8362) is patched in 12.68.0 and 13.27.0. Remove once the range is corrected.",
+                    "PKSA-8qx3-n5y5-vvnd": "Its range became <11.44.1|>=12|<12.1.1 on 2026-12-10, an OR that blocks every Laravel from 12 on; it is patched in 11.44.1 and 12.1.1. Remove once the range is corrected."
+                }
+            }
+        }
     }
 }
