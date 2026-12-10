@@ -7105,6 +7105,38 @@ test('WidgetGrid below md stacks the aside first, then the main column; from md 
     }
 });
 
+// ── A lead widget (dashboard.html?setup&lead, [L] Bluecone): a main card with `lead` puts main before the aside below md; an aside card's `lead` changes nothing,
+// and from md main stays on the left. KIT_WIDGET_LEAD_SCREENSHOT=<path prefix> saves each case at 390 and 1280px.
+test('WidgetGrid: a main widget with lead comes before the aside on a phone; without one the aside stays first; desktop is unchanged', async () => {
+    for (const [query, mainFirst] of [['setup&lead', true], ['setup', false], ['setup&lead=aside', false]]) {
+        for (const width of [390, 1280]) {
+            const context = await browser.newContext({ viewport: { width, height: 800 } });
+            try {
+                const tab = await context.newPage();
+                await tab.goto(`${authUrl}dashboard.html?${query}`);
+                await tab.waitForSelector('[data-widget-region="aside"]');
+                const box = await tab.evaluate(() => {
+                    const r = (region) => document.querySelector(`[data-widget-region="${region}"]`).getBoundingClientRect();
+                    const cards = [...document.querySelectorAll('[data-widget-region] > *')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+                    return { aside: r('aside'), main: r('main'), firstIsActivity: cards[0].textContent.includes('Recent activity'), scrolls: document.documentElement.scrollWidth > window.innerWidth };
+                });
+                assert.equal(box.scrolls, false, `${query} ${width}px: no sideways scroll`);
+                if (width === 390 && mainFirst) {
+                    assert.ok(box.main.bottom <= box.aside.top + 1, `${query} 390: the main column (bottom ${box.main.bottom}) is above the aside (top ${box.aside.top})`);
+                    assert.equal(box.firstIsActivity, true, `${query} 390: the lead card is the first card on the page`);
+                } else if (width === 390) {
+                    assert.ok(box.aside.bottom <= box.main.top + 1, `${query} 390: the aside stays first (bottom ${box.aside.bottom}, main top ${box.main.top})`);
+                } else {
+                    assert.ok(box.main.right <= box.aside.left + 1 && Math.abs(box.main.top - box.aside.top) <= 1, `${query} 1280: main left of the aside, side by side as before`);
+                }
+                if (process.env.KIT_WIDGET_LEAD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_WIDGET_LEAD_SCREENSHOT}-${query.replace(/[&=]/g, '-')}-${width}.png`, fullPage: width === 390 });
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+
 // ── The You card's avatar (dashboard.html&avatar=…): one scale step (lg) in every state, and a photo that fails to load shows the initials ───────────
 test('the You card avatar: the lg step with initials, a photo and a broken photo; a broken src shows the initials with no image left', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });

@@ -78,7 +78,7 @@ From `md` up the columns sit side by side, main 8 and aside 4 of 12 (PageGrid's 
 'dashboard' => ['widgets' => ['you', 'activity', 'people', 'setup'], 'aside' => 'wide'], // narrow (the default) or wide
 ```
 
-It reaches the page as the `aside` prop; any other value is `narrow`. Below `md` they are one column: every aside widget first (the You card, then the status and count cards), then every main widget, so a phone shows the counts before the feed rather than screens down. Within a column, widgets stack in `order` and each card spans the column's full width. When only one column has widgets, it takes the full width. A region other than `main` or `aside` makes the widget an error card.
+It reaches the page as the `aside` prop; any other value is `narrow`. Below `md` they are one column: every aside widget first (the You card, then the status and count cards), then every main widget, so a phone shows the counts before the feed rather than screens down. A main widget whose `lead()` returns true (false by default; it reaches the frame as `lead`) turns that round: the main column comes first on a phone, for a card the page opens with, such as a demo's welcome. From `md` nothing changes, and `lead()` on an aside widget changes nothing. Within a column, widgets stack in `order` and each card spans the column's full width. When only one column has widgets, it takes the full width. A region other than `main` or `aside` makes the widget an error card.
 
 ### Kinds
 
