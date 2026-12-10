@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { usePage } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
 import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/vue';
 import { computed, ref, useId } from 'vue';
 import { numberDefaults, numberFormat } from '@/components/Kit/Form/number';
@@ -15,6 +15,9 @@ import { isNumeric, numericParts } from '@/components/Kit/Text/text';
  * `currency`, else the kit's default) and a numeric `percent` cell in percentage points, both in the kit's locale; any other value renders as given. A null
  * cell is an em dash read as "none". A `sortable` column's header is a button that sorts the rows here (aria-sort on its <th>): number, money and percent
  * numerically, empty cells last either way; the totals stay put. `#empty` replaces the `empty` line.
+ * A column with `href` links its cell (the row's name) to that row, as DataTable's does: a real <a> (an Inertia Link) in the ink tone, in that cell only.
+ * `href` names the row key holding the URL (what ReportTable's `column(href:)` sends) or is a function of the row; a row with no URL, or an empty cell,
+ * keeps its text. The cell slot gets `href` too.
  */
 export type LineItemsColumn = {
     key: string;
@@ -29,6 +32,8 @@ export type LineItemsColumn = {
     currencyKey?: string | null;
     /** The header sorts the rows in the browser. */
     sortable?: boolean | null;
+    /** Links each row's cell: the row key holding its URL, or a function of the row. A row with no URL keeps its text. */
+    href?: string | ((row: never) => string | null | undefined) | null;
 };
 export type LineItemsTotal = {
     label: string;
@@ -89,6 +94,19 @@ const totalsIndex = computed(() => {
 const display = (value: unknown) =>
     value === null || value === undefined ? '' : String(value);
 const isNone = (value: unknown) => value === null || value === undefined;
+const cellHref = (column: LineItemsColumn, row: Record<string, unknown>) => {
+    const href =
+        typeof column.href === 'function'
+            ? (
+                  column.href as (
+                      row: Record<string, unknown>,
+                  ) => string | null | undefined
+              )(row)
+            : column.href
+              ? row[column.href]
+              : null;
+    return typeof href === 'string' && href !== '' ? href : undefined;
+};
 
 // Money and percent in the kit's locale and currency (kitNumber, then the browser, then en-CA), as Amount shows them; money in major units ("1840.50").
 const page = usePage();
@@ -276,10 +294,17 @@ const shownRows = computed(() => {
                             :name="`cell-${column.key}`"
                             :row="row"
                             :value="row[column.key]"
+                            :href="cellHref(column, row)"
                             ><template v-if="isNone(row[column.key])"
                                 ><span aria-hidden="true" data-line-items-none
                                     >—</span
                                 ><span class="sr-only">none</span></template
+                            ><Link
+                                v-else-if="cellHref(column, row)"
+                                :href="cellHref(column, row)!"
+                                class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                data-row-link
+                                >{{ formatted(column, row) }}</Link
                             ><template v-else>{{
                                 formatted(column, row)
                             }}</template></slot

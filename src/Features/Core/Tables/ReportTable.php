@@ -43,8 +43,9 @@ final class ReportTable implements Arrayable, JsonSerializable
      * @param  string|null  $currency  a money column's ISO code for every row
      * @param  string|null  $currencyKey  a money column's row field holding that row's ISO code (it wins over `currency`)
      * @param  bool  $sortable  the header sorts the rows in the browser (numeric for number, money and percent; empty values last)
+     * @param  string|null  $href  the row key holding the URL this column's cell links to (the row's name); a row without one keeps its text
      */
-    public function column(string $key, string $label, string $kind = 'text', ?string $align = null, ?string $currency = null, ?string $currencyKey = null, bool $sortable = false, bool $nowrap = false): self
+    public function column(string $key, string $label, string $kind = 'text', ?string $align = null, ?string $currency = null, ?string $currencyKey = null, bool $sortable = false, bool $nowrap = false, ?string $href = null): self
     {
         if (isset($this->columns[$key])) {
             throw new InvalidArgumentException("ReportTable column [{$key}] is declared twice.");
@@ -59,7 +60,7 @@ final class ReportTable implements Arrayable, JsonSerializable
             throw new InvalidArgumentException("ReportTable column [{$key}] is not money, so it takes no currency.");
         }
         $this->columns[$key] = array_filter(
-            ['key' => $key, 'label' => $label, 'kind' => $kind, 'align' => $align, 'currency' => $currency, 'currencyKey' => $currencyKey, 'sortable' => $sortable ?: null, 'nowrap' => $nowrap ?: null],
+            ['key' => $key, 'label' => $label, 'kind' => $kind, 'align' => $align, 'currency' => $currency, 'currencyKey' => $currencyKey, 'sortable' => $sortable ?: null, 'nowrap' => $nowrap ?: null, 'href' => $href],
             fn (mixed $value): bool => $value !== null,
         );
 
@@ -75,8 +76,10 @@ final class ReportTable implements Arrayable, JsonSerializable
             $kept = [];
             foreach ($this->columns as $key => $column) {
                 $kept[$key] = $row[$key] ?? null;
-                if (isset($column['currencyKey'])) {
-                    $kept[$column['currencyKey']] = $row[$column['currencyKey']] ?? null;
+                foreach (['currencyKey', 'href'] as $field) {
+                    if (isset($column[$field])) {
+                        $kept[$column[$field]] = $row[$column[$field]] ?? null;
+                    }
                 }
             }
             $this->rows[] = $kept;

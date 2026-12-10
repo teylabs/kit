@@ -1031,6 +1031,36 @@ test('LineItems has a caption, column and row headers, a filled cell slot, and n
     }
 });
 
+// A LineItems column's `href` (?line-items), as DataTable's: a real <a> (an Inertia Link) in the ink tone, from a row key or a function of the row; a row
+// with no URL and an empty cell keep their text; the cell slot gets `href`. KIT_LINE_ITEMS_LINK_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('LineItems: a column href links the cell from a row key or a function, in the ink tone; a row with no URL keeps its text', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'line-items=dark' : 'line-items', async (tab) => {
+            const table = '[data-test-linked] tbody';
+            assert.deepEqual(await tab.$$eval(`${table} a[data-row-link]`, (as) => as.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href'), cell: a.closest('td, th').dataset.column, inertia: a.hasAttribute('data-stub-link') || a.tagName === 'A' }))), [
+                { text: 'Harbour', href: '/rooms/harbour', cell: 'room', inertia: true },
+                { text: 'Busy', href: '/notes/harbour', cell: 'note', inertia: true },
+                { text: 'Garden', href: '/rooms/garden', cell: 'room', inertia: true },
+                { text: 'Loft', href: '/rooms/loft', cell: 'room', inertia: true },
+                { text: 'Closed', href: '/notes/annex', cell: 'note', inertia: true },
+            ], `${scheme}: a row key and a function link each cell; Annex (no URL), Loft's note (the function says none) and Garden's empty note stay text`);
+            assert.deepEqual(await tab.$$eval(`${table} tr`, (rows) => rows.map((row) => row.querySelector('[data-column="room"]').textContent.trim())), ['Harbour', 'Garden', 'Loft', 'Annex'], 'every row still names itself');
+            assert.equal(await tab.locator(`${table} tr`).nth(1).locator('[data-column="note"] [data-line-items-none]').count(), 1, 'an empty cell keeps its em dash, unlinked');
+            assert.equal(await tab.locator(`${table} [data-column="nights"] a`).count(), 0, 'the slotted column renders no link of its own');
+            assert.deepEqual(await tab.$$eval('[data-test-linked] [data-test-slot-href]', (els) => els.map((el) => el.dataset.href)), ['/rooms/harbour', '/rooms/garden', '/rooms/loft', ''], 'a cell slot gets href, and replaces the link');
+            assert.deepEqual(await tab.$eval(`${table} a[data-row-link]`, (a) => ({ ink: getComputedStyle(a).color === getComputedStyle(a.closest('td, th')).color, underline: getComputedStyle(a).textDecorationLine, primary: a.classList.contains('text-primary') })), { ink: true, underline: 'underline', primary: false }, `${scheme}: the ink tone with an underline (ui.quiet-links)`);
+            await tab.focus(`${table} a[data-row-link]`);
+            assert.equal(await tab.evaluate(() => document.activeElement.textContent.trim()), 'Harbour', 'the link takes focus');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_LINE_ITEMS_LINK_SCREENSHOT) await tab.locator('[data-test-linked]').screenshot({ path: `${process.env.KIT_LINE_ITEMS_LINK_SCREENSHOT}-${scheme}-${width}.png` });
+            }
+        });
+    }
+});
+
 test('LineItems end-aligns money in tabular figures, and puts each total under the amount column', async () => {
     const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     try {
