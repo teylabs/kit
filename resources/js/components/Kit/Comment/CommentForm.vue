@@ -482,6 +482,8 @@ defineExpose({
                                 :cancel="false"
                                 :warn-on-leave="editing"
                             >
+                                <!-- The box lists every error itself. -->
+                                <template #form-error />
                                 <template #actions>
                                     <Button
                                         type="button"

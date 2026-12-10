@@ -4010,6 +4010,50 @@ test('a FormCard over useSubmitForm has no axe violations, color-contrast includ
     });
 });
 
+// The form error line (?form-error): FormActions shows the first `formErrorKeys` error, else the first error no Field on the form claims, on one
+// role="alert" line; a `form-error` slot replaces it. KIT_FORM_ERROR_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+const formErrorLine = (tab, form) => tab.$$eval(`[data-test-form="${form}"] [data-form-error]`, (lines) => lines.map((line) => ({ text: line.textContent.trim(), key: line.dataset.formErrorKey, role: line.getAttribute('role') })));
+const setFormErrors = (tab, form, errors) => tab.evaluate(([which, next]) => window.kitFormError.set(which, next), [form, errors]);
+
+test('FormActions shows a lock_version, _form or unclaimed error on one alert line, never a field\'s own, and a form-error slot replaces it', async () => {
+    await onPage('form-error', async (tab) => {
+        assert.deepEqual(await tab.$$eval('[data-test-form="card"] [data-field-name]', (fields) => fields.map((field) => field.dataset.fieldName)), ['title', 'items[0][name]'], 'each named Field carries data-field-name');
+        assert.deepEqual(await formErrorLine(tab, 'card'), [], 'no errors, no line');
+        await setFormErrors(tab, 'card', { title: 'That title is taken.', 'items.0.name': 'Name the first item.', lock_version: 'Someone else saved this event. Reload to see their changes.' });
+        await tab.waitForSelector('#title-error');
+        assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'Someone else saved this event. Reload to see their changes.', key: 'lock_version', role: 'alert' }], 'lock_version shows on one line');
+        assert.equal(await tab.textContent('#item-name-error'), 'Name the first item.', 'the bracket-named Field shows its dot-keyed error');
+        await setFormErrors(tab, 'card', { version: 'Out of date.', _form: 'This could not be saved. Try again.' });
+        assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'This could not be saved. Try again.', key: '_form', role: 'alert' }], '_form comes before version: the keys in order');
+        await setFormErrors(tab, 'card', { title: 'That title is taken.', 'items.0.name': 'Name the first item.' });
+        await tab.waitForTimeout(50);
+        assert.deepEqual(await formErrorLine(tab, 'card'), [], 'errors a Field claims (a dot key for a bracket name too) are not repeated');
+        await setFormErrors(tab, 'card', { title: 'That title is taken.', venue_id: 'Pick a venue that is still open.' });
+        assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'Pick a venue that is still open.', key: 'venue_id', role: 'alert' }], 'an error no field claims shows');
+        assert.equal(await tab.locator('[data-form-card] [role="alert"]:has-text("Pick a venue")').count(), 1, 'the card shows it once');
+        await setFormErrors(tab, 'bare', { note: 'Too long.', _form: 'Generic.', stale: 'Someone else changed this note.' });
+        await tab.waitForSelector('[data-custom-error]');
+        assert.deepEqual(await formErrorLine(tab, 'bare'), [], 'the slot replaces the line');
+        assert.deepEqual(await tab.$eval('[data-custom-error]', (line) => [line.textContent.trim(), line.dataset.key]), ['Not saved: Someone else changed this note.', 'stale'], 'the slot gets { message, key } for the first formErrorKeys error');
+        await setFormErrors(tab, 'bare', { note: 'Too long.', _form: 'Generic.' });
+        assert.deepEqual(await tab.$eval('[data-custom-error]', (line) => [line.textContent.trim(), line.dataset.key]), ['Not saved: Generic.', '_form'], '_form outside formErrorKeys is unclaimed, so it still shows');
+    });
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'form-error&dark' : 'form-error', async (tab) => {
+            await setFormErrors(tab, 'card', { lock_version: 'Someone else saved this event. Reload to see their changes.', title: 'That title is taken.' });
+            await setFormErrors(tab, 'bare', { stale: 'Someone else changed this note.' });
+            await tab.waitForSelector('[data-custom-error]');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                const line = await tab.$eval('[data-test-form="card"] [data-form-error]', (el) => { const r = el.getBoundingClientRect(); const save = el.parentElement.querySelector('[data-form-submit]').getBoundingClientRect(); return { above: r.bottom <= save.top + 1, inside: r.left >= el.parentElement.getBoundingClientRect().left && r.right <= el.parentElement.getBoundingClientRect().right + 1 }; });
+                assert.deepEqual(line, { above: true, inside: true }, `${scheme} ${width}px: the line sits above the buttons, inside the bar`);
+                if (process.env.KIT_FORM_ERROR_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FORM_ERROR_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
 const workbenchFormSave = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {

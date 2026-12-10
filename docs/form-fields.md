@@ -39,6 +39,22 @@ You no longer pass `errors[name('amount')]` to the Field yourself. A Field in a 
 
 A compact bar is usually not sticky: pass `:sticky="false"` when it sits in a small box. It carries `data-density="compact"`.
 
+## The form error line
+
+Some errors name no field the person can see: `_form` (a refusal with no field), a stale `lock_version` or `version`, or a key the server checks that has no control on the form, such as `venue_id`. Without a home they showed nowhere, so the save just looked broken. `FormActions` now shows one such error on a line of its own above the buttons, `role="alert"` and `data-form-error`.
+
+- It shows the first of the `form-error-keys` errors, in their order. The default is `['_form', 'lock_version', 'version']`.
+- Otherwise it shows the first error that no field on the form claims. A kit `Field` with a `name` claims it: the Field renders `data-field-name`, and FormActions reads those inside the closest `<form>` (a bracket name such as `items[0][name]` claims Laravel's `items.0.name`). Another element can claim a name with the same attribute.
+- With an explicit `:error` and no `name`, a Field claims nothing, so give it the `name` too: `<Field id="title" name="title" label="Title" :error="form.errors.title">`.
+
+`FormCard` passes `form-error-keys` and the `form-error` slot through. The slot replaces the whole line and gets `{ message, key }`; it owns its own `role="alert"`. An empty slot turns the line off, for a form that lists its errors itself, as CommentForm does:
+
+```vue
+<FormActions :form-error-keys="['_form', 'stale']">
+    <template #form-error="{ message }"><Alert variant="danger" live="alert">{{ message }}</Alert></template>
+</FormActions>
+```
+
 ## Choosing a select: InputSelect or Select
 
 `InputSelect` is the default for a choice in a form. Reach for the plain `Select` only when every answer below points to it; this is a judgement call, and no check fails on either.
@@ -93,6 +109,7 @@ It is uncontrolled and keeps the person's text across re-renders.
 - **Textarea bound one way (browser, `?textarea`):** a Textarea with `:model-value` saved on `@change`, and one bound to `null` with a `defaultValue`, are typed into and blurred; the change flags them invalid and they re-render with the old model, keeping the typed text. The `null` one starts empty. Fails on v0.120.0.
 - **Node:** `tests/js/number.test.mjs` covers `fieldError`: bracket, mixed and dot names against dot-keyed and bracket-keyed errors, another field of the same row, an index that is a prefix of another (`2` and `20`) and an exact key winning.
 - **Browser (`?field-paths`):** Fields named `title`, `contacts[0][email]`, `contacts[0].email` and `contacts.1.name` show Laravel's dot-path errors, are `aria-invalid` and described by the error; a Field with no error is described by its description only; the default Field's classes are unchanged. A Repeater row's error shows on its row's Field and follows the row when it moves up. The default FormActions bar keeps its border, padding and gap; the compact bar has none of its own and an 8px gap. axe with contrast, light and dark.
+- **Browser (`?form-error`, light and dark, 1280 and 390px):** each named Field carries `data-field-name`; a FormCard over useSubmitForm shows `lock_version` and then `_form` (before `version`) on one alert line, nothing for errors its Fields claim (a dot key against a bracket name too), and an unclaimed `venue_id` once; a bare FormActions with `form-error-keys` `['stale']` renders its `form-error` slot with `{ message, key }` and no default line, and treats `_form` as unclaimed. The line sits above the buttons inside the bar; axe with contrast. Fails without the change.
 - **Not covered:** a host's real Inertia `<Form>` (the fixture provides the context Inertia does) and a screen-reader run.
 
 ## Secret fields (API keys, tokens)
