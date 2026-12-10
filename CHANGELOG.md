@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.121.0
+
+Features affected: none (library components `Kit/Form/FormActions.vue`, `FormCard.vue`, `Field.vue` and `Kit/Comment/CommentForm.vue`, and `contract.ts`'s `FormActionsProps`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **FormActions shows the form error line.** An error that names no field on the form (`_form`, a stale `lock_version` or `version`, or a key such as `venue_id` with no control) showed nowhere, so a refused save looked like nothing happened. FormActions now shows one such error on a line above the buttons, `role="alert"` and `data-form-error`. `formErrorKeys` (default `['_form', 'lock_version', 'version']`) come first, in order; otherwise the line shows the first error that no field on the form claims. A kit Field with a `name` now renders `data-field-name`, and FormActions reads those inside the closest `<form>`; a bracket name (`items[0][name]`) claims Laravel's dot key (`items.0.name`). The `form-error` slot (`{ message, key }`) replaces the line, and an empty one turns it off. FormCard passes `form-error-keys` and the slot through, and its own `_form` line (shown only for a useSubmitForm card) moves into the bar, so a FormCard with its own `actions` slot no longer shows it. CommentForm, which lists every error in its box, turns the line off. Recipe in docs/form-fields.md › The form error line.
+
+**A Field given `:error` with no `name` claims nothing,** so its error now also shows on the line. Give such a Field its `name` (`<Field id="title" name="title" label="Title" :error="form.errors.title">`); docs/submit-form.md's example now does. Every kit page already names its Fields.
+
+Checked in the browser job (`?form-error`, light and dark, 1280 and 390px: `lock_version`, then `_form` before `version`, on one alert line; nothing for errors its Fields claim, a dot key against a bracket name included; an unclaimed `venue_id` once; a bare FormActions with `form-error-keys` `['stale']` and its own slot; the line above the buttons; axe with contrast). It fails on v0.120.1, which has no `data-field-name` and no line.
+
 ## v0.120.1
 
 Features affected: none (library component `Kit/Form/Textarea.vue`; no resource pins change). No ViewModel changes shape.

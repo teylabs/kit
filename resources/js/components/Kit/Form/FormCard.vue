@@ -12,7 +12,8 @@ import { provideNoticeOwner, useLockedNotice } from './useLocked';
 // FormActions bar in its footer. The submit and Cancel wording pass through (`submit-label`, `busy-label`, `cancel`, `cancel-url`); `actions` replaces the bar.
 // Inside a locked LockedForm the footer is the notice (and the reason) instead: no submit, no Cancel, no status, no sticky bar and no leave-page warning.
 // Given a useSubmitForm() result as `form` (and no Inertia <Form> around it), the card is the <form> itself: novalidate, Enter and Save call form.submit()
-// with no visit, a failure moves focus to the first invalid field, and the form's `_form` message shows above the bar. `submit` stays the action descriptor.
+// with no visit and a failure moves focus to the first invalid field. `submit` stays the action descriptor. The bar shows the form error line (FormActions):
+// `form-error-keys` and the `form-error` slot pass through.
 const props = withDefaults(
     defineProps<{
         title?: string;
@@ -29,6 +30,7 @@ const props = withDefaults(
         warnOnLeave?: boolean;
         form?: object;
         submit?: { label: string; disabled?: boolean; reason?: string | null };
+        formErrorKeys?: string[];
     }>(),
     {
         title: undefined,
@@ -42,6 +44,7 @@ const props = withDefaults(
         warnOnLeave: true,
         form: undefined,
         submit: undefined,
+        formErrorKeys: undefined,
     },
 );
 provideNoticeOwner();
@@ -51,11 +54,6 @@ const lock = useLockedNotice();
 const context = useOptionalFormContext();
 const own = computed(() => !context && isSubmitForm(props.form));
 const card = ref<HTMLElement>();
-const formError = computed(() =>
-    own.value && isSubmitForm(props.form)
-        ? (props.form.errors._form ?? '')
-        : '',
-);
 async function onSubmit(event: Event) {
     if (!own.value || !isSubmitForm(props.form)) return;
     event.preventDefault();
@@ -101,14 +99,6 @@ provideCard();
                 {{ lock.reason }}
             </p>
         </div>
-        <p
-            v-if="formError && !lock.locked"
-            role="alert"
-            class="text-destructive-text px-6 text-sm"
-            data-form-error
-        >
-            {{ formError }}
-        </p>
         <slot v-if="!lock.locked" name="actions">
             <FormActions
                 :form="form as never"
@@ -123,6 +113,9 @@ provideCard();
                 :cancel="cancel"
                 :sticky="sticky"
                 :warn-on-leave="warnOnLeave"
+                :form-error-keys="formErrorKeys"
+                ><template v-if="$slots['form-error']" #form-error="slotProps"
+                    ><slot name="form-error" v-bind="slotProps" /></template
                 ><template v-if="$slots.status" #status="slotProps"
                     ><slot name="status" v-bind="slotProps" /></template
                 ><template v-if="$slots.submit" #submit

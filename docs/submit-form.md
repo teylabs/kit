@@ -18,12 +18,12 @@ const form = useSubmitForm({ title: '', body: '' }, async (data) => {
 
 <template>
     <FormCard :form="form" title="New post">
-        <Field id="title" label="Title" :error="form.errors.title"><Input id="title" v-model="form.data.title" name="title" :invalid="!!form.errors.title" /></Field>
+        <Field id="title" name="title" label="Title" :error="form.errors.title"><Input id="title" v-model="form.data.title" name="title" :invalid="!!form.errors.title" /></Field>
     </FormCard>
 </template>
 ```
 
-Given a `useSubmitForm()` result, with no Inertia `<Form>` around it, `FormCard` renders the `<form novalidate>` itself. Enter and Save call `form.submit()`, a failure moves focus to the first invalid field, and the form's `_form` message shows above the bar. `submit` stays the server's action descriptor (its label, and `disabled` with a `reason`). A `useForm()` is never treated this way: the card tells the two apart by a brand on the result (`isSubmitForm()`), never by whether the form has a `submit()` method.
+Given a `useSubmitForm()` result, with no Inertia `<Form>` around it, `FormCard` renders the `<form novalidate>` itself. Enter and Save call `form.submit()`, a failure moves focus to the first invalid field, and the form's `_form` message shows on the bar's form error line ([docs/form-fields.md › The form error line](form-fields.md#the-form-error-line)). `submit` stays the server's action descriptor (its label, and `disabled` with a `reason`). A `useForm()` is never treated this way: the card tells the two apart by a brand on the result (`isSubmitForm()`), never by whether the form has a `submit()` method.
 
 ## The result
 

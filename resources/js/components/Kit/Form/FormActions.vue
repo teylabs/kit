@@ -9,8 +9,10 @@ import {
     ref,
     useAttrs,
     useId,
+    watch,
     type MaybeRefOrGetter,
 } from 'vue';
+import { fieldPath } from './repeaterState';
 import Spinner from '@/components/ui/spinner/Spinner.vue';
 import Button from './Button.vue';
 import Dialog from '@/components/Kit/Overlay/Dialog.vue';
@@ -34,6 +36,10 @@ import {
  * conflict (a useSubmitForm's `conflict`), or `canSubmit` false (this prop, a boolean, Ref or getter, or a useSubmitForm's option). The button is described by the reason.
  * It is the form's last child; delete never goes here (a separate danger zone). `density` compact is the bar inside something small that has its own edge and
  * padding (a comment composer, a card's footer row): no top border or padding of its own and an 8px gap; the default bar is unchanged.
+ * The form error line: an error that names no field on the form would otherwise show nowhere, so the bar shows it on one line above the buttons
+ * (role="alert", data-form-error). It shows the first of the `formErrorKeys` errors (`_form`, `lock_version`, `version` by default, in that order), else the
+ * first error no field on the form claims. A field claims a name with `data-field-name` (every kit Field with a `name`), read inside the closest <form>
+ * once mounted. The `form-error` slot ({ message, key }) replaces the whole line; an empty one turns it off for a form that lists its errors itself.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press.
@@ -59,8 +65,10 @@ const props = withDefaults(
         warnOnLeave?: boolean;
         canSubmit?: MaybeRefOrGetter<boolean>;
         density?: 'default' | 'compact';
+        formErrorKeys?: string[];
     }>(),
     {
+        formErrorKeys: () => ['_form', 'lock_version', 'version'],
         canSubmit: true,
         density: 'default',
         dirtyLabel: 'Unsaved changes',
@@ -129,6 +137,38 @@ function reset() {
 const bar = ref<HTMLElement>();
 const sentinel = ref<HTMLElement>();
 const pinned = ref(false);
+
+// The names the form's fields claim, read once mounted and after each change of errors (post-flush, so a field the errors brought in counts). Until
+// then nothing counts as unclaimed: a page that loads with field errors never flashes them on the line.
+const claimed = ref<Set<string>>();
+function readClaimed() {
+    const scope =
+        bar.value?.closest('form') ?? bar.value?.closest('[data-form-card]');
+    claimed.value = new Set(
+        Array.from(
+            scope?.querySelectorAll<HTMLElement>('[data-field-name]') ?? [],
+            (field) => fieldPath(field.dataset.fieldName ?? ''),
+        ),
+    );
+}
+watch(() => source.value?.errors, readClaimed, { flush: 'post', deep: true });
+const formError = computed(() => {
+    const errors = Object.entries(source.value?.errors ?? {}).filter(
+        (entry): entry is [string, string] => Boolean(entry[1]),
+    );
+    const named = props.formErrorKeys
+        .map((key) => errors.find(([name]) => name === key))
+        .find(Boolean);
+    const unclaimed = claimed.value
+        ? errors.find(
+              ([name]) =>
+                  !props.formErrorKeys.includes(name) &&
+                  !claimed.value!.has(fieldPath(name)),
+          )
+        : undefined;
+    const [key, message] = named ?? unclaimed ?? [];
+    return key ? { key, message: message! } : undefined;
+});
 // While pinned at the viewport's foot, the bar registers its inset so the shell's Toaster lifts bottom toasts clear of Save. Only at the foot: a bar still
 // marked pinned while the form reflows (a save that shrinks it) sits mid-page, and its inset would lift the toasts off-screen.
 const atFoot = () => {
@@ -180,6 +220,7 @@ let ownForm: HTMLFormElement | null | undefined;
 onMounted(() => {
     const form = bar.value?.closest('form');
     ownForm = form;
+    readClaimed();
     // Capture on the form itself: it runs before the form's own submit handlers (Inertia's <Form>, FormCard), so a blocked save never starts.
     form?.addEventListener('submit', holdSubmit, true);
     form?.addEventListener('focusin', revealFocus);
@@ -235,6 +276,23 @@ onBeforeUnmount(() => {
                 :style="{ '--kit-form-progress': `${progress}%` }"
             />
         </div>
+        <template v-if="formError">
+            <slot
+                v-if="$slots['form-error']"
+                name="form-error"
+                :message="formError.message"
+                :key="formError.key"
+            />
+            <p
+                v-else
+                role="alert"
+                class="text-destructive-text min-w-0 basis-full text-sm"
+                data-form-error
+                :data-form-error-key="formError.key"
+            >
+                {{ formError.message }}
+            </p>
+        </template>
         <slot name="status" :state="state">
             <span
                 :class="[
