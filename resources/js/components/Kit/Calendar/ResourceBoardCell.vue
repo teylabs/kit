@@ -16,7 +16,7 @@ const props = defineProps<{
     resource: BoardResource;
     day: BoardDay;
     events: BoardEvent<Extra>[];
-    colour: string;
+    colour: string | null;
     badge: BoardSlotBadge | null;
     readOnly: boolean;
     busy: string | null;
@@ -62,13 +62,14 @@ const fit = (date: string, event: BoardEvent<Extra>) =>
             :key="event.id"
             :draggable="!readOnly"
             :class="[
-                'group bg-background border-border relative rounded-md border border-l-4 border-l-(--row)',
+                'group bg-card dark:bg-muted border-border relative rounded-md border shadow-xs',
+                colour && 'border-l-4 border-l-(--row)',
                 readOnly ? '' : 'cursor-grab',
                 draggingId === event.id || busy === event.id
                     ? 'opacity-50'
                     : '',
             ]"
-            :style="{ '--row': colour }"
+            :style="colour ? { '--row': colour } : undefined"
             :aria-busy="busy === event.id ? 'true' : undefined"
             :data-board-event="event.id"
             @dragstart="

@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="Extra">
 import { type Component, computed, ref, shallowRef } from 'vue';
 import { avatarColor } from '@/components/Kit/Layout/avatarColor';
+import Badge from '@/components/Kit/Feedback/Badge.vue';
 import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import { cellKey, resourceBoardPlugin } from './resourceBoard';
 import ResourceBoardCell from './ResourceBoardCell.vue';
@@ -52,6 +53,7 @@ defineSlots<{
         resource: BoardResource;
     }): unknown;
     empty?(props: { resource: BoardResource; day: BoardDay }): unknown;
+    toolbar?(): unknown;
 }>();
 
 const options = computed(() => ({
@@ -70,6 +72,8 @@ const colour = (resource: BoardResource): string =>
     resource.quiet
         ? 'var(--border)'
         : avatarColor(resource.id, resource.colour);
+// A card's colour edge tells its resource apart from the others: with one resource there is nothing to tell apart, so no edge.
+const edged = computed(() => props.resources.length > 1);
 const inCell = computed(() => {
     const cells: Record<string, BoardEvent<Extra>[]> = {};
 
@@ -171,7 +175,17 @@ const otherResources = (event: BoardEvent<Extra>) =>
 
 <template>
     <div class="flex flex-col gap-3" data-resource-board>
-        <component :is="fullCalendar" :key="calendarKey" :options="options" />
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <component
+                :is="fullCalendar"
+                :key="calendarKey"
+                :options="options"
+                class="min-w-0 flex-1"
+            />
+            <div v-if="$slots.toolbar" class="flex shrink-0 items-center gap-2">
+                <slot name="toolbar" />
+            </div>
+        </div>
         <p
             v-if="refusal"
             class="text-destructive-text text-sm"
@@ -199,7 +213,7 @@ const otherResources = (event: BoardEvent<Extra>) =>
                     <tr class="border-border border-b">
                         <th
                             scope="col"
-                            class="bg-card text-muted-foreground sticky left-0 z-10 px-4 py-3 text-left font-medium"
+                            class="bg-card text-muted-foreground sticky left-0 z-10 px-4 py-3 text-left align-top font-medium"
                         >
                             {{ resourceLabel }}
                         </th>
@@ -218,15 +232,24 @@ const otherResources = (event: BoardEvent<Extra>) =>
                             :title="day.off ?? undefined"
                             :aria-current="day.today ? 'date' : undefined"
                         >
-                            <span class="text-foreground block">{{
-                                day.weekday
+                            <span class="flex items-center gap-2">
+                                <span
+                                    :class="[
+                                        'text-foreground',
+                                        day.today && 'font-semibold',
+                                    ]"
+                                    >{{ day.weekday }}</span
+                                >
+                                <Badge
+                                    v-if="day.today"
+                                    tone="info"
+                                    data-board-today
+                                    >Today</Badge
+                                >
+                            </span>
+                            <span class="block font-normal">{{
+                                day.label
                             }}</span>
-                            <span class="block font-normal"
-                                >{{ day.label
-                                }}<template v-if="day.today">
-                                    · Today</template
-                                ></span
-                            >
                             <span
                                 v-if="day.off"
                                 class="block text-xs font-normal"
@@ -296,7 +319,7 @@ const otherResources = (event: BoardEvent<Extra>) =>
                                 :events="
                                     inCell[cellKey(resource.id, day.date)] ?? []
                                 "
-                                :colour="colour(resource)"
+                                :colour="edged ? colour(resource) : null"
                                 :badge="badge(resource.id, day.date)"
                                 :read-only="readOnly"
                                 :busy="busy"
@@ -324,23 +347,49 @@ const otherResources = (event: BoardEvent<Extra>) =>
                 </tbody>
             </table>
         </div>
-        <ol class="flex flex-col gap-3 md:hidden" :aria-label="caption">
-            <li v-for="day in agenda" :key="day.date" data-board-day>
+        <ol class="flex flex-col md:hidden" :aria-label="caption">
+            <li
+                v-for="day in agenda"
+                :key="day.date"
+                :class="[
+                    'border-border border-b last:border-b-0',
+                    day.events.length ? 'py-3' : 'py-2',
+                ]"
+                data-board-day
+            >
                 <h3
-                    :class="[
-                        'text-sm font-semibold',
-                        day.today ? 'text-foreground' : 'text-muted-foreground',
-                    ]"
+                    class="flex items-center gap-2 text-sm"
+                    :aria-current="day.today ? 'date' : undefined"
                 >
-                    {{ day.weekday }}, {{ day.label
-                    }}<template v-if="day.today"> · Today</template>
+                    <span
+                        :class="[
+                            'font-semibold',
+                            day.today || day.events.length
+                                ? 'text-foreground'
+                                : 'text-muted-foreground',
+                        ]"
+                        >{{ day.weekday }}, {{ day.label }}</span
+                    >
+                    <Badge v-if="day.today" tone="info" data-board-today
+                        >Today</Badge
+                    >
+                    <span
+                        v-if="!day.events.length"
+                        class="text-muted-foreground ml-auto text-xs"
+                        >{{ day.off ? 'Day off' : 'Nothing booked' }}</span
+                    >
                 </h3>
                 <ul v-if="day.events.length" class="mt-2 flex flex-col gap-2">
                     <li
                         v-for="{ event, resource } in day.events"
                         :key="event.id"
-                        class="bg-card border-border rounded-lg border border-l-4 border-l-(--row) shadow-xs"
-                        :style="{ '--row': colour(resource) }"
+                        :class="[
+                            'bg-card border-border rounded-lg border shadow-xs',
+                            edged && 'border-l-4 border-l-(--row)',
+                        ]"
+                        :style="
+                            edged ? { '--row': colour(resource) } : undefined
+                        "
                     >
                         <slot
                             name="event"
@@ -349,9 +398,6 @@ const otherResources = (event: BoardEvent<Extra>) =>
                         />
                     </li>
                 </ul>
-                <p v-else class="text-muted-foreground mt-1 text-sm">
-                    Nothing booked.
-                </p>
             </li>
         </ol>
         <Dialog
