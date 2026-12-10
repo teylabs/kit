@@ -4115,6 +4115,44 @@ test('Honeypot: the trap and its start time post by name, out of sight, the tab 
     }
 });
 
+// ProgressBar (?progress): a task that finishes, read as role=progressbar named by its label; indeterminate (value null) has no aria-valuenow and says
+// "Starting…"; the percentage rounds down and the bar's width follows it; at max it is done and no longer busy. KIT_PROGRESS_SCREENSHOT=<path prefix> saves
+// each scheme at 1280 and 390px.
+test('ProgressBar: role=progressbar named by its label, indeterminate while starting, a rounded-down percentage the bar follows, and done at max', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'progress&dark' : 'progress', async (tab) => {
+            const read = (name) => tab.$eval(`[data-test="${name}"]`, (bar) => ({
+                role: bar.getAttribute('role'),
+                name: document.getElementById(bar.getAttribute('aria-labelledby'))?.textContent,
+                now: bar.getAttribute('aria-valuenow'),
+                max: bar.getAttribute('aria-valuemax'),
+                text: bar.getAttribute('aria-valuetext'),
+                shown: bar.querySelector('[data-progress-value]').textContent,
+                busy: bar.getAttribute('aria-busy'),
+                state: bar.dataset.state,
+                fill: Math.round((bar.querySelector('[data-progress-fill]').getBoundingClientRect().width / bar.querySelector('[data-progress-fill]').parentElement.getBoundingClientRect().width) * 100),
+            }));
+            assert.deepEqual(await read('upload'), { role: 'progressbar', name: 'Uploading 3 photos', now: null, max: '2048', text: 'Starting…', shown: 'Starting…', busy: 'true', state: 'indeterminate', fill: 100 }, `${scheme}: indeterminate while starting: no aria-valuenow, the whole track, "Starting…"`);
+            await tab.evaluate(() => window.kitProgress(2047));
+            await tab.waitForTimeout(400);
+            assert.deepEqual(await read('upload'), { role: 'progressbar', name: 'Uploading 3 photos', now: '2047', max: '2048', text: '99%', shown: '99%', busy: 'true', state: 'running', fill: 100 }, 'one byte short reads 99%, never 100%');
+            await tab.evaluate(() => window.kitProgress(512));
+            await tab.waitForTimeout(400);
+            assert.deepEqual(await read('upload'), { role: 'progressbar', name: 'Uploading 3 photos', now: '512', max: '2048', text: '25%', shown: '25%', busy: 'true', state: 'running', fill: 25 }, 'a quarter fills a quarter of the track');
+            assert.deepEqual(await read('import'), { role: 'progressbar', name: 'Importing members', now: '2', max: '3', text: '2 of 3 files', shown: '2 of 3 files', busy: 'true', state: 'running', fill: 67 }, 'value-text words the amount, shown and read');
+            assert.deepEqual(await read('done'), { role: 'progressbar', name: 'Export ready', now: '10', max: '10', text: '100%', shown: '100%', busy: null, state: 'done', fill: 100 }, 'at max it is done and no longer busy');
+            assert.deepEqual(await read('starting'), { role: 'progressbar', name: 'Preparing invoices', now: null, max: '100', text: 'Starting…', shown: 'Starting…', busy: 'true', state: 'indeterminate', fill: 100 }, 'an indeterminate bar beside the others');
+            assert.equal(await tab.locator('[data-meter]').getAttribute('role'), 'meter', 'Meter stays a meter');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 600 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_PROGRESS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PROGRESS_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
 const workbenchFormSave = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {

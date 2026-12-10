@@ -143,9 +143,21 @@ Hooks: `data-email-message`, `data-email-row="from|to|cc|reply-to|date|subject"`
 - `max` defaults to 100. A value past it fills the bar and is exposed as the cap in `aria-valuenow` (ARIA keeps it within range); `value-text` still tells the real amount.
 - `tone` is a kit tone name, such as `warning` for a nearly full plan or `danger` for an exceeded one. Without it the bar is the primary colour.
 - `value-text` words the amount, shown and read ("9 of 10 seats"). The default is "12 of 50".
-- It is not a progress bar for a task that finishes; for waiting, use BusyIndicator.
+- It is not a progress bar for a task that finishes: that's [ProgressBar](#progressbar). For waiting with no amount, use BusyIndicator.
 
 Hooks: `data-meter`, `data-meter-value`, `data-meter-fill`.
+
+## ProgressBar
+
+`<ProgressBar label="Uploading 3 photos" :value="loaded" :max="total" />` shows how far a task that finishes has got: an upload, an import, an export. The label and the percentage sit on one line with a bar under them, read as one `role="progressbar"` named by the label, with `aria-valuenow`, `aria-valuemax` and `aria-valuetext`.
+
+- `value` is the amount done out of `max` (100 by default). The percentage is rounded down, so it never reads 100% before the task is done. A value past `max` fills the bar.
+- `:value="null"` is indeterminate: the task has started but can't say how far yet, such as before an upload's first progress event. It has no `aria-valuenow`, the whole track pulses (and holds still where motion is reduced), and the text is "Starting…".
+- `value-text` words the amount, shown and read, such as "2 of 3 photos".
+- While running it is `aria-busy`; at `max` it is `data-state="done"` and no longer busy. Remove it, or say what finished, once the task is done.
+- For an amount against a cap, such as a plan's usage, use [Meter](#meter).
+
+Hooks: `data-progress`, `data-state` (`indeterminate`, `running`, `done`), `data-progress-value`, `data-progress-fill`.
 
 ## BusyIndicator (Spinner)
 

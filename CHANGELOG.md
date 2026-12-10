@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.124.0
+
+Features affected: none (new library component `Kit/Feedback/ProgressBar.vue`, exported from the barrel; adoption surface `feedback.progress`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ProgressBar: how far a task that finishes has got.** Meter is for usage against a cap, so an upload's progress had no kit component, and apps drew their own bar (a front desk's photo uploads, for one). `<ProgressBar label="Uploading 3 photos" :value="loaded" :max="total" />` shows the label and the percentage on one line with a bar under them. It is read as one `role="progressbar"` named by the label, with `aria-valuenow`, `aria-valuemax` and `aria-valuetext`. The percentage rounds down, so it never reads 100% early. `:value="null"` is indeterminate while the task starts: it has no `aria-valuenow`, the whole track pulses (and holds still where motion is reduced), and the text is "Starting…". `value-text` words the amount ("2 of 3 files"). It is `aria-busy` until `value` reaches `max`, then `data-state="done"`. Docs in docs/text.md › ProgressBar. The adoption row `feedback.progress` counts it, and reads a page's own `role="progressbar"` or `<progress>`, or a `*ProgressBar*` or `*UploadProgress*` component, as hand-rolled.
+
+Checked in the browser job (`?progress`, light and dark, 1280 and 390px: indeterminate, then 99% one byte short of the end, a quarter filling a quarter of the track, value text, done at max, axe with contrast) and `composer test:adoption-fixtures` (`progress-hand-rolled`, `progress-adopted`). Both fail on v0.123.1, which has no ProgressBar.
+
 ## v0.123.1
 
 Features affected: none (library component `Kit/Table/DataTable.vue`; no resource pins change). No ViewModel changes shape.
