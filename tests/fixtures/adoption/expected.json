@@ -958,6 +958,24 @@
       },
       "row": "adopted",
       "why": "The page passes its FullCalendar to the kit Calendar."
+    },
+    {
+      "app": "resource-board-hand-rolled",
+      "surface": "calendar.resources",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "hand-rolled",
+      "why": "The crew schedule draws its own ResourceBoard.vue on FullCalendar, as a trades app's Scheduling page did before the kit had one."
+    },
+    {
+      "app": "resource-board-adopted",
+      "surface": "calendar.resources",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "The schedule page passes its FullCalendar to the kit ResourceBoard and saves the moves it emits."
     }
   ]
 }

@@ -4275,6 +4275,77 @@ test('Calendar: kit toolbar over nav URLs, tone colours, border-token lines, sel
     }
 });
 
+// ResourceBoard (?resource-board): resources down, days across, on the host's FullCalendar (docs/calendar.md). FullCalendar names the period; every cell is
+// labelled; a move by "Move to…" (the keyboard path) or by drag asks beforeMove first: go emits move, refuse shows the reason and emits nothing, warn asks in
+// a Dialog (Move anyway emits, Cancel doesn't). Nothing saves, so cards stay put. &read-only has no drag and no menu. At 390px the week is a day-by-day list.
+// KIT_RESOURCE_BOARD_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go, refuse, warn), emits move only, read-only, and a list on a phone', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'resource-board&dark' : 'resource-board', async (tab) => {
+            await tab.waitForSelector('[data-board-event]');
+            const log = async () => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitBoardLog.splice(0)); };
+            const where = () => tab.$$eval('[data-board-event]', (cards) => cards.filter((c) => c.offsetParent).map((c) => `${c.dataset.boardEvent}@${c.closest('[data-board-cell]').dataset.boardCell}`).sort());
+            const home = ['j1@north|2026-12-07', 'j2@south|2026-12-08', 'j3@east|2026-12-10', 'j4@none|2026-12-09'];
+            assert.equal(await tab.getByRole('heading', { level: 2 }).textContent(), 'Dec 7 – 12, 2026', 'FullCalendar names the period');
+            assert.equal(await tab.locator('[data-resource-board] table caption').textContent(), 'Crews by day, Dec 7 to 12');
+            assert.equal(await tab.locator('[data-board-cell="north|2026-12-07"]').getAttribute('aria-label'), 'North crew, Mon Dec 7', 'every cell is labelled');
+            assert.equal(await tab.locator('th[aria-current="date"]').innerText(), 'Thu\nDec 10 · Today');
+            assert.equal(await tab.locator('[data-board-day-off]').textContent(), "Day off: Saturday isn't one of your work days.", 'a day off reads its reason');
+            assert.equal(await tab.locator('[data-board-slot-badge]').count(), 4, 'slotBadge notes every Wednesday cell');
+            assert.deepEqual(await where(), home);
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                const moveTo = async (card, item) => {
+                    await tab.locator(`[data-board-event="${card}"] [data-board-move]`).focus();
+                    await tab.keyboard.press('Enter');
+                    await tab.getByRole('menuitem', { name: item }).waitFor();
+                    await tab.getByRole('menuitem', { name: item }).focus();
+                    await tab.keyboard.press('Enter');
+                };
+                await moveTo('j1', 'Tue Dec 8');
+                assert.deepEqual(await log(), [{ eventId: 'j1', from: { resourceId: 'north', date: '2026-12-07' }, to: { resourceId: 'north', date: '2026-12-08' } }], '"Move to…" by keyboard asks, then emits the move');
+                assert.deepEqual(await where(), home, 'the board never moves a card itself');
+                await moveTo('j1', 'Wed Dec 9 · Rain');
+                assert.equal((await log()).length, 1, 'the menu shows the slot badge beside the day');
+                await moveTo('j3', 'Sat Dec 12');
+                assert.deepEqual(await log(), [], 'a refused move emits nothing');
+                assert.equal(await tab.locator('[data-resource-board-refusal]').textContent().then((t) => t.trim()), 'Saturday is a day off.', 'and says why, as an alert');
+                assert.equal(await tab.locator('[data-resource-board-refusal]').getAttribute('role'), 'alert');
+                await moveTo('j3', 'South crew');
+                const dialog = tab.getByRole('alertdialog').or(tab.getByRole('dialog'));
+                await dialog.waitFor();
+                assert.match(await dialog.innerText(), /Move it anyway\?[\s\S]*South crew is already full that day\./, 'a warning asks in a Dialog');
+                await tab.getByRole('button', { name: 'Cancel' }).click();
+                assert.deepEqual(await log(), [], 'Cancel emits nothing');
+                await moveTo('j3', 'South crew');
+                await tab.getByRole('button', { name: 'Move anyway' }).click();
+                assert.deepEqual(await log(), [{ eventId: 'j3', from: { resourceId: 'east', date: '2026-12-10' }, to: { resourceId: 'south', date: '2026-12-10' } }], 'Move anyway emits the move');
+                await tab.dragAndDrop('[data-board-event="j2"]', '[data-board-cell="none|2026-12-11"]');
+                assert.deepEqual(await log(), [{ eventId: 'j2', from: { resourceId: 'south', date: '2026-12-08' }, to: { resourceId: 'none', date: '2026-12-11' } }], 'a drag onto the quiet row emits the move');
+                await tab.dragAndDrop('[data-board-event="j4"]', '[data-board-cell="north|2026-12-12"]');
+                assert.deepEqual(await log(), [], 'a refused drop emits nothing');
+                assert.deepEqual(await where(), home, 'and every card is still where the server put it');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) {
+                    assert.equal(await tab.locator('[data-resource-board] table').isVisible(), false, `${scheme} 390px: no grid`);
+                    assert.deepEqual(await tab.$$eval('[data-board-day] h3', (hs) => hs.map((h) => h.textContent.trim())), ['Mon, Dec 7', 'Tue, Dec 8', 'Wed, Dec 9', 'Thu, Dec 10 · Today', 'Fri, Dec 11', 'Sat, Dec 12'], `${scheme} 390px: a day-by-day list`);
+                    assert.equal(await tab.locator('[data-board-day]').nth(4).innerText().then((t) => t.includes('Nothing booked.')), true, 'an empty day says so');
+                }
+                if (process.env.KIT_RESOURCE_BOARD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_BOARD_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 900 });
+    }
+    await onPage('resource-board&read-only', async (tab) => {
+        await tab.waitForSelector('[data-board-event]');
+        assert.deepEqual(await tab.$$eval('[data-board-event]', (cards) => [...new Set(cards.map((c) => c.getAttribute('draggable')))]), ['false'], 'read-only: no card drags');
+        assert.equal(await tab.locator('[data-board-move]').count(), 0, 'read-only: no "Move to…"');
+    }, { width: 1280, height: 900 });
+});
+
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
 const workbenchFormSave = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {

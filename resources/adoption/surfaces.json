@@ -523,6 +523,7 @@
             "kind": "import",
             "specifiers": [
               "@/components/Kit#Calendar",
+              "@/components/Kit#ResourceBoard",
               "@fullcalendar/vue3",
               "@fullcalendar/core",
               "fullcalendar",
@@ -3725,6 +3726,46 @@
         "components": [
           "*InertiaCalendar*",
           "*EventCalendar*"
+        ]
+      }
+    },
+    {
+      "id": "calendar.resources",
+      "layer": "ui",
+      "group": "data",
+      "label": "Resources down, days across: cards moved by drag or Move to…, asked of the host first",
+      "feature": "core",
+      "applies": "has-calendars",
+      "uses": {
+        "imports": [
+          "@/components/Kit:ResourceBoard",
+          "@/components/Kit:resourceBoardPlugin",
+          "@/components/Kit:cellKey"
+        ],
+        "components": [
+          "ResourceBoard"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*ResourceBoard*.vue",
+            "resources/js/**/*ResourceCalendar*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/calendar.md",
+      "status": "new",
+      "since": "0.129.0",
+      "replaces": {
+        "components": [
+          "*ResourceBoard*",
+          "*ResourceCalendar*"
         ]
       }
     },

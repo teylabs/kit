@@ -23,6 +23,18 @@ export {
     type CalendarSlot,
     type CalendarView,
 } from './Calendar/calendar';
+// Resources down, days across, events as cards on the host's FullCalendar: moves by drag or "Move to…", asked of `beforeMove` first; emits move, never saves (docs/calendar.md).
+export { default as ResourceBoard } from './Calendar/ResourceBoard.vue';
+export {
+    cellKey,
+    resourceBoardPlugin,
+    type BoardDay,
+    type BoardEvent,
+    type BoardMove,
+    type BoardMoveCheck,
+    type BoardResource,
+    type BoardSlotBadge,
+} from './Calendar/resourceBoard';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';
