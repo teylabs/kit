@@ -1884,6 +1884,45 @@
       "since": "0.7.15"
     },
     {
+      "id": "form.honeypot",
+      "layer": "ui",
+      "group": "form",
+      "label": "Bot trap on a public form: a hidden field and a minimum fill time",
+      "feature": "core",
+      "applies": "has-forms",
+      "uses": {
+        "imports": [
+          "@/components/Kit:Honeypot"
+        ],
+        "components": [
+          "Honeypot"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "input"
+          ],
+          "in": [
+            "vue",
+            "blade"
+          ],
+          "where": {
+            "tabindex": [
+              "-1"
+            ],
+            "autocomplete": [
+              "off"
+            ]
+          }
+        }
+      ],
+      "docs": "docs/honeypot.md",
+      "status": "new",
+      "since": "0.123.0"
+    },
+    {
       "id": "form.address",
       "layer": "ui",
       "group": "form",

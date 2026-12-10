@@ -4086,6 +4086,33 @@ test('DataTable: a column href links the row name with a real <a> in that cell o
     }
 });
 
+// The kit's bot trap (?honeypot): the trap and the signed start time post by name with the form, and the trap stays out of sight, the tab order, autofill
+// and the accessibility tree. KIT_HONEYPOT_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('Honeypot: the trap and its start time post by name, out of sight, the tab order, autofill and the accessibility tree; v-model binds the trap', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'honeypot&dark' : 'honeypot', async (tab) => {
+            const trap = '[data-test-form] input[name="website"]';
+            assert.deepEqual(await tab.$eval(trap, (input) => ({ type: input.type, tabindex: input.getAttribute('tabindex'), autocomplete: input.getAttribute('autocomplete'), hidden: input.closest('[aria-hidden="true"]') !== null, label: input.labels?.[0]?.textContent, width: input.closest('[data-honeypot]').getBoundingClientRect().width, onePassword: input.hasAttribute('data-1p-ignore') })), { type: 'text', tabindex: '-1', autocomplete: 'off', hidden: true, label: 'Leave this field empty', width: 1, onePassword: true }, `${scheme}: the trap is a labelled text field, visually hidden, aria-hidden, out of the tab order, with autofill off`);
+            await tab.fill('#name', 'Ana Lopez');
+            await tab.keyboard.press('Tab');
+            assert.equal(await tab.evaluate(() => document.activeElement?.hasAttribute('data-send')), true, 'Tab goes from Name straight to Send, past the trap');
+            await tab.click('[data-send]');
+            assert.deepEqual(await tab.evaluate(() => window.kitPosted), { name: 'Ana Lopez', website: '', form_started: 'eyJpdiI6InNpZ25lZCJ9' }, 'the form posts the empty trap and the start time by name');
+            await tab.$eval(trap, (input) => { input.value = 'https://spam.example'; input.dispatchEvent(new Event('input')); });
+            await tab.click('[data-send]');
+            assert.equal(await tab.evaluate(() => window.kitPosted.website), 'https://spam.example', 'a bot that fills it posts what it filled');
+            await tab.$eval('[data-test-bound] input[name="company"]', (input) => { input.value = 'Acme'; input.dispatchEvent(new Event('input')); });
+            assert.equal(await tab.evaluate(() => window.kitTrap()), 'Acme', 'v-model reads the trap, as a useForm() binds it');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 700 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_HONEYPOT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_HONEYPOT_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
 const workbenchFormSave = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {

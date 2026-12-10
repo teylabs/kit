@@ -1376,5 +1376,12 @@ readonly create: Tey.Kit.Features.Core.Data.Action | null,
 }
 }
 }
+export namespace Honeypot {
+export type HoneypotField = {
+name: string,
+startedName: string,
+started: string,
+};
+}
 }
 }

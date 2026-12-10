@@ -251,6 +251,9 @@ jobs:
       - name: Turnstile verifier (fake HTTP)
         timeout-minutes: 4
         run: composer test:turnstile
+      - name: Honeypot (a public form's bot trap, on the real validator)
+        timeout-minutes: 4
+        run: composer test:honeypot
       - name: Feature manifests and selections
         timeout-minutes: 4
         run: composer test:features

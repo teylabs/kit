@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.123.0
+
+Features affected: none (new `Tey\Kit\Honeypot\Honeypot` and `HoneypotField`, config `kit.honeypot.min_seconds` and `max_seconds`, the `kit::validation.honeypot` message, and new library component `Kit/Form/Honeypot.vue`; adoption surface `form.honeypot`; `types/kit.d.ts` regenerated; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Honeypot: a bot trap for public forms with no session.** Apps hand-rolled a trap and a fill-time check in each public form (seven in one app). The page passes `Honeypot::field()`, which holds the page's build time encrypted with the app key. `<Honeypot :field="honeypot" />` renders a trap field (`website`) that people never see or reach (visually hidden, `aria-hidden`, `tabindex="-1"`, autofill off) and the hidden start time (`form_started`). Both post by name, and `v-model` binds the trap for a `useForm()`. A bot is told nothing: `Honeypot::caught($request)` is true for a filled trap, a missing or tampered start time, or a form sent sooner than `kit.honeypot.min_seconds` (3), and the controller answers with its usual success and keeps nothing. A person whose form was open longer than `kit.honeypot.max_seconds` (a day) gets a real error from `'website' => [new Honeypot]`. The error is one plain message on the trap's key, so FormActions' form error line shows it, and the rule passes everything else, bots included. Field names and both limits are configurable. Guide in docs/honeypot.md. The adoption row `form.honeypot` counts the component and reads a form's own `<input tabindex="-1" autocomplete="off">` as hand-rolled.
+
+Checked in `composer test:honeypot` (new, in CI: `caught()` and the rule on Laravel's real validator and encrypter with a frozen clock, 21 cases), the browser job (`?honeypot`, light and dark, 1280 and 390px: hidden, out of the tab order and the accessibility tree, posted by name, `v-model`, axe with contrast) and `composer test:adoption-fixtures` (`honeypot-hand-rolled`, `honeypot-adopted`). Each fails on v0.122.0, which has no Honeypot.
+
 ## v0.122.0
 
 Features affected: core's PHP (`TableColumn` gains `href`, `TableQuery::column()` takes `href:`), and library components `Kit/Table/DataTable.vue` and `localTable.ts`; `types/kit.d.ts` regenerated. No resource pins change. `TableColumn` changes shape by one nullable field (`href`, null by default); no ViewModel changes shape.

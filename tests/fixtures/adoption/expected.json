@@ -908,6 +908,24 @@
       },
       "row": "hand-rolled",
       "why": "A FormLink of the app's own (a teleported hidden form) is a hand-rolled hidden-form download."
+    },
+    {
+      "app": "honeypot-hand-rolled",
+      "surface": "form.honeypot",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "hand-rolled",
+      "why": "A public contact form hides its own trap: an input out of the tab order with autocomplete off, beside a hand-made start time."
+    },
+    {
+      "app": "honeypot-adopted",
+      "surface": "form.honeypot",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "adopted",
+      "why": "The contact form places the kit Honeypot from the server's Honeypot::field()."
     }
   ]
 }
