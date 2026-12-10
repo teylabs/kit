@@ -2967,6 +2967,29 @@ test('Textarea: defaultValue starts an uncontrolled one, hasFocus focuses it, au
     }
 });
 
+test('Textarea bound one way (:model-value saved on @change) keeps the person\'s text when it re-renders with the old model; a null one shows empty, not defaultValue', async () => {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?textarea`);
+        await tab.waitForSelector('[data-one-way-null]');
+        assert.equal(await tab.inputValue('[data-one-way]'), 'Saved on the server');
+        assert.equal(await tab.inputValue('[data-one-way-null]'), '', 'defaultValue does not fill a null model');
+        await tab.fill('[data-one-way]', 'Typed one way');
+        await tab.locator('[data-one-way]').blur();
+        await tab.waitForSelector('[data-one-way][aria-invalid="true"]');
+        assert.equal(await tab.textContent('[data-changes]'), 'Typed one way', 'change fired once with the typed text');
+        assert.equal(await tab.inputValue('[data-one-way]'), 'Typed one way', 'the re-render keeps the typed text');
+        await tab.fill('[data-one-way-null]', 'Typed over null');
+        await tab.locator('[data-one-way-null]').blur();
+        await tab.waitForFunction(() => document.querySelector('[data-changes]')?.textContent === 'Typed one way|Typed over null');
+        assert.equal(await tab.inputValue('[data-one-way-null]'), 'Typed over null', 'a one-way null keeps the typed text too');
+        assert.equal(await tab.inputValue('[data-one-way]'), 'Typed one way');
+    } finally {
+        await context.close();
+    }
+});
+
 // ── SearchBox, controlled (?search-controlled): the host's results, no fetch; select and submit ──
 
 test('SearchBox controlled: shows the host\'s results without fetching, a pick emits select, Enter with none active emits submit', async () => {
