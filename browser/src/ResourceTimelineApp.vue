@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import FullCalendar from '@fullcalendar/vue3';
+import '@fullcalendar/vue3/skeleton.css';
+import ResourceTimeline from '@/components/Kit/Calendar/ResourceTimeline.vue';
+import type { TimelineBlock, TimelineEvent, TimelineGroup, TimelineMove, TimelineMoveCheck, TimelineSlot } from '@/components/Kit/Calendar/resourceTimeline';
+import type { CalendarOpen } from '@/components/Kit/Calendar/calendar';
+
+// ResourceTimeline (?resource-timeline, &dark under .dark, &read-only): two floors of rooms over Thu Dec 10, 2026, 8 am to 6 pm in America/Toronto, the
+// host's FullCalendar passed in. Studio's booking blocks the Board room, which is part of it. beforeMove refuses any move into the Board room and warns for a
+// move past 5 pm; every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
+const query = new URLSearchParams(window.location.search);
+if (query.has('dark')) document.documentElement.classList.add('dark');
+type Logged = { move: TimelineMove } | { create: TimelineSlot } | { open: { id: string; button: number; ctrl: boolean } };
+const log: Logged[] = [];
+(window as unknown as { kitTimelineLog: Logged[] }).kitTimelineLog = log;
+const groups: TimelineGroup[] = [
+    { id: 'f1', title: 'Main floor', resources: [
+        { id: 'studio', title: 'Studio', detail: '20 people · combined' },
+        { id: 'board', title: 'Board room', detail: '10 people' },
+        { id: 'pod', title: 'Phone pod', detail: '1 person' },
+    ] },
+    { id: 'f2', title: 'Second floor', resources: [
+        { id: 'loft', title: 'Loft', detail: '12 people' },
+        { id: 'nook', title: 'Nook', detail: '4 people' },
+    ] },
+];
+const events: TimelineEvent<{ holder: string }>[] = [
+    { id: 'b1', title: 'Team sync', start: '09:00', end: '10:00', resourceId: 'studio', extendedProps: { holder: 'Ada' } },
+    { id: 'b2', title: 'Interview', start: '11:00', end: '12:30', resourceId: 'pod', tone: 'purple', extendedProps: { holder: 'Ben' } },
+    { id: 'b3', title: 'Pending workshop', start: '13:00', end: '15:00', resourceId: 'loft', variant: 'held', tone: 'warning', extendedProps: { holder: 'Cy' } },
+    { id: 'b4', title: 'Missed call', start: '10:00', end: '10:30', resourceId: 'nook', variant: 'noShow', extendedProps: { holder: 'Di' } },
+    { id: 'b5', title: 'Lease', start: '12:00', end: '18:00', resourceId: 'board', editable: false, tone: 'slate', extendedProps: { holder: 'Ed' } },
+];
+const blocked: TimelineBlock[] = [{ resourceId: 'board', start: '09:00', end: '10:00', label: 'Blocked by Studio' }];
+const beforeMove = async (move: TimelineMove): Promise<TimelineMoveCheck> => {
+    if (move.to.resourceId === 'board') return { refuse: 'The Board room is leased.' };
+    if (move.to.end > '17:00') return { warn: 'That runs past the 5 pm close of the front desk.' };
+};
+const opened = (open: CalendarOpen<{ holder: string }>) => log.push({ open: { id: open.id, button: open.jsEvent.button, ctrl: open.jsEvent.ctrlKey } });
+</script>
+<template>
+    <div class="bg-background text-foreground min-h-screen">
+        <main class="mx-auto grid max-w-6xl content-start gap-6 p-4 sm:p-8">
+            <h1 class="text-xl font-semibold">Rooms</h1>
+            <ResourceTimeline
+                :full-calendar="FullCalendar"
+                date="2026-12-10"
+                day-starts="08:00"
+                day-ends="18:00"
+                :step-minutes="15"
+                :groups="groups"
+                :events="events"
+                :blocked="blocked"
+                time-zone="America/Toronto"
+                caption="Rooms on Thursday, Dec 10"
+                :can-create="!query.has('read-only')"
+                :read-only="query.has('read-only')"
+                :before-move="beforeMove"
+                @move="(move) => log.push({ move })"
+                @create="(create) => log.push({ create })"
+                @open="opened"
+            />
+        </main>
+    </div>
+</template>

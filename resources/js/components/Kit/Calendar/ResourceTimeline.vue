@@ -1,0 +1,895 @@
+<script setup lang="ts" generic="Extra">
+import { type Component, computed, ref, shallowRef, watch } from 'vue';
+import { DropdownMenuLabel } from '@/components/ui/dropdown-menu';
+import {
+    useClock,
+    useMinuteTicker,
+    viewerLocale,
+} from '@/components/Kit/Data/useTimezone';
+import { TONE_BADGE } from '@/components/Kit/Feedback/tones';
+import Select from '@/components/Kit/Form/Select.vue';
+import Dropdown from '@/components/Kit/Menu/Dropdown.vue';
+import DropdownItem from '@/components/Kit/Menu/DropdownItem.vue';
+import Dialog from '@/components/Kit/Overlay/Dialog.vue';
+import type { CalendarOpen } from './calendar';
+import {
+    clockLabel,
+    freeStretches,
+    minutesOf,
+    nowIn,
+    resourceTimelinePlugin,
+    timeOf,
+    type TimelineBlock,
+    type TimelineEvent,
+    type TimelineGroup,
+    type TimelineMove,
+    type TimelineMoveCheck,
+    type TimelineResource,
+    type TimelineSlot,
+} from './resourceTimeline';
+
+/*
+ * One day at one place, rooms down (grouped, each group collapsible), hours across (docs/calendar.md › ResourceTimeline), on the host's FullCalendar, which
+ * names the day. A bar sits at its start and end. A click on a free stretch asks to book there (a ghost shows the slot first); a click on a bar opens it.
+ * A bar moves by drag (time or room), its right edge resizes it, all snapped to `stepMinutes`; the keyboard path is "Move to…" for another room and the
+ * arrow keys for the time (Shift for the length). Every move asks `beforeMove` first, then emits `move`: the bar stays put until the page saves and the
+ * server redraws. Below md, a room picker and that room's day as a list, a free stretch tapped to book. Harvested from an app's hand-rolled room timeline.
+ */
+const props = withDefaults(
+    defineProps<{
+        fullCalendar: Component;
+        /** The shown day, 'YYYY-MM-DD'. */
+        date: string;
+        dayStarts: string;
+        dayEnds: string;
+        stepMinutes?: number;
+        groups: TimelineGroup[];
+        events: TimelineEvent<Extra>[];
+        blocked?: TimelineBlock[];
+        /** The location's IANA zone: the now-line is drawn while it is the shown day there. Without one, no now-line. */
+        timeZone?: string | null;
+        caption: string;
+        resourceLabel?: string;
+        /** How long the slot under the cursor is drawn, and what a click asks for. */
+        defaultMinutes?: number;
+        canCreate?: boolean;
+        readOnly?: boolean;
+        beforeMove?: (
+            move: TimelineMove,
+        ) => TimelineMoveCheck | Promise<TimelineMoveCheck>;
+    }>(),
+    {
+        stepMinutes: 15,
+        blocked: () => [],
+        timeZone: null,
+        resourceLabel: 'Room',
+        defaultMinutes: 60,
+        canCreate: false,
+        readOnly: false,
+        beforeMove: undefined,
+    },
+);
+const emit = defineEmits<{
+    move: [move: TimelineMove];
+    create: [slot: TimelineSlot];
+    open: [open: CalendarOpen<Extra>];
+}>();
+defineSlots<{ toolbar?(): unknown }>();
+
+const options = computed(() => ({
+    plugins: [resourceTimelinePlugin()],
+    initialView: 'resourceTimeline',
+    initialDate: props.date,
+    headerToolbar: { start: 'title', center: '', end: '' },
+    titleFormat: {
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+    } as const,
+    toolbarTitleClass: 'text-foreground text-base font-semibold',
+    height: 'auto',
+}));
+
+const from = computed(() => minutesOf(props.dayStarts));
+const to = computed(() => minutesOf(props.dayEnds));
+const span = computed(() => Math.max(to.value - from.value, props.stepMinutes));
+const hours = computed(() => {
+    const list: number[] = [];
+
+    for (let m = from.value; m < to.value; m += 60) {
+        list.push(m);
+    }
+
+    return list;
+});
+const clock = useClock();
+const locale = viewerLocale();
+const label = (minutes: number) => clockLabel(minutes, clock.value, locale);
+const range = (start: number, end: number) => `${label(start)} – ${label(end)}`;
+const at = (minutes: number) =>
+    `${((minutes - from.value) / span.value) * 100}%`;
+const length = (start: number, end: number) =>
+    `${((end - start) / span.value) * 100}%`;
+
+const resources = computed(() => props.groups.flatMap((g) => g.resources));
+const titleOf = (id: string) =>
+    resources.value.find((r) => r.id === id)?.title ?? '';
+const collapsed = ref<Set<string>>(new Set());
+const toggle = (group: TimelineGroup) => {
+    const next = new Set(collapsed.value);
+
+    if (!next.delete(group.id)) {
+        next.add(group.id);
+    }
+
+    collapsed.value = next;
+};
+
+type Bar = {
+    event: TimelineEvent<Extra>;
+    start: number;
+    end: number;
+    movable: boolean;
+};
+const VARIANT = { held: 'Held', noShow: 'No-show' } as const;
+const barsOf = computed(() => {
+    const rows: Record<string, Bar[]> = {};
+
+    for (const event of props.events) {
+        const start = Math.max(minutesOf(event.start), from.value);
+        const end = Math.min(minutesOf(event.end), to.value);
+
+        if (end > start) {
+            (rows[event.resourceId] ??= []).push({
+                event,
+                start,
+                end,
+                movable: !props.readOnly && event.editable !== false,
+            });
+        }
+    }
+
+    return rows;
+});
+const blocksOf = computed(() => {
+    const rows: Record<string, (TimelineBlock & { s: number; e: number })[]> =
+        {};
+
+    for (const block of props.blocked) {
+        const s = Math.max(minutesOf(block.start), from.value);
+        const e = Math.min(minutesOf(block.end), to.value);
+
+        if (e > s) {
+            (rows[block.resourceId] ??= []).push({ ...block, s, e });
+        }
+    }
+
+    return rows;
+});
+/** What takes a room's time: its bars (a no-show doesn't) and its blocks, leaving out the bar being moved. */
+const takenIn = (resourceId: string, except?: string): [number, number][] => [
+    ...(barsOf.value[resourceId] ?? [])
+        .filter(
+            (bar) => bar.event.variant !== 'noShow' && bar.event.id !== except,
+        )
+        .map((bar): [number, number] => [bar.start, bar.end]),
+    ...(blocksOf.value[resourceId] ?? []).map((b): [number, number] => [
+        b.s,
+        b.e,
+    ]),
+];
+const clashes = (resourceId: string, start: number, end: number) =>
+    takenIn(resourceId).some(([s, e]) => s < end && e > start);
+
+const tick = useMinuteTicker();
+const now = computed(() => {
+    if (!props.timeZone) {
+        return null;
+    }
+
+    const current = nowIn(props.timeZone, tick.value);
+
+    return current.date === props.date &&
+        current.minutes >= from.value &&
+        current.minutes <= to.value
+        ? `${((current.minutes - from.value) / span.value) * 100}%`
+        : null;
+});
+
+// Moves: one at a time, asked of beforeMove, a warning confirmed in the Dialog.
+const busy = ref<string | null>(null);
+const refusal = ref<string | null>(null);
+const pending = ref<TimelineMove | null>(null);
+const warnings = ref<string[]>([]);
+const confirming = ref(false);
+const request = async (
+    event: TimelineEvent<Extra>,
+    resourceId: string,
+    start: number,
+    end: number,
+) => {
+    if (
+        event.resourceId === resourceId &&
+        minutesOf(event.start) === start &&
+        minutesOf(event.end) === end
+    ) {
+        return;
+    }
+
+    const move: TimelineMove = {
+        eventId: event.id,
+        from: {
+            resourceId: event.resourceId,
+            start: event.start,
+            end: event.end,
+        },
+        to: { resourceId, start: timeOf(start), end: timeOf(end) },
+    };
+    refusal.value = null;
+    busy.value = event.id;
+
+    try {
+        const answer = props.beforeMove
+            ? await props.beforeMove(move)
+            : undefined;
+
+        if (answer && 'refuse' in answer) {
+            refusal.value = answer.refuse;
+        } else if (answer && 'warn' in answer) {
+            pending.value = move;
+            warnings.value = ([] as string[]).concat(answer.warn);
+            confirming.value = true;
+        } else {
+            emit('move', move);
+        }
+    } finally {
+        busy.value = null;
+    }
+};
+const confirm = () => {
+    if (pending.value) {
+        emit('move', pending.value);
+    }
+
+    pending.value = null;
+    confirming.value = false;
+};
+const cancel = () => {
+    pending.value = null;
+    confirming.value = false;
+};
+
+// The keyboard path on a focused bar: ←/→ a step earlier or later, Shift+←/→ a step shorter or longer, within the day.
+const stepKey = (bar: Bar, key: KeyboardEvent) => {
+    if (!bar.movable || !['ArrowLeft', 'ArrowRight'].includes(key.key)) {
+        return;
+    }
+
+    key.preventDefault();
+    const step = (key.key === 'ArrowLeft' ? -1 : 1) * props.stepMinutes;
+    const length = bar.end - bar.start;
+
+    if (key.shiftKey) {
+        const end = Math.min(
+            Math.max(bar.end + step, bar.start + props.stepMinutes),
+            to.value,
+        );
+        void request(bar.event, bar.event.resourceId, bar.start, end);
+    } else {
+        const start = Math.min(
+            Math.max(bar.start + step, from.value),
+            to.value - length,
+        );
+        void request(bar.event, bar.event.resourceId, start, start + length);
+    }
+};
+
+// Drag: a pointer down on a movable bar (its right edge for a resize) follows the pointer in steps across lanes; up asks to move when anything changed,
+// and the click the pointer also fires is swallowed so the bar doesn't open.
+type Drag = {
+    bar: Bar;
+    mode: 'move' | 'resize';
+    laneWidth: number;
+    originX: number;
+    start: number;
+    end: number;
+    lane: string;
+};
+const drag = shallowRef<Drag | null>(null);
+let dragged = false;
+const snap = (minutes: number) =>
+    Math.round(minutes / props.stepMinutes) * props.stepMinutes;
+const startDrag = (bar: Bar, mode: Drag['mode'], event: PointerEvent) => {
+    if (!bar.movable || event.button !== 0 || drag.value) {
+        return;
+    }
+
+    const lane = (event.currentTarget as HTMLElement).closest(
+        '[data-timeline-lane]',
+    );
+
+    if (!lane) {
+        return;
+    }
+
+    event.preventDefault();
+    dragged = false;
+    drag.value = {
+        bar,
+        mode,
+        laneWidth: lane.getBoundingClientRect().width,
+        originX: event.clientX,
+        start: bar.start,
+        end: bar.end,
+        lane: bar.event.resourceId,
+    };
+    window.addEventListener('pointermove', onDrag);
+    window.addEventListener('pointerup', endDrag, { once: true });
+    window.addEventListener('pointercancel', cancelDrag, { once: true });
+};
+const onDrag = (event: PointerEvent) => {
+    const current = drag.value;
+
+    if (!current) {
+        return;
+    }
+
+    const delta = snap(
+        ((event.clientX - current.originX) / current.laneWidth) * span.value,
+    );
+    const { start, end } = current.bar;
+
+    if (current.mode === 'move') {
+        const at = Math.min(
+            Math.max(start + delta, from.value),
+            to.value - (end - start),
+        );
+        const row = document
+            .elementFromPoint(event.clientX, event.clientY)
+            ?.closest<HTMLElement>('[data-timeline-row]');
+        drag.value = {
+            ...current,
+            start: at,
+            end: at + (end - start),
+            lane: row?.dataset.timelineRow ?? current.lane,
+        };
+    } else {
+        drag.value = {
+            ...current,
+            end: Math.min(
+                Math.max(end + delta, start + props.stepMinutes),
+                to.value,
+            ),
+        };
+    }
+
+    dragged = true;
+};
+const stopListening = () => {
+    window.removeEventListener('pointermove', onDrag);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', cancelDrag);
+};
+const endDrag = () => {
+    const current = drag.value;
+    stopListening();
+    drag.value = null;
+
+    if (current && dragged) {
+        void request(
+            current.bar.event,
+            current.lane,
+            current.start,
+            current.end,
+        );
+    }
+};
+const cancelDrag = () => {
+    stopListening();
+    drag.value = null;
+    dragged = false;
+};
+const open = (bar: Bar, event: MouseEvent) => {
+    if (dragged) {
+        dragged = false;
+
+        return;
+    }
+
+    if (event.button === 0 || event.button === 1) {
+        emit('open', {
+            id: bar.event.id,
+            extendedProps: bar.event.extendedProps,
+            jsEvent: event,
+        });
+    }
+};
+
+// The ghost: the slot a click would book, under the cursor, snapped to the step and cut short by the next taken stretch. Over taken time, nothing.
+const hover = ref<{ resourceId: string; start: number; end: number } | null>(
+    null,
+);
+const slotAt = (resourceId: string, lane: HTMLElement, clientX: number) => {
+    const rect = lane.getBoundingClientRect();
+    const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
+    const start =
+        from.value +
+        Math.min(
+            Math.floor((ratio * span.value) / props.stepMinutes),
+            Math.floor(span.value / props.stepMinutes) - 1,
+        ) *
+            props.stepMinutes;
+
+    if (clashes(resourceId, start, start + props.stepMinutes)) {
+        return null;
+    }
+
+    const next = Math.min(
+        ...takenIn(resourceId)
+            .map(([s]) => s)
+            .filter((s) => s > start),
+        to.value,
+    );
+
+    return {
+        resourceId,
+        start,
+        end: Math.min(start + props.defaultMinutes, next),
+    };
+};
+const hoverAt = (resourceId: string, event: PointerEvent) => {
+    hover.value =
+        props.canCreate && !drag.value
+            ? slotAt(
+                  resourceId,
+                  event.currentTarget as HTMLElement,
+                  event.clientX,
+              )
+            : null;
+};
+const createAt = (resourceId: string, event: MouseEvent) => {
+    if (!props.canCreate || dragged) {
+        dragged = false;
+
+        return;
+    }
+
+    const slot = slotAt(
+        resourceId,
+        event.currentTarget as HTMLElement,
+        event.clientX,
+    );
+
+    if (slot) {
+        emit('create', {
+            resourceId,
+            start: timeOf(slot.start),
+            end: timeOf(slot.end),
+        });
+    }
+};
+
+// The hour header sits outside the sideways scroll (so it can stick under the shell as the page scrolls) and follows it; its first cell stays put.
+const scrolled = ref(0);
+
+// The phone: one room at a time, its day in order, free stretches to tap.
+const picked = ref(resources.value[0]?.id ?? '');
+watch(resources, (list) => {
+    if (!list.some((r) => r.id === picked.value)) {
+        picked.value = list[0]?.id ?? '';
+    }
+});
+const day = computed(() => {
+    const id = picked.value;
+    const items = [
+        ...(barsOf.value[id] ?? []).map((bar) => ({
+            kind: 'event' as const,
+            start: bar.start,
+            end: bar.end,
+            bar,
+        })),
+        ...(blocksOf.value[id] ?? []).map((block) => ({
+            kind: 'blocked' as const,
+            start: block.s,
+            end: block.e,
+            label: block.label,
+        })),
+        ...freeStretches(takenIn(id), from.value, to.value).map(
+            ([start, end]) => ({ kind: 'free' as const, start, end }),
+        ),
+    ];
+
+    return items.sort((a, b) => a.start - b.start);
+});
+const pickerOptions = computed(() =>
+    props.groups.flatMap((group) =>
+        group.resources.map((r) => ({
+            value: r.id,
+            label: `${r.title} · ${group.title}`,
+        })),
+    ),
+);
+const book = (start: number, end: number) =>
+    emit('create', {
+        resourceId: picked.value,
+        start: timeOf(start),
+        end: timeOf(Math.min(start + props.defaultMinutes, end)),
+    });
+const barLabel = (bar: Bar, resource: TimelineResource) =>
+    [
+        bar.event.title,
+        resource.title,
+        range(bar.start, bar.end),
+        bar.event.variant ? VARIANT[bar.event.variant] : null,
+    ]
+        .filter(Boolean)
+        .join(', ');
+const barClass = (bar: Bar) => [
+    TONE_BADGE[bar.event.tone ?? 'info'],
+    bar.event.variant === 'held' &&
+        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_12%,transparent)_6px_12px)]',
+    bar.event.variant === 'noShow' &&
+        'border-dashed bg-transparent line-through',
+];
+</script>
+
+<template>
+    <div class="flex min-w-0 flex-col gap-3" data-resource-timeline>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <component
+                :is="fullCalendar"
+                :key="date"
+                :options="options"
+                class="min-w-0 flex-1"
+            />
+            <div v-if="$slots.toolbar" class="flex shrink-0 items-center gap-2">
+                <slot name="toolbar" />
+            </div>
+        </div>
+        <p
+            v-if="refusal"
+            class="text-destructive-text text-sm"
+            role="alert"
+            data-resource-timeline-refusal
+        >
+            {{ refusal }}
+        </p>
+        <section
+            class="bg-card border-border isolate rounded-xl border text-sm shadow-xs max-md:hidden"
+            :aria-label="caption"
+            :style="{
+                '--hours': hours.length,
+                '--timeline-width': `calc(12rem + ${hours.length} * 4.5rem)`,
+            }"
+        >
+            <div
+                class="bg-card border-border sticky top-(--shell-top,0px) z-20 overflow-hidden rounded-t-xl border-b"
+                aria-hidden="true"
+                data-timeline-head
+            >
+                <div
+                    class="grid min-w-(--timeline-width) translate-x-(--scroll) grid-cols-[12rem_1fr]"
+                    :style="{ '--scroll': `${-scrolled}px` }"
+                >
+                    <div
+                        class="bg-card border-border text-muted-foreground sticky left-0 z-10 translate-x-(--scroll) border-r px-4 py-2 text-xs font-medium"
+                        :style="{ '--scroll': `${scrolled}px` }"
+                    >
+                        {{ resourceLabel }}
+                    </div>
+                    <div class="relative h-8">
+                        <span
+                            v-for="(m, i) in hours"
+                            :key="m"
+                            class="text-muted-foreground absolute top-2 left-(--at) px-1 text-xs whitespace-nowrap"
+                            :style="{ '--at': `${(i * 60 * 100) / span}%` }"
+                            >{{ clockLabel(m, clock, locale, true) }}</span
+                        >
+                    </div>
+                </div>
+            </div>
+            <div
+                class="overflow-x-auto"
+                data-timeline-body
+                @scroll="scrolled = ($event.target as HTMLElement).scrollLeft"
+            >
+                <div class="min-w-(--timeline-width)">
+                    <section
+                        v-for="group in groups"
+                        :key="group.id"
+                        :aria-label="group.title"
+                        data-timeline-group
+                    >
+                        <h3 class="bg-muted/60 border-border border-b">
+                            <button
+                                type="button"
+                                class="text-foreground sticky left-0 flex w-48 items-center gap-2 px-4 py-1.5 text-left text-xs font-semibold"
+                                :aria-expanded="!collapsed.has(group.id)"
+                                data-timeline-group-toggle
+                                @click="toggle(group)"
+                            >
+                                <span aria-hidden="true">{{
+                                    collapsed.has(group.id) ? '▸' : '▾'
+                                }}</span>
+                                {{ group.title }}
+                                <span class="text-muted-foreground font-normal"
+                                    >· {{ group.resources.length }}</span
+                                >
+                            </button>
+                        </h3>
+                        <ul v-show="!collapsed.has(group.id)" role="list">
+                            <li
+                                v-for="resource in group.resources"
+                                :key="resource.id"
+                                class="border-border grid grid-cols-[12rem_1fr] border-b last:border-b-0"
+                                :data-timeline-row="resource.id"
+                            >
+                                <div
+                                    class="bg-card border-border sticky left-0 z-10 flex flex-col justify-center border-r px-4 py-1.5"
+                                >
+                                    <span class="truncate font-medium">{{
+                                        resource.title
+                                    }}</span>
+                                    <span
+                                        v-if="resource.detail"
+                                        class="text-muted-foreground truncate text-xs"
+                                        >{{ resource.detail }}</span
+                                    >
+                                </div>
+                                <div
+                                    :class="[
+                                        'relative h-14 bg-[repeating-linear-gradient(to_right,var(--border)_0_1px,transparent_1px_calc(100%/var(--hours)))]',
+                                        canCreate && 'cursor-pointer',
+                                    ]"
+                                    data-timeline-lane
+                                    @click.self="createAt(resource.id, $event)"
+                                    @pointermove="hoverAt(resource.id, $event)"
+                                    @pointerleave="hover = null"
+                                >
+                                    <span
+                                        v-if="hover?.resourceId === resource.id"
+                                        class="border-primary bg-primary/10 text-foreground pointer-events-none absolute inset-y-1.5 left-(--left) z-10 flex w-(--width) items-center overflow-hidden rounded-sm border border-dashed px-1.5 text-xs whitespace-nowrap"
+                                        :style="{
+                                            '--left': at(hover.start),
+                                            '--width': length(
+                                                hover.start,
+                                                hover.end,
+                                            ),
+                                        }"
+                                        aria-hidden="true"
+                                        data-timeline-ghost
+                                        >{{
+                                            range(hover.start, hover.end)
+                                        }}</span
+                                    >
+                                    <span
+                                        v-for="block in blocksOf[resource.id] ??
+                                        []"
+                                        :key="`${block.start}-${block.label}`"
+                                        class="border-muted-foreground/60 absolute inset-y-1.5 left-(--left) w-(--width) rounded-sm border border-dashed bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)]"
+                                        :style="{
+                                            '--left': at(block.s),
+                                            '--width': length(block.s, block.e),
+                                        }"
+                                        :title="`${block.label}, ${range(block.s, block.e)}`"
+                                        data-timeline-blocked
+                                        ><span class="sr-only"
+                                            >{{ block.label }},
+                                            {{ range(block.s, block.e) }}</span
+                                        ></span
+                                    >
+                                    <div
+                                        v-for="bar in barsOf[resource.id] ?? []"
+                                        :key="bar.event.id"
+                                        :class="[
+                                            'group absolute inset-y-1.5 left-(--left) w-(--width) min-w-0 rounded-sm border shadow-xs',
+                                            barClass(bar),
+                                            drag?.bar.event.id ===
+                                                bar.event.id ||
+                                            busy === bar.event.id
+                                                ? 'opacity-40'
+                                                : '',
+                                        ]"
+                                        :style="{
+                                            '--left': at(bar.start),
+                                            '--width': length(
+                                                bar.start,
+                                                bar.end,
+                                            ),
+                                        }"
+                                        :aria-busy="
+                                            busy === bar.event.id
+                                                ? 'true'
+                                                : undefined
+                                        "
+                                        :data-timeline-event="bar.event.id"
+                                        :data-calendar-variant="
+                                            bar.event.variant ?? undefined
+                                        "
+                                    >
+                                        <button
+                                            type="button"
+                                            :class="[
+                                                'focus-visible:outline-ring flex size-full min-w-0 flex-col justify-center overflow-hidden rounded-sm px-1.5 text-left text-xs leading-tight select-none focus-visible:outline-2 focus-visible:outline-offset-1',
+                                                bar.movable && 'cursor-grab',
+                                            ]"
+                                            :aria-label="
+                                                barLabel(bar, resource)
+                                            "
+                                            :aria-keyshortcuts="
+                                                bar.movable
+                                                    ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight'
+                                                    : undefined
+                                            "
+                                            @pointerdown="
+                                                startDrag(bar, 'move', $event)
+                                            "
+                                            @click="open(bar, $event)"
+                                            @auxclick="open(bar, $event)"
+                                            @keydown="stepKey(bar, $event)"
+                                        >
+                                            <span
+                                                class="truncate font-medium"
+                                                >{{ bar.event.title }}</span
+                                            >
+                                            <span class="truncate">{{
+                                                range(bar.start, bar.end)
+                                            }}</span>
+                                        </button>
+                                        <span
+                                            v-if="bar.movable"
+                                            class="absolute inset-y-0 right-0 w-2 cursor-ew-resize"
+                                            aria-hidden="true"
+                                            data-timeline-resize
+                                            @pointerdown.stop="
+                                                startDrag(bar, 'resize', $event)
+                                            "
+                                        />
+                                        <div
+                                            v-if="bar.movable"
+                                            class="absolute top-0.5 right-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                                        >
+                                            <Dropdown
+                                                :aria-label="`Move ${bar.event.title} to…`"
+                                                data-timeline-move
+                                            >
+                                                <DropdownMenuLabel
+                                                    >Another
+                                                    {{
+                                                        resourceLabel.toLowerCase()
+                                                    }}, same
+                                                    time</DropdownMenuLabel
+                                                >
+                                                <DropdownItem
+                                                    v-for="other in resources.filter(
+                                                        (r) =>
+                                                            r.id !==
+                                                            resource.id,
+                                                    )"
+                                                    :key="other.id"
+                                                    as="button"
+                                                    :on-chosen="
+                                                        () =>
+                                                            request(
+                                                                bar.event,
+                                                                other.id,
+                                                                bar.start,
+                                                                bar.end,
+                                                            )
+                                                    "
+                                                    >{{ other.title
+                                                    }}<template
+                                                        v-if="
+                                                            clashes(
+                                                                other.id,
+                                                                bar.start,
+                                                                bar.end,
+                                                            )
+                                                        "
+                                                    >
+                                                        · taken</template
+                                                    ></DropdownItem
+                                                >
+                                            </Dropdown>
+                                        </div>
+                                    </div>
+                                    <span
+                                        v-if="drag && drag.lane === resource.id"
+                                        class="border-ring bg-card/80 pointer-events-none absolute inset-y-1.5 left-(--left) z-20 flex w-(--width) min-w-0 items-center overflow-hidden rounded-sm border-2 border-dashed px-1.5 text-xs whitespace-nowrap"
+                                        :style="{
+                                            '--left': at(drag.start),
+                                            '--width': length(
+                                                drag.start,
+                                                drag.end,
+                                            ),
+                                        }"
+                                        aria-hidden="true"
+                                        data-timeline-drop
+                                        >{{ range(drag.start, drag.end) }}</span
+                                    >
+                                    <span
+                                        v-if="now !== null"
+                                        class="bg-destructive pointer-events-none absolute inset-y-0 left-(--at) z-20 w-0.5"
+                                        :style="{ '--at': now }"
+                                        aria-hidden="true"
+                                        data-timeline-now
+                                    />
+                                </div>
+                            </li>
+                        </ul>
+                    </section>
+                </div>
+            </div>
+        </section>
+        <section class="flex flex-col gap-3 md:hidden" :aria-label="caption">
+            <Select
+                v-model="picked"
+                :options="pickerOptions"
+                :aria-label="resourceLabel"
+                data-timeline-picker
+            />
+            <ol class="flex flex-col">
+                <li
+                    v-for="item in day"
+                    :key="`${item.kind}-${item.start}`"
+                    class="border-border flex items-center gap-3 border-b py-2 last:border-b-0"
+                    :data-timeline-item="item.kind"
+                >
+                    <span
+                        class="text-muted-foreground w-32 shrink-0 text-xs tabular-nums"
+                        >{{ range(item.start, item.end) }}</span
+                    >
+                    <button
+                        v-if="item.kind === 'event'"
+                        type="button"
+                        :class="[
+                            'min-w-0 flex-1 truncate rounded-sm border px-2 py-1.5 text-left text-sm font-medium',
+                            barClass(item.bar),
+                        ]"
+                        :data-calendar-variant="
+                            item.bar.event.variant ?? undefined
+                        "
+                        :aria-label="
+                            item.bar.event.variant
+                                ? `${item.bar.event.title}, ${VARIANT[item.bar.event.variant]}`
+                                : undefined
+                        "
+                        @click="open(item.bar, $event)"
+                    >
+                        {{ item.bar.event.title }}
+                    </button>
+                    <span
+                        v-else-if="item.kind === 'blocked'"
+                        class="text-muted-foreground flex-1 text-sm"
+                        >{{ item.label }}</span
+                    >
+                    <template v-else>
+                        <span class="text-muted-foreground flex-1 text-sm"
+                            >Free</span
+                        >
+                        <button
+                            v-if="canCreate"
+                            type="button"
+                            class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                            :aria-label="`Book ${titleOf(picked)} at ${label(item.start)}`"
+                            data-timeline-book
+                            @click="book(item.start, item.end)"
+                        >
+                            Book
+                        </button>
+                    </template>
+                </li>
+            </ol>
+        </section>
+        <Dialog
+            v-model:open="confirming"
+            variant="neutral"
+            title="Move it anyway?"
+            :description="warnings.join(' ')"
+            confirm-label="Move anyway"
+            @confirm="confirm"
+            @cancel="cancel"
+        />
+    </div>
+</template>

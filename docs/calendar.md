@@ -111,3 +111,56 @@ Every cell is labelled with its resource and day ("North crew, Tue Dec 8").
 Below `md`, the same period is a day-by-day list. A card has the same colour edge as on the grid. An empty day is one line, with "Nothing booked" or "Day off" on the right.
 
 Hooks: `data-resource-board`, `data-board-row`, `data-board-cell` (`resourceId|date`), `data-board-event` (the event's id), `data-board-move`, `data-board-slot-badge`, `data-board-day-off`, `data-board-day`, `data-board-today`, `data-resource-board-refusal`.
+
+# ResourceTimeline
+
+`<ResourceTimeline>` (from `@kit/ui`) shows one day at one place: rooms down, grouped under headings such as floors that the person can collapse, and hours across. Each booking is a bar from its start to its end. Like ResourceBoard, it draws its own grid under the app's FullCalendar, which only names the day (FullCalendar's own resource timeline is premium). It changes nothing itself. A move asks the page first, then emits `move`, and the page saves and redraws.
+
+```vue
+<script setup lang="ts">
+import FullCalendar from '@fullcalendar/vue3';
+import '@fullcalendar/vue3/skeleton.css';
+import { router } from '@inertiajs/vue3';
+import { ResourceTimeline, type TimelineBlock, type TimelineEvent, type TimelineGroup, type TimelineMove, type TimelineMoveCheck } from '@kit/ui';
+
+defineProps<{ date: string; opens: string; closes: string; timezone: string; floors: TimelineGroup[]; bookings: TimelineEvent[]; blocked: TimelineBlock[] }>();
+const beforeMove = async (move: TimelineMove): Promise<TimelineMoveCheck> =>
+    move.to.end > '17:00' ? { warn: 'That runs past the front desk closing.' } : undefined;
+</script>
+
+<template>
+    <ResourceTimeline :full-calendar="FullCalendar" :date="date" :day-starts="opens" :day-ends="closes" :step-minutes="15" :groups="floors" :events="bookings" :blocked="blocked" :time-zone="timezone" caption="Rooms today" can-create :before-move="beforeMove"
+        @move="(move) => router.patch(`/bookings/${move.eventId}`, move.to, { preserveScroll: true })"
+        @create="(slot) => router.get('/bookings/create', slot)"
+        @open="(open) => router.get(`/bookings/${open.id}`)" />
+</template>
+```
+
+Every time is the location's wall clock as `'HH:mm'` on the shown day, and is shown as given, never shifted. Labels follow the viewer's 12- or 24-hour clock.
+
+## Props
+
+- `date`: the shown day, `YYYY-MM-DD`. `day-starts` and `day-ends` (`'HH:mm'`, `'24:00'` allowed) are the location's hours, the span of the axis.
+- `step-minutes` (15 by default): every drag, resize, step key and click snaps to it.
+- `groups`: `{ id, title, resources: [{ id, title, detail? }] }`. `detail` is a muted second line under the room's name, such as "8 people · combined".
+- `events`: `{ id, title, start, end, resourceId, tone?, variant?, editable?, extendedProps }`. `tone` is a kit tone (info without one). `variant` is `held` (hatched, read "Held") or `noShow` (a dashed outline, struck through, read "No-show"). A no-show doesn't take the room. `editable: false` keeps a bar still, such as a lease.
+- `blocked`: `{ resourceId, start, end, label }`, time a room can't be booked though nothing of its own is there, such as a combined space's booking on its parts. It is hatched, and a screen reader reads its label and time. The page works out which rooms a booking blocks.
+- `time-zone`: the location's IANA zone. While it is the shown day there, a now-line marks the time across every row.
+- `default-minutes` (60): how long the slot a click asks for is.
+- `can-create`: a click on a free stretch emits `create` `{ resourceId, start, end }`. A ghost shows the slot under the cursor first, cut short by the next booking, and nothing is offered over taken time.
+- `read-only`: no drag, no resize, no step keys and no "Move to…".
+- `before-move(move)`, `caption` and `resource-label` ("Room" by default) work as for ResourceBoard. The `#toolbar` slot sits beside the title.
+
+## Moving a bar
+
+Drag a bar to another time or another room, or drag its right edge to change its length. A drag that changes nothing doesn't open the bar. From the keyboard, a focused bar moves a step earlier or later with ← and →, and a step shorter or longer with Shift+← and Shift+→. Its "Move to…" menu lists every other room, with taken ones marked. Every move asks `before-move` first, then emits `move` `{ eventId, from: { resourceId, start, end }, to: { resourceId, start, end } }`. The bar stays where the server put it until the page saves.
+
+A click (or a ctrl, cmd or middle click) on a bar emits `open` `{ id, extendedProps, jsEvent }`, as Calendar's does.
+
+The room column stays put and the hour header follows while the rows scroll sideways. The header also sticks under the app's shell as the page scrolls. It is built for a tablet and up. Sized for about 40 rooms on several floors and 200 bookings in a day.
+
+## On a phone
+
+Below `md`, a room picker and that room's day as a list: bookings, blocked time, and each free stretch with a Book button (with `can-create`). There is no drag on a phone.
+
+Hooks: `data-resource-timeline`, `data-timeline-head`, `data-timeline-body`, `data-timeline-group`, `data-timeline-group-toggle`, `data-timeline-row` (the room's id), `data-timeline-lane`, `data-timeline-event` (the event's id), `data-timeline-resize`, `data-timeline-move`, `data-timeline-blocked`, `data-timeline-ghost`, `data-timeline-drop`, `data-timeline-now`, `data-timeline-picker`, `data-timeline-item` (`event`, `blocked` or `free`), `data-timeline-book`, `data-resource-timeline-refusal`.

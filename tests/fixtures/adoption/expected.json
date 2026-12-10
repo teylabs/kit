@@ -978,6 +978,24 @@
       "why": "The schedule page passes its FullCalendar to the kit ResourceBoard and saves the moves it emits."
     },
     {
+      "app": "resource-timeline-hand-rolled",
+      "surface": "calendar.timeline",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "hand-rolled",
+      "why": "A bookings module draws its own room timeline (RoomSchedule.vue: floors of rooms, an hour axis, bars dragged and resized), as a coworking app did before the kit had one."
+    },
+    {
+      "app": "resource-timeline-adopted",
+      "surface": "calendar.timeline",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "The rooms page passes its FullCalendar to the kit ResourceTimeline and saves the moves and bookings it emits."
+    },
+    {
       "app": "calendar-schedule-not-calendar",
       "surface": "calendar.events",
       "facts": {
