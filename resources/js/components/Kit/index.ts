@@ -40,7 +40,9 @@ export {
 // asked of `beforeMove` first; click-to-book; emits move, create and open, never saves (docs/calendar.md).
 export { default as ResourceTimeline } from './Calendar/ResourceTimeline.vue';
 export {
+    minutesOf,
     resourceTimelinePlugin,
+    timeOf,
     type TimelineBlock,
     type TimelineEvent,
     type TimelineGroup,

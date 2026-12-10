@@ -5,9 +5,9 @@ import ResourceTimeline from '@/components/Kit/Calendar/ResourceTimeline.vue';
 import type { TimelineBlock, TimelineEvent, TimelineGroup, TimelineMove, TimelineMoveCheck, TimelineSlot } from '@/components/Kit/Calendar/resourceTimeline';
 import type { CalendarOpen } from '@/components/Kit/Calendar/calendar';
 
-// ResourceTimeline (?resource-timeline, &dark under .dark, &read-only): two floors of rooms over Thu Dec 10, 2026, 8 am to 6 pm in America/Toronto, the
+// ResourceTimeline (?resource-timeline, &dark under .dark, &read-only, &hide-title, &toolbar for a page's own controls): two floors of rooms over Thu Dec 10, 2026, 8 am to 6 pm in America/Toronto, the
 // host's FullCalendar passed in. Studio's booking blocks the Board room, which is part of it. beforeMove refuses any move into the Board room and warns for a
-// move past 5 pm; every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
+// move past 5 pm. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 type Logged = { move: TimelineMove } | { create: TimelineSlot } | { open: { id: string; button: number; ctrl: boolean } };
@@ -30,6 +30,11 @@ const events: TimelineEvent<{ holder: string }>[] = [
     { id: 'b3', title: 'Pending workshop', start: '13:00', end: '15:00', resourceId: 'loft', variant: 'held', tone: 'warning', extendedProps: { holder: 'Cy' } },
     { id: 'b4', title: 'Missed call', start: '10:00', end: '10:30', resourceId: 'nook', variant: 'noShow', extendedProps: { holder: 'Di' } },
     { id: 'b5', title: 'Lease', start: '12:00', end: '18:00', resourceId: 'board', editable: false, tone: 'slate', extendedProps: { holder: 'Ed' } },
+    ...(query.has('clipped') ? [
+        { id: 'b6', title: 'Gala', start: '17:00', end: '21:00', resourceId: 'studio', tone: 'primary' as const, extendedProps: { holder: 'Fay' } },
+        { id: 'b7', title: 'Early setup', start: '07:00', end: '08:30', resourceId: 'pod', tone: 'teal' as const, extendedProps: { holder: 'Gus' } },
+        { id: 'b8', title: 'Missed demo', start: '15:00', end: '16:00', resourceId: 'nook', tone: 'primary' as const, variant: 'noShow' as const, extendedProps: { holder: 'Hal' } },
+    ] : []),
 ];
 const blocked: TimelineBlock[] = [{ resourceId: 'board', start: '09:00', end: '10:00', label: 'Blocked by Studio' }];
 const beforeMove = async (move: TimelineMove): Promise<TimelineMoveCheck> => {
@@ -53,13 +58,20 @@ const opened = (open: CalendarOpen<{ holder: string }>) => log.push({ open: { id
                 :blocked="blocked"
                 time-zone="America/Toronto"
                 caption="Rooms on Thursday, Dec 10"
+                :hide-title="query.has('hide-title')"
                 :can-create="!query.has('read-only')"
                 :read-only="query.has('read-only')"
                 :before-move="beforeMove"
                 @move="(move) => log.push({ move })"
                 @create="(create) => log.push({ create })"
                 @open="opened"
-            />
+            >
+                <template v-if="query.has('toolbar')" #toolbar>
+                    <button v-for="control in ['Previous day', 'Today', 'Next day', 'All floors', 'New booking']" :key="control" type="button" class="border-border text-foreground rounded-md border px-3 py-1.5 text-sm whitespace-nowrap">
+                        {{ control }}
+                    </button>
+                </template>
+            </ResourceTimeline>
         </main>
     </div>
 </template>

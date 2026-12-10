@@ -3854,7 +3854,9 @@
       "uses": {
         "imports": [
           "@/components/Kit:ResourceTimeline",
-          "@/components/Kit:resourceTimelinePlugin"
+          "@/components/Kit:resourceTimelinePlugin",
+          "@/components/Kit:minutesOf",
+          "@/components/Kit:timeOf"
         ],
         "components": [
           "ResourceTimeline"
