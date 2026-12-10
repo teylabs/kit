@@ -2,7 +2,7 @@
 
 ## v0.135.0
 
-Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue` and its `resourceTimeline.ts`; the barrel adds `minutesOf` and `timeOf`; no resource pins change). No ViewModel changes shape.
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue` and its `resourceTimeline.ts`; the barrel adds `minutesOf` and `timeOf`, listed on adoption surface `calendar.timeline`; no resource pins change). No ViewModel changes shape.
 
 ### Fixed
 
