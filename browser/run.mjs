@@ -4748,6 +4748,84 @@ test('SlotField: two-way From and For, keys, drag and resize on the step, a view
     }, { width: 1280, height: 700 });
 });
 
+// SlotField's v0.136 fixes, each in light and dark at 1280 and 390px with axe contrast. KIT_SLOT_FIELD_SCREENSHOT=<path prefix> saves each page's runs.
+const slotRuns = async (query, run) => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`${query}${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 700 });
+                await tab.waitForTimeout(300);
+                const where = `${query} ${scheme} ${width}px`;
+                await run(tab, where);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_SLOT_FIELD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SLOT_FIELD_SCREENSHOT}-${query.replace(/\W+/g, '-')}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 700 });
+    }
+};
+const slotText = (s) => s.replace(/\s+/g, ' ').trim();
+
+// (1) `v-model:for` bound to a text input's string (?slot-field&text): '90' reads as 90 minutes and the block writes strings back; 'abc' is no length (the
+// shortest block, never NaN) and stays as typed until the block changes it.
+test('SlotField: For bound as a string reads a numeric string, writes a string back, and treats a non-numeric one as no length', async () => {
+    await slotRuns('slot-field&text', async (tab, where) => {
+        const block = tab.getByRole('slider', { name: 'When' });
+        const value = () => tab.evaluate(() => window.kitSlot());
+        const valueText = async () => slotText(await block.getAttribute('aria-valuetext'));
+        await tab.locator('#from').fill('11:00');
+        await tab.locator('#minutes').fill('90');
+        assert.equal(await valueText(), '11:00 AM to 12:30 PM', `${where}: '90' is 90 minutes`);
+        assert.deepEqual(await value(), ['11:00', '90'], `${where}: and is left as typed`);
+        await block.focus();
+        await tab.keyboard.press('Shift+ArrowRight');
+        assert.deepEqual(await value(), ['11:00', '105'], `${where}: Shift+→ writes a string back to a string model`);
+        await tab.keyboard.press('ArrowRight');
+        assert.deepEqual(await value(), ['11:15', '105'], `${where}: → moves From and leaves For alone`);
+        await tab.locator('#minutes').fill('abc');
+        assert.equal(await valueText(), '11:15 AM to 11:30 AM', `${where}: 'abc' is no length, so the shortest block`);
+        assert.doesNotMatch(await tab.locator('[data-slot-field]').textContent(), /NaN/, `${where}: never NaN`);
+        assert.deepEqual(await value(), ['11:15', 'abc'], `${where}: and the field keeps what was typed`);
+        await block.focus();
+        await tab.keyboard.press('Shift+ArrowRight');
+        assert.deepEqual(await value(), ['11:15', '30'], `${where}: until the block changes it`);
+    });
+});
+
+// (2) A 15-minute block beside the Studio's blocked hour (&from=15:00) and at the view's right end (&from=19:45): its whole time shows under the lane,
+// inside it, under the block and clear of the taken labels, the same time its aria-valuetext reads.
+test("SlotField: a short block's whole time shows under the lane, inside it and clear of the taken labels", async () => {
+    for (const [at, time] of [['15:00', '3:00 PM – 3:15 PM'], ['19:45', '7:45 PM – 8:00 PM']]) {
+        await slotRuns(`slot-field&from=${at}&for=15`, async (tab, where) => {
+            const block = tab.getByRole('slider', { name: 'When' });
+            assert.equal(slotText(await block.getAttribute('aria-valuetext')), time.replace('–', 'to'), `${where}: its accessible value is the whole time`);
+            const label = tab.locator('[data-slot-field-time]');
+            assert.equal(await label.count(), 1, `${where}: its time shows under the lane`);
+            assert.equal(slotText(await label.textContent()), time, `${where}: and so is the label`);
+            const box = await label.boundingBox();
+            const lane = await tab.locator('[data-slot-field-lane]').boundingBox();
+            const b = await block.boundingBox();
+            assert.ok(box.x >= lane.x - 0.5 && box.x + box.width <= lane.x + lane.width + 0.5, `${where}: inside the lane`);
+            assert.ok(box.x <= b.x + b.width / 2 && b.x + b.width / 2 <= box.x + box.width, `${where}: under the block`);
+            for (const taken of await tab.locator('[data-slot-field-taken]').all()) {
+                const t = await taken.boundingBox();
+                assert.ok(box.y >= t.y + t.height || box.x >= t.x + t.width || box.x + box.width <= t.x, `${where}: clear of ${await taken.textContent()}`);
+            }
+        });
+    }
+});
+
+// (3) The hint is one line at 390px and still describes the block.
+test('SlotField: the hint is one line at 390px and describes the block', async () => {
+    await slotRuns('slot-field', async (tab, where) => {
+        const hint = tab.locator('[data-slot-field-hint]');
+        const [height, line] = await hint.evaluate((p) => [p.getBoundingClientRect().height, parseFloat(getComputedStyle(p).lineHeight)]);
+        assert.ok(height <= line + 1, `${where}: one line (${height}px for a ${line}px line)`);
+        assert.match(await tab.getByRole('slider', { name: 'When' }).getAttribute('aria-describedby'), new RegExp(`\\b${await hint.getAttribute('id')}\\b`), `${where}: it describes the block`);
+        assert.match(slotText(await hint.textContent()), /^Drag .*←.*→.*Shift/, `${where}: it names the drag and the keys`);
+    });
+});
+
 // The no-JavaScript Blade components (docs/blade.md; tests/BladeComponentsCheck.php writes the snapshots in blade/ and fails when they fall behind the
 // components), opened in Chromium with JavaScript OFF on a stand-in origin, styled by this build's Tailwind: each form submits as a plain POST with the CSRF
 // token (and `_method=PUT` where spoofed), the label focuses its input, the error is an alert the input names. Then, in a context with scripts, axe with

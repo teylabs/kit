@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.136.0
+
+Features affected: none (library component `Kit/Form/SlotField.vue`; no resource pins change). No ViewModel changes shape.
+
+SlotField gaps [L] Hubcommons found after replacing its SlotSlice with it.
+
+### Changed
+
+- **SlotField: `v-model:for` takes a numeric string as well as a number**, so a text For input binds to it directly with no wrapping computed. It writes back the type it holds: a string model gets `'105'`, a number model `105`. A string that isn't a number (`''`, `'abc'`) counts as no length, so the block shows the shortest length, nothing reads NaN, and the field keeps what was typed until the block moves or resizes. SlotField is now generic over `number | string`; a number model types as before.
+
+### Fixed
+
+- **SlotField: a short block's time is readable on a phone.** The time ("5:15 PM – 5:30 PM") moved out of the block onto its own line under the lane. It sits under the block and stays inside the lane at either end, so it is never cut off ("5:15…") or covered by a taken label. The block's `aria-valuetext` still reads the whole time. New hook: `data-slot-field-time`.
+- **SlotField: the hint is one line at 390px**: "Drag it or its right edge. ← → move it, Shift resizes." It still describes the block through `aria-describedby`.
+
+Checked in the browser job, each in light and dark at 1280 and 390px with axe contrast: `?slot-field&text` (`'90'` is 90 minutes and stays `'90'`, Shift+→ writes `'105'`, `'abc'` is the shortest block with no NaN and is kept until Shift+→ writes `'30'`); `&from=15:00&for=15` and `&from=19:45&for=15` (the whole time under the lane, inside it, under the block and clear of the taken labels, matching `aria-valuetext`); `?slot-field` (the hint one line and describing the block). And by `bin/typecheck-components.sh` (`SlotFieldFor.vue`: a number and a string model, and not a boolean). All fail on v0.135.0: `'90'` concatenates into "11:00 AM to 9:30 PM", there is no whole time to read, and the hint is two lines. Not covered: a host's own page and a screen-reader run.
+
 ## v0.135.0
 
 Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue` and its `resourceTimeline.ts`; the barrel adds `minutesOf` and `timeOf`, listed on adoption surface `calendar.timeline`; no resource pins change). No ViewModel changes shape.
