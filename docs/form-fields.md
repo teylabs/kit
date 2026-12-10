@@ -46,6 +46,7 @@ Some errors name no field the person can see: `_form` (a refusal with no field),
 - It shows the first of the `form-error-keys` errors, in their order. The default is `['_form', 'lock_version', 'version']`.
 - Otherwise it shows the first error that no field on the form claims. A kit `Field` with a `name` claims it: the Field renders `data-field-name`, and FormActions reads those inside the closest `<form>` (a bracket name such as `items[0][name]` claims Laravel's `items.0.name`). Another element can claim a name with the same attribute.
 - With an explicit `:error` and no `name`, a Field claims nothing, so give it the `name` too: `<Field id="title" name="title" label="Title" :error="form.errors.title">`.
+- While the line shows, the bar leaves out its errors status (`errors-label`, "There are errors in your submission."), so a stale save shows one red message, not two. Field errors alone still show the status.
 
 `FormCard` passes `form-error-keys` and the `form-error` slot through. The slot replaces the whole line and gets `{ message, key }`; it owns its own `role="alert"`. An empty slot turns the line off, for a form that lists its errors itself, as CommentForm does:
 

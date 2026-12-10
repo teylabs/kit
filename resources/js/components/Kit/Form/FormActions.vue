@@ -40,6 +40,7 @@ import {
  * (role="alert", data-form-error). It shows the first of the `formErrorKeys` errors (`_form`, `lock_version`, `version` by default, in that order), else the
  * first error no field on the form claims. A field claims a name with `data-field-name` (every kit Field with a `name`), read inside the closest <form>
  * once mounted. The `form-error` slot ({ message, key }) replaces the whole line; an empty one turns it off for a form that lists its errors itself.
+ * While the line (or its slot) shows, the errors status (`errorsLabel`) is left out, so the bar holds one red message; ordinary field errors keep it.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press.
@@ -169,6 +170,10 @@ const formError = computed(() => {
     const [key, message] = named ?? unclaimed ?? [];
     return key ? { key, message: message! } : undefined;
 });
+// The form error line already says what went wrong: the errors status would be a second red message beside it.
+const shownStatus = computed(() =>
+    formError.value && state.value === 'errors' ? '' : statusText.value,
+);
 // While pinned at the viewport's foot, the bar registers its inset so the shell's Toaster lifts bottom toasts clear of Save. Only at the foot: a bar still
 // marked pinned while the form reflows (a save that shrinks it) sits mid-page, and its inset would lift the toasts off-screen.
 const atFoot = () => {
@@ -257,7 +262,7 @@ onBeforeUnmount(() => {
                 : 'gap-3 border-t px-6 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]',
             sticky && 'sticky bottom-0',
             sticky && pinned
-                ? 'border-border bg-background/95 shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.15)] dark:shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.6)]'
+                ? 'border-border bg-background shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.15)] dark:shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.6)]'
                 : 'border-transparent',
         ]"
     >
@@ -297,16 +302,16 @@ onBeforeUnmount(() => {
             <span
                 :class="[
                     'min-h-5 min-w-0 flex-1 truncate text-right text-sm whitespace-nowrap',
-                    statusText && 'max-sm:basis-full',
+                    shownStatus && 'max-sm:basis-full',
                     statusClass,
                 ]"
                 data-form-status
                 :data-state="state"
-                >{{ statusText }}</span
+                >{{ shownStatus }}</span
             >
         </slot>
         <span class="sr-only" role="status" aria-live="polite">{{
-            statusText
+            shownStatus
         }}</span>
         <slot name="actions" />
         <template v-if="cancel">
