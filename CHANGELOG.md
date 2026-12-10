@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.124.1
+
+Features affected: none (library component `Kit/Form/FormActions.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A stale save shows one red message in the form bar, not two.** Since v0.121.0, when FormActions shows its form error line (a stale `lock_version`, `_form`, or an error no field claims), it also showed its errors status, "There are errors in your submission.", in red beside it. The status, and its screen-reader copy, now stay empty while the line or its `form-error` slot shows. Field errors alone keep the status. At 390px this also drops a row from the pinned bar ([L] Hubcommons measured it at 145px over three rows). A Workbench with `:form` already showed one message (its summary reads `errors._form` first, and a conflict replaces it), so it is unchanged.
+- **The pinned Save bar's ground is opaque.** It was `bg-background/95`, so page text showed through it while pinned. It is now `bg-background`.
+
+Checked in the browser job: `?form-error` asserts a stale save leaves exactly one red message in the bar and an empty status for screen readers, while field errors alone still show "There are errors in your submission." The 390px pinned-bar test (`?sticky-toast&form-card`) reads the bar's ground once its fade-in ends and asserts it is opaque. Both fail on v0.124.0. docs/form-fields.md says so.
+
 ## v0.124.0
 
 Features affected: none (new library component `Kit/Feedback/ProgressBar.vue`, exported from the barrel; adoption surface `feedback.progress`; no resource pins change). No ViewModel changes shape.

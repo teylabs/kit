@@ -2451,12 +2451,16 @@ test('at 390px the pinned bar keeps "Unsaved changes" on one line, on its own ro
         await tab.locator('[data-form-actions]').evaluate(el => el.closest('form').querySelector('input:not([type=hidden])').focus());
         await tab.keyboard.type('x');
         await tab.waitForSelector('[data-form-status][data-state="dirty"]');
+        // The bar fades its ground in as it pins: read it once that ends.
+        await tab.$eval('[data-form-actions]', (bar) => Promise.all(bar.getAnimations().map((animation) => animation.finished)));
         const box = await tab.$eval('[data-form-actions]', bar => {
             const r = el => bar.querySelector(el).getBoundingClientRect();
             const status = r('[data-form-status]');
-            return { lines: Math.round(status.height / parseFloat(getComputedStyle(bar.querySelector('[data-form-status]')).lineHeight)), above: status.bottom <= r('[data-form-submit]').top + 1 };
+            // An opaque ground: a translucent one lets the page's text show through the pinned bar.
+            const ground = getComputedStyle(bar).backgroundColor;
+            return { lines: Math.round(status.height / parseFloat(getComputedStyle(bar.querySelector('[data-form-status]')).lineHeight)), above: status.bottom <= r('[data-form-submit]').top + 1, opaque: !/(\/\s*0?\.\d|,\s*0?\.\d+\)$)/.test(ground) && ground !== 'transparent' };
         });
-        assert.deepEqual(box, { lines: 1, above: true });
+        assert.deepEqual(box, { lines: 1, above: true, opaque: true });
     } finally {
         await context.close();
     }
@@ -4013,6 +4017,8 @@ test('a FormCard over useSubmitForm has no axe violations, color-contrast includ
 // The form error line (?form-error): FormActions shows the first `formErrorKeys` error, else the first error no Field on the form claims, on one
 // role="alert" line; a `form-error` slot replaces it. KIT_FORM_ERROR_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
 const formErrorLine = (tab, form) => tab.$$eval(`[data-test-form="${form}"] [data-form-error]`, (lines) => lines.map((line) => ({ text: line.textContent.trim(), key: line.dataset.formErrorKey, role: line.getAttribute('role') })));
+// The bar's visible red messages: the form error line and the status, with their text (the screen-reader copy of the status aside).
+const redMessages = (tab, form) => tab.$$eval(`[data-test-form="${form}"] [data-form-actions] :is([data-form-error], [data-form-status])`, (els) => els.map((el) => el.textContent.trim()).filter(Boolean));
 const setFormErrors = (tab, form, errors) => tab.evaluate(([which, next]) => window.kitFormError.set(which, next), [form, errors]);
 
 test('FormActions shows a lock_version, _form or unclaimed error on one alert line, never a field\'s own, and a form-error slot replaces it', async () => {
@@ -4022,12 +4028,15 @@ test('FormActions shows a lock_version, _form or unclaimed error on one alert li
         await setFormErrors(tab, 'card', { title: 'That title is taken.', 'items.0.name': 'Name the first item.', lock_version: 'Someone else saved this event. Reload to see their changes.' });
         await tab.waitForSelector('#title-error');
         assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'Someone else saved this event. Reload to see their changes.', key: 'lock_version', role: 'alert' }], 'lock_version shows on one line');
+        assert.deepEqual(await redMessages(tab, 'card'), ['Someone else saved this event. Reload to see their changes.'], 'a stale save leaves one red message in the bar: no errors status beside the line');
+        assert.equal(await tab.$eval('[data-test-form="card"] [data-form-actions] .sr-only[role="status"]', (el) => el.textContent.trim()), '', 'nor a status for screen readers: the line is the alert');
         assert.equal(await tab.textContent('#item-name-error'), 'Name the first item.', 'the bracket-named Field shows its dot-keyed error');
         await setFormErrors(tab, 'card', { version: 'Out of date.', _form: 'This could not be saved. Try again.' });
         assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'This could not be saved. Try again.', key: '_form', role: 'alert' }], '_form comes before version: the keys in order');
         await setFormErrors(tab, 'card', { title: 'That title is taken.', 'items.0.name': 'Name the first item.' });
         await tab.waitForTimeout(50);
         assert.deepEqual(await formErrorLine(tab, 'card'), [], 'errors a Field claims (a dot key for a bracket name too) are not repeated');
+        assert.deepEqual(await redMessages(tab, 'card'), ['There are errors in your submission.'], 'field errors alone keep the errors status');
         await setFormErrors(tab, 'card', { title: 'That title is taken.', venue_id: 'Pick a venue that is still open.' });
         assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'Pick a venue that is still open.', key: 'venue_id', role: 'alert' }], 'an error no field claims shows');
         assert.equal(await tab.locator('[data-form-card] [role="alert"]:has-text("Pick a venue")').count(), 1, 'the card shows it once');
