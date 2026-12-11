@@ -87,6 +87,9 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         Defaults::apply($this->app, 'inertia', 'inertiajs/inertia-laravel');
         // The shared `shell` prop (the shell feature's share) is built by the PageShell: the focus shell, avatars and, with workspaces, the switcher and navigation.
         $this->app->bind(ShellSource::class, PageShell::class);
+        // A page's layout (section navigation, heading, document title, breadcrumbs) is built for the request in the shell. Bound here, not in boot, so a host's
+        // own PageLayouts bound in its register() wins (before core's plain fallback, FeaturesServiceProvider's bindIf).
+        $this->app->bindIf(PageLayouts::class, SessionUiPageLayouts::class);
         // Cancel on the confirm-password page: a host's own binding wins.
         $this->app->bindIf(ConfirmPasswordCancelUrl::class, ConfirmPasswordCancel::class);
         // The welcome steps' person and workspace are the request's: Octane and the queue worker forget scoped instances between requests and jobs.
@@ -185,8 +188,6 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // its own); confirming returns to the intended URL only when it is on the app (SafeRedirect, in PasswordConfirmed).
         Fortify::confirmPasswordView(fn ($request) => Inertia::render('Auth/ConfirmPassword/Page', new ConfirmPasswordViewModel('Confirm your password', $this->app->make(ConfirmPasswordCancelUrl::class)->resolve($request))));
         $this->app->singleton(PasswordConfirmedResponse::class, PasswordConfirmed::class);
-        // A page's layout (section navigation, heading, document title, breadcrumbs) is built for the request in the shell.
-        $this->app->bind(PageLayouts::class, SessionUiPageLayouts::class);
         // A Workbench's layout is remembered per person and workbench key (user_state), saved through the kit's endpoint.
         $this->app->bind(WorkbenchPreferences::class, UserWorkbenchPreferences::class);
         Gate::policy(UserAvatar::class, UserAvatarPolicy::class);
