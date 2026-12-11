@@ -210,6 +210,12 @@ return [
     // when the cache store can't be reached. `country_header` null stores no country; CF-IPCountry (only behind Cloudflare, whose proxy sets it) stores its code.
     'devices' => ['touch_minutes' => 5, 'country_header' => null, 'store' => null],
 
+    // Two-factor authentication for everyone who signs in (session-ui's RequireTwoFactor). On, a signed-in person without a confirmed authenticator is sent to
+    // Security (/me/security) from every page until they confirm one; Security's two-factor and recovery-code actions, signing out, switching account,
+    // password confirmation and Fortify's own two-factor and email routes still pass. Needs Fortify's twoFactorAuthentication feature and its trait on the user.
+    // A KIT_TWO_FACTOR_REQUIRED that isn't a boolean reads as null, which stops every request rather than turning it off.
+    'two_factor' => ['required' => filter_var(env('KIT_TWO_FACTOR_REQUIRED', false), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE)],
+
     // Concierge grants (roles) whose holders the people lists leave out, such as a support role: People, the People widget and people search (docs/dashboard.md).
     'people' => ['hide_grants' => []],
 

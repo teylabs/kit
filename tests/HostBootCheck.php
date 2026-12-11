@@ -186,8 +186,30 @@ try {
     check($auth->getProvider(SessionUiProvider::class) !== null && $auth->getProvider(WorkspaceUiProvider::class) === null, 'auth-only: session-ui registers and workspace-ui does not');
     $present = ['login', 'password.request', 'password.reset', 'password.email', 'password.update', 'two-factor.login', 'verification.notice', 'verification.verify', 'focus.welcome', 'focus.welcome.show', 'account.switch', 'avatars.show', 'me.avatar.store'];
     check(array_diff($present, $names($auth)) === [], 'auth-only: the sign-in, password reset, two-factor, verify-email and welcome routes exist ('.implode(', ', array_diff($present, $names($auth))).')');
-    $absent = ['home', 'workspaces.dashboard.index', 'short.workspaces.search.index', 'workspaces.search.index', 'workspaces.settings.index', 'workspaces.people.index', 'me.index', 'me.profile', 'me.password', 'me.security', 'focus.no-workspace', 'invitations.show', 'demo.login'];
+    $absent = ['home', 'workspaces.dashboard.index', 'short.workspaces.search.index', 'workspaces.search.index', 'workspaces.settings.index', 'workspaces.people.index', 'me.index', 'me.profile', 'me.password', 'focus.no-workspace', 'invitations.show', 'demo.login'];
     check(array_intersect($absent, $names($auth)) === [] && array_diff($absent, $names($full)) === [], 'auth-only: no home, dashboard, search, settings landing, People, account, no-workspace, invitation or demo sign-in route; full adoption has each (workspace-ui\'s since 0.6.0 for the invitation and the demo sign-in)');
+    // Security (/me/security) is the one account page an auth-only host has, from session-ui (SecurityRoutes); with workspace-ui it stays where it was, under
+    // Account, behind Concierge's active check. Each host has it once: the same methods, paths, controllers and middleware, the crumb under Account or its own root.
+    $security = fn (Application $app): array => array_values(array_map(fn ($route): string => implode('|', $route->methods()).' '.$route->uri().' '.$route->getActionName().' '.implode(',', $route->gatherMiddleware()), array_filter($app['router']->getRoutes()->getRoutes(), fn ($route): bool => str_starts_with($route->uri(), 'me/security'))));
+    $expected = fn (string $middleware): array => array_map(fn (string $route): string => str_replace('{mw}', $middleware, $route), [
+        'GET|HEAD me/security Tey\\Kit\\Features\\SessionUi\\Http\\SecurityController@show web,{mw}',
+        'POST me/security/two-factor Tey\\Kit\\Features\\SessionUi\\Http\\TwoFactorController@store web,{mw},throttle:10,1',
+        'PUT me/security/two-factor Tey\\Kit\\Features\\SessionUi\\Http\\TwoFactorController@update web,{mw},throttle:10,1',
+        'DELETE me/security/two-factor Tey\\Kit\\Features\\SessionUi\\Http\\TwoFactorController@destroy web,{mw},throttle:10,1',
+        'POST me/security/recovery-codes Tey\\Kit\\Features\\SessionUi\\Http\\RecoveryCodesController@store web,{mw},throttle:10,1',
+        'DELETE me/security/sessions Tey\\Kit\\Features\\SessionUi\\Http\\SessionsController@destroy web,{mw},throttle:10,1',
+        'DELETE me/security/devices/{device} Tey\\Kit\\Features\\SessionUi\\Http\\DevicesController@destroy web,{mw},throttle:10,1',
+        'PATCH me/security/passkeys/{passkey} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@update web,{mw},throttle:10,1',
+        'DELETE me/security/passkeys/{passkey} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@destroy web,{mw},throttle:10,1',
+    ]);
+    check($security($full) === $expected('auth:web,concierge.active'), 'with workspace-ui, Security\'s routes are as in 0.136.0, each once'.($security($full) === $expected('auth:web,concierge.active') ? '' : ': '.json_encode($security($full))));
+    check($security($auth) === $expected('auth:web,concierge.active'), 'auth-only (with workspaces): session-ui serves Security\'s routes, each once, behind Concierge\'s active check'.($security($auth) === $expected('auth:web,concierge.active') ? '' : ': '.json_encode($security($auth))));
+    $crumb = fn (Application $app): ?string => $app->make(Glhd\Gretel\Registry::class)->get(tap($app['router']->getRoutes())->refreshNameLookups()->getByName('me.security'))?->parent?->resolve([], $app->make(Glhd\Gretel\Registry::class))?->name;
+    check($crumb($full) === 'me.index' && $crumb($auth) === null, 'Security\'s crumb sits under Account with workspace-ui, and is its own root auth-only');
+    foreach (['full adoption' => $full, 'auth-only' => $auth] as $label => $app) {
+        $keys = array_map(fn ($route): string => implode('|', $route->methods()).' '.$route->uri(), $app['router']->getRoutes()->getRoutes());
+        check(count($keys) === count(array_unique($keys)), $label.': no method and path is routed twice');
+    }
     check(! in_array('me.welcome.dismiss', $names($auth), true) && ! in_array('me.welcome.dismiss', $names($full), true) && in_array('focus.welcome', $names($full), true), 'the welcome card\'s dismiss route is gone since 0.17 (auth-only and full adoption); /welcome stays');
     check($home($auth) === [null, []], 'auth-only: the kit serves nothing at "/", which stays the host\'s');
     check($auth['config']->get('fortify.home') === '/' && Fortify::redirects('login') === '/' && $full['config']->get('fortify.home') === '/', 'after sign-in Fortify sends the person to kit.home: auth-only the app\'s own home, with workspace-ui the last workspace (else the list)');

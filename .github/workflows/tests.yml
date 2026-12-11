@@ -318,6 +318,9 @@ jobs:
       - name: Auth-only session-ui
         timeout-minutes: 4
         run: composer test:auth-only
+      - name: Security and required two-factor on an auth-only host
+        timeout-minutes: 4
+        run: composer test:session-security
       - name: Open registration (Auth/Register)
         run: composer test:register
       - name: The kit's home (the last-used workspace, else the list)
