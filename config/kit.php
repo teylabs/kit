@@ -425,6 +425,8 @@ return [
         'run_poll_after' => 5,
         // Turn off one of the kit's MCP tools by name, for an app that serves its own (an app-wide dashboard or search): `['workspace_dashboard' => false, 'workspace_search' => false]`.
         'tools' => [],
+        // Mixed-case brand words a CapabilityTool's default title keeps whole, beyond the kit's own (CapabilityTool::TITLE_WORDS): `['Xero', 'ShipStation']`.
+        'title_words' => [],
         // The workspace MCP server's name and instructions as assistants see them; null keeps the kit's ("Workspace operations").
         // `page_size`: how many tools, resources or prompts one list answer carries (some assistants never follow nextCursor); clamped to laravel/mcp's maximum (50).
         'server' => ['name' => env('KIT_MCP_SERVER_NAME'), 'instructions' => null, 'page_size' => 50],

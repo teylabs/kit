@@ -5,11 +5,13 @@ namespace Tey\Kit\Features\Settings\Integrations\Mcp;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Mcp\ConsentGate;
 use Tey\Kit\Features\Mcp\GatedByCapability;
 use Tey\Kit\Features\Settings\Operations\WorkspaceProfile;
 use Throwable;
 
+#[IsReadOnly]
 final class ReadSettings extends Tool
 {
     use GatedByCapability;
