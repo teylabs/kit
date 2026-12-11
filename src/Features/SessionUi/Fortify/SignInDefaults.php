@@ -6,7 +6,9 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Laravel\Fortify\Features;
+use Laravel\Fortify\Fortify;
 use Laravel\Fortify\LoginRateLimiter;
 use Tey\Kit\Features\SessionUi\Http\Middleware\NoIndex;
 
@@ -44,7 +46,10 @@ final class SignInDefaults
     public static function defineLimiters(): void
     {
         $limits = [
-            'login' => fn (Request $request): Limit => Limit::perMinute(5)->by(app(LoginRateLimiter::class)->throttleKeyFor($request)),
+            // Keyed as the installed Fortify's stub keys it: its LoginRateLimiter's key where it offers one, else (as 1.41's did) the username and address.
+            'login' => fn (Request $request): Limit => Limit::perMinute(5)->by(method_exists(LoginRateLimiter::class, 'throttleKeyFor')
+                ? app(LoginRateLimiter::class)->throttleKeyFor($request)
+                : Str::transliterate(Str::lower((string) $request->input(Fortify::username())).'|'.$request->ip())),
             'two-factor' => fn (Request $request): Limit => Limit::perMinute(5)->by($request->session()->get('login.id')),
             'passkeys' => fn (Request $request): Limit => Limit::perMinute(10)->by(($request->input('credential.id') ?: $request->session()->getId()).'|'.$request->ip()),
         ];
