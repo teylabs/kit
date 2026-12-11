@@ -47,6 +47,8 @@ const props = withDefaults(
         formErrorKeys: undefined,
     },
 );
+// Cancel's `cancel` passes through (FormActions emits it whether or not anything changed).
+const emit = defineEmits<{ cancel: [] }>();
 provideNoticeOwner();
 // A Button in the card submits its form unless it says otherwise.
 provideFormSubmit();
@@ -114,6 +116,7 @@ provideCard();
                 :sticky="sticky"
                 :warn-on-leave="warnOnLeave"
                 :form-error-keys="formErrorKeys"
+                @cancel="emit('cancel')"
                 ><template v-if="$slots['form-error']" #form-error="slotProps"
                     ><slot name="form-error" v-bind="slotProps" /></template
                 ><template v-if="$slots.status" #status="slotProps"

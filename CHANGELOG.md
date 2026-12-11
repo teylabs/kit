@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.138.3
+
+Features affected: none (library components `Kit/Form/FormActions.vue`, `Kit/Form/FormCard.vue` and `Kit/Action/ButtonGroup.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **Cancel on a kit form closes it whether or not anything changed.** FormActions' Cancel (and so FormCard's) reset the form, and a host closed the form on the form's `reset` event. Inertia's `<Form>` fires `reset` only when a field actually changed, so Cancel on an untouched form did nothing a host could see and the form stayed open ([L] Hubcommons, on its ConnectionCard credentials). Cancel now fires `reset` on the form itself when Inertia did not, and emits a new `cancel` event every time; FormCard passes `cancel` through. A changed form is reset as before and gets one `reset`, Inertia's own, not two. Cancel with `cancel-url` is still a link and emits nothing.
+  Features affected: none
+- **A hovered ButtonGroup segment keeps its contrast.** A hovered segment dropped to 70% opacity, which put a plain segment's label (the outline text colour) at 4.33:1 on white, under AA. A hovered segment now stays at full opacity and takes the outline wash (`bg-outline-wash`, the menu trigger's hover), in light and dark; a disabled segment takes no wash and stays dimmed. A host that relied on the dim to show hover now sees the wash instead.
+  Features affected: none
+
+Checked by the browser job. On the real Inertia `<Form>` (`leave.html?cancel`), Cancel closes an untouched and a changed form, one closed by the form's `reset` and one by FormCard's `cancel`, and a form that stays open counts one `reset` and one `cancel` per press and has its changed field back. On `?button-group`, now with a pair of plain-button segments, each hovered segment is at full opacity and passes axe's `color-contrast`, light and dark at 1280 and 390px (axe 4.11 cannot parse Chromium's `oklab()` with an exponent, so the test pins the hovered colours as the same rgba first). On v0.138.2 the Cancel test fails (the untouched form stays open), the light hover tests fail axe at 4.33:1, and the dark ones fail on the 70% opacity; axe alone passes the old dark hover, its dim label still above 4.5:1 there. Not covered: Hubcommons' own ConnectionCard page, and a host theme's own outline tokens.
+
 ## v0.138.2
 
 Features affected: none (a library Blade component and the browser snapshots; no resource pins change). No ViewModel changes shape.

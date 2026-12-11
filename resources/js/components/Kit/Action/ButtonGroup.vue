@@ -10,8 +10,8 @@ import MenuTrigger from '@/components/Kit/Menu/MenuTrigger.vue';
  * A row of related controls joined into one shape (docs/single-actions.md): the default slot holds the buttons (an InertiaAction per named action, or plain
  * controls), and `#menu` the rest behind a chevron trigger, as DropdownAction / DropdownItem entries in the kit's menu. Children are restyled to sit flush: one
  * outline around the segments, a divider between them, no border or radius of their own, so nothing looks nested; the menu trigger is its own outlined
- * segment beside them. A disabled segment is dimmed, hover included. Segments are semibold in the outline's text colour and dim on hover. `appearance="text"` drops the outline and
- * fill for link-style actions in a quiet header. `label` puts words beside the chevron; `menuLabel` names the trigger for assistive tech ("More actions" by
+ * segment beside them. A disabled segment is dimmed, hover included. Segments are semibold in the outline's text colour; on hover they take the outline wash
+ * (the trigger's) and never dim, so a hovered label keeps its contrast. `appearance="text"` drops the outline and fill for link-style actions in a quiet header. `label` puts words beside the chevron; `menuLabel` names the trigger for assistive tech ("More actions" by
  * default). `triggerClass` is added last to the menu trigger's classes. `offset` is the menu's [skid, gap] from the trigger. Layout only: it runs nothing itself. Written clean-room on the kit's paper and outline tokens.
  */
 const props = withDefaults(
@@ -56,10 +56,10 @@ const weights = {
 const children = computed(() =>
     text.value
         ? '[&>*]:inline-flex [&>*]:items-center [&>*]:gap-1 [&>*]:bg-transparent [&>*]:px-2 [&>*]:py-1 [&>*]:text-sm [&>*]:font-medium [&>*]:text-primary [&>*:hover]:underline'
-        : '[&>*]:inline-flex [&>*]:h-auto [&>*]:items-center [&>*]:gap-1.5 [&>*]:bg-transparent [&>*]:px-3 [&>*]:py-2 [&>*]:text-sm [&>*]:leading-5 [&>*]:text-outline-foreground [&>*:hover]:opacity-70 [&>*:focus-visible]:z-10',
+        : '[&>*]:inline-flex [&>*]:h-auto [&>*]:items-center [&>*]:gap-1.5 [&>*]:bg-transparent [&>*]:px-3 [&>*]:py-2 [&>*]:text-sm [&>*]:leading-5 [&>*]:text-outline-foreground [&>*:not(:disabled):not([aria-disabled=true]):hover]:bg-outline-wash [&>*:focus-visible]:z-10',
 );
 // A disabled segment reads as disabled: a `disabled` child, or an `aria-disabled` one that is not the action in flight (ActionSegment keeps a disabled action
-// focusable for its reason), is dimmed and keeps its dimness on hover. Important, so neither the hover dim nor a host's fill on the segment outranks it.
+// focusable for its reason), is dimmed, takes no hover wash and keeps its dimness on hover. Important, so a host's fill on the segment never outranks it.
 const disabled =
     '[&>*:disabled]:cursor-not-allowed! [&>*:disabled]:opacity-50! [&>*[aria-disabled=true]:not([aria-busy=true])]:cursor-not-allowed! [&>*[aria-disabled=true]:not([aria-busy=true])]:opacity-50!';
 // The divider between segments. Not `divide-x`: Tailwind v4 sets its width under `:where()`, so the `[&>*]:border-0` reset above (which strips each

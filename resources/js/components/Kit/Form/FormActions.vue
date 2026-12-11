@@ -32,6 +32,7 @@ import {
  * formFrame.ts), and upload progress shows as a bar and a percentage. `warnOnLeave` false registers no guard at all (no router listener, no popstate or
  * navigate listener, no `beforeunload`), so a host that owns its own leave guard has it to itself. Every status line is
  * overridable: `dirtyLabel`, `errorsLabel`, `upToDateLabel` (empty by default) and `savedLabel`.
+ * Cancel (no `cancel-url`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way (reset() below).
  * Save is disabled, and Enter does not submit, while it cannot succeed (formFrame.ts's useSubmitGate): pending work in flight (an upload), an open stale-write
  * conflict (a useSubmitForm's `conflict`), or `canSubmit` false (this prop, a boolean, Ref or getter, or a useSubmitForm's option). The button is described by the reason.
  * It is the form's last child; delete never goes here (a separate danger zone). `density` compact is the bar inside something small that has its own edge and
@@ -126,12 +127,25 @@ function holdSubmit(event: Event) {
     event.stopImmediatePropagation();
 }
 
+const emit = defineEmits<{ cancel: [] }>();
+// Cancel resets the form and clears its errors, then emits `cancel`. Inertia's <Form> fires `reset` on its form only when a field changed, so on an untouched
+// form the bar fires it itself: a host that closes on the form's reset closes either way, and only one reset reaches it.
 function reset() {
+    const form = bar.value?.closest('form');
+    let fired = false;
+    const seen = () => (fired = true);
+    form?.addEventListener('reset', seen);
     if (source.value?.resetAndClearErrors) source.value.resetAndClearErrors();
     else {
         source.value?.reset();
         source.value?.clearErrors?.();
     }
+    form?.removeEventListener('reset', seen);
+    if (!fired)
+        form?.dispatchEvent(
+            new Event('reset', { bubbles: true, cancelable: true }),
+        );
+    emit('cancel');
 }
 
 // Sticky: the bar is pinned while the sentinel after it (the form's end) is off-screen.
