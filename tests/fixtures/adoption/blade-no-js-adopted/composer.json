@@ -1,6 +1,6 @@
 {
     "name": "fixture/blade-no-js-adopted",
     "require": {
-        "tey/kit": "^0.134"
+        "tey/kit": "^0.138"
     }
 }

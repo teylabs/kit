@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.138.0
+
+Features affected: none (library Blade components under `resources/views/components`, the browser snapshots and the adoption inventory; no resource pins change). No ViewModel changes shape.
+
+Blade gaps [L] Hubcommons found moving its customer sign-in and orders page onto the no-JS components (its b94754d8, on kit 0.134.1).
+
+### Added
+
+- **`<x-kit::form-card>`: a `header-actions` slot**, beside the heading and outside the card's form, wrapping under the heading on a narrow screen. Hook: `data-kit-form-card-header-actions`.
+- **`<x-kit::action-form>`: a form that is one button**, such as Sign out: `action`, `method` (post by default; put, patch and delete spoofed, get with no token), the CSRF token, and the button's `label` (or slot), `variant` and `full`. A page with it has no raw `<form>`, which `form.frame` reads as hand-rolled.
+- **`<x-kit::guest-header>`: the guest lockup** over the card, as the Vue GuestShell draws it: a link home with the `logo` (and `logo-dark`), or the name's initial and the name. `name` defaults to `app.name`.
+- **`<x-kit::pager>`: Newer and Older** around "Page 2 of 5", from a Laravel paginator or from URLs; nothing when there is one page.
+- **Adoption:** `form.blade` counts the three new components; `form.frame` counts `<x-kit::form-card>` and `<x-kit::action-form>`; the `has-forms` fact counts the kit's Blade form tags, so an app whose only forms are the kit's isn't read as having none.
+
+### Fixed
+
+- **`<x-kit::button variant="outline">` sets its own `text-foreground`.** It inherited its container's colour, so in a card's muted footer it read as grey text in a box. Only `ghost` still takes its container's colour.
+
+Checked by `composer test:blade` (a new orders snapshot: Sign out in the header actions as one POST form with the token, the lockup linking home, Newer `rel=prev` and Older `rel=next` around "Page 2 of 3"; the outline button alone sets `text-foreground`; a spoofed DELETE action form, a GET one with no token; logos per scheme; a paginator's first page, a simple paginator and a single page), the browser job's Blade test with JavaScript off (on the orders page the lockup and pager links, Sign out beside the heading at 1280px posting the token, the footer's outline button in the foreground colour; then light and dark at 1280 and 390px, every button 44px, no sideways scroll, axe with contrast), and `composer test:adoption-fixtures` (`blade-no-js-adopted`, now on the three components, reads adopted on `form.blade` and on `form.frame`). Each fails on v0.137.0: the components and the slot don't exist, the outline button has no text colour of its own, and that app reads n/a with no forms. Not covered: Hubcommons' own pages and a screen-reader run.
+
 ## v0.137.0
 
 Features affected: none (no resource pins change). Runtime: session-ui (Security's routes on an auth-only host, the `RequireTwoFactor` middleware in `web`, `kit.two_factor.required`); workspace-ui loads its Security routes from the same definition, unchanged. No ViewModel changes shape.

@@ -4830,7 +4830,7 @@ test('SlotField: the hint is one line at 390px and describes the block', async (
 // components), opened in Chromium with JavaScript OFF on a stand-in origin, styled by this build's Tailwind: each form submits as a plain POST with the CSRF
 // token (and `_method=PUT` where spoofed), the label focuses its input, the error is an alert the input names. Then, in a context with scripts, axe with
 // contrast in light and dark at 390 and 1280px. KIT_BLADE_SCREENSHOT=<path prefix> saves each page in each scheme at both widths.
-test('Blade components with JavaScript off: plain forms that post the token and the spoofed method, labelled and described inputs, axe light and dark', async () => {
+test('Blade components with JavaScript off: plain forms that post the token and the spoofed method, labelled and described inputs, a one-button Sign out, the lockup and the pager, axe light and dark', async () => {
     const assets = path.join(here, 'dist/assets');
     const css = readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => readFileSync(path.join(assets, f), 'utf8')).find((c) => c.includes('text-destructive-text') && c.includes('bg-muted\\/40'));
     assert.ok(css, 'the build has the Blade snapshots\' classes');
@@ -4875,6 +4875,19 @@ test('Blade components with JavaScript off: plain forms that post the token and 
         assert.equal(await tab.locator('form').count(), 0, 'gone: no form');
         assert.equal(await tab.getByRole('link', { name: 'Back to Fern Kitchen' }).getAttribute('href'), 'https://kit.test/', 'gone: a link styled as a button');
         assert.equal(await tab.getByRole('heading', { level: 1 }).textContent(), 'This link no longer works', 'the card is named by its h1');
+        // 0.138: the lockup links home, Sign out is a one-button form beside the heading, Newer and Older are links.
+        await tab.goto('https://kit.test/orders.html');
+        assert.equal(await tab.getByRole('banner').getByRole('link', { name: 'Fern Kitchen' }).getAttribute('href'), 'https://kit.test/', 'orders: the guest header links the name home');
+        const nav = tab.getByRole('navigation', { name: 'Pages' });
+        assert.equal(await nav.getByRole('link', { name: 'Newer' }).getAttribute('href'), 'https://kit.test/orders?page=1', 'orders: Newer is the previous page');
+        assert.equal(await nav.getByRole('link', { name: 'Older' }).getAttribute('href'), 'https://kit.test/orders?page=3', 'orders: Older is the next page');
+        const [heading, signOut] = await Promise.all([tab.getByRole('heading', { level: 1 }).boundingBox(), tab.getByRole('button', { name: 'Sign out' }).boundingBox()]);
+        assert.ok(signOut.y < heading.y + heading.height && signOut.x > heading.x + heading.width, 'orders: at 1280px Sign out sits beside the heading');
+        const colours = await tab.evaluate(() => ({ footer: getComputedStyle(document.querySelector('[data-kit-form-card] > div:last-child a[data-kit-button="outline"]')).color, body: getComputedStyle(document.body).color }));
+        assert.equal(colours.footer, colours.body, 'orders: an outline button in the muted footer keeps the foreground colour');
+        await tab.getByRole('button', { name: 'Sign out' }).click();
+        await tab.waitForURL('https://kit.test/sign-out');
+        assert.deepEqual(posts.splice(0), [{ url: 'https://kit.test/sign-out', method: 'POST', body: { _token: 'blade-check-token' } }], 'orders: Sign out posts the token, no script needed');
     } finally {
         await off.context.close();
     }
@@ -4882,12 +4895,13 @@ test('Blade components with JavaScript off: plain forms that post the token and 
         for (const width of [1280, 390]) {
             const on = await blade({ js: true, scheme, width });
             try {
-                for (const page of ['sign-in', 'sign-in-confirm', 'proposal', 'gone']) {
+                for (const page of ['sign-in', 'sign-in-confirm', 'proposal', 'gone', 'orders']) {
                     await on.tab.goto(`https://kit.test/${page}.html`);
                     assert.equal(await on.tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${page} ${scheme} ${width}px: no sideways scroll`);
                     const card = await on.tab.locator('[data-kit-form-card]').evaluate((c) => { const s = getComputedStyle(c); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius }; });
                     assert.notEqual(card.bg, 'rgba(0, 0, 0, 0)', `${page} ${scheme}: the card is painted (the build has its classes)`);
-                    if (page !== 'gone') assert.ok((await on.tab.locator('[data-kit-button]').boundingBox()).height >= 44, `${page}: the button is a 44px target`);
+                    if (page !== 'gone') for (const button of await on.tab.locator('[data-kit-button]').all()) assert.ok((await button.boundingBox()).height >= 44, `${page}: each button is a 44px target`);
+                    if (page === 'orders') assert.ok(!(await on.tab.locator('[data-kit-action-form]').evaluate((f) => f.scrollWidth > f.clientWidth)), `orders ${width}px: Sign out fits its row`);
                     assert.deepEqual(await axeWithContrast(on.tab), [], `${page} ${scheme} ${width}px: axe with contrast`);
                     if (process.env.KIT_BLADE_SCREENSHOT) await on.tab.screenshot({ path: `${process.env.KIT_BLADE_SCREENSHOT}-${page}-${scheme}-${width}.png`, fullPage: true });
                 }

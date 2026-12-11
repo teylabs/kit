@@ -1011,7 +1011,16 @@
         "has-forms": true
       },
       "row": "adopted",
-      "why": "The same two pages rebuilt on <x-kit::form-card>, field, input and button, with no raw button or label left (tey/standards 0.33 reads <x-kit::…> tags in Blade views)."
+      "why": "The same two pages rebuilt on <x-kit::form-card>, field, input and button, with Sign out on <x-kit::action-form>, the lockup on <x-kit::guest-header> and Newer/Older on <x-kit::pager>, and no raw button, label or form left (tey/standards 0.33 reads <x-kit::…> tags in Blade views)."
+    },
+    {
+      "app": "blade-no-js-adopted",
+      "surface": "form.frame",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "adopted",
+      "why": "Its one-button Sign out is <x-kit::action-form> (0.138), so no raw <form> is left in its Blade views, and has-forms still holds from the kit's form tags."
     },
     {
       "app": "slot-field-hand-rolled",

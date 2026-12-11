@@ -207,7 +207,10 @@
               "form",
               "input",
               "select",
-              "textarea"
+              "textarea",
+              "x-kit::form-card",
+              "x-kit::action-form",
+              "x-kit::input"
             ],
             "in": [
               "vue",
@@ -2067,6 +2070,10 @@
           "@/components/Kit:EditOnly",
           "@/components/Kit:Repeater",
           "@/components/Kit:SettingsFrame"
+        ],
+        "components": [
+          "FormCard",
+          "ActionForm"
         ]
       },
       "handRolled": [
@@ -3774,7 +3781,7 @@
       "id": "form.blade",
       "layer": "ui",
       "group": "form",
-      "label": "A Blade page that must work with JavaScript off: button, input, field and form card",
+      "label": "A Blade page that must work with JavaScript off: button, input, field, form card, one-button form, guest header and pager",
       "feature": "core",
       "applies": "has-forms",
       "uses": {
@@ -3782,7 +3789,10 @@
           "Button",
           "Input",
           "Field",
-          "FormCard"
+          "FormCard",
+          "ActionForm",
+          "GuestHeader",
+          "Pager"
         ]
       },
       "handRolled": [
