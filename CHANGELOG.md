@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.138.2
+
+Features affected: none (a library Blade component and the browser snapshots; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **`<x-kit::pager>` keeps "Page N of M" centred on the first and last pages.** The nav was a flex row with `justify-between`, so with Older alone (the first page) or Newer alone (the last) the page sat off-centre, 34px left of it on a 1280px card ([L] Hubcommons, on kit 0.138.1). The nav is now a three-column grid, `grid-cols-[1fr_auto_1fr]`, whose two outer columns are equal and hold their place when a link is missing. Still Blade, no script. Its markup changes (the nav's classes, an empty first or middle column), so an app that styles `[data-kit-pager]` as a flex row should check it.
+  Features affected: none
+
+Checked by `composer test:blade` (the first page of a paginator renders an empty column before the page; a new `pager` snapshot holds the first, a middle and the last page) and the browser job (on that snapshot, light and dark at 1280 and 390px, the page's centre is within 1px of each pager's centre, with axe). On v0.138.1 the browser job fails: the first page's label is 34.1px left of centre at 1280px. Not covered: Hubcommons' own orders page.
+
 ## v0.138.1
 
 Features affected: none (no resource pins change). Runtime: session-ui (Fortify's registration feature, its `fortify.limiters` and `fortify.middleware`, settled as the app boots; the `PageLayouts` binding). Library: the `Section` component. Docs: the GuestShell layout callback. No ViewModel changes shape.
