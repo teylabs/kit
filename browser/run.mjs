@@ -11990,6 +11990,30 @@ test('Settings phone title: at 390px the page title shows once (SettingsFrame dr
     });
 });
 
+// "Two-factor authentication is on" is a Section with a title and description and nothing in it: the header alone, with no divider and no empty strip under it.
+test('Security with two-factor on, at 1280 and 390px: the "is on" card is its header alone, with no divider or empty strip under it', async () => {
+    const security = securityAccount({ twoFactor: 'on' });
+    const page = () => {
+        const shown = security.pages.Security();
+        const navigation = [{ label: null, items: ['Profile', 'Security'].map((label) => ({ label, url: `/forms.html?form=${label}`, current: label === 'Security', icon: null, badge: null })) }];
+        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, breadcrumbs: [], navigation, navigationHeader: null } } };
+    };
+    await accountPage({ ...security, query: '&shell', pages: { Security: page } }, async ({ tab }) => {
+        for (const width of [1280, 390]) {
+            await tab.setViewportSize({ width, height: 900 });
+            await tab.getByText('Two-factor authentication is on', { exact: true }).waitFor();
+            const read = await tab.evaluate(() => {
+                const section = [...document.querySelectorAll('[data-section-header] h2')].find((h2) => h2.textContent.trim() === 'Two-factor authentication is on').closest('section');
+                const header = section.querySelector('[data-section-header]');
+                return { children: section.children.length, divider: getComputedStyle(header.parentElement).borderBottomWidth, below: section.getBoundingClientRect().bottom - header.getBoundingClientRect().bottom };
+            });
+            assert.deepEqual([read.children, read.divider], [1, '0px'], `at ${width}px the card holds its header alone, with no divider: ${JSON.stringify(read)}`);
+            assert.ok(read.below <= 18, `at ${width}px only the header's own padding is under its text (${read.below}px)`);
+            if (formsShots) await tab.screenshot({ path: `${formsShots}/security-two-factor-on-${width}.png`, fullPage: true });
+        }
+    });
+});
+
 test('Security log at 1280 and 390px: the title, description and 24px padding of the Section and FormCard above, their left edges on one line; on a phone each date wraps under its event', async () => {
     const security = securityAccount({ events: securityEvents });
     // In the Workspace Layout and the Account folder's Layout (its SettingsFrame sidebar), as an app draws it.
