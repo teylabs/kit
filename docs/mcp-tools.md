@@ -73,7 +73,11 @@ final class ReadReport extends CapabilityTool
 
 Any exception becomes a code through `ConsentGate::refusal()`.
 
-The tool's name defaults to its capability with `.` replaced by `_` (`workspace_reports` above). An explicit `$name` property or laravel/mcp's `#[Name]` always wins. Give each tool its own name when one capability has several tools. `summary(array $validated)` is what the person is asked to confirm, and defaults to the description.
+The tool's name defaults to its capability with `.` replaced by `_` (`workspace_reports` above). An explicit `$name` property or laravel/mcp's `#[Name]` always wins. Give each tool its own name when one capability has several tools.
+
+The tool's title, which assistants show people, defaults to its class name in words without a trailing "Tool": `ReadQBOCustomersTool` is "Read QBO Customers". A run of capitals stays one word, and a mixed-case brand word stays whole: QuickBooks, OAuth, GitHub, PayPal, HubSpot and LinkedIn, plus any your app lists in `kit.mcp.title_words`. An explicit `$title` property or laravel/mcp's `#[Title]` always wins. Mark a tool that changes nothing with laravel/mcp's `#[IsReadOnly]`: assistants such as Slack's treat a tool without `readOnlyHint` as a write and ask before every call.
+
+`summary(array $validated)` is what the person is asked to confirm, and defaults to the description.
 
 A tool with a permission, its own name, and the web form's rules:
 

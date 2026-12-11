@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.138.4
+
+Features affected: settings, deliver, mcp (no resource pins change). Config: `kit.mcp.title_words` (new, empty by default). No ViewModel changes shape.
+
+MCP hints for assistants that read them, from [L] Bluecone putting its MCP server into Slack: Slack treats a tool without `readOnlyHint` as a write and asks before every call, and its Marketplace checklist wants a readable title on every tool.
+
+### Fixed
+
+- **The kit's read tools say they are read only.** `workspace_settings_read`, `workspace_mail_identity_read`, `workspace_setup_read`, `deliver_read` and `deliver_preview` now carry laravel/mcp's `#[IsReadOnly]`, so tools/list gives them `readOnlyHint: true` as it already did for `workspaces_list`, `workspace_dashboard`, `workspace_search`, `runs_read`, the notes reads and the finalize gate. The write tools are unchanged.
+  Features affected: settings, deliver
+- **A CapabilityTool's default title reads as words.** The title fell back to laravel/mcp's headline of the class name, so an app's tools showed as "Read Customers Tool" or "Write Quick Books Tax Codes Tool". It now drops a trailing "Tool", keeps a run of capitals as one word ("Read QBO Accounts", not "Read Q B O Accounts") and keeps mixed-case brand words whole: QuickBooks, OAuth, GitHub, PayPal, HubSpot and LinkedIn, plus any an app lists in `kit.mcp.title_words`. An explicit `$title` or `#[Title]` still wins. A capability has no label of its own to take a title from, so the class name stays the source. An app whose tool titles a test pins should check them.
+  Features affected: mcp
+
+Checked by `composer test:mcp-workspaces`, through the real tools/list: the three settings reads and `workspaces_list` report `readOnlyHint` true and `workspace_settings_update` does not, a CapabilityTool's default title has no trailing "Tool", an explicit `$title` wins, and `SyncQuickBooksQBOTaxCodesToXeroTool` titles as "Sync QuickBooks QBO Tax Codes To Xero" with `Xero` in `kit.mcp.title_words`. `composer test:deliver` checks the two deliver reads' hint (and that `deliver_send` has none). On v0.138.3 the new checks fail: `workspace_settings_read` has no `readOnlyHint`, and the default title is "Where Tool". Not covered: Slack itself, and Bluecone's own tools.
+
 ## v0.138.3
 
 Features affected: none (library components `Kit/Form/FormActions.vue`, `Kit/Form/FormCard.vue` and `Kit/Action/ButtonGroup.vue`; no resource pins change). No ViewModel changes shape.

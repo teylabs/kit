@@ -82,6 +82,8 @@ use Tey\Kit\Features\Deliver\Events\DeliveryLinkRevoked;
 use Tey\Kit\Features\Deliver\Events\DeliveryOpened;
 use Tey\Kit\Features\Deliver\Events\DeliverySent;
 use Tey\Kit\Features\Deliver\Http\CustomerLinkController;
+use Tey\Kit\Features\Deliver\Integrations\Mcp\PreviewDelivery;
+use Tey\Kit\Features\Deliver\Integrations\Mcp\ReadDeliveries;
 use Tey\Kit\Features\Deliver\Integrations\Mcp\SendDelivery;
 use Tey\Kit\Features\Deliver\Models\DeliveryRecipient;
 use Tey\Kit\Features\Deliver\Models\DeliveryRecord;
@@ -869,6 +871,7 @@ try {
     check($status === 200 && json_decode($body, true)['revision'] === $state('viewer')->revision && $previewStatus === 200 && str_contains(json_decode($previewBody, true)['html'], 'Here is &lt;b&gt;your&lt;/b&gt; report.'), 'GET answers the state and POST preview the email, as JSON');
     check($sendStatus === 403 && $staleStatus === 409 && $pdfStatus === 200 && str_contains((string) $pdf->headers->get('Cache-Control'), 'no-store'), 'over HTTP a viewer cannot send, a stale send is 409, and the document for the preview is never cached');
     check(app(Registry::class)->capabilityFor('deliver.send') === 'workspace.deliver' && (new ReflectionClass(SendDelivery::class))->getAttributes(Capability::class)[0]->newInstance()->destructive, 'the MCP send tool is on the capability and asks for confirmation in the chat');
+    check((app(ReadDeliveries::class)->annotations()['readOnlyHint'] ?? null) === true && (app(PreviewDelivery::class)->annotations()['readOnlyHint'] ?? null) === true && ! isset(app(SendDelivery::class)->annotations()['readOnlyHint']), 'deliver_read and deliver_preview are marked read only; deliver_send is not');
 
     echo "Deliver checks on SQLite memory with real Concierge, spatie teams and Pennant, the array mailer and a failing transport; HTTP through router dispatch without the global middleware stack. MCP tools are checked by registration and the operation's mcp channel, not over the MCP transport. The Vue pieces are checked in the browser harness (?deliver), not against this server. Provider webhooks are exercised through recordEvent(); mapping a real provider's payload is the app's.\n";
 } catch (Throwable $error) {

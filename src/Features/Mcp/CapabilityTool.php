@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Validator;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Attributes\Title;
 use Laravel\Mcp\Server\Tool;
 use RuntimeException;
 use Tey\Kit\Features\Core\Principal;
@@ -103,6 +104,27 @@ abstract class CapabilityTool extends Tool
         $capability = Capability::of($this)?->capability;
 
         return $capability === null ? parent::name() : str_replace('.', '_', $capability);
+    }
+
+    /** Mixed-case brand words a default title keeps whole; an app adds its own in `kit.mcp.title_words`. */
+    public const TITLE_WORDS = ['QuickBooks', 'OAuth', 'GitHub', 'PayPal', 'HubSpot', 'LinkedIn'];
+
+    /**
+     * The class name in words, less a trailing "Tool" (`ReadQBOCustomersTool` is "Read QBO Customers"): an acronym stays one word and a brand word in TITLE_WORDS or
+     * `kit.mcp.title_words` stays whole. An explicit `$title` property or laravel/mcp's `#[Title]` always wins.
+     */
+    public function title(): string
+    {
+        if ($this->title !== '' || $this->resolveAttribute(Title::class) !== null) {
+            return parent::title();
+        }
+        $words = fn (string $text): string => preg_match_all('/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/', $text, $match) ? implode(' ', $match[0]) : $text;
+        $title = $words(preg_replace('/(?<=.)Tool\z/', '', class_basename($this)));
+        foreach ([...self::TITLE_WORDS, ...(array) config('kit.mcp.title_words', [])] as $word) {
+            $title = preg_replace('/\b'.preg_quote($words($word), '/').'\b/i', $word, $title);
+        }
+
+        return $title;
     }
 
     /**

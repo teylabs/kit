@@ -131,6 +131,8 @@ class WipeTool extends CapabilityTool
 
     protected string $name = 'settings_wipe';
 
+    protected string $title = 'Wipe the settings';
+
     protected string $description = 'Wipe the settings.';
 
     public function schema(JsonSchema $schema): array
@@ -146,6 +148,23 @@ class WipeTool extends CapabilityTool
     protected function call(Principal $principal, int $workspace, array $validated): array
     {
         return ['wiped' => $workspace];
+    }
+}
+
+// Never registered: its default title, from the class name, keeps an acronym and brand words whole.
+#[Capability('workspace.settings')]
+class SyncQuickBooksQBOTaxCodesToXeroTool extends CapabilityTool
+{
+    public const ABILITY = 'settings.read';
+
+    protected function rules(): array
+    {
+        return [];
+    }
+
+    protected function call(Principal $principal, int $workspace, array $validated): array
+    {
+        return [];
     }
 }
 
@@ -372,6 +391,17 @@ try {
     $tools = $list();
     httpCheck(($tools['settings_wipe']['_meta']['workspaces'] ?? null) === ['beta'] && str_contains($tools['settings_wipe']['description'], 'Usable in: beta.'), 'tools/list notes the owner-only tool as usable in Beta only');
     httpCheck(($tools['where_am_i']['_meta']['workspaces'] ?? null) === ['acme', 'beta'] && isset($tools['where_am_i']['inputSchema']['properties']['workspace']) && isset($tools['workspaces_list']), 'a tool every role may use is noted in both, takes workspace, and workspaces_list is listed');
+    // 0.138.4: hints Slack reads. A tool without readOnlyHint is a write there, asked about before every call; a title is what its Marketplace checklist shows.
+    foreach (['workspace_settings_read', 'workspace_mail_identity_read', 'workspace_setup_read', 'workspaces_list'] as $read) {
+        httpCheck(($tools[$read]['annotations']['readOnlyHint'] ?? null) === true, 'tools/list marks '.$read.' readOnlyHint true');
+    }
+    httpCheck(! isset($tools['workspace_settings_update']['annotations']['readOnlyHint']), 'and not workspace_settings_update, a write');
+    httpCheck($tools['where_am_i']['title'] === 'Where' && $tools['where_am_i']['annotations']['title'] === 'Where', 'a CapabilityTool\'s default title drops the class name\'s trailing "Tool" ('.$tools['where_am_i']['title'].')');
+    httpCheck($tools['settings_wipe']['title'] === 'Wipe the settings', 'and an explicit $title still wins');
+    $config->set('kit.mcp.title_words', ['Xero']);
+    $synced = (new SyncQuickBooksQBOTaxCodesToXeroTool)->title();
+    httpCheck($synced === 'Sync QuickBooks QBO Tax Codes To Xero', 'a default title keeps an acronym (QBO), a kit brand word (QuickBooks) and an app\'s kit.mcp.title_words (Xero) whole ('.$synced.')');
+    $config->set('kit.mcp.title_words', []);
     $listed = $call('workspaces_list')[1]['workspaces'] ?? [];
     httpCheck($listed === [['slug' => 'acme', 'name' => 'Acme', 'role' => 'member', 'default' => true], ['slug' => 'beta', 'name' => 'Beta', 'role' => 'owner', 'default' => false]], 'workspaces_list gives each covered workspace with the person\'s own role there ('.json_encode($listed).')');
     $olga = $list('olga', $olgaToken);
