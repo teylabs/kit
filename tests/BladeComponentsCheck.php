@@ -102,6 +102,14 @@ $pages = [
             <x-slot:footer><x-kit::button variant="outline" href="https://kit.test/menu">Order again</x-kit::button></x-slot:footer>
         </x-kit::form-card>
         BLADE),
+    // The pager on the first, a middle and the last page (0.138.2): the page stays centred whichever links show.
+    'pager' => bladePage($app, 'Pager', <<<'BLADE'
+        <x-kit::form-card as="main" class="max-w-2xl" title="Pager">
+            <x-kit::pager label="First page" older="https://kit.test/orders?page=2" :page="1" :pages="12" />
+            <x-kit::pager label="Middle page" newer="https://kit.test/orders?page=5" older="https://kit.test/orders?page=7" :page="6" :pages="12" />
+            <x-kit::pager label="Last page" newer="https://kit.test/orders?page=11" :page="12" :pages="12" />
+        </x-kit::form-card>
+        BLADE),
 ];
 
 $signIn = $pages['sign-in'];
@@ -144,6 +152,7 @@ bladeCheck(substr_count($logo, 'alt="'.config('app.name').'"') === 2 && str_cont
 $paginator = new Illuminate\Pagination\LengthAwarePaginator(range(1, 10), 30, 10, 1, ['path' => 'https://kit.test/orders']);
 $first = Blade::render('<x-kit::pager :paginator="$p" />', ['p' => $paginator]);
 bladeCheck(! str_contains($first, 'rel="prev"') && str_contains($first, 'href="https://kit.test/orders?page=2"') && str_contains($first, 'Page 1 of 3'), 'the first page of a paginator has Older only');
+bladeCheck((bool) preg_match('/<nav class="grid grid-cols-\[1fr_auto_1fr\][^"]*"[^>]*>\s*<span><\/span>\s*<p[^>]*>Page 1 of 3<\/p>\s*<a [^>]*rel="next"/', $first), 'the first page keeps an empty column where Newer would be, so the page stays centred');
 $simple = Blade::render('<x-kit::pager :paginator="$p" />', ['p' => new Illuminate\Pagination\Paginator(range(1, 11), 10, 2, ['path' => 'https://kit.test/orders'])]);
 bladeCheck(str_contains($simple, 'rel="prev"') && str_contains($simple, '>Page 2</p>'), 'a simple paginator says the page without a count');
 bladeCheck(trim(Blade::render('<x-kit::pager :paginator="$p" />', ['p' => new Illuminate\Pagination\LengthAwarePaginator([1], 1, 10, 1)])) === '', 'one page draws no pager');

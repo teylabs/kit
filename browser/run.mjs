@@ -4846,7 +4846,7 @@ test('SlotField: the hint is one line at 390px and describes the block', async (
 // components), opened in Chromium with JavaScript OFF on a stand-in origin, styled by this build's Tailwind: each form submits as a plain POST with the CSRF
 // token (and `_method=PUT` where spoofed), the label focuses its input, the error is an alert the input names. Then, in a context with scripts, axe with
 // contrast in light and dark at 390 and 1280px. KIT_BLADE_SCREENSHOT=<path prefix> saves each page in each scheme at both widths.
-test('Blade components with JavaScript off: plain forms that post the token and the spoofed method, labelled and described inputs, a one-button Sign out, the lockup and the pager, axe light and dark', async () => {
+test('Blade components with JavaScript off: plain forms that post the token and the spoofed method, labelled and described inputs, a one-button Sign out, the lockup and the pager (its page centred on the first, middle and last pages), axe light and dark', async () => {
     const assets = path.join(here, 'dist/assets');
     const css = readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => readFileSync(path.join(assets, f), 'utf8')).find((c) => c.includes('text-destructive-text') && c.includes('bg-muted\\/40'));
     assert.ok(css, 'the build has the Blade snapshots\' classes');
@@ -4911,13 +4911,21 @@ test('Blade components with JavaScript off: plain forms that post the token and 
         for (const width of [1280, 390]) {
             const on = await blade({ js: true, scheme, width });
             try {
-                for (const page of ['sign-in', 'sign-in-confirm', 'proposal', 'gone', 'orders']) {
+                for (const page of ['sign-in', 'sign-in-confirm', 'proposal', 'gone', 'orders', 'pager']) {
                     await on.tab.goto(`https://kit.test/${page}.html`);
                     assert.equal(await on.tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${page} ${scheme} ${width}px: no sideways scroll`);
                     const card = await on.tab.locator('[data-kit-form-card]').evaluate((c) => { const s = getComputedStyle(c); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius }; });
                     assert.notEqual(card.bg, 'rgba(0, 0, 0, 0)', `${page} ${scheme}: the card is painted (the build has its classes)`);
                     if (page !== 'gone') for (const button of await on.tab.locator('[data-kit-button]').all()) assert.ok((await button.boundingBox()).height >= 44, `${page}: each button is a 44px target`);
                     if (page === 'orders') assert.ok(!(await on.tab.locator('[data-kit-action-form]').evaluate((f) => f.scrollWidth > f.clientWidth)), `orders ${width}px: Sign out fits its row`);
+                    // 0.138.2: "Page N of M" sits at the pager's centre whether both links show or only one (Hubcommons saw it pushed aside on the first and last pages).
+                    if (page === 'pager') for (const [name, links] of [['First page', ['Older']], ['Middle page', ['Newer', 'Older']], ['Last page', ['Newer']]]) {
+                        const nav = on.tab.getByRole('navigation', { name });
+                        assert.deepEqual(await nav.getByRole('link').allTextContents(), links, `pager ${name}: ${links.join(' and ')}`);
+                        const [box, label] = await Promise.all([nav.boundingBox(), nav.locator('[data-kit-pager-page]').boundingBox()]);
+                        const off = (label.x + label.width / 2) - (box.x + box.width / 2);
+                        assert.ok(Math.abs(off) <= 1, `pager ${name} ${scheme} ${width}px: the page is centred (${off.toFixed(1)}px off)`);
+                    }
                     assert.deepEqual(await axeWithContrast(on.tab), [], `${page} ${scheme} ${width}px: axe with contrast`);
                     if (process.env.KIT_BLADE_SCREENSHOT) await on.tab.screenshot({ path: `${process.env.KIT_BLADE_SCREENSHOT}-${page}-${scheme}-${width}.png`, fullPage: true });
                 }

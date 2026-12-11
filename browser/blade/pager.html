@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pager</title>
+</head>
+<body class="bg-background font-sans text-foreground antialiased">
+<div class="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted/40 px-4 py-10 sm:px-6">
+<main class="w-full min-w-0 space-y-6 rounded-lg bg-card p-6 text-card-foreground shadow-xs ring-1 ring-border sm:p-8 max-w-2xl" aria-labelledby="form-card-e27fd6bb" data-kit-form-card>
+        <div class="space-y-2">
+        <h1 id="form-card-e27fd6bb" class="font-display text-2xl font-semibold tracking-tight">Pager</h1>
+            </div>
+                <div class="space-y-4"><nav class="grid grid-cols-[1fr_auto_1fr] items-center gap-2" aria-label="First page" data-kit-pager>
+            <span></span>
+                <p class="text-center text-sm text-muted-foreground" data-kit-pager-page>Page 1 of 12</p>
+                <a href="https://kit.test/orders?page=2" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground justify-self-end" rel="next" data-kit-pager-older="data-kit-pager-older" data-kit-button="outline">Older</a>
+    </nav>
+    <nav class="grid grid-cols-[1fr_auto_1fr] items-center gap-2" aria-label="Middle page" data-kit-pager>
+            <a href="https://kit.test/orders?page=5" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground justify-self-start" rel="prev" data-kit-pager-newer="data-kit-pager-newer" data-kit-button="outline">Newer</a>
+                <p class="text-center text-sm text-muted-foreground" data-kit-pager-page>Page 6 of 12</p>
+                <a href="https://kit.test/orders?page=7" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground justify-self-end" rel="next" data-kit-pager-older="data-kit-pager-older" data-kit-button="outline">Older</a>
+    </nav>
+    <nav class="grid grid-cols-[1fr_auto_1fr] items-center gap-2" aria-label="Last page" data-kit-pager>
+            <a href="https://kit.test/orders?page=11" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground justify-self-start" rel="prev" data-kit-pager-newer="data-kit-pager-newer" data-kit-button="outline">Newer</a>
+                <p class="text-center text-sm text-muted-foreground" data-kit-pager-page>Page 12 of 12</p>
+                <span></span>
+    </nav></div>
+        </main>
+</div>
+</body>
+</html>
