@@ -1728,6 +1728,22 @@ const fieldErrors = '[data-guest-card] [id$="-error"]';
 const modal = 'dialog, iframe';
 const credentials = (page) => invalid(page, { email: 'These credentials do not match our records.' });
 
+// The documented layout callback (docs/public-shell.md, docs/public-site.md) puts the auth pages in the GuestShell. Inertia v3 hands the layout the page's props,
+// the view model's title among them, so a bare GuestShell drew an h1 above the page's own; the callback clears the shell's title (auth.html?layout uses it).
+test('an auth page in the documented GuestShell layout has one h1, its own', async () => {
+    const documented = "name.startsWith('Auth/') ? [GuestShell, { title: undefined, description: undefined }]";
+    for (const file of ['../docs/public-shell.md', '../docs/public-site.md', 'src/auth.ts']) {
+        assert.ok(readFileSync(path.join(here, file), 'utf8').includes(documented), `${file} routes the auth pages to the GuestShell with its title cleared`);
+    }
+    for (const name of ['Login', 'TwoFactor', 'ForgotPassword', 'ResetPassword', 'ConfirmPassword', 'VerifyEmail', 'Register']) {
+        await authPage(name, async ({ count, text }) => {
+            assert.equal(await count('[data-guest-shell]'), 1, `${name} is in the GuestShell`);
+            assert.equal(await count('h1'), 1, `${name} has one h1`);
+            assert.notEqual(await text('h1'), name, `${name}: the h1 is the page's, not the view model's title`);
+        }, '&layout');
+    }
+});
+
 test('Login: email focused on load; each failed sign-in shows the alert and clears the password; the 6th, Laravel\'s 429 HTML, shows Too many requests in the card, no field errors, no modal', async () => {
     await authPage('Login', async ({ tab, submit, count, text }) => {
         assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('name')), 'email', 'the email field has focus on first render');

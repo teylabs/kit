@@ -1,0 +1,261 @@
+<?php
+
+// The sign-in's defaults on a core, shell and session-ui host, whatever Fortify config it has: registration off unless the app's own config/fortify.php lists it,
+// the 6th sign-in and the 6th two-factor attempt in a minute refused with a 429, and noindex on the sign-in pages. Each host boots in its own process:
+// `none` (no config/fortify.php), `partial` (a config/fortify.php with only `middleware`, which left every other key to Fortify's defaults before 0.138.1), and
+// `own` (the app opts in to registration, names its own login limiter, defines its own `two-factor` one and sends its own X-Robots-Tag: each is kept).
+// Fortify registers before the kit, as package discovery orders them. SQLite memory, real Fortify and Inertia, synthetic users; no network, no browser.
+use Illuminate\Auth\AuthServiceProvider;
+use Illuminate\Auth\Middleware\Authenticate;
+use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
+use Illuminate\Auth\Passwords\PasswordResetServiceProvider;
+use Illuminate\Bus\BusServiceProvider;
+use Illuminate\Cache\CacheServiceProvider;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Config\Repository;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Cookie\CookieServiceProvider;
+use Illuminate\Database\DatabaseServiceProvider;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Encryption\EncryptionServiceProvider;
+use Illuminate\Events\EventServiceProvider;
+use Illuminate\Filesystem\FilesystemServiceProvider;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Foundation\Providers\FoundationServiceProvider;
+use Illuminate\Hashing\HashServiceProvider;
+use Illuminate\Http\Request;
+use Illuminate\Mail\MailServiceProvider;
+use Illuminate\Notifications\NotificationServiceProvider;
+use Illuminate\Pipeline\PipelineServiceProvider;
+use Illuminate\Queue\QueueServiceProvider;
+use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Routing\RoutingServiceProvider;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Session\SessionServiceProvider;
+use Illuminate\Support\Facades\Facade;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Translation\TranslationServiceProvider;
+use Illuminate\Validation\ValidationServiceProvider;
+use Illuminate\View\ViewServiceProvider;
+use Inertia\ServiceProvider;
+use Laravel\Fortify\Contracts\CreatesNewUsers;
+use Laravel\Fortify\Features;
+use Laravel\Fortify\FortifyServiceProvider;
+use Laravel\Fortify\TwoFactorAuthenticatable;
+use Monolog\Handler\NullHandler;
+use PragmaRX\Google2FA\Google2FA;
+use Spatie\LaravelData\LaravelDataServiceProvider;
+use Symfony\Component\HttpFoundation\Response;
+use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
+use Tey\Mod\ModServiceProvider;
+
+$loader = require $argv[1];
+$loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
+
+function check(bool $ok, string $message): void
+{
+    if (! $ok) {
+        throw new RuntimeException($message);
+    }
+    echo 'PASS '.$message."\n";
+}
+
+// The runner: each host in its own process, so no Fortify, facade or rate limiter state crosses from one host to the next.
+if (! isset($argv[2])) {
+    foreach (['none', 'partial', 'own'] as $host) {
+        passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($argv[1]).' '.$host, $status);
+        if ($status !== 0) {
+            fwrite(STDERR, 'FAIL the '.$host." host\n");
+            exit(1);
+        }
+    }
+    echo "Sign-in defaults: three synthetic hosts (no Fortify config, a partial one, the app's own), HTTP on SQLite memory with real Fortify and Inertia. No browser or consumer acceptance.\n";
+    exit(0);
+}
+
+/** The host's own user: a plain Laravel user with Fortify's two-factor columns. */
+class SignInUser extends Authenticatable
+{
+    use TwoFactorAuthenticatable;
+
+    protected $table = 'users';
+
+    protected $guarded = [];
+}
+
+/** The `own` host's robots header, on fortify.middleware. */
+class AppRobots
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        $response = $next($request);
+        $response->headers->set('X-Robots-Tag', 'noarchive');
+
+        return $response;
+    }
+}
+
+$host = $argv[2];
+try {
+    $root = sys_get_temp_dir().'/kit-sign-in-defaults-'.bin2hex(random_bytes(8));
+    register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($root)));
+    foreach (['bootstrap/cache', 'config', 'storage/framework/views'] as $dir) {
+        mkdir($root.'/'.$dir, 0700, true);
+    }
+    // The app's config/fortify.php, as the app wrote it (none for `none`): the kit's own defaults are skipped beside it.
+    $fortify = match ($host) {
+        'none' => null,
+        'partial' => ['middleware' => ['web']],
+        'own' => ['middleware' => ['web', AppRobots::class], 'limiters' => ['login' => 'app-login', 'two-factor' => 'two-factor'], 'features' => [Features::registration(), Features::twoFactorAuthentication()]],
+    };
+    if ($fortify !== null) {
+        file_put_contents($root.'/config/fortify.php', '<?php return '.var_export($fortify, true).';');
+    }
+
+    $app = new Application($root);
+    $app->useStoragePath($root.'/storage');
+    $app->singleton(Illuminate\Contracts\Http\Kernel::class, Illuminate\Foundation\Http\Kernel::class);
+    $app->singleton(ExceptionHandler::class, Handler::class);
+    $app->instance('env', 'testing');
+    $app->instance('config', new Repository([
+        'app' => ['name' => 'Northwind Farms', 'url' => 'https://kit.test', 'locale' => 'en', 'key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC', 'debug' => false, 'env' => 'testing'],
+        'auth' => ['defaults' => ['guard' => 'web', 'passwords' => 'users'], 'guards' => ['web' => ['driver' => 'session', 'provider' => 'users']], 'providers' => ['users' => ['driver' => 'eloquent', 'model' => SignInUser::class]], 'passwords' => ['users' => ['provider' => 'users', 'table' => 'password_reset_tokens', 'expire' => 60, 'throttle' => 60]]],
+        'cache' => ['default' => 'array', 'stores' => ['array' => ['driver' => 'array']], 'prefix' => ''],
+        'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false],
+        'view' => ['paths' => [], 'compiled' => $root.'/storage/framework/views'],
+        'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]]],
+        'kit' => ['features' => ['core', 'shell', 'session-ui'], 'models' => ['user' => SignInUser::class]],
+        'queue' => ['default' => 'sync', 'connections' => ['sync' => ['driver' => 'sync']]], 'mail' => ['default' => 'array', 'mailers' => ['array' => ['transport' => 'array']], 'from' => ['address' => 'kit@example.test', 'name' => 'Kit']],
+        'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
+        ...($fortify === null ? [] : ['fortify' => $fortify]),
+    ]));
+    $app->instance('request', Request::create('https://kit.test'));
+    Facade::clearResolvedInstances();
+    Facade::setFacadeApplication($app);
+    foreach ([
+        EventServiceProvider::class, FoundationServiceProvider::class, FilesystemServiceProvider::class, CacheServiceProvider::class,
+        DatabaseServiceProvider::class, RoutingServiceProvider::class, AuthServiceProvider::class,
+        SessionServiceProvider::class, ViewServiceProvider::class, TranslationServiceProvider::class,
+        ValidationServiceProvider::class, EncryptionServiceProvider::class, CookieServiceProvider::class,
+        BusServiceProvider::class, HashServiceProvider::class, PipelineServiceProvider::class, QueueServiceProvider::class,
+        ModServiceProvider::class, LaravelDataServiceProvider::class, FortifyServiceProvider::class, FeaturesServiceProvider::class, ServiceProvider::class,
+        NotificationServiceProvider::class, MailServiceProvider::class, PasswordResetServiceProvider::class,
+    ] as $provider) {
+        $app->register($provider);
+    }
+    $app->make(Illuminate\Contracts\Http\Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, HandleInertiaRequests::class]]);
+    if ($host === 'own') {
+        // The app's own sign-up action and limiters, as Fortify's install stub has its FortifyServiceProvider define them: a provider that boots after the kit's.
+        $app->booted(function (): void {
+            app()->singleton(CreatesNewUsers::class, fn () => new class implements CreatesNewUsers
+            {
+                public function create(array $input)
+                {
+                    return SignInUser::create(['name' => $input['name'], 'email' => $input['email'], 'password' => Hash::make($input['password'])]);
+                }
+            });
+            RateLimiter::for('app-login', fn (Request $request): Limit => Limit::perMinute(2)->by((string) $request->input('email')));
+            RateLimiter::for('two-factor', fn (Request $request): Limit => Limit::perMinute(3)->by((string) $request->session()->get('login.id')));
+        });
+    }
+    $app->boot();
+    foreach (['auth' => Authenticate::class, 'throttle' => ThrottleRequests::class, 'guest' => RedirectIfAuthenticated::class] as $alias => $middleware) {
+        $app['router']->aliasMiddleware($alias, $middleware);
+    }
+    $app['translator']->addNamespace('kit', dirname(__DIR__).'/lang');
+
+    Schema::create('users', function (Blueprint $table) {
+        $table->id();
+        $table->string('name');
+        $table->string('email')->unique();
+        $table->timestamp('email_verified_at')->nullable();
+        $table->string('password')->nullable();
+        $table->text('two_factor_secret')->nullable();
+        $table->text('two_factor_recovery_codes')->nullable();
+        $table->timestamp('two_factor_confirmed_at')->nullable();
+        $table->rememberToken();
+        $table->timestamps();
+    });
+    (require dirname(__DIR__).'/vendor/spatie/laravel-medialibrary/database/migrations/create_media_table.php.stub')->up();
+    $migrations = glob(dirname(__DIR__).'/database/migrations/{core,shell,session-ui}/*.php', GLOB_BRACE);
+    usort($migrations, fn (string $a, string $b): int => strcmp(basename($a), basename($b)));
+    foreach ($migrations as $file) {
+        (require $file)->up();
+    }
+    $app['router']->getRoutes()->refreshNameLookups();
+    $user = SignInUser::create(['name' => 'Ada Example', 'email' => 'ada@example.test', 'email_verified_at' => now(), 'password' => Hash::make('a long passphrase'), 'two_factor_secret' => encrypt((new Google2FA)->generateSecretKey()), 'two_factor_confirmed_at' => now()]);
+
+    $session = $app['session']->driver();
+    $dispatch = function (string $method, string $uri, array $data = [], array $put = []) use ($app, $session): Response {
+        $session->flush();
+        foreach ($put as $key => $value) {
+            $session->put($key, $value);
+        }
+        $request = Request::create('https://kit.test'.$uri, $method, $data, server: $method === 'GET' ? ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : []);
+        $request->setLaravelSession($session);
+        $app->instance('request', $request);
+        try {
+            return $app['router']->dispatch($request);
+        } catch (Throwable $error) {
+            return $app->make(ExceptionHandler::class)->render($request, $error);
+        }
+    };
+    // The statuses of `$times` attempts in a row: a refused one is a 429.
+    $attempts = function (int $times, string $uri, array $data, array $put = []) use ($dispatch): array {
+        $statuses = [];
+        for ($i = 0; $i < $times; $i++) {
+            $statuses[] = $dispatch('POST', $uri, $data, $put)->getStatusCode();
+        }
+
+        return $statuses;
+    };
+    $wrongPassword = ['email' => 'ada@example.test', 'password' => 'not the passphrase'];
+    $wrongCode = ['code' => '000000'];
+    $challenged = ['login.id' => $user->id, 'login.remember' => false];
+
+    if ($host === 'own') {
+        check(Features::enabled(Features::registration()) && $dispatch('GET', '/register')->getStatusCode() === 200, 'an app that lists registration in its own config/fortify.php keeps /register (200)');
+        $created = $dispatch('POST', '/register', ['name' => 'Grace Example', 'email' => 'grace@example.test', 'password' => 'another long passphrase', 'password_confirmation' => 'another long passphrase']);
+        check($created->getStatusCode() === 302 && SignInUser::query()->where('email', 'grace@example.test')->exists(), 'and signing up there creates the account with its CreatesNewUsers action ('.$created->getStatusCode().')');
+        auth('web')->logout();
+        $login = $attempts(3, '/login', $wrongPassword);
+        check(config('fortify.limiters.login') === 'app-login' && $login === [302, 302, 429], 'its own login limiter (app-login, 2 a minute) is the one sign-in uses: the 3rd attempt is a 429 ('.json_encode($login).')');
+        $twoFactor = $attempts(4, '/two-factor-challenge', $wrongCode, $challenged);
+        check($twoFactor === [302, 302, 302, 429], 'its own `two-factor` limiter (3 a minute) wins over the kit\'s: the 4th code is a 429 ('.json_encode($twoFactor).')');
+        $robots = $dispatch('GET', '/login')->headers->get('X-Robots-Tag');
+        check($robots === 'noarchive', 'its own X-Robots-Tag on the sign-in page is kept ('.json_encode($robots).')');
+        exit(0);
+    }
+
+    // No config/fortify.php, or one with only `middleware`: the kit's defaults hold.
+    $register = $dispatch('GET', '/register')->getStatusCode();
+    check(! Features::enabled(Features::registration()) && $register === 404 && $dispatch('POST', '/register', ['name' => 'Eve', 'email' => 'eve@example.test', 'password' => 'x', 'password_confirmation' => 'x'])->getStatusCode() !== 200 && SignInUser::query()->count() === 1, $host.': registration is off: GET /register is a 404 and posting it creates nothing ('.$register.')');
+    $login = $attempts(6, '/login', $wrongPassword);
+    check($login === [302, 302, 302, 302, 302, 429], $host.': the 6th sign-in attempt in a minute is a 429 ('.json_encode($login).')');
+    check($dispatch('POST', '/login', ['email' => 'other@example.test', 'password' => 'x'])->getStatusCode() === 302, $host.': keyed by the email and address, as Fortify\'s stub keys it: another address still gets an answer');
+    $twoFactor = $attempts(6, '/two-factor-challenge', $wrongCode, $challenged);
+    check($twoFactor === [302, 302, 302, 302, 302, 429], $host.': the 6th two-factor code in a minute is a 429 ('.json_encode($twoFactor).')');
+    $limiters = (array) config('fortify.limiters');
+    ksort($limiters);
+    check($limiters === ['login' => 'login', 'passkeys' => 'passkeys', 'two-factor' => 'two-factor'], $host.': fortify.limiters names the kit\'s login, two-factor and passkeys limiters ('.json_encode($limiters).')');
+    $passkeyRequest = Request::create('https://kit.test/passkeys/login', 'POST', ['credential' => ['id' => 'credential-1']]);
+    $passkeyRequest->setLaravelSession($session);
+    $passkeys = RateLimiter::limiter('passkeys')($passkeyRequest);
+    $route = $app['router']->getRoutes()->getByName('passkey.login');
+    check($route !== null && in_array('throttle:passkeys', $route->gatherMiddleware(), true) && $passkeys instanceof Limit && $passkeys->maxAttempts === 10 && $passkeys->decaySeconds === 60 && $passkeys->key === 'credential-1|127.0.0.1', $host.': and passkey sign-in at 10 a minute, by credential and address');
+    foreach (['/login', '/forgot-password', '/two-factor-challenge'] as $uri) {
+        $put = $uri === '/two-factor-challenge' ? $challenged : [];
+        $response = $dispatch('GET', $uri, [], $put);
+        check($response->getStatusCode() === 200 && $response->headers->get('X-Robots-Tag') === 'noindex, nofollow', $host.': GET '.$uri.' carries X-Robots-Tag: noindex, nofollow ('.$response->getStatusCode().' '.json_encode($response->headers->get('X-Robots-Tag')).')');
+    }
+    $refused = $dispatch('POST', '/login', $wrongPassword);
+    check($refused->getStatusCode() === 429 && $refused->headers->get('X-Robots-Tag') === 'noindex, nofollow', $host.': and so does a refused sign-in');
+} catch (Throwable $error) {
+    fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
+    exit(1);
+}

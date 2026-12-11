@@ -40,6 +40,7 @@ use Tey\Kit\Features\SessionUi\Contracts\ConfirmPasswordCancelUrl;
 use Tey\Kit\Features\SessionUi\Fortify\NeutralResetLinkResponse;
 use Tey\Kit\Features\SessionUi\Fortify\PasswordConfirmed;
 use Tey\Kit\Features\SessionUi\Fortify\ResetPassword;
+use Tey\Kit\Features\SessionUi\Fortify\SignInDefaults;
 use Tey\Kit\Features\SessionUi\Fortify\UpdatePassword;
 use Tey\Kit\Features\SessionUi\Fortify\UpdateProfile;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
@@ -79,6 +80,10 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // The kit's own domain models and tables, until the app names its own in kit.models and kit.tables (Kit::model(), Kit::table()).
         Kit::defaults(['security_event' => SecurityEvent::class], []);
         Defaults::apply($this->app, 'fortify', 'laravel/fortify');
+        // Registration off unless the app's own config/fortify.php lists it, rate-limited sign-in and noindex on Fortify's routes, whatever Fortify config the
+        // app has (SignInDefaults): settled once every provider has registered, before Fortify defines its routes; an app's own limiters win.
+        $this->app->booting(fn () => SignInDefaults::settle($this->app));
+        $this->app->booted(fn () => SignInDefaults::defineLimiters());
         Defaults::apply($this->app, 'inertia', 'inertiajs/inertia-laravel');
         // The shared `shell` prop (the shell feature's share) is built by the PageShell: the focus shell, avatars and, with workspaces, the switcher and navigation.
         $this->app->bind(ShellSource::class, PageShell::class);
