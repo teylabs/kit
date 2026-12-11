@@ -2,7 +2,6 @@
 
 namespace Tey\Kit\Features\SessionUi;
 
-use Composer\InstalledVersions;
 use Illuminate\Support\Facades\Route;
 use Tey\Kit\Features\Core\PersonalPages;
 use Tey\Kit\Features\SessionUi\Http\DevicesController;
@@ -33,16 +32,13 @@ final class SecurityRoutes
             Route::controller(RecoveryCodesController::class)->prefix('recovery-codes')->middleware('throttle:10,1')->group(function (): void {
                 Route::post('', 'store');
             });
-            // Signing devices out cycles the remember-me token through Concierge: without Concierge (core, shell and session-ui alone) these two are left out.
-            if (InstalledVersions::isInstalled('tey/concierge')) {
-                Route::controller(SessionsController::class)->prefix('sessions')->middleware('throttle:10,1')->group(function (): void {
-                    Route::delete('', 'destroy');
-                });
-                // One signed-in device signed out, with the current password: another person's id is a 404, this device a 422.
-                Route::controller(DevicesController::class)->prefix('devices')->middleware('throttle:10,1')->group(function (): void {
-                    Route::delete('{device}', 'destroy')->whereNumber('device');
-                });
-            }
+            Route::controller(SessionsController::class)->prefix('sessions')->middleware('throttle:10,1')->group(function (): void {
+                Route::delete('', 'destroy');
+            });
+            // One signed-in device signed out, with the current password: another person's id is a 404, this device a 422.
+            Route::controller(DevicesController::class)->prefix('devices')->middleware('throttle:10,1')->group(function (): void {
+                Route::delete('{device}', 'destroy')->whereNumber('device');
+            });
             // Passkeys: rename, or remove with the current password. Adding one is Fortify's registration (/user/passkeys). 404 without Fortify's passkeys feature.
             Route::controller(PasskeysController::class)->prefix('passkeys')->middleware('throttle:10,1')->group(function (): void {
                 Route::patch('{passkey}', 'update')->whereNumber('passkey');

@@ -194,7 +194,7 @@ try {
     [$status, , $page] = $send($ada, 'GET', '/me/security', as: 'page');
     check($status === 200 && ($page['props']['two_factor']['state'] ?? null) === 'pending' && str_contains((string) ($page['props']['two_factor']['qr_svg'] ?? ''), '<svg'), 'the page shows the QR code to scan');
     check(array_slice($send($ada, 'GET', '/reports', as: 'browser'), 0, 2) === [302, 'https://kit.test/me/security'], 'on: while it only waits for a code, app pages still redirect');
-    check($send($ada, 'PUT', '/me/security/two-factor', ['code' => '000000'])[0] === 422 || $code($ada) === '000000', 'a wrong code does not confirm it');
+    check($send($ada, 'PUT', '/me/security/two-factor', ['code' => 'abcdef'])[0] === 422 && $ada->fresh()->two_factor_confirmed_at === null, 'a wrong code (never a TOTP: not digits) is refused (422) and does not confirm it');
     check($send($ada, 'GET', '/reports', as: 'browser')[0] === 302, 'and app pages still redirect after a wrong code');
     $typed = $code($ada);
     [$status, , $body] = $send($ada, 'PUT', '/me/security/two-factor', ['code' => substr($typed, 0, 3).' '.substr($typed, 3)]);
@@ -207,6 +207,11 @@ try {
     check($status === 201 && count($body['recovery_codes'] ?? []) === 8 && array_intersect($before, $body['recovery_codes']) === [], 'new recovery codes replace the old ones');
     [, , $page] = $send($ada, 'GET', '/me/security', as: 'page');
     check(($page['props']['two_factor']['state'] ?? null) === 'on' && ($page['props']['two_factor']['codes_left'] ?? null) === 8, 'Security shows two-factor on, with eight recovery codes left');
+
+    // Signing out every other device works without Concierge: it rotates the remember-me token itself (409 here only because `array` sessions can't be listed).
+    $ada->forceFill(['remember_token' => 'before'])->save();
+    check($send($ada, 'DELETE', '/me/security/sessions', ['password' => $password])[0] === 409 && $ada->fresh()->remember_token !== 'before', 'signing out other devices passes and cycles the remember-me token');
+    check(! class_exists('Tey\\Concierge\\Support\\UserSessions', false), 'without loading Concierge');
 
     // A second person, never enrolled: signing out and switching account still pass, so they are never stuck.
     $grace = CoreUser::create(['name' => 'Grace', 'email' => 'grace@example.test', 'email_verified_at' => now(), 'password' => Hash::make($password)]);
@@ -222,6 +227,23 @@ try {
     // Fail closed: a setting that isn't true or false stops the request.
     config(['kit.two_factor.required' => 'yes']);
     check($send($grace, 'GET', '/reports', as: 'browser')[0] === 500 && $send($ada, 'GET', '/reports', as: 'browser')[0] === 500, 'kit.two_factor.required \'yes\' is refused (500), never read as on or off');
+    config(['kit.two_factor.required' => false]);
+    // KIT_TWO_FACTOR_REQUIRED that isn't a boolean reads as null (refused above), never as off.
+    $env = getenv('KIT_TWO_FACTOR_REQUIRED');
+    try {
+        $read = [];
+        foreach (['garbage', 'true', 'false'] as $value) {
+            putenv('KIT_TWO_FACTOR_REQUIRED='.$value);
+            $_ENV['KIT_TWO_FACTOR_REQUIRED'] = $_SERVER['KIT_TWO_FACTOR_REQUIRED'] = $value;
+            $read[$value] = (require dirname(__DIR__).'/config/kit.php')['two_factor']['required'];
+        }
+        check($read === ['garbage' => null, 'true' => true, 'false' => false], 'KIT_TWO_FACTOR_REQUIRED=garbage reads as null (refused), true and false as themselves');
+    } finally {
+        $env === false ? putenv('KIT_TWO_FACTOR_REQUIRED') : putenv('KIT_TWO_FACTOR_REQUIRED='.$env);
+        unset($_ENV['KIT_TWO_FACTOR_REQUIRED'], $_SERVER['KIT_TWO_FACTOR_REQUIRED']);
+    }
+    config(['kit.two_factor.required' => null]);
+    check($send($ada, 'GET', '/reports', as: 'browser')[0] === 500, 'and a null setting stops the request');
     config(['kit.two_factor.required' => false]);
     echo "Security and kit.two_factor.required on a core, shell and session-ui host: HTTP on SQLite memory with real Fortify and Inertia. No browser.\n";
 } catch (Throwable $error) {

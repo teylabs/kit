@@ -17,7 +17,7 @@ The routes:
 - `GET /me/security`: the page.
 - `POST`, `PUT` and `DELETE /me/security/two-factor`: turn it on (the password again), confirm it (the app's code), turn it off (the password again).
 - `POST /me/security/recovery-codes`: new codes in place of the old ones (the password again). They are shown once.
-- `DELETE /me/security/sessions` and `DELETE /me/security/devices/{device}`: sign out every other device, or one ([signed-in-devices.md](signed-in-devices.md)). They cycle the remember-me token through Concierge, so a host without tey/concierge installed does not get these two.
+- `DELETE /me/security/sessions` and `DELETE /me/security/devices/{device}`: sign out every other device, or one ([signed-in-devices.md](signed-in-devices.md)). Neither needs Concierge.
 - `PATCH` and `DELETE /me/security/passkeys/{passkey}`: rename or remove a passkey (a 404 without Fortify's passkeys feature).
 
 **An auth-only host needs the page file.** The page is workspace-ui's stub, `resources/js/pages/Workspace/Account/Security/Page.vue`. Write it into the app once with:
@@ -47,7 +47,7 @@ On, session-ui's `RequireTwoFactor` middleware (in `web`) holds every signed-in 
 
 These still pass, so the person is never stuck in a loop: Security itself, its two-factor and recovery-code actions, signing out (`logout`), switching account, password confirmation (`password.confirm*`), and Fortify's own `two-factor.*` and `verification.*` routes. A guest is not held; signing in is the app's own concern. The kit's other pages, such as the welcome steps, are held like the app's.
 
-It fails closed. A value that is not `true` or `false` stops every request, and so does turning it on without Fortify's two-factor feature, without the trait on the user model, or with session-ui's routes off (there is no Security page to send anyone to).
+It fails closed. A value that is not `true` or `false` stops every request (a `KIT_TWO_FACTOR_REQUIRED` that isn't a boolean reads as null, so it stops them too, never turning the requirement off), and so does turning it on without Fortify's two-factor feature, without the trait on the user model, or with session-ui's routes off (there is no Security page to send anyone to).
 
 ## Checks
 
