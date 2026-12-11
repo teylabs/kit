@@ -5533,6 +5533,41 @@ test("after a deploy: Inertia's location event for a version change on a backgro
     });
 });
 
+// ── Cancel on a kit form (leave.html?cancel, on the real Inertia <Form>), 0.138.3: Inertia fires `reset` only after a field changed, so Cancel on an
+// untouched form never closed a host's form. Cancel now fires `reset` and emits `cancel` every time, and resets a changed field once ([L] Hubcommons) ──
+test('Cancel on a kit form closes it untouched and changed, through the form\'s reset and FormCard\'s cancel, and resets a changed field once', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${authUrl}leave.html?cancel`);
+        await tab.waitForSelector('[data-page="cancel"]');
+        for (const section of ['data-by-reset', 'data-by-cancel']) {
+            for (const changed of [false, true]) {
+                await tab.click(`[${section}] [data-open]`);
+                await tab.waitForSelector(`[${section}] [data-form-card]`);
+                if (changed) await tab.fill(`[${section}] [data-host]`, 'other.example.test');
+                await tab.click(`[${section}] [data-form-cancel]`);
+                await tab.waitForTimeout(200);
+                assert.equal(await tab.locator(`[${section}] [data-form-card]`).count(), 0, `${section}: Cancel closes the ${changed ? 'changed' : 'untouched'} form`);
+            }
+        }
+        const counted = '[data-counted]';
+        await tab.click(`${counted} [data-form-cancel]`);
+        await tab.waitForTimeout(200);
+        assert.equal(await tab.textContent(`${counted} [data-counts]`), '1 1', 'untouched: one reset and one cancel');
+        await tab.fill(`${counted} [data-host]`, 'other.example.test');
+        await tab.click(`${counted} [data-form-cancel]`);
+        await tab.waitForTimeout(200);
+        assert.equal(await tab.textContent(`${counted} [data-counts]`), '2 2', 'changed: one more reset (Inertia\'s own) and one more cancel');
+        assert.equal(await tab.inputValue(`${counted} [data-host]`), 'db.example.test', 'the changed field is reset');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 // A host that lays the Workbench out itself (`:fill="false"` in its own full-height flex column) puts the bar at the viewport's foot: it counts as pinned.
 test('a non-filling Workbench docked at the viewport\'s foot: its bar is pinned and no button is under a toast', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -7416,6 +7451,47 @@ for (const scheme of ['light', 'dark'])
 
 test('ButtonGroup (light): a 1px outline-coloured divider between segments, none after the last, and none in appearance="text"', () => buttonGroupDividers('light'));
 test('ButtonGroup (dark): a 1px outline-coloured divider between segments, none after the last, and none in appearance="text"', () => buttonGroupDividers('dark'));
+
+// ── ButtonGroup hover (0.138.3): a hovered segment took opacity-70, which put a plain segment's label (the outline text colour) under AA, 4.4:1 on white.
+// It now takes the outline wash at full opacity: axe's color-contrast passes on each hovered segment, light and dark, at 1280 and 390px ([L] Hubcommons) ──
+for (const scheme of ['light', 'dark'])
+    for (const width of [1280, 390])
+        test(`ButtonGroup (${scheme}, ${width}px): a hovered segment keeps its label at AA contrast (axe color-contrast)`, async () => {
+            const context = await browser.newContext({ viewport: { width, height: 700 } });
+            try {
+                const tab = await context.newPage();
+                await tab.goto(`${url}?button-group${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-pair] [data-button-group]');
+                await tab.addScriptTag({ path: axeSource });
+                for (const section of ['data-pair', 'data-split', 'data-plain']) {
+                    const segments = tab.locator(`[${section}] [data-button-group] > div:first-child > *`);
+                    for (let index = 0; index < await segments.count(); index++) {
+                        await segments.nth(index).hover();
+                        await tab.waitForTimeout(250);
+                        const seen = await segments.nth(index).evaluate(async (el) => {
+                            // axe 4.11 cannot parse Chromium's oklab() with an exponent (a dark wash is `oklab(1 0 5.96e-8 / 0.2)`) and skips the rule, so
+                            // the hovered segment's colour and its own and its ancestors' fills, read while hovered, are pinned as the same rgba (a canvas pixel).
+                            const rgba = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return `rgba(${d[0]}, ${d[1]}, ${d[2]}, ${(d[3] / 255).toFixed(3)})`; };
+                            // No transition, or the Button's transition-all animates to the pinned colours and axe reads one in between.
+                            const colour = getComputedStyle(el).color, fills = []; for (let e = el; e; e = e.parentElement) fills.push([e, getComputedStyle(e).backgroundColor]);
+                            fills.forEach(([e, fill]) => { e.style.transition = 'none'; e.style.backgroundColor = rgba(fill); });
+                            el.style.color = rgba(colour);
+                            const run = await window.axe.run(el, { runOnly: ['color-contrast'] });
+                            return { opacity: getComputedStyle(el).opacity, violations: run.violations.flatMap(v => v.nodes.map(n => n.failureSummary)), passes: run.passes.flatMap(p => p.nodes).length };
+                        });
+                        assert.equal(seen.opacity, '1', `${section} ${index}: a hovered segment is not dimmed`);
+                        assert.deepEqual(seen.violations, [], `${section} ${index}: color-contrast on hover`);
+                        assert.ok(seen.passes > 0, `${section} ${index}: axe checked the hovered label`);
+                    }
+                }
+                if (width === 1280) {
+                    await tab.locator('[data-pair] [data-button-group] > div:first-child > *').first().hover();
+                    await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/buttongroup-hover${scheme === 'dark' ? '-dark' : ''}.png` });
+                }
+            } finally {
+                await context.close();
+            }
+        });
 
 // ── The notes composer (notes.html, on the real Inertia): kit controls only, labelled and keyboard-operable, axe-clean with contrast, light and dark ──────
 async function notesPage(query, run) {

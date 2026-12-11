@@ -33,6 +33,8 @@ You no longer pass `errors[name('amount')]` to the Field yourself. A Field in a 
 
 `FormActions` is the bar at a form's foot: a top border, 24px side padding and 12px above and below, with a 12px gap. That stays the default. `density="compact"` is the bar inside something small that already has its own edge and padding, such as a comment composer or a card's footer row: no border or padding of its own and an 8px gap. Status, Cancel, the submit button, the leave guard and the submit gate are the same.
 
+Cancel (without `cancel-url`) resets the form, clears its errors and emits `cancel`, every time: on an untouched form too, where Inertia's `<Form>` fires no `reset` of its own, the bar fires the form's `reset` event itself. Close an inline form on `@cancel` (FormActions or FormCard) or on the form's `@reset`; either fires once per press.
+
 ```vue
 <FormActions density="compact" :sticky="false" :cancel="false" submit-label="Post" />
 ```

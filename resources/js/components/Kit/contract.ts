@@ -368,7 +368,7 @@ export interface FileInputProps {
 
 /**
  * The bar at the foot of a form (status, Cancel, submit; right-aligned; sticky). It reads Inertia's <Form> context, or `form` (a useForm() or useSubmitForm() result). `submit` is the server's action descriptor (its label, and `disabled` with a `reason` shown in the status slot); `submitLabel` is the verb
- * for the action, never "Submit"; `busyLabel` follows it. `dirtyLabel`, `errorsLabel`, `upToDateLabel` and `savedLabel` replace the status lines. `warnOnLeave` false registers no leave guard at all. `density` compact drops the bar's top border and padding and tightens its gap, for a bar inside something small with its own edge (a comment composer). `formErrorKeys` (default `['_form', 'lock_version', 'version']`) are the errors the bar shows on its form error line (role="alert", `data-form-error`), before any error no Field on the form claims (`data-field-name`). Slots: `status` (slot props `{ state }`), `form-error` (`{ message, key }`, replaces the line), `actions` (before Cancel), `submit`. Delete never goes here.
+ * for the action, never "Submit"; `busyLabel` follows it. `dirtyLabel`, `errorsLabel`, `upToDateLabel` and `savedLabel` replace the status lines. `warnOnLeave` false registers no leave guard at all. `density` compact drops the bar's top border and padding and tightens its gap, for a bar inside something small with its own edge (a comment composer). `formErrorKeys` (default `['_form', 'lock_version', 'version']`) are the errors the bar shows on its form error line (role="alert", `data-form-error`), before any error no Field on the form claims (`data-field-name`). Slots: `status` (slot props `{ state }`), `form-error` (`{ message, key }`, replaces the line), `actions` (before Cancel), `submit`. Cancel (without `cancelUrl`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way. Delete never goes here.
  */
 export interface FormActionsProps {
     form?: object;
@@ -387,7 +387,7 @@ export interface FormActionsProps {
     formErrorKeys?: string[];
 }
 
-/** A card for a form: a title, a six-column field grid, fieldsets, and the FormActions bar in its footer (same props, but its own density). Given a useSubmitForm() as `form`, it is the <form> itself. */
+/** A card for a form: a title, a six-column field grid, fieldsets, and the FormActions bar in its footer (same props, but its own density). Given a useSubmitForm() as `form`, it is the <form> itself. Emits `cancel` as FormActions does. */
 export interface FormCardProps extends Omit<FormActionsProps, 'density'> {
     title?: string;
     description?: string;
