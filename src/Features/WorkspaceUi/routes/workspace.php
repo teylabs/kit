@@ -9,7 +9,6 @@ use Tey\Kit\Features\SessionUi\Http\AccountDeletionController;
 use Tey\Kit\Features\SessionUi\Http\ClockController;
 use Tey\Kit\Features\SessionUi\Http\DashboardController;
 use Tey\Kit\Features\SessionUi\Http\DemoLoginController;
-use Tey\Kit\Features\SessionUi\Http\DevicesController;
 use Tey\Kit\Features\WorkspaceUi\Http\HomeController;
 use Tey\Kit\Features\SessionUi\Http\InvitationAccountController;
 use Tey\Kit\Features\SessionUi\Http\InvitationController;
@@ -17,28 +16,24 @@ use Tey\Kit\Features\SessionUi\Http\MemberController;
 use Tey\Kit\Features\SessionUi\Http\Middleware\ProtectInvitationResponse;
 use Tey\Kit\Features\SessionUi\Http\NoWorkspaceController;
 use Tey\Kit\Features\SessionUi\Http\OwnershipController;
-use Tey\Kit\Features\SessionUi\Http\PasskeysController;
 use Tey\Kit\Features\SessionUi\Http\PasswordController;
 use Tey\Kit\Features\SessionUi\Http\PeopleController;
 use Tey\Kit\Features\SessionUi\Http\PeopleInvitationController;
 use Tey\Kit\Features\SessionUi\Http\PeopleModalController;
 use Tey\Kit\Features\SessionUi\Http\PersonalSectionsController;
 use Tey\Kit\Features\SessionUi\Http\ProfileController;
-use Tey\Kit\Features\SessionUi\Http\RecoveryCodesController;
 use Tey\Kit\Features\SessionUi\Http\ReinstateMemberController;
 use Tey\Kit\Features\SessionUi\Http\SearchController;
-use Tey\Kit\Features\SessionUi\Http\SecurityController;
-use Tey\Kit\Features\SessionUi\Http\SessionsController;
 use Tey\Kit\Features\SessionUi\Http\SetupBannerController;
 use Tey\Kit\Features\SessionUi\Http\SuspendMemberController;
 use Tey\Kit\Features\SessionUi\Http\TenantInvitationAccountController;
 use Tey\Kit\Features\SessionUi\Http\TenantInvitationController;
 use Tey\Kit\Features\SessionUi\Http\TransferOwnershipModalController;
-use Tey\Kit\Features\SessionUi\Http\TwoFactorController;
 use Tey\Kit\Features\SessionUi\Http\WidgetSortController;
 use Tey\Kit\Features\SessionUi\Http\WorkspaceDeletionController;
 use Tey\Kit\Features\SessionUi\Http\WorkspaceSectionsController;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
+use Tey\Kit\Features\SessionUi\SecurityRoutes;
 use Tey\Kit\Features\SessionUi\SettingsHome;
 use Tey\Kit\Features\SessionUi\SessionUiRoutes;
 use Tey\Kit\Features\Workspaces\Slugs;
@@ -136,32 +131,8 @@ Route::middleware(['auth:web', 'concierge.active'])->group(function (): void {
         WorkspaceRoutes::personalPage(Route::get('', 'show')->name('me.delete'), 'Delete account', ['session-ui', 'me.index']);
         Route::delete('', 'destroy')->middleware('throttle:5,1');
     });
-    // Security: two-factor authentication through Fortify's actions, recovery codes, and the signed-in devices. The password is asked for again.
-    Route::prefix('me/security')->group(function (): void {
-        Route::controller(SecurityController::class)->group(function (): void {
-            WorkspaceRoutes::personalPage(Route::get('', 'show')->name('me.security'), 'Security', ['session-ui', 'me.index']);
-        });
-        Route::controller(TwoFactorController::class)->prefix('two-factor')->middleware('throttle:10,1')->group(function (): void {
-            Route::post('', 'store');
-            Route::put('', 'update');
-            Route::delete('', 'destroy');
-        });
-        Route::controller(RecoveryCodesController::class)->prefix('recovery-codes')->middleware('throttle:10,1')->group(function (): void {
-            Route::post('', 'store');
-        });
-        Route::controller(SessionsController::class)->prefix('sessions')->middleware('throttle:10,1')->group(function (): void {
-            Route::delete('', 'destroy');
-        });
-        // One signed-in device signed out, with the current password: another person's id is a 404, this device a 422.
-        Route::controller(DevicesController::class)->prefix('devices')->middleware('throttle:10,1')->group(function (): void {
-            Route::delete('{device}', 'destroy')->whereNumber('device');
-        });
-        // Passkeys: rename, or remove with the current password. Adding one is Fortify's registration (/user/passkeys). 404 without Fortify's passkeys feature.
-        Route::controller(PasskeysController::class)->prefix('passkeys')->middleware('throttle:10,1')->group(function (): void {
-            Route::patch('{passkey}', 'update')->whereNumber('passkey');
-            Route::delete('{passkey}', 'destroy')->whereNumber('passkey');
-        });
-    });
+    // Security: two-factor authentication, recovery codes, the signed-in devices and passkeys (SecurityRoutes, which session-ui loads itself on an auth-only host).
+    SecurityRoutes::define(['session-ui', 'me.index']);
 });
 // Planned pages, registered with `Registry::placeholder()` or a settings section's `placeholder: true`: at the real page's name and address, until a controller replaces them.
 app(PlaceholderRoutes::class)->register();

@@ -46,6 +46,7 @@ use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Kit\Features\SessionUi\Http\Middleware\PrepareKitRequest;
 use Tey\Kit\Features\SessionUi\Http\Middleware\KeepFlashForThePage;
 use Tey\Kit\Features\SessionUi\Http\Middleware\RefreshTimezone;
+use Tey\Kit\Features\SessionUi\Http\Middleware\RequireTwoFactor;
 use Tey\Kit\Features\SessionUi\Http\Middleware\TrackSignedInDevice;
 use Tey\Kit\Features\SessionUi\Models\SecurityEvent;
 use Tey\Kit\Features\SessionUi\Models\UserAvatar;
@@ -139,6 +140,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // Each signed-in session's device row, and a device signed out elsewhere cut off on its next request (SignedInDevices). A bad kit.devices stops the boot.
         SignedInDevices::validate();
         $kernel->appendMiddlewareToGroup('web', TrackSignedInDevice::class);
+        // kit.two_factor.required: a signed-in person without a confirmed authenticator goes to Security first (RequireTwoFactor; off by default, a no-op then).
+        $kernel->appendMiddlewareToGroup('web', RequireTwoFactor::class);
         // Inertia still needs one middleware for the root view and asset version: the host's own, or, when its `web` group has none, the kit's plain one.
         $inertia = array_filter($kernel->getMiddlewareGroups()['web'] ?? [], fn (mixed $middleware): bool => is_string($middleware) && is_a(explode(':', $middleware)[0], InertiaMiddleware::class, true));
         if ($inertia === []) {
