@@ -20,9 +20,14 @@ use Tey\Kit\Features\Access\AccessProvider;
 use Tey\Kit\Features\CacheCommand;
 use Tey\Kit\Features\Core\CoreProvider;
 use Tey\Kit\Features\Core\Deploy\CatalogSync;
+use Tey\Kit\Features\Core\Data\NavigationHeader;
+use Tey\Kit\Features\Core\Data\PageLayout;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\ViewModels\PageLayouts;
+use Tey\Kit\Features\Core\ViewModels\PlainPageLayouts;
 use Tey\Kit\Features\FeaturesServiceProvider;
 use Tey\Kit\Features\PackageMigrator;
+use Tey\Kit\Features\SessionUi\SessionUiPageLayouts;
 use Tey\Kit\Features\SessionUi\SessionUiProvider;
 use Tey\Kit\Features\Shell\ShellProvider;
 use Tey\Kit\Features\Workspaces\WorkspacesProvider;
@@ -64,6 +69,21 @@ function host(?array $features, array $config = [], array $providers = [], ?stri
     $app->make(Kernel::class)->bootstrap();
 
     return $app;
+}
+/** A host's own page layouts (its own trails), bound in its provider's register(). */
+class HostPageLayouts implements PageLayouts
+{
+    public function layout(string $title, ?string $section, ?NavigationHeader $navigationHeader = null): PageLayout
+    {
+        return (new PlainPageLayouts)->layout($title, $section, $navigationHeader);
+    }
+}
+class HostPageLayoutsProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->bind(PageLayouts::class, HostPageLayouts::class);
+    }
 }
 function health(Application $app): ?string
 {
@@ -222,6 +242,10 @@ try {
     // The pages themselves over HTTP (sign-in, its redirect, an invitation, the missing account pages): composer test:auth-only.
     $branded = host(['core', 'workspaces', 'access', 'settings', 'session-ui'], ['brand_mail' => false]);
     check($branded['config']->get('mail.from.name') === 'Host Own Name', 'brand_mail => false keeps mail the host\'s even with session-ui');
+    // A host that binds its own PageLayouts in its provider's register() (its own trails) keeps it: session-ui binds its own only where none is bound.
+    check($full->make(PageLayouts::class) instanceof SessionUiPageLayouts, 'session-ui\'s PageLayouts is the default with the shell');
+    $trails = host(['core', 'workspaces', 'access', 'session-ui'], [], [HostPageLayoutsProvider::class]);
+    check($trails->make(PageLayouts::class) instanceof HostPageLayouts, 'a host\'s own PageLayouts, bound in its register(), wins over session-ui\'s ('.get_class($trails->make(PageLayouts::class)).')');
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);

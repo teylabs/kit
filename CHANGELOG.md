@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.138.1
+
+Features affected: none (no resource pins change). Runtime: session-ui (Fortify's registration feature, its `fortify.limiters` and `fortify.middleware`, settled as the app boots; the `PageLayouts` binding). Library: the `Section` component. Docs: the GuestShell layout callback. No ViewModel changes shape.
+
+Sign-in gaps [L] Ops found adopting session-ui's sign-in (0.137.0) beside a `config/fortify.php` of its own. The kit's Fortify defaults are skipped whole when an app has that file, so every key the file left out was Fortify's own: registration on and no rate limits. **Check `/register` and your sign-in limits after upgrading.** Two smaller fixes from Ops ride along (a host's `PageLayouts`, an empty `Section`).
+
+### Fixed
+
+- **Registration is off unless your own `config/fortify.php` lists it.** With a `config/fortify.php` that had no `features` key (only `middleware`, say), Fortify's default features applied and `GET /register` answered 200, with no `CreatesNewUsers` bound. Now Fortify's `registration` feature is on only when the app's own file lists `Features::registration()`; anywhere else session-ui drops it, so `/register` is a 404. An app that lists it keeps its sign-up page.
+  Features affected: session-ui
+- **Sign-in, two-factor and passkeys are rate limited.** `fortify.limiters` was null and nothing defined the `login` or `two-factor` limiter, so `POST /login` and `POST /two-factor-challenge` were unthrottled and a 6-digit code could be guessed without limit. An empty `fortify.limiters.login`, `two-factor` or `passkeys` now names the kit's limiter, defined as Fortify's install stub defines it: 5 a minute for sign-in (by email and address) and two-factor, 10 for passkeys (by credential and address); the 6th attempt is a 429. Two-factor is keyed by the person being challenged (`login.id`), as Fortify's stub keys it, and by the address when no sign-in is pending: the stub's empty key there is one bucket every client shares, so about 5 junk requests locked everyone out of two-factor ([L] Starter, after its Copilot review). A limiter name the app sets is kept, and so is its own `RateLimiter::for()` of the kit's names. An app whose tests sign in more than 5 times a minute with one email defines its own `login` limiter there.
+  Features affected: session-ui
+- **The sign-in pages send `X-Robots-Tag: noindex, nofollow`.** session-ui adds its `NoIndex` middleware to `fortify.middleware`; a response that already has an `X-Robots-Tag` (the app's own middleware) keeps it.
+  Features affected: session-ui
+- **One h1 on the auth pages.** Under Inertia v3 a layout gets the page's props, so the documented `name.startsWith('Auth/') ? GuestShell` drew the view model's title as the shell's h1 above the page's own ("Two-factor verification" twice). docs/public-shell.md and docs/public-site.md now route the auth pages to `[GuestShell, { title: undefined, description: undefined }]`. Change the same line in your `resources/js/app.ts`; an app already clearing the title is unaffected.
+  Features affected: none
+- **A host's own `PageLayouts` wins.** session-ui bound its `SessionUiPageLayouts` in `boot()`, so a `PageLayouts` a host bound in its provider's `register()` (its own trails) was silently replaced. session-ui now binds it with `bindIf()` in `register()`.
+  Features affected: session-ui
+- **No empty strip under a `Section` with nothing in it.** The library's `Section` drew its divider and an empty padded body under the header even with no content, as on Security's "Two-factor authentication is on" card at every width. With no default slot it is now the header alone. A library component, so it reaches apps without re-scaffolding; [the card at 390px](docs/shots/security/two-factor-on-390.png).
+  Features affected: none
+
+Checked by `composer test:sign-in-defaults` (a core, shell and session-ui host with no `config/fortify.php` and with one holding only `middleware`: `/register` is a 404 and posting it creates nothing, the 6th sign-in and the 6th two-factor code in a minute are 429s, 5 two-factor requests with no sign-in pending from one address leave another address unthrottled while the 6th from the first is a 429 (with Fortify's stub key the other address gets the 429), passkey sign-in is limited at 10 a minute, and `/login`, `/forgot-password`, `/two-factor-challenge` and a refused sign-in carry noindex; a host that lists registration, names its own login limiter, defines its own `two-factor` limiter and sends its own `X-Robots-Tag` keeps each) and the browser job (each of the seven auth pages in the documented GuestShell layout has one h1, the page's own, and both docs and the test build use that callback; Security with two-factor on, at 1280 and 390px, has its "is on" card as the header alone) and `composer test:host-boot` (a host provider's own `PageLayouts`, bound in `register()`, is the one resolved). On v0.138.0 the partial-config host answers `/register` with a 200, neither host refuses the 6th sign-in or two-factor code, the sign-in pages carry no `X-Robots-Tag`, the documented layout draws two h1s, a host's `PageLayouts` is replaced by session-ui's, and the "is on" card has a divider over a 66px empty strip. `composer test:home` signs one person in more than 5 times, so its host now defines its own `login` limiter. Not covered: Ops' own app, a cached config or route list on a real host, and a screen-reader run.
+
 ## v0.138.0
 
 Features affected: none (library Blade components under `resources/views/components`, the browser snapshots and the adoption inventory; no resource pins change). No ViewModel changes shape.

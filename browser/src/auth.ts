@@ -2,6 +2,7 @@ import { createInertiaApp } from '@inertiajs/vue3';
 import { createApp, h } from 'vue';
 import './app.css';
 import PasskeyOffer from '@/components/Kit/Feedback/PasskeyOffer.vue';
+import GuestShell from '@/pages/Workspace/Partials/GuestShell.vue';
 import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
 
 // session-ui's guest pages on the real @inertiajs/vue3 (auth.html?auth=Login and so on; vite.auth.config.js), so <Form>'s props, options and Inertia's own
@@ -113,8 +114,12 @@ if (name === 'Workspace/Settings/Connections') document.querySelector('main')?.s
 (window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: name.includes('/') ? `${name}/Page` : `Auth/${name}/Page`, props, url: urls[name] ?? '/', version: null, flash: {}, clearHistory: false, encryptHistory: false };
 // `&form-defaults`: the app's entry calls applyFormDefaults(), as bridgeInertiaUIToasts() does.
 if (query.has('form-defaults')) applyFormDefaults();
+// `?layout`: the host's layout callback for the auth pages as docs/public-shell.md and docs/public-site.md write it (run.mjs checks they still do). Inertia v3 gives
+// the layout the page's props, the view model's title among them, so the callback clears the GuestShell's own title and the page's h1 is the only one.
+const layout = query.has('layout') ? (name: string) => (name.startsWith('Auth/') ? [GuestShell, { title: undefined, description: undefined }] : undefined) : undefined;
 createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
+    layout: layout as never,
     resolve: (component: string) => component === 'Auth/PasskeyOffer/Page' ? offerPage : component === 'Auth/Invitation/Show/Page' && name === 'Auth/Invitation/Show' ? invitationPage : pages[Object.keys(pages).find((path) => path.endsWith(`/${component}.vue`)) as string] ?? elsewhere,
     setup: ({ el, App, props: appProps, plugin }) => createApp({ render: () => h(App, appProps) }).use(plugin).mount(el),
     progress: false,

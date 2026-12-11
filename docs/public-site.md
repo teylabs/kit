@@ -28,7 +28,9 @@ An app that adopted this recipe before 0.6.0 has workspaces and access. They kee
 ## Config
 
 - **`KIT_HOME`** (`kit.home`, `/` by default). Without workspace-ui it's your own page, where sign-in lands. If your landing is at `/`, set `KIT_HOME=/app` (or wherever your signed-in page lives) and serve that route yourself.
-- **Registration stays off.** The kit has no Register page, and its Fortify defaults don't turn on `Features::registration()`. If you publish `config/fortify.php`, leave it out of `features`. Concierge's `registration.mode` defaults to `closed`; keep it.
+- **Registration stays off.** Fortify's `registration` feature is on only when your own `config/fortify.php` lists `Features::registration()` in `features` (since 0.138.1; a file without `features`, or no file, leaves it off). Concierge's `registration.mode` defaults to `closed`; keep it.
+- **Sign-in is rate limited.** An empty `fortify.limiters.login`, `two-factor` or `passkeys` names the kit's limiter of that name, defined as Fortify's install stub defines it: 5 a minute for sign-in (by email and address) and two-factor (by the person being challenged, or by address when no sign-in is pending, so junk requests can't lock everyone out), 10 for passkeys (by credential and address). Name your own limiter in `fortify.limiters`, or define your own `RateLimiter::for('login', …)`, and yours is used.
+- **The sign-in pages aren't indexed.** Fortify's routes answer with `X-Robots-Tag: noindex, nofollow`, unless a response already carries an `X-Robots-Tag` (your own middleware on `fortify.middleware` keeps its value).
 - **No invitations.** The invitation page (`Auth/Invitation/Show`) is workspace-ui's, so it isn't installed. Create the few accounts yourself, from a seeder or `php artisan tinker`.
 
 ## The PublicShell
@@ -39,9 +41,11 @@ Route your public pages to the PublicShell in your layout callback, and the auth
 // resources/js/app.ts
 layout: (name: string, page) =>
     name.startsWith('Public/') || name === 'Landing' || (name === 'Workspace/Error/Page' && page.props.shell?.kind === 'guest') ? PublicShell
-    : name.startsWith('Auth/') ? GuestShell
+    : name.startsWith('Auth/') ? [GuestShell, { title: undefined, description: undefined }]
     : Layout,
 ```
+
+The auth pages draw their own h1. Inertia v3 hands a layout the page's props, so a bare `GuestShell` would take the view model's `title` and draw a second h1 above the page's; the props after it clear the shell's title and description.
 
 Pass the CTA's URLs (`sign-in-url="/login"`, and `workspace-url` set to your `kit.home`). See [docs/public-shell.md](public-shell.md) for the slots, widths and PublicMeta.
 

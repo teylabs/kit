@@ -13,9 +13,11 @@ import PublicShell from '@/pages/Workspace/Partials/PublicShell.vue';
 
 layout: (name: string, page) =>
     name.startsWith('Public/') || name === 'Landing' || (name === 'Workspace/Error/Page' && page.props.shell?.kind === 'guest') ? PublicShell
-    : name.startsWith('Auth/') ? GuestShell
+    : name.startsWith('Auth/') ? [GuestShell, { title: undefined, description: undefined }]
     : Layout,
 ```
+
+The auth pages draw their own h1. Inertia v3 hands a layout the page's props, so a bare `GuestShell` would take the view model's `title` and draw a second h1 above the page's; the props after it clear the shell's title and description.
 
 The shell feature's `mention` host step names this: `resources/js/app.ts` (or another Vite entry) imports the kit's PublicShell, `pages/Workspace/Partials/PublicShell`. A layout of your own named PublicShell (`@/layouts/PublicShell.vue`) doesn't meet it. Without it these pages keep the GuestShell.
 

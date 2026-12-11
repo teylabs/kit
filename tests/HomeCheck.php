@@ -9,6 +9,7 @@ use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
 use Illuminate\Auth\Passwords\PasswordResetServiceProvider;
 use Illuminate\Bus\BusServiceProvider;
 use Illuminate\Cache\CacheServiceProvider;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Config\Repository;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -37,6 +38,7 @@ use Illuminate\Session\SessionServiceProvider;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Translation\TranslationServiceProvider;
 use Illuminate\Validation\ValidationServiceProvider;
@@ -135,6 +137,8 @@ try {
     // The host's `web` group, with an Inertia middleware (the kit's plain one): session-ui's props are shared by its provider, not by a middleware.
     $app->make(Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, HandleInertiaRequests::class]]);
     $app->boot();
+    // This host signs the same people in more often than the kit's login limiter allows in a minute: its own limiter of that name wins.
+    RateLimiter::for('login', fn (): Limit => Limit::none());
     $app['router']->aliasMiddleware('auth', Authenticate::class);
     // The kit's lang, as KitServiceProvider loads it: the plain breach message comes from kit::validation.
     $app['translator']->addNamespace('kit', dirname(__DIR__).'/lang');
