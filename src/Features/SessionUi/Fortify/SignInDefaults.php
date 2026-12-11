@@ -50,7 +50,9 @@ final class SignInDefaults
             'login' => fn (Request $request): Limit => Limit::perMinute(5)->by(method_exists(LoginRateLimiter::class, 'throttleKeyFor')
                 ? app(LoginRateLimiter::class)->throttleKeyFor($request)
                 : Str::transliterate(Str::lower((string) $request->input(Fortify::username())).'|'.$request->ip())),
-            'two-factor' => fn (Request $request): Limit => Limit::perMinute(5)->by($request->session()->get('login.id')),
+            // By the person being challenged, as Fortify's stub keys it; with no sign-in pending (no login.id) by the address instead, never an empty key, which
+            // every such request would share: a few junk requests would then lock everyone out of two-factor.
+            'two-factor' => fn (Request $request): Limit => Limit::perMinute(5)->by(self::twoFactorKey($request)),
             'passkeys' => fn (Request $request): Limit => Limit::perMinute(10)->by(($request->input('credential.id') ?: $request->session()->getId()).'|'.$request->ip()),
         ];
         foreach ($limits as $name => $limit) {
@@ -58,6 +60,13 @@ final class SignInDefaults
                 RateLimiter::for($name, $limit);
             }
         }
+    }
+
+    private static function twoFactorKey(Request $request): string
+    {
+        $id = $request->hasSession() ? $request->session()->get('login.id') : null;
+
+        return is_scalar($id) && (string) $id !== '' ? 'login:'.$id : 'ip:'.($request->ip() ?: 'unknown');
     }
 
     /** @return list<mixed> The `features` the app's own config/fortify.php lists (none without the file or the key). */

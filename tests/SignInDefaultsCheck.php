@@ -191,12 +191,12 @@ try {
     $user = SignInUser::create(['name' => 'Ada Example', 'email' => 'ada@example.test', 'email_verified_at' => now(), 'password' => Hash::make('a long passphrase'), 'two_factor_secret' => encrypt((new Google2FA)->generateSecretKey()), 'two_factor_confirmed_at' => now()]);
 
     $session = $app['session']->driver();
-    $dispatch = function (string $method, string $uri, array $data = [], array $put = []) use ($app, $session): Response {
+    $dispatch = function (string $method, string $uri, array $data = [], array $put = [], string $ip = '127.0.0.1') use ($app, $session): Response {
         $session->flush();
         foreach ($put as $key => $value) {
             $session->put($key, $value);
         }
-        $request = Request::create('https://kit.test'.$uri, $method, $data, server: $method === 'GET' ? ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : []);
+        $request = Request::create('https://kit.test'.$uri, $method, $data, server: ['REMOTE_ADDR' => $ip] + ($method === 'GET' ? ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : []));
         $request->setLaravelSession($session);
         $app->instance('request', $request);
         try {
@@ -206,10 +206,10 @@ try {
         }
     };
     // The statuses of `$times` attempts in a row: a refused one is a 429.
-    $attempts = function (int $times, string $uri, array $data, array $put = []) use ($dispatch): array {
+    $attempts = function (int $times, string $uri, array $data, array $put = [], string $ip = '127.0.0.1') use ($dispatch): array {
         $statuses = [];
         for ($i = 0; $i < $times; $i++) {
-            $statuses[] = $dispatch('POST', $uri, $data, $put)->getStatusCode();
+            $statuses[] = $dispatch('POST', $uri, $data, $put, $ip)->getStatusCode();
         }
 
         return $statuses;
@@ -240,6 +240,11 @@ try {
     check($dispatch('POST', '/login', ['email' => 'other@example.test', 'password' => 'x'])->getStatusCode() === 302, $host.': keyed by the email and address, as Fortify\'s stub keys it: another address still gets an answer');
     $twoFactor = $attempts(6, '/two-factor-challenge', $wrongCode, $challenged);
     check($twoFactor === [302, 302, 302, 302, 302, 429], $host.': the 6th two-factor code in a minute is a 429 ('.json_encode($twoFactor).')');
+    // With no sign-in pending (no login.id), Fortify's stub keys every request alike (an empty key): 5 junk requests from one address would lock out everyone.
+    $junk = $attempts(5, '/two-factor-challenge', $wrongCode, [], '203.0.113.7');
+    $other = $attempts(1, '/two-factor-challenge', $wrongCode, [], '203.0.113.8');
+    $sixth = $attempts(1, '/two-factor-challenge', $wrongCode, [], '203.0.113.7');
+    check($junk === [302, 302, 302, 302, 302] && $other === [302] && $sixth === [429], $host.': with no sign-in pending, 5 two-factor requests from one address do not throttle another, and that address\'s 6th is a 429 ('.json_encode([$junk, $other, $sixth]).')');
     $limiters = (array) config('fortify.limiters');
     ksort($limiters);
     check($limiters === ['login' => 'login', 'passkeys' => 'passkeys', 'two-factor' => 'two-factor'], $host.': fortify.limiters names the kit\'s login, two-factor and passkeys limiters ('.json_encode($limiters).')');
