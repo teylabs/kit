@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My orders</title>
+</head>
+<body class="bg-background font-sans text-foreground antialiased">
+<div class="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted/40 px-4 py-10 sm:px-6">
+<header class="flex shrink-0 items-center justify-center" data-kit-guest-header>
+    <a href="https://kit.test/" class="flex min-h-11 min-w-0 shrink-0 items-center gap-2 rounded-md px-1 text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-kit-guest-lockup>
+                    <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground/10 text-xs font-semibold" aria-hidden="true">F</span>
+            <span class="truncate text-sm font-semibold">Fern Kitchen</span>
+            </a>
+</header>
+<main class="w-full min-w-0 space-y-6 rounded-lg bg-card p-6 text-card-foreground shadow-xs ring-1 ring-border sm:p-8 max-w-2xl" aria-labelledby="form-card-74ecd923" data-kit-form-card>
+        <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div class="min-w-0 flex-1 space-y-2">
+        <h1 id="form-card-74ecd923" class="font-display text-2xl font-semibold tracking-tight">My orders</h1>
+                    <p class="text-sm text-muted-foreground">At Fern Kitchen, signed in as fern@example.com.</p>
+            </div>
+            <div class="flex shrink-0 flex-wrap items-center gap-2" data-kit-form-card-header-actions><form method="post" action="https://kit.test/sign-out" class="inline-flex" data-kit-action-form>
+            <input type="hidden" name="_token" value="blade-check-token" autocomplete="off">            <button type="submit" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground" data-sign-out="data-sign-out" data-kit-button="outline">Sign out</button>
+</form></div>
+    </div>
+                <div class="space-y-4"><ul class="divide-y divide-border rounded-md ring-1 ring-border"><li class="p-4 text-sm">Order 1042 · Picked up</li><li class="p-4 text-sm">Order 1038 · Delivered</li></ul>
+    <nav class="flex items-center justify-between gap-2" aria-label="Pages" data-kit-pager>
+            <a href="https://kit.test/orders?page=1" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground" rel="prev" data-kit-pager-newer="data-kit-pager-newer" data-kit-button="outline">Newer</a>
+                <p class="text-sm text-muted-foreground" data-kit-pager-page>Page 2 of 3</p>
+                <a href="https://kit.test/orders?page=3" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground" rel="next" data-kit-pager-older="data-kit-pager-older" data-kit-button="outline">Older</a>
+    </nav></div>
+                <div class="text-sm text-muted-foreground"><a href="https://kit.test/menu" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground" data-kit-button="outline">Order again</a></div>
+    </main>
+</div>
+</body>
+</html>

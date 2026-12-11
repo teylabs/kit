@@ -1,6 +1,7 @@
 <?php
 
-// The no-JavaScript Blade components (docs/blade.md): <x-kit::button>, <x-kit::input>, <x-kit::field> and <x-kit::form-card>, rendered by Blade on a
+// The no-JavaScript Blade components (docs/blade.md): <x-kit::button>, <x-kit::input>, <x-kit::field>, <x-kit::form-card>, <x-kit::action-form>,
+// <x-kit::guest-header> and <x-kit::pager>, rendered by Blade on a
 // synthetic app with a session (a fixed CSRF token) and a validation error bag, as two pages from an app's emails use them: a customer's sign-in link
 // and a menu owner's one-tap approval. It checks the markup a browser with JavaScript off depends on (a real <form> with the token and the spoofed method,
 // a <button type="submit">, a label for each input, the error read as an alert and described), then compares the render with the snapshots in
@@ -91,6 +92,16 @@ $pages = [
             <x-kit::button variant="outline" href="https://kit.test/">Back to Fern Kitchen</x-kit::button>
         </x-kit::form-card>
         BLADE),
+    // A signed-in customer's orders (0.138): the lockup over the card, Sign out as a one-button form beside the heading, the list, and Newer/Older.
+    'orders' => bladePage($app, 'My orders', <<<'BLADE'
+        <x-kit::guest-header name="Fern Kitchen" href="https://kit.test/" />
+        <x-kit::form-card as="main" class="max-w-2xl" title="My orders" description="At Fern Kitchen, signed in as fern@example.com.">
+            <x-slot:header-actions><x-kit::action-form action="https://kit.test/sign-out" label="Sign out" variant="outline" data-sign-out /></x-slot:header-actions>
+            <ul class="divide-y divide-border rounded-md ring-1 ring-border"><li class="p-4 text-sm">Order 1042 · Picked up</li><li class="p-4 text-sm">Order 1038 · Delivered</li></ul>
+            <x-kit::pager newer="https://kit.test/orders?page=1" older="https://kit.test/orders?page=3" :page="2" :pages="3" />
+            <x-slot:footer><x-kit::button variant="outline" href="https://kit.test/menu">Order again</x-kit::button></x-slot:footer>
+        </x-kit::form-card>
+        BLADE),
 ];
 
 $signIn = $pages['sign-in'];
@@ -115,6 +126,29 @@ bladeCheck(! str_contains($pages['gone'], '<form') && (bool) preg_match('/<a hre
 foreach ($pages as $name => $html) {
     bladeCheck(! str_contains($html, '<script'), "{$name}: no script");
 }
+// 0.138: the form card's header actions, a one-button form, the outline button's own text colour, the guest lockup and the pager.
+$orders = $pages['orders'];
+bladeCheck((bool) preg_match('/<h1 id="form-card-[0-9a-f]{8}"[^>]*>My orders<\/h1>.*?<\/div>\s*<div class="flex shrink-0 flex-wrap items-center gap-2" data-kit-form-card-header-actions>\s*<form method="post" action="https:\/\/kit.test\/sign-out"/s', $orders), 'orders: Sign out sits in the header actions, beside the heading');
+bladeCheck(substr_count($orders, '<form ') === 1 && (bool) preg_match('/<form [^>]*data-kit-action-form>\s*<input type="hidden" name="_token" value="blade-check-token"[^>]*>\s*<button type="submit" class="[^"]*" data-sign-out(?:="data-sign-out")? data-kit-button="outline">Sign out<\/button>\s*<\/form>/', $orders), 'orders: the action form is one POST form with the token and one submit button, its attributes on the button');
+bladeCheck((bool) preg_match('/<header class="flex shrink-0 items-center justify-center" data-kit-guest-header>\s*<a href="https:\/\/kit.test\/"[^>]*data-kit-guest-lockup>.*?aria-hidden="true">F<\/span>\s*<span class="truncate text-sm font-semibold">Fern Kitchen<\/span>/s', $orders), 'orders: the guest header links the initial and the name home');
+bladeCheck((bool) preg_match('/<nav class="[^"]*" aria-label="Pages" data-kit-pager>\s*<a href="https:\/\/kit.test\/orders\?page=1"[^>]*rel="prev"[^>]*>Newer<\/a>\s*<p[^>]*>Page 2 of 3<\/p>\s*<a href="https:\/\/kit.test\/orders\?page=3"[^>]*rel="next"[^>]*>Older<\/a>/', $orders), 'orders: the pager links Newer (prev) and Older (next) around "Page 2 of 3"');
+foreach (['outline' => true, 'primary' => false, 'ghost' => false] as $variant => $own) {
+    preg_match('/class="([^"]*)"/', Blade::render('<x-kit::button variant="'.$variant.'">Go</x-kit::button>'), $classes);
+    bladeCheck(in_array('text-foreground', explode(' ', $classes[1]), true) === $own, "the {$variant} button ".($own ? 'sets' : 'does not set').' text-foreground');
+}
+$delete = Blade::render('<x-kit::action-form action="/sessions/4" method="delete" variant="destructive" full>Sign out this device</x-kit::action-form>');
+bladeCheck(str_contains($delete, 'value="DELETE"') && str_contains($delete, '_token') && str_contains($delete, 'data-kit-button="destructive"') && str_contains($delete, '>Sign out this device</button>') && str_contains($delete, 'w-full'), 'an action form spoofs DELETE, takes its slot as the label and stretches with full');
+bladeCheck(! str_contains(Blade::render('<x-kit::action-form action="/s" method="get" label="Go" />'), '_token'), 'a GET action form carries no token');
+$logo = Blade::render('<x-kit::guest-header logo="/logo.svg" logo-dark="/logo-dark.svg" />');
+bladeCheck(substr_count($logo, 'alt="'.config('app.name').'"') === 2 && str_contains($logo, 'dark:hidden') && str_contains($logo, 'dark:block') && str_contains($logo, 'href="'.url('/').'"'), 'a guest header with logos shows each in its scheme, named app.name, linking to the root');
+$paginator = new Illuminate\Pagination\LengthAwarePaginator(range(1, 10), 30, 10, 1, ['path' => 'https://kit.test/orders']);
+$first = Blade::render('<x-kit::pager :paginator="$p" />', ['p' => $paginator]);
+bladeCheck(! str_contains($first, 'rel="prev"') && str_contains($first, 'href="https://kit.test/orders?page=2"') && str_contains($first, 'Page 1 of 3'), 'the first page of a paginator has Older only');
+$simple = Blade::render('<x-kit::pager :paginator="$p" />', ['p' => new Illuminate\Pagination\Paginator(range(1, 11), 10, 2, ['path' => 'https://kit.test/orders'])]);
+bladeCheck(str_contains($simple, 'rel="prev"') && str_contains($simple, '>Page 2</p>'), 'a simple paginator says the page without a count');
+bladeCheck(trim(Blade::render('<x-kit::pager :paginator="$p" />', ['p' => new Illuminate\Pagination\LengthAwarePaginator([1], 1, 10, 1)])) === '', 'one page draws no pager');
+$plain = Blade::render('<x-kit::form-card title="Plain" />');
+bladeCheck(! str_contains($plain, 'header-actions'), 'a card without header actions draws no header row');
 // A bare input outside any field names no error line it doesn't render; a field's explicit error wins over the bag.
 $app['view']->share('errors', (new ViewErrorBag)->put('default', new MessageBag(['code' => ['Wrong code.']])));
 $bare = Blade::render('<x-kit::input name="code" />');

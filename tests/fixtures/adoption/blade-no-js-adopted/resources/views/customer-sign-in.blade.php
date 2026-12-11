@@ -1,5 +1,5 @@
 {{-- standards-pattern: access-tenancy.signed-link --}}
-{{-- A kitchen's customer sign-in (CustomerSignInController, CustomerSignInLinkController) and a signed-in customer's orders (CustomerOrdersController), on the kit's Blade components: plain HTML forms and links, so it works with JavaScript off, the kitchen's lockup over a card on the tinted ground. Dark mode comes from the appearance cookie. --}}
+{{-- A kitchen's customer sign-in (CustomerSignInController, CustomerSignInLinkController) and a signed-in customer's orders (CustomerOrdersController), on the kit's Blade components: plain HTML forms and links, so it works with JavaScript off, the kitchen's lockup over a card on the tinted ground, Sign out as a one-button form and Newer/Older as the kit's pager. Dark mode comes from the appearance cookie. --}}
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => $appearance === 'dark'])>
 <head>
@@ -16,16 +16,7 @@
 </head>
 <body class="bg-background font-sans text-foreground antialiased">
 <div class="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted/40 px-4 py-10 sm:px-6" data-guest-shell>
-    <header class="flex shrink-0 items-center justify-center">
-        <a href="{{ $home }}" aria-label="{{ $business }}" class="flex h-[var(--shell-lockup-height,var(--shell-mark-height,2rem))] shrink-0 items-center rounded-md px-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-guest-wordmark>
-            @if ($logo)
-                <img src="{{ $logo }}" alt="{{ $business }}" class="h-full w-auto max-w-full object-contain">
-            @else
-                <span class="flex size-6 items-center justify-center rounded-md bg-foreground/10 text-xs font-semibold" aria-hidden="true">{{ mb_substr($business, 0, 1) }}</span>
-                <span class="ml-2 truncate text-sm font-semibold">{{ $business }}</span>
-            @endif
-        </a>
-    </header>
+    <x-kit::guest-header :name="$business" :href="$home" :logo="$logo" />
 
     @if ($state === 'confirm')
         <x-kit::form-card as="main" id="main" class="max-w-md" :title="$purpose === 'invite' ? 'Welcome' : 'Welcome back'" description="Sign in to order from {{ $business }} and see your orders." :action="$action" method="put">
@@ -38,10 +29,7 @@
         <x-kit::form-card as="main" id="main" class="max-w-md" title="No orders to show" description="{{ $business }} takes orders by invitation. Ask them for one." />
     @elseif ($state === 'orders')
         <x-kit::form-card as="main" id="main" class="max-w-2xl" title="My orders" description="At {{ $business }}, signed in as {{ $email }}.">
-            <form method="post" action="{{ route('customer.sign-out', ['hub' => $hub]) }}">
-                @csrf
-                <x-kit::button variant="outline" data-sign-out>Sign out</x-kit::button>
-            </form>
+            <x-slot:header-actions><x-kit::action-form :action="route('customer.sign-out', ['hub' => $hub])" label="Sign out" variant="outline" data-sign-out /></x-slot:header-actions>
             @if ($orders !== null)
                 <section class="space-y-3" aria-labelledby="orders-heading">
                     <h2 id="orders-heading" class="sr-only">Orders</h2>
@@ -57,13 +45,7 @@
                     @empty
                         <p class="text-sm text-muted-foreground" data-my-orders-empty>No orders yet.</p>
                     @endforelse
-                    @if ($orders->hasPages())
-                        <nav class="flex items-center justify-between gap-4 text-sm" aria-label="Pages">
-                            @if ($orders->previousPageUrl())<a href="{{ $orders->previousPageUrl() }}" class="underline underline-offset-4" rel="prev">Newer</a>@else<span></span>@endif
-                            <span class="text-muted-foreground">Page {{ $orders->currentPage() }} of {{ $orders->lastPage() }}</span>
-                            @if ($orders->nextPageUrl())<a href="{{ $orders->nextPageUrl() }}" class="underline underline-offset-4" rel="next">Older</a>@else<span></span>@endif
-                        </nav>
-                    @endif
+                    <x-kit::pager :paginator="$orders" />
                 </section>
             @endif
             @if ($menu !== null)
