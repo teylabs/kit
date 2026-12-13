@@ -10,6 +10,7 @@
 // key, the real /broadcasting/auth admits only that person (not a colleague, a guest or a deactivated account, past the app's own lax channel line), and
 // /me/notifications lists their own in the current workspace, by filter and 20 a page.
 // Each case boots its own app in its own process: `php tests/NotificationCentreCheck.php vendor/autoload.php` runs all three.
+use Glhd\Gretel\Registry as Breadcrumbs;
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Broadcasting\Broadcasters\Broadcaster;
@@ -74,6 +75,7 @@ use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Enums\MembershipStatus;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Kit\Features\Access\Console\SyncPermissionsCommand;
+use Tey\Kit\Features\Core\HomeRoute;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\FeaturesServiceProvider;
@@ -421,6 +423,38 @@ try {
     [, $second] = $send($ben, 'GET', '/me/notifications?cursor='.urlencode($next), ['kit' => ['workspace' => $northwind->id]]);
     $seen = [...$listed($first), ...$listed($second)];
     centreCheck(count($second['props']['notifications']['data']) === 5 && count(array_unique($seen)) === 25 && ! in_array('Backup failed', $seen, true), 'live: the next page holds the other 5 of Ben\'s 25, none repeated and none of Ada\'s');
+
+    // Every page the kit registers, with the centre and its page on, has a trail that starts at home. Each GET route with no parameter but the workspace is
+    // opened as Ada in Northwind, and whatever renders a page (200, not an error page) must lead with the home crumb. A declared page that takes other
+    // parameters, or that this fixture does not render (a capability it does not grant, a redirect), has its declared trail walked to home instead.
+    $crumbs = fn (array $page): array => array_map(fn (array $crumb): string => $crumb['label'], $page['props']['layout']['breadcrumbs'] ?? []);
+    centreCheck(array_slice($crumbs($page), 1) === ['Account', 'Notifications'] && ($page['props']['layout']['breadcrumbs'][0]['home'] ?? false) === true, 'live: the notifications page\'s trail is home, Account, Notifications ('.json_encode($crumbs($page)).')');
+    $rendered = $declared = [];
+    foreach ($app['router']->getRoutes()->getRoutes() as $route) {
+        if (! in_array('GET', $route->methods(), true)) {
+            continue;
+        }
+        $path = '/'.ltrim($route->uri(), '/');
+        if (array_diff($route->parameterNames(), ['workspace']) === []) {
+            [$status, $body] = $send($ada, 'GET', str_replace('{workspace}', 'northwind', $path), ['kit' => ['workspace' => $northwind->id]]);
+            if ($status === 200 && isset($body['component'])) {
+                $rendered[] = $route->uri();
+                centreCheck(($body['props']['layout']['breadcrumbs'][0]['home'] ?? false) === true, 'live: '.$path.' ('.$body['component'].') has a trail that starts at home ('.json_encode($crumbs($body)).')');
+
+                continue;
+            }
+        }
+        if (isset($route->action['kit_page'])) {
+            $declared[] = $route->uri();
+            $trail = [];
+            for ($crumb = app(Breadcrumbs::class)->get($route); $crumb !== null; $crumb = $crumb->parent->resolve([], app(Breadcrumbs::class))) {
+                $trail[] = $crumb->name;
+            }
+            centreCheck(end($trail) === HomeRoute::name(), 'live: '.$path.' declares a trail that runs to home ('.implode(' > ', $trail).')');
+        }
+    }
+    $pages = [...$rendered, ...$declared];
+    centreCheck(in_array('me/notifications', $pages, true) && in_array('me/security', $pages, true) && count($pages) >= 10, 'live: the pages checked include /me/notifications and /me/security ('.count($rendered).' rendered, '.count($declared).' by their declared trail)');
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);

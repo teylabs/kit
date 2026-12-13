@@ -164,7 +164,7 @@ Without `initNotifications` in the bridge, the bell warns once in the console an
 
 - the panel's tabs (All, Unread, and Snoozed and Archived as `inbox.actions` allows) as links, `?filter=unread` and so on, with **Mark all as read** and the More actions menu;
 - 20 notifications at a time (`inbox.per_page`), the next loading as the person scrolls, for history the panel's list never reaches;
-- the same scope as the bell: the signed-in person's own, in the workspace they are in, and those sent for no workspace. It is an account page, so the shell offers the way back to that workspace;
+- the same scope as the bell: the signed-in person's own, in the workspace they are in, and those sent for no workspace. It is an account page, so the shell offers the way back to that workspace, and its trail is home, Account, Notifications (with workspace-ui; else the page is its own root);
 - with `broadcast` on, an arrival at the top, or behind a **1 new** button once the person has scrolled down;
 - the kit's tokens, as on the panel, and on a phone a single column with the actions above the tabs.
 
