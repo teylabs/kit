@@ -23,6 +23,7 @@ import {
     isAway,
     resolveTrigger,
     toastGate,
+    controlsClearance,
     toastOffsets,
     topClearance,
     toastPlacement,
@@ -39,7 +40,9 @@ import {
  * The app's one toast renderer, mounted once by the shell (Workspace Layout, GuestShell). It renders the `toast` a controller flashed (Tey\Kit\Features\Core\Toast) and decides
  * nothing: pages never call it, and there is no page-level toast API. Where it sits is the app's (`kitToasts.position`, top-center by default, resolved by
  * toastPlacement): a top stack just below the shell's top bar (its breadcrumb bar doesn't count, so a toast may cover it) and any top bar registered with
- * useStickyBars, a bottom stack above the registered bottom bars and the safe-area inset; below `sm` each stack is centred. An action is one link or request.
+ * useStickyBars, a bottom stack above the registered bottom bars and the safe-area inset; below `sm` each stack is centred. A top stack never covers a header's
+ * controls: while a Page header's actions, HeaderActions, PageTabs' actions or a `data-header-controls` row shows near the top, it starts below that row
+ * (controlsClearance), and moves back up when the row scrolls away. An action is one link or request.
  * A toast `from` an action key meets its trigger (the rendered descriptor's `data-action`): fly-out animates from the trigger into the resolved position, anchored
  * shows a short "✓ message" bubble on the trigger instead of a shell toast, pulse rings the trigger beside a shell toast. No trigger found: a plain toast.
  * Reduced motion never flies: a fly-out is a toast and a pulse, and the bubble appears without animating.
@@ -78,7 +81,12 @@ const modalFooter = ref(0);
 // The bottom of the bars pinned at the top of the screen (the shell's top bar, a layout's header bar), measured as each toast shows and on resize, and of the
 // registered top bars.
 const topBars = ref(0);
-const topClear = computed(() => Math.max(topBars.value, bars.top.value));
+// A header's control row showing near the top (controlsClearance): a top toast never covers its buttons, so the stacks start below it while it shows. Measured
+// with the bars, and again as the page scrolls, so a persistent toast moves back down when the row scrolls back into view.
+const headerControls = ref(0);
+const topClear = computed(() =>
+    Math.max(topBars.value, bars.top.value, headerControls.value),
+);
 const shellState = () => ({
     bars: { count: bars.count.value, height: bars.height.value },
     small: small.value,
@@ -159,7 +167,32 @@ function measureShell(): void {
             }),
         window.innerHeight,
     );
+    headerControls.value = controlsClearance(
+        [
+            ...document.querySelectorAll<HTMLElement>(
+                '[data-slot="page-header-actions"], [data-header-actions], [data-page-tabs-actions], [data-header-controls]',
+            ),
+        ]
+            .filter(
+                (el) =>
+                    !el.closest(
+                        'dialog, [data-sonner-toaster], .iui-toast-list, [data-floating-toolbar]',
+                    ),
+            )
+            .map((el) => el.getBoundingClientRect()),
+        Math.max(topBars.value, bars.top.value),
+        window.innerHeight,
+    );
 }
+let scrollFrame = 0;
+const onScroll = () => {
+    if (!scrollFrame)
+        scrollFrame = requestAnimationFrame(() => {
+            scrollFrame = 0;
+            measureShell();
+        });
+};
+let stopNavigate: (() => void) | undefined;
 
 function trigger(from: string | undefined): HTMLElement | null {
     return resolveTrigger(
@@ -335,6 +368,12 @@ onMounted(() => {
     onMedia();
     media.addEventListener('change', onMedia);
     window.addEventListener('resize', measureShell, { passive: true });
+    window.addEventListener('scroll', onScroll, {
+        passive: true,
+        capture: true,
+    });
+    // A new page brings its own header: measured once it has rendered, for a toast that stays across the visit.
+    stopNavigate = router.on('navigate', () => void nextTick(measureShell));
     document.addEventListener('pointerdown', onActivate, true);
     document.addEventListener('keydown', onActivate, true);
     measureShell();
@@ -358,6 +397,9 @@ onBeforeUnmount(() => {
     window.removeEventListener('kit:toast:show', onClientToast);
     media?.removeEventListener('change', onMedia);
     window.removeEventListener('resize', measureShell);
+    window.removeEventListener('scroll', onScroll, { capture: true });
+    if (scrollFrame) cancelAnimationFrame(scrollFrame);
+    stopNavigate?.();
     document.removeEventListener('pointerdown', onActivate, true);
     document.removeEventListener('keydown', onActivate, true);
     clearTimeout(bubbleTimer);

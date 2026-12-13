@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const kit = new URL('../../resources/js/components/Kit/', import.meta.url);
 const dir = mkdtempSync(join(tmpdir(), 'kit-toast-'));
 copyFileSync(new URL('Feedback/toastPlacement.ts', kit), join(dir, 'toastPlacement.ts'));
-const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI, toastPoliteness } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
+const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, controlsClearance, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI, toastPoliteness } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
 
 const shell = (over = {}) => ({ bars: { count: 0, height: 0 }, small: false, headerActions: false, ...over });
 const bar = { count: 1, height: 56 };
@@ -55,6 +55,16 @@ test('top toasts clear only the bars pinned at the screen\'s top and the registe
     assert.equal(topClearance([{ top: 400, bottom: 440 }], 900), 0, 'a header lower down is ignored');
     assert.equal(topClearance([{ top: 0, bottom: 106 }], 900, 154), 154, 'a registered top bar under the shell');
     assert.equal(topClearance([{ top: 0, bottom: 106 }], 900, 0), 106, 'no registered top bar');
+});
+test('top toasts clear a header\'s control row while it shows near the top, and only then', () => {
+    const row = (top, bottom, left = 900, right = 1150) => ({ top, bottom, left, right });
+    assert.equal(controlsClearance([], 65, 800), 65, 'no controls: under the bars');
+    assert.equal(controlsClearance([row(120, 156)], 65, 800), 156, 'a Page header\'s actions under the trail: below them');
+    assert.equal(controlsClearance([row(120, 156), row(150, 190, 0, 390)], 65, 800), 190, 'the lowest row (a phone\'s wrapped actions)');
+    assert.equal(controlsClearance([row(20, 56)], 113, 800), 113, 'scrolled under a stuck top bar: the bar');
+    assert.equal(controlsClearance([row(90, 126)], 113, 800), 126, 'half under the bar, still showing: below it');
+    assert.equal(controlsClearance([row(300, 336)], 65, 800), 65, 'lower than the top third: not a header');
+    assert.equal(controlsClearance([row(120, 120, 0, 0)], 65, 800), 65, 'not drawn (an empty or hidden row)');
 });
 test('a flashed position is kept when known and dropped when not', () => {
     assert.equal(flashedToast({ type: 'success', message: 'Saved', position: 'bottom-right' }).position, 'bottom-right');

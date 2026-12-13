@@ -68,7 +68,7 @@ test('phone: only the primary stays, secondaries lead the More menu', () => {
 test('HeaderActions splits with headerSplit, keeps ActionBar for the default path, and reuses the menu, confirmation and lock pieces', () => {
     const source = flat(strip(read('Action/HeaderActions.vue')));
     assert.match(source, /import \{ ?headerSplit, keepsActionBar ?\} from '@\/components\/Kit\/Action\/headerSplit'/);
-    assert.match(source, /<ActionBar v-if="legacy" :actions="actions" :busy="busy" :dialog-open="dialogOpen" :primary="primary" v-bind="barListeners" \/>/);
+    assert.match(source, /<ActionBar v-if="legacy" :actions="actions" :busy="busy" :dialog-open="dialogOpen" :primary="primary" v-bind="barListeners" data-header-controls \/>/, 'the ActionBar path is a header control row, so a top toast clears it');
     assert.match(source, /<ActionMenuItems v-if="split\.overflow\.length" :actions="split\.overflow" :busy="blocked" :on-action="run" :icon-spacer="menuIcons" \/>/);
     assert.match(source, /<DropdownMenuSeparator v-if="split\.overflow\.length && slots\.menu" \/> <slot name="menu" \/>/, 'the menu slot follows the overflow, behind a separator');
     assert.match(source, /keepsActionBar\(props\.actions\) && !compactPill\.value && !slots\.menu/, 'the pill on a phone never takes ActionBar\'s path');

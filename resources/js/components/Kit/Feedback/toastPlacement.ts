@@ -6,7 +6,8 @@
  * edge and centres, so a phone shows at most a top-center and a bottom-center stack.
  * Offsets: a top stack starts just below what is pinned at the screen's top: the shell's top bar (its pinned stack down to the breadcrumb bar, which doesn't
  * count, so a toast may cover the trail), a layout's own header bar at the top edge, and any top bar registered with useStickyBars. Nothing lower on the page
- * counts, so a toast never drops onto the page's title or first card. A bottom stack is lifted above the registered bottom bars (the safe-area inset is added in CSS).
+ * counts, so a toast never drops onto the page's title or first card, with one exception: a toast never covers a header's controls (controlsClearance), so
+ * while a header's action row is visible near the top and in a stack's columns, that stack starts below it. A bottom stack is lifted above the registered bottom bars (the safe-area inset is added in CSS).
  *
  * Trigger: the server names it by action-descriptor key (`from`), and rendered descriptor buttons carry that key as `data-action`. The last activated
  * element with that key wins (a row's own button among many rows), else the only one on the page. Anything else, a gone or offscreen element, is no trigger.
@@ -80,6 +81,27 @@ export function topClearance(
                 ? Math.max(clear, box.bottom)
                 : clear,
         Math.max(0, stickyTop),
+    );
+}
+
+/** How far down the top stacks start so they never cover a header's controls: `base` (topClearance's bars), or the bottom of the lowest header control row
+ * (a Page header's actions, HeaderActions, PageTabs' actions, an element marked `data-header-controls`) that is drawn, shows below the bars and starts in the
+ * top third. A row scrolled under the bars, or lower on the page, doesn't count; titles and breadcrumbs without controls may still be covered. */
+export function controlsClearance(
+    controls: { top: number; bottom: number; left: number; right: number }[],
+    base: number,
+    viewportHeight: number,
+): number {
+    const cap = viewportHeight / 3;
+    return controls.reduce(
+        (clear, box) =>
+            box.bottom > box.top &&
+            box.right > box.left &&
+            box.bottom > base &&
+            box.top < cap
+                ? Math.max(clear, box.bottom)
+                : clear,
+        Math.max(0, base),
     );
 }
 
