@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.141.1
+
+Features affected: none re-pinned (library components under `Kit/Form`, `Kit/Comment/CommentForm.vue` and `Kit/Settings/SettingFixButton.vue`, and `Brand::css`). No ViewModel changes shape.
+
+A focused field showed a thick, washed-out ring in a second colour. On Hubcommons' Carden theme, the desk's Directions select and the Sell form ringed in plum beside blue buttons, because the kit printed the brand's `accent_strong` as `--ring`.
+
+### Fixed
+
+- **A branded light ring is the accent, the buttons' own colour.** `Brand::css` now prints `--ring` as the accent when it holds 3:1 (WCAG 1.4.11) on the page and on the card, and falls back to `accent_strong` only when it doesn't. A brand with blue buttons and a plum strong accent now rings in blue (`#146bad`, 5.62:1 on white, 5.38:1 on `#fafaf9`); the plum stays the current-page marker. A pale accent, such as a yellow at 1.6:1 on white, still rings in its strong accent. Dark mode is unchanged: the ring is `accent_dark`. An app whose test pins the printed `--ring` should check it. `Brand::ring()` is new and public.
+  Features affected: none
+- **Fields focus with one solid ring.** Input, Select, InputSelect, Textarea, InputNumber, InputDate, InputDateRange, InputTime, InputTimeRange, PeriodPicker, InputSwitch and InputRichText drew a 3px ring at half strength and turned the border to the ring too, which doubled the edge and dropped the ring to about 2:1 on white. Each now draws one 2px ring in `--ring` at full strength outside its resting edge, and the border keeps its colour. Input overrides the host's shadcn-vue base Input, whose own classes add the same doubled ring. The kit's other focus rings at half strength or 3px wide (the date pickers' buttons and cells, PasswordInput's toggle, CommentForm, SettingFixButton) are 2px in `--ring` too.
+  Features affected: none
+- **An invalid field rings in `--destructive`, at full strength.** The error ring was destructive at 20% (40% in dark). It is now the solid red ring, 6.42:1 on white and 3.37:1 on the kit's dark card, so an invalid field stays clearly apart from a focused one.
+  Features affected: none
+
+Contrast (2px ring, WCAG 2.2 focus appearance, 3:1 against what it sits on): the kit's default `#8a6a00` is 5.07:1 on the card and 4.86:1 on the page in light, and `#deb100` is 8.01:1 and 8.90:1 in dark. Carden's `#146bad` is 5.62:1 and 5.38:1 in light, and `#6fb0e8` is 7.33:1 and 8.12:1 in dark. Before, the plum at half strength was 2.54:1 on white, and the kit's default 2.04:1.
+
+Checked by `composer test:rui`, whose new `focus-ring` rule fails on `focus-visible:border-ring`, a ring at part strength (`ring-ring/50`) and a 3px ring (`ring-[3px]`, `ring-3`); on v0.141.0 it reports 53 findings. People's Invite button stays allowlisted, since changing its stub re-pins workspace-ui. `composer test:brand` checks the blue-and-plum brand's ring, a pale accent's fallback and a card the accent misses 3:1 on. Five new browser tests (`?focus-ring`, with the test's stand-in base Input carrying shadcn-vue's own focus classes, merged through `cn()`) read the computed box-shadow of each field focused, valid and invalid: one 2px ring in `--ring` or `--destructive`, the resting edge unchanged and at least 3:1 on its surface. They run light and dark, on the kit's tokens and a blue brand with a plum strong accent, and in a dialog like the desk's Directions. On v0.141.0 all five fail (a 3px ring). The InputSwitch focus test now reads the ring after its transition. The browser floor goes from 633 to 637. Not covered: Hubcommons' own pages and its ThemeCss contrast check, which still reads `accent_strong` as the ring.
+
 ## v0.141.0
 
 Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.

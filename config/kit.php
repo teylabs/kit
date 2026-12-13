@@ -90,7 +90,7 @@ return [
         // The default is a neutral zinc with no hue, so an unbranded build is plainly unbranded; the brand's accent overrides it. Set null, kit:brand draws in the
         // accent the theme resolves to (the light --primary in resources/css/app.css or its imports), and refuses when there is none.
         'accent' => '#52525b',
-        // The accent's companions, each a #rrggbb: the text on the accent, the accent as links and focus on white (it must pass 4.5:1 there),
+        // The accent's companions, each a #rrggbb: the text on the accent, the accent as links on white and focus where the accent misses 3:1 (it must pass 4.5:1 there),
         // the accent as fills in dark mode and the text on it. `style`: `fill` (the accent fills primary buttons) or `mono` (the header and primary
         // buttons are `ink`, and the accent is only a highlight: the active marker and focus).
         'accent_foreground' => '#ffffff',

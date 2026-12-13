@@ -817,7 +817,7 @@ defineExpose({
         v-bind="frameAttrs"
         :style="customProperties(attrs.style)"
         :class="[
-            'dark:bg-background focus-within:ring-ring/50 min-w-0 rounded-md border border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) focus-within:ring-[3px]',
+            'dark:bg-background focus-within:ring-ring min-w-0 rounded-md border border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) focus-within:ring-2',
             disabled && 'opacity-50',
             readOnly && 'bg-muted',
         ]"

@@ -30,15 +30,25 @@ variantCheck($neutral['accent'] === '#52525b' && $neutral['style'] === 'fill' &&
 variantCheck(Brand::contrastProblems($neutral) === [], 'the neutral default passes 4.5:1');
 $fill = Brand::tokens('fill-one');
 $css = Brand::css($fill);
-variantCheck(str_contains($css, ':root{--primary:#2563eb;--primary-foreground:#ffffff;--ring:#1d4ed8') && str_contains($css, '.dark{--primary:#60a5fa;--primary-foreground:#09090b'), 'fill: the accent fills primary, with the strong accent for focus and the dark accent in dark mode');
+variantCheck(str_contains($css, ':root{--primary:#2563eb;--primary-foreground:#ffffff;--ring:#2563eb;--brand-marker:#1d4ed8') && str_contains($css, '.dark{--primary:#60a5fa;--primary-foreground:#09090b'), 'fill: the accent fills primary and rings focus (it holds 3:1), the strong accent marks, the dark accent in dark mode');
 $mono = Brand::tokens('mono-one');
 $css = Brand::css($mono);
 variantCheck($mono['style'] === 'mono' && str_contains($css, '--primary:#050505') && str_contains($css, '[data-shell-bar]{--background:#050505') && str_contains($css, '--brand-marker:#16a34a'), 'mono: ink header and primary, the accent only a highlight');
 variantCheck(Brand::contrastProblems($fill) === [] && Brand::contrastProblems($mono) === [], 'the synthetic variants pass 4.5:1');
-// Byte-identical for what was already configurable: these are the strings the base release printed for the neutral default and the two synthetic presets.
+// Byte-identical for what was already configurable: these are the strings the base release printed for the neutral default and the two synthetic presets,
+// except the light --ring, the accent rather than accent_strong since v0.141.1.
 variantCheck(Brand::css(Brand::tokens()) === '', 'unconfigured: no CSS at all, byte for byte');
-variantCheck(Brand::css(Brand::tokens('fill-one')) === ':root{--primary:#2563eb;--primary-foreground:#ffffff;--ring:#1d4ed8;--brand-marker:#1d4ed8}.dark{--primary:#60a5fa;--primary-foreground:#09090b;--ring:#60a5fa;--brand-marker:#60a5fa}', 'a fill preset prints exactly what the base release printed');
-variantCheck(Brand::css(Brand::tokens('mono-one')) === ':root{--ring:#15803d;--brand-marker:#16a34a}:root:not(.dark){--primary:#050505;--primary-foreground:#ffffff}.dark{--ring:#4ade80;--brand-marker:#4ade80}[data-shell-bar]{--background:#050505;--foreground:#ffffff;--muted:#27272a;--muted-foreground:#a1a1aa;--accent:#27272a;--accent-foreground:#ffffff;--border:#27272a;--shell-bar-field:#27272a;--shell-bar-field-edge:#71717a;--kit-field:#27272a;--kit-field-edge:#71717a;--secondary:#27272a;--secondary-foreground:#ffffff;--ring:#16a34a;--brand-marker:#16a34a}', 'a mono preset prints what the base release printed, plus the bar\'s own --muted (v0.46.4)');
+variantCheck(Brand::css(Brand::tokens('fill-one')) === ':root{--primary:#2563eb;--primary-foreground:#ffffff;--ring:#2563eb;--brand-marker:#1d4ed8}.dark{--primary:#60a5fa;--primary-foreground:#09090b;--ring:#60a5fa;--brand-marker:#60a5fa}', 'a fill preset prints exactly what the base release printed, with the accent as its ring');
+variantCheck(Brand::css(Brand::tokens('mono-one')) === ':root{--ring:#16a34a;--brand-marker:#16a34a}:root:not(.dark){--primary:#050505;--primary-foreground:#ffffff}.dark{--ring:#4ade80;--brand-marker:#4ade80}[data-shell-bar]{--background:#050505;--foreground:#ffffff;--muted:#27272a;--muted-foreground:#a1a1aa;--accent:#27272a;--accent-foreground:#ffffff;--border:#27272a;--shell-bar-field:#27272a;--shell-bar-field-edge:#71717a;--kit-field:#27272a;--kit-field-edge:#71717a;--secondary:#27272a;--secondary-foreground:#ffffff;--ring:#16a34a;--brand-marker:#16a34a}', 'a mono preset prints what the base release printed, plus the bar\'s own --muted (v0.46.4)');
+// The light ring is the accent when it holds 3:1 on the page and the card (WCAG 1.4.11), else accent_strong (v0.141.1). Blue buttons with a plum strong accent
+// ring in the blue, and the plum stays the marker; a pale accent on white falls back to its strong accent; a card the accent misses 3:1 on does too.
+config(['kit.brand.presets.blue-plum' => ['accent' => '#146bad', 'accent_strong' => '#912661', 'background' => '#fafaf9', 'card' => '#ffffff']]);
+config(['kit.brand.presets.pale' => ['accent' => '#f9c319', 'accent_foreground' => '#1a181b', 'accent_strong' => '#8a6a00']]);
+config(['kit.brand.presets.dim-card' => ['accent' => '#3b82f6', 'accent_strong' => '#1d4ed8', 'card' => '#bfdbfe']]);
+$bluePlum = Brand::css(Brand::tokens('blue-plum'));
+variantCheck(str_starts_with($bluePlum, ':root{--primary:#146bad;--primary-foreground:#ffffff;--ring:#146bad;--brand-marker:#912661;'), 'blue buttons with a plum strong accent: the ring is the blue, the marker the plum (got '.substr($bluePlum, 0, 90).')');
+variantCheck(Brand::ring(Brand::tokens('pale')) === '#8a6a00' && Brand::contrast('#f9c319', '#ffffff') < 3, 'a pale accent under 3:1 on white rings in accent_strong');
+variantCheck(Brand::ring(Brand::tokens('dim-card')) === '#1d4ed8' && Brand::contrast('#3b82f6', '#ffffff') >= 3 && Brand::contrast('#3b82f6', '#bfdbfe') < 3, 'an accent that holds 3:1 on white but not on the card rings in accent_strong');
 // An ink header alone, on the neutral accent (starter review): the bar block only; buttons, ring and marker stay the theme's.
 config(['kit.brand.presets.ink-only' => ['header' => 'ink']]);
 $inkOnly = Brand::css(Brand::tokens('ink-only'));
@@ -104,7 +114,7 @@ variantCheck(Brand::css(Brand::tokens('bad')) === '' && Brand::tokens('bad')['bu
 // Roles: ink buttons in light mode and accent buttons in dark mode, on the theme's own header, with the accent itself as the marker.
 config(['kit.brand.presets.split' => ['accent' => '#2563eb', 'accent_strong' => '#1d4ed8', 'accent_dark' => '#60a5fa', 'ink' => '#09090b', 'button' => 'ink', 'button_dark' => 'accent', 'header' => 'theme', 'marker' => 'accent', 'header_rule' => 'accent']]);
 $split = Brand::css(Brand::tokens('split'));
-variantCheck(str_contains($split, ':root{--primary:#09090b;--primary-foreground:#ffffff;--ring:#1d4ed8;--brand-marker:#2563eb}') && str_contains($split, '.dark{--primary:#60a5fa;--primary-foreground:#09090b;') && ! str_contains($split, '[data-shell-bar]{--background'), 'roles split: ink buttons in light, accent in dark, no forced dark header, the accent as the marker');
+variantCheck(str_contains($split, ':root{--primary:#09090b;--primary-foreground:#ffffff;--ring:#2563eb;--brand-marker:#2563eb}') && str_contains($split, '.dark{--primary:#60a5fa;--primary-foreground:#09090b;') && ! str_contains($split, '[data-shell-bar]{--background'), 'roles split: ink buttons in light, accent in dark, no forced dark header, the accent as the marker');
 variantCheck(str_contains($split, '[data-shell-bar]{border-bottom-width:2px;border-bottom-color:#2563eb}.dark [data-shell-bar]{border-bottom-color:#60a5fa}'), 'the header rule is the accent in light and accent_dark in dark');
 config(['kit.brand.presets.mono-split' => ['accent' => '#16a34a', 'style' => 'mono', 'header' => 'theme', 'header_rule' => '#16a34a']]);
 variantCheck(! str_contains(Brand::css(Brand::tokens('mono-split')), '[data-shell-bar]{--background') && str_contains(Brand::css(Brand::tokens('mono-split')), '--primary:#09090b'), 'mono with header=theme: ink buttons without the forced dark header');
