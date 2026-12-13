@@ -4,6 +4,8 @@
 
 A dashboard widget frame: a `<section>` on its own card, named by its heading, with the body under a header row.
 
+Widget, WidgetHeader, WidgetRow, StatusBar, StatPair, SegmentLinks and the see-all (`SeeAll` on the server, `SeeAllLink` and CollectionCard in the browser) are core: they ship in the package's component library, so a single-tenant app builds a dashboard, or a dashboard aside on any page, without workspace-ui. Only the workspace dashboard page itself (its widget registry, saved order and greeting) comes with session-ui and workspace-ui.
+
 ```vue
 <Widget :widget="{ key: 'notes', title: 'Notes', meta: 'Last 7 days', count: notes.length, state: notes.length ? 'ready' : 'empty', empty: { title: 'No notes yet', icon: 'inbox' } }" :loading="!notes">
     <template #actions><Button variant="secondary" @click="add">Add note</Button></template>
@@ -27,6 +29,7 @@ Settled on a dashboard in daily use. They keep a widget scannable at a glance.
 
 - **One filled button per dashboard**: the page header's primary. Row actions are `ghost`; widget actions are links.
 - **A list shows its first page and never scrolls inside the card.** Cap it at about 8 rows and put the see-all (`SeeAll`, "All cases →") in the footer. Label it "All <noun>", not "View all".
+- **A queue with no index page has no see-all.** When nothing lists the whole of it (a short review queue, say), the widget leaves `SeeAll` out and shows its rows within the same cap of about 8. Never link a see-all to a page that doesn't list them.
 - **Tabs and sort**: a list's views are the CollectionCard's `segments` (pills), its order is `sortBy` (an InlineDropdown, never a typeable field). Keep the tab in the URL.
 - **A state the viewer can fix** (a feature off) is an inline `Alert` in the `#filters` row with its action at the right, not a card of its own.
 - **Empty**: the descriptor's `empty` (a title and a line). In a small aside card, a plain action button is enough; skip the centred icon.
@@ -41,12 +44,19 @@ A row of a widget's list, two lines at most.
     <li v-for="job in jobs" :key="job.id">
         <WidgetRow :title="job.name" :url="job.url" :meta="`${job.customer} · ${job.when}`" :badges="[job.stage, ...job.flags]" :action="job.next" :menu="job.more" @action="run" />
     </li>
+    <li v-for="invoice in invoices" :key="invoice.id">
+        <WidgetRow :title="invoice.number" :url="invoice.url" :badges="[invoice.status]">
+            <template #meta>{{ invoice.client }} · due <DateTime :value="invoice.dueOn" format="date" /></template>
+            <template #value><Amount :value="invoice.total" kind="money" :currency="invoice.currency" /></template>
+        </WidgetRow>
+    </li>
 </ul>
 ```
 
 - `title` and `url`: the record, in ink at medium weight, linked.
 - `badges`: `{ label, tone }[]`, status first. `max-badges` (2) caps them; the rest fold into "+N" with their names for screen readers and on hover.
-- `meta`: one muted line after the badges, truncated, never wrapped. Put the second fact here ("Ada Lee · Tue 9am"), not on a third line.
+- `meta`: one muted line after the badges, truncated, never wrapped. Put the second fact here ("Ada Lee · Tue 9am"), not on a third line. The `#meta` slot takes markup in the same place: a `DateTime`, a `TextLink`.
+- `value` (or the `#value` slot): one figure at the row's end, before the actions, in ink with tabular figures, so a column of amounts lines up ("$1,840.50"). Format it on the server or render it with `Amount`.
 - `action`: one action on the ghost tier; a GET is a link. `menu`: the rest under ⋯. Both emit `action`.
 
 ## Summary cards

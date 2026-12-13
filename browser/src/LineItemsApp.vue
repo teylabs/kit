@@ -5,7 +5,7 @@ import LineItems from '@/components/Kit/Table/LineItems.vue';
 if (new URLSearchParams(window.location.search).get('line-items') === 'dark') document.documentElement.classList.add('dark');
 
 // LineItems for run.mjs (?line-items): an invoice (5 columns, 3 lines, subtotal, tax and total, a cell slot) and a statement with a running balance and a
-// row header column, and a report with percent, empty cells, per-row currencies and sortable columns (`=dark` for the dark tokens), for the semantics, alignment, totals placement, axe and no page overflow at 390px.
+// row header column, the invoice again with `stack` (its phone layout under 32rem, its totals through #total-value), and a report with percent, empty cells, per-row currencies and sortable columns (`=dark` for the dark tokens), for the semantics, alignment, totals placement, axe and no page overflow at 390px.
 const invoiceColumns = [
     { key: 'item', label: 'Item' },
     { key: 'description', label: 'Description' },
@@ -69,6 +69,9 @@ const reportRows = [
         <LineItems :columns="invoiceColumns" :rows="invoiceRows" caption="Invoice 1042 lines" :totals="invoiceTotals" data-test-invoice>
             <template #cell-amount="{ value }"><output data-test-computed>{{ value }}</output></template>
             <template #footer><p class="text-muted-foreground text-xs">Due on receipt.</p></template>
+        </LineItems>
+        <LineItems :columns="invoiceColumns" :rows="invoiceRows" caption="Invoice 1043 lines" row-header="item" :totals="invoiceTotals" stack data-test-stacked>
+            <template #total-value="{ total }"><span data-test-stacked-total-slot>{{ total.value }}</span></template>
         </LineItems>
         <LineItems :columns="statementColumns" :rows="statementRows" caption="Member statement, September to October 2026" caption-hidden row-header="date" :totals="[{ label: 'Balance owing', value: '$0.00', emphasis: true }]" data-test-statement />
         <Card class="w-full max-w-96 p-4" data-test-narrow-card>

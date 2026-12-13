@@ -606,18 +606,29 @@ function onCompositionStart(event: CompositionEvent) {
     if (labelShown()) (event.target as HTMLInputElement).select();
 }
 
-// The list is named by the field's label, read when it opens.
+// The field's name: its own aria-label, else what its aria-labelledby names, else its <label>. The list is named by it, read when it opens; the chevron
+// button too, read once mounted, or Reka names it "Show popup".
 const listId = `${uid}-list`;
 const listName = ref<string | undefined>(undefined);
+const triggerName = ref<string | undefined>(undefined);
+function fieldName(): string | undefined {
+    const own = attrs['aria-label'] as string | undefined;
+    if (own) return own;
+    const named = String(attrs['aria-labelledby'] ?? '')
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent?.trim())
+        .filter(Boolean)
+        .join(' ');
+    if (named) return named;
+    return (
+        document
+            .querySelector(`label[for="${CSS.escape(inputId.value)}"]`)
+            ?.textContent?.trim() || undefined
+    );
+}
 watch(open, async (isOpen) => {
     if (!isOpen) return;
-    const label = document.querySelector(
-        `label[for="${CSS.escape(inputId.value)}"]`,
-    );
-    listName.value =
-        (attrs['aria-label'] as string | undefined) ??
-        label?.textContent?.trim() ??
-        undefined;
+    listName.value = fieldName();
     viewportHeight.value = window.visualViewport?.height ?? window.innerHeight;
 });
 // Phones: the panel stays above the on-screen keyboard (the visual viewport, less the edge margins).
@@ -640,6 +651,7 @@ const onReset = () =>
     });
 let resetForm: HTMLFormElement | null = null;
 onMounted(() => {
+    triggerName.value = fieldName();
     resetForm = natives.value?.closest('form') ?? null;
     resetForm?.addEventListener('reset', onReset);
 });
@@ -817,6 +829,9 @@ const layerTarget = useLayerTarget();
                     <!-- The chevron ends at the field's 12px start padding, mirrored; the trigger runs to the border, so its hit area does too. -->
                     <ComboboxTrigger
                         tabindex="-1"
+                        v-bind="
+                            triggerName ? { 'aria-label': triggerName } : {}
+                        "
                         class="text-muted-foreground -my-2 inline-flex min-h-11 min-w-8 items-center justify-end pe-3 sm:my-0 sm:min-h-0 sm:min-w-0"
                         @pointerdown.prevent
                     >

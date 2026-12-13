@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Link } from '@inertiajs/vue3';
 import { computed, useId, useSlots } from 'vue';
 import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { useInCard } from '@/components/Kit/Surface/surface';
@@ -8,6 +9,7 @@ import RowActions from '@/components/Kit/Table/RowActions.vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 
 // One row of a List: a title with an optional description (or the default slot), a `meta` slot beside it (a Badge, a date) and descriptor `actions` at the end.
+// `url` links the title to its record (an Inertia Link in the ink tone, underlined on hover), as WidgetRow's does.
 // A setting row takes a switch: `on` (v-model:on) draws an InputSwitch with its visible On/Off, named by the row's title (aria-labelledby), and `switchDisabled`
 // leaves it unchangeable. A `control` slot takes any other control in the same place, between the text and the actions. `menu` is a row's server actions as
 // RowActions (a ⋮ menu, its trigger "Actions for <title>", `noun` naming the record in a confirmation), drawn last.
@@ -18,6 +20,7 @@ import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 const props = withDefaults(
     defineProps<{
         title?: string;
+        url?: string | null;
         description?: string | null;
         actions?: ActionDescriptor[];
         on?: boolean | null;
@@ -29,6 +32,7 @@ const props = withDefaults(
     }>(),
     {
         title: undefined,
+        url: null,
         description: null,
         actions: () => [],
         on: null,
@@ -88,9 +92,19 @@ const trailing = computed(
             ]"
         >
             <slot>
+                <Link
+                    v-if="url"
+                    :id="titleId"
+                    :href="url"
+                    class="text-foreground focus-visible:outline-ring self-start rounded-sm text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    data-list-row-title
+                    >{{ title }}</Link
+                >
                 <span
+                    v-else
                     :id="titleId"
                     class="text-foreground text-sm font-medium"
+                    data-list-row-title
                     >{{ title }}</span
                 >
                 <span
