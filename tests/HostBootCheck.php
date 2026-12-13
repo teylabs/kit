@@ -49,7 +49,7 @@ function check(bool $ok, string $message): void
     echo 'PASS '.$message."\n";
 }
 /** A booted synthetic host that adopted the named features (an explicit `kit.features`). */
-function host(?array $features, array $config = [], array $providers = [], ?string $appName = null, array $files = []): Application
+function host(?array $features, array $config = [], array $providers = [], ?string $appName = null, array $files = [], ?Closure $exceptions = null): Application
 {
     $root = sys_get_temp_dir().'/kit-boot-'.bin2hex(random_bytes(8));
     foreach (['bootstrap/cache', 'storage/framework/views', 'storage/logs', 'config'] as $dir) {
@@ -70,7 +70,7 @@ function host(?array $features, array $config = [], array $providers = [], ?stri
     file_put_contents($root.'/config/app.php', '<?php return '.var_export(['key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC'] + ($appName === null ? [] : ['name' => $appName]), true).';');
     file_put_contents($root.'/config/session.php', "<?php return ['driver' => 'array'];");
     file_put_contents($root.'/config/mail.php', "<?php return ['from' => ['address' => 'host@example.test', 'name' => 'Host Own Name']];");
-    $app = Application::configure($root)->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([...$providers, FeaturesServiceProvider::class])->create();
+    $app = Application::configure($root)->withMiddleware(fn ($m) => null)->withExceptions($exceptions ?? fn ($e) => null)->withProviders([...$providers, FeaturesServiceProvider::class])->create();
     $app->make(Kernel::class)->bootstrap();
 
     return $app;
@@ -84,7 +84,35 @@ class HostPageLayouts implements PageLayouts
     }
 }
 /** A host's own MCP server, served at a path of its choosing. */
-class HostMcpServer extends Laravel\Mcp\Server {}
+class HostMcpServer extends Laravel\Mcp\Server
+{
+    protected array $tools = [HostLedgerTool::class];
+}
+/** A tool whose ledger is down, with a secret in its message. */
+class HostLedgerTool extends Laravel\Mcp\Server\Tool
+{
+    protected string $name = 'ledger';
+
+    public function handle(Laravel\Mcp\Request $request): Laravel\Mcp\Response
+    {
+        throw new RuntimeException('ledger dsn secret-hunter2');
+    }
+}
+/** The host's own middleware on an MCP route: a dependency that fails, and a workspace that is not found. */
+class HostLedgerOffline
+{
+    public function handle(Illuminate\Http\Request $request, Closure $next): mixed
+    {
+        throw new RuntimeException('ledger dsn secret-hunter2');
+    }
+}
+class HostMissingWorkspace
+{
+    public function handle(Illuminate\Http\Request $request, Closure $next): mixed
+    {
+        throw new Illuminate\Database\Eloquent\ModelNotFoundException;
+    }
+}
 class HostPageLayoutsProvider extends ServiceProvider
 {
     public function register(): void
@@ -275,11 +303,19 @@ try {
 
     // A host without the kit's mcp feature that serves its own MCP server (Mcp::web) behind auth: a guest MCP client that accepts anything (Slack sends `*/*`)
     // gets laravel/mcp's 401 challenge, not the login redirect, at whatever path the host picked. A guest on its other pages still goes to the login page.
-    $own = host(['core'], [], [KitServiceProvider::class, McpServiceProvider::class]);
+    // The host has its own JSON rule for its API (bootstrap/app.php), which the kit's MCP rule must keep.
+    $own = host(['core'], [], [KitServiceProvider::class, McpServiceProvider::class], null, [], fn ($exceptions) => $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/*')));
     check($own->getProvider(McpProvider::class) === null, 'own MCP server: the kit\'s mcp feature is not adopted');
     $own['router']->get('/login', fn () => 'sign in')->name('login');
-    $own['router']->group(['prefix' => 'ai'], fn () => Mcp::web('/assistant', HostMcpServer::class)->middleware('auth'));
+    $own['router']->group(['prefix' => 'ai'], function (): void {
+        Mcp::web('/assistant', HostMcpServer::class)->middleware('auth');
+        Mcp::web('/ledger', HostMcpServer::class)->middleware(HostLedgerOffline::class);
+        Mcp::web('/workspaces/{workspace}/assistant', HostMcpServer::class)->middleware(HostMissingWorkspace::class);
+        Mcp::web('/open', HostMcpServer::class);
+    });
     $own['router']->get('/reports', fn () => 'reports')->middleware('auth');
+    $own['router']->get('/ledger', fn () => throw new RuntimeException('ledger dsn secret-hunter2'));
+    $own['router']->get('/api/ledger', fn () => throw new RuntimeException('ledger dsn secret-hunter2'));
     $own['router']->getRoutes()->refreshNameLookups();
     $handle = function (string $method, string $uri, array $headers, string $body = '') use ($own): Symfony\Component\HttpFoundation\Response {
         $request = Illuminate\Http\Request::create('https://host.test'.$uri, $method, [], [], [], [], $body);
@@ -295,6 +331,29 @@ try {
     check($page->isRedirect() && str_ends_with((string) $page->headers->get('Location'), '/login') && $page->headers->get('WWW-Authenticate') === null, 'own MCP server: a guest on another page behind auth still gets the login redirect ('.$page->getStatusCode().')');
     $browser = $handle('GET', '/reports', ['Accept' => 'text/html']);
     check($browser->isRedirect() && str_ends_with((string) $browser->headers->get('Location'), '/login'), 'own MCP server: a browser on another page behind auth still gets the login redirect ('.$browser->getStatusCode().')');
+
+    // Every other exception on the host's own MCP route is JSON under `*/*` too (an HTML error page before v0.145.3), with no detail while app.debug is off.
+    $json = fn (Symfony\Component\HttpFoundation\Response $response): ?array => str_starts_with((string) $response->headers->get('Content-Type'), 'application/json') ? json_decode((string) $response->getContent(), true) : null;
+    $rpc = ['Accept' => '*/*', 'Content-Type' => 'application/json'];
+    $call = '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ledger","arguments":{}}}';
+    $failed = $handle('POST', '/ai/ledger', $rpc, $call);
+    check($failed->getStatusCode() === 500 && $json($failed) === ['message' => 'Server Error'], 'own MCP server: the host\'s middleware failing on POST /ai/ledger with Accept: */* gets a JSON 500 that says only "Server Error" ('.$failed->getStatusCode().' '.$failed->headers->get('Content-Type').' '.substr((string) $failed->getContent(), 0, 80).')');
+    $missing = $handle('POST', '/ai/workspaces/7/assistant', $rpc, $call);
+    check($missing->getStatusCode() === 404 && is_string($json($missing)['message'] ?? null), 'own MCP server: a workspace not found on its MCP route gets a JSON 404 ('.$missing->getStatusCode().' '.$missing->headers->get('Content-Type').')');
+    $method = $handle('PUT', '/ai/assistant', $rpc, $call);
+    check($method->getStatusCode() === 405 && is_string($json($method)['message'] ?? null) && str_contains((string) $method->headers->get('Allow'), 'POST'), 'own MCP server: PUT /ai/assistant, which no route answers, gets a JSON 405 with Allow ('.$method->getStatusCode().' '.$method->headers->get('Content-Type').')');
+    // A tool that throws never reaches the handler: laravel/mcp answers with its own tool result (isError, a generic message while app.debug is off), untouched.
+    $tool = $handle('POST', '/ai/open', $rpc, $call);
+    $result = $json($tool);
+    check($tool->getStatusCode() === 200 && ($result['id'] ?? null) === 2 && ($result['result']['isError'] ?? null) === true && ! str_contains((string) $tool->getContent(), 'hunter2'), 'own MCP server: a tool that throws gets laravel/mcp\'s own isError tool result, with no detail ('.$tool->getStatusCode().' '.substr((string) $tool->getContent(), 0, 120).')');
+    $html = $handle('GET', '/ledger', ['Accept' => '*/*']);
+    check($html->getStatusCode() === 500 && $json($html) === null && str_contains((string) $html->headers->get('Content-Type'), 'text/html') && ! str_contains((string) $html->getContent(), 'hunter2'), 'own MCP server: the same failure on a page with Accept: */* still renders the app\'s HTML error page ('.$html->headers->get('Content-Type').')');
+    $api = $handle('GET', '/api/ledger', ['Accept' => '*/*']);
+    check($api->getStatusCode() === 500 && $json($api) === ['message' => 'Server Error'], 'own MCP server: the host\'s own JSON rule still decides its other routes (/api/* is JSON under */*)');
+    $own['config']->set('app.debug', true);
+    $debug = $handle('POST', '/ai/ledger', $rpc, $call);
+    check($debug->getStatusCode() === 500 && ($json($debug)['exception'] ?? null) === RuntimeException::class, 'own MCP server: with app.debug on, the failure renders as JSON with its detail, not the HTML debug page ('.$debug->headers->get('Content-Type').')');
+    $own['config']->set('app.debug', false);
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);

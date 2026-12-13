@@ -4,6 +4,7 @@ namespace Tey\Kit\Features\Mcp\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use Laravel\Mcp\Server\Registrar;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,12 +31,24 @@ final class AdvertiseScope
         return $response;
     }
 
-    /** Whether the request is on an MCP route (one laravel/mcp's challenge middleware runs on), at whatever path the app serves it. */
+    /**
+     * Whether the request is on an MCP route (one laravel/mcp's challenge middleware runs on), at whatever path the app serves it. A request that matched no
+     * route (a 405 for a method the MCP route has not) is on one when an MCP route serves its path under another method.
+     */
     public static function serves(Request $request): bool
     {
+        $router = app('router');
         $route = $request->route();
+        if ($route instanceof Route) {
+            return in_array(AddWwwAuthenticateHeader::class, $router->gatherRouteMiddleware($route), true);
+        }
+        foreach ($router->getRoutes()->getRoutes() as $candidate) {
+            if ($candidate->matches($request, false) && in_array(AddWwwAuthenticateHeader::class, $router->gatherRouteMiddleware($candidate), true)) {
+                return true;
+            }
+        }
 
-        return $route instanceof \Illuminate\Routing\Route && in_array(AddWwwAuthenticateHeader::class, app('router')->gatherRouteMiddleware($route), true);
+        return false;
     }
 
     public static function scope(): string
