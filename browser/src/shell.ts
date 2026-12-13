@@ -1,10 +1,12 @@
 import { createInertiaApp } from '@inertiajs/vue3';
-import { createApp, h, reactive, ref } from 'vue';
+import { createApp, defineComponent, h, reactive, ref } from 'vue';
 import './app.css';
 import AppearanceToggle from '@/components/Kit/Appearance/AppearanceToggle.vue';
 import Page from '@/components/Kit/Layout/Page.vue';
 import PageTabs from '@/components/Kit/Layout/PageTabs.vue';
 import DataTable from '@/components/Kit/Table/DataTable.vue';
+import StickyBar from '@/components/Kit/Layout/StickyBar.vue';
+import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { focusFirstInvalid } from '@/components/Kit/Form/formFrame';
 import Layout from '@/pages/Workspace/Layout.vue';
 import inter400 from '../../resources/fonts/files/inter-latin-400-normal.woff2?url';
@@ -130,7 +132,25 @@ const tableData = {
     pagination: { page: 1, perPage: 60, total: 60, from: 1, to: 60, lastPage: 1 },
     emptyState: null,
 };
-const content = query.has('table')
+// `&toasts` (with `module`): the page's title, a first card and a long page under the shell's Toaster; `?toast-position=…` is the app's kitToasts.position
+// (none shared by default). `&sticky-top`: a page toolbar stuck under the shell, registered with useStickyBars' top edge; `&sticky-bottom`: a StickyBar the
+// layout holds at the viewport's foot. window.kitToastShow(detail) raises a toast as a kit component does (`kit:toast:show`).
+const StickyTop = defineComponent({
+    setup() {
+        const el = ref<HTMLElement>();
+        useStickyBars().track(el, () => true, 'top');
+        return () => h('div', { ref: el, class: 'sticky top-(--shell-top) z-10 flex h-12 items-center border-b bg-background px-4 text-sm', 'data-sticky-top': '' }, 'Filters: All bookings');
+    },
+});
+(window as unknown as { kitToastShow: (detail: unknown) => void }).kitToastShow = (detail) => window.dispatchEvent(new CustomEvent('kit:toast:show', { detail }));
+const content = query.has('toasts')
+    ? () => [
+          query.has('sticky-top') && h(StickyTop),
+          h('section', { class: 'rounded-xl border p-6', 'data-first-card': '' }, [h('h2', { class: 'font-semibold' }, 'General'), h('p', { class: 'text-sm' }, 'The first card on the page.')]),
+          h('div', { style: 'height: 1500px' }),
+          query.has('sticky-bottom') && h(StickyBar, { pinned: true, class: 'fixed inset-x-0 bottom-0', 'data-sticky-bottom': '' }, () => h('button', { type: 'button', class: 'rounded-md border px-3 py-1.5 text-sm' }, 'Save')),
+      ]
+    : query.has('table')
     ? () => [h(DataTable, { table: tableData as never, toolbar: query.has('filters'), rowLabel: 'name', searchLabel: query.has('filters') ? 'Search by name or email' : 'Search' }), h('div', { style: 'height: 1500px' })]
     : query.has('top')
     ? () => [
@@ -183,7 +203,7 @@ const fonts = appBar
     : Promise.resolve();
 const Shown = { render: () => h(Layout, { shell: state, subNav: query.has('strip') ? 'strip' : undefined, breadcrumbs: trail.value }, slots) };
 const layout = module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
-(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout }, url: module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
+(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, url: module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
 void fonts.then(() => createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: () => Shown,

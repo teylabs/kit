@@ -2432,14 +2432,14 @@ test('in a filling Workbench, a toast does not cover the actions bar, and Save i
     }
 });
 
-test('per-toast position: a toast that names its position shows there beside one at the app\'s position (two stacks); on a phone both are one bottom-center stack', async () => {
-    for (const [viewport, expected] of [[{ width: 1280, height: 800 }, { a: 'bottom-right', b: 'top-center' }], [{ width: 390, height: 700 }, { a: 'bottom-center', b: 'bottom-center' }]]) {
+test('per-toast position: a toast that names its position shows there beside one at the app\'s position (two stacks); on a phone each centres on its edge', async () => {
+    for (const [viewport, expected] of [[{ width: 1280, height: 800 }, { a: 'bottom-right', b: 'top-center' }], [{ width: 390, height: 700 }, { a: 'bottom-center', b: 'top-center' }]]) {
         const context = await browser.newContext({ viewport });
         try {
             const tab = await context.newPage();
             const errors = [];
             tab.on('pageerror', error => errors.push(error.message));
-            await tab.goto(`${url}?sticky-toast&position=auto`);
+            await tab.goto(`${url}?sticky-toast&position=bottom-right`);
             await tab.locator('[data-workbench-actions]').waitFor();
             await tab.evaluate(() => {
                 const show = (detail) => window.dispatchEvent(new CustomEvent('kit:toast:show', { detail }));
@@ -2450,7 +2450,7 @@ test('per-toast position: a toast that names its position shows there beside one
             const where = await tab.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-sonner-toast]')].map((el) => [el.textContent.includes('Up in') ? 'b' : 'a', `${el.dataset.yPosition}-${el.dataset.xPosition}`])));
             assert.deepEqual(where, expected, `${viewport.width}px: where each toast shows`);
             const lists = await tab.evaluate(() => document.querySelectorAll('[data-sonner-toaster]').length);
-            assert.equal(lists, viewport.width > 600 ? 2 : 1, `${viewport.width}px: stacks`);
+            assert.equal(lists, 2, `${viewport.width}px: stacks`);
             assert.deepEqual(errors, []);
         } finally {
             await context.close();
@@ -2458,7 +2458,7 @@ test('per-toast position: a toast that names its position shows there beside one
     }
 });
 
-test('a top toast clears a layout\'s own header bar (no --shell-top, as on a public layout) and the page\'s title row', async () => {
+test('a top toast sits just under a layout\'s own header bar (no --shell-top, as on a public layout), not down below the page\'s title row', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
         const tab = await context.newPage();
@@ -2475,13 +2475,13 @@ test('a top toast clears a layout\'s own header bar (no --shell-top, as on a pub
             title.style.cssText = 'position:fixed;top:88px;left:0;right:0;height:40px;font-size:30px';
             document.body.append(bar, title);
             window.dispatchEvent(new CustomEvent('kit:toast:show', { detail: { id: 'clear', type: 'info', message: 'Saved', duration: null } }));
-            return title.getBoundingClientRect().bottom;
+            return bar.getBoundingClientRect().bottom;
         });
         await tab.waitForFunction(() => document.querySelector('[data-sonner-toast][data-mounted="true"]'));
         // The list, not the toast: the toast is mid-way through its enter animation.
         const top = await tab.evaluate(() => document.querySelector('[data-sonner-toaster]').getBoundingClientRect().top);
-        assert.ok(top >= clear, `the toast starts at ${top}px, below the title row's bottom at ${clear}px`);
-        assert.ok(top <= clear + 40, `the toast stays near the top (${top}px)`);
+        assert.ok(top >= clear, `the toast starts at ${top}px, below the header bar's bottom at ${clear}px`);
+        assert.ok(top <= clear + 24, `the toast sits just under the bar, not below the title row (${top}px)`);
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -9574,6 +9574,106 @@ test('a sticky top-(--shell-top) row sits flush under the shell after scrolling,
         await tab.waitForTimeout(100);
         const target = await tab.evaluate(() => document.querySelector('#far').getBoundingClientRect().top);
         assert.ok(target >= bottom, `the #far heading (top ${target}) is below the bar (bottom ${bottom})`);
+    } finally {
+        await context.close();
+    }
+});
+
+// ── The shell's toasts (shell.html?module=1&toasts): top-center by default, just under the shell's top bar, or under a page toolbar registered with
+// useStickyBars' top edge, at every top position, and never down on the title row or the first card; bottom positions above a sticky bottom bar ───────────
+const shellToast = async (tab, query, viewport, scroll = 0) => {
+    await tab.setViewportSize(viewport);
+    await tab.goto(`${authUrl}shell.html?module=1&toasts${query}`);
+    await tab.waitForSelector('[data-first-card]');
+    await tab.waitForFunction(() => document.documentElement.style.getPropertyValue('--shell-top') !== '');
+    if (scroll) {
+        await tab.evaluate((y) => window.scrollTo(0, y), scroll);
+        await tab.waitForFunction((y) => window.scrollY >= y, scroll);
+        await tab.waitForTimeout(100);
+    }
+    await tab.evaluate(() => window.kitToastShow({ id: 'shell-toast', type: 'success', message: 'Booking saved', duration: null }));
+    await tab.waitForSelector('[data-sonner-toast][data-mounted="true"]');
+    // The list, not the toast, for the offset: the toast is mid-way through its enter animation. Its horizontal box is final.
+    await tab.waitForTimeout(500);
+    return tab.evaluate(() => {
+        const box = (selector) => { const el = document.querySelector(selector); return el ? el.getBoundingClientRect() : null; };
+        const toast = document.querySelector('[data-sonner-toast]');
+        const t = toast.getBoundingClientRect();
+        return {
+            where: `${toast.dataset.yPosition}-${toast.dataset.xPosition}`,
+            listTop: box('[data-sonner-toaster]').top,
+            toastTop: t.top, toastBottom: t.bottom, centre: (t.left + t.right) / 2, right: t.right,
+            shellBottom: box('[data-shell-top]').bottom,
+            stickyTop: box('[data-sticky-top]')?.bottom ?? null,
+            stickyBottom: box('[data-sticky-bottom]')?.top ?? null,
+            card: box('[data-first-card]').top,
+            width: window.innerWidth, height: window.innerHeight,
+        };
+    });
+};
+const desktop = { width: 1280, height: 800 };
+const phone = { width: 390, height: 844 };
+test('shell toasts default to top-center, just under the shell\'s top bar, on desktop and on a phone, never down on the page\'s first card', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            const at = await shellToast(tab, '', viewport);
+            if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/toast-default-${viewport.width}.png` });
+            assert.equal(at.where, 'top-center', `${viewport.width}px: no kit.toasts.position shared is top-center`);
+            assert.ok(Math.abs(at.centre - at.width / 2) <= 2, `${viewport.width}px: centred (${at.centre} of ${at.width})`);
+            assert.ok(at.listTop >= at.shellBottom && at.listTop <= at.shellBottom + 24, `${viewport.width}px: the toasts start at ${at.listTop}px, just under the shell's bar (bottom ${at.shellBottom})`);
+            assert.ok(at.toastTop < at.card, `${viewport.width}px: the toast (top ${at.toastTop}) is above the first card (top ${at.card}), not on it`);
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+test('every top toast position starts just under a stuck top bar registered with useStickyBars (and ignores one still in the flow), on desktop and on a phone', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            // Unscrolled, the toolbar is still in the page's flow: it is not a top bar yet, so the toast stays just under the shell's bar, not down by the card.
+            const before = await shellToast(tab, '&sticky-top', viewport);
+            assert.ok(before.stickyTop > before.shellBottom + 40, `${viewport.width}px: the toolbar starts in the flow, well below the bar`);
+            assert.ok(before.listTop >= before.shellBottom && before.listTop <= before.shellBottom + 24, `${viewport.width}px: an unstuck toolbar leaves the toasts under the bar (${before.listTop}px, bar ${before.shellBottom})`);
+            for (const position of ['auto', 'top-center', 'top-right']) {
+                const at = await shellToast(tab, `&sticky-top&toast-position=${position}`, viewport, 400);
+                if (process.env.SHOTS && position !== 'top-center') await tab.screenshot({ path: `${process.env.SHOTS}/toast-sticky-top-${position}-${viewport.width}.png` });
+                const expected = viewport.width < 640 || position === 'auto' ? 'top-center' : position;
+                assert.equal(at.where, expected, `${viewport.width}px ${position}`);
+                assert.ok(Math.abs(at.stickyTop - at.shellBottom - 48) <= 2, `${viewport.width}px: the toolbar is stuck under the shell's bar (bottom ${at.stickyTop}, bar ${at.shellBottom})`);
+                assert.ok(at.listTop >= at.stickyTop && at.listTop <= at.stickyTop + 24, `${viewport.width}px ${position}: the toasts start at ${at.listTop}px, just under the sticky toolbar (bottom ${at.stickyTop})`);
+                if (expected === 'top-right') assert.ok(at.width - at.right <= 40, `${viewport.width}px: at the right (${at.right} of ${at.width})`);
+            }
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+test('an app\'s bottom toast position stays above a sticky bottom bar, on desktop and on a phone', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            for (const position of ['bottom-center', 'bottom-right']) {
+                const at = await shellToast(tab, `&sticky-top&sticky-bottom&toast-position=${position}`, viewport, 400);
+                if (process.env.SHOTS && position === 'bottom-right') await tab.screenshot({ path: `${process.env.SHOTS}/toast-sticky-bottom-${position}-${viewport.width}.png` });
+                assert.equal(at.where, viewport.width < 640 ? 'bottom-center' : position, `${viewport.width}px ${position}`);
+                assert.ok(at.toastBottom <= at.stickyBottom + 1, `${viewport.width}px ${position}: the toast (bottom ${at.toastBottom}) sits above the sticky bar (top ${at.stickyBottom})`);
+                assert.ok(at.toastBottom >= at.stickyBottom - 40, `${viewport.width}px ${position}: and just above it (bottom ${at.toastBottom})`);
+            }
+        }
+        assert.deepEqual(errors, []);
     } finally {
         await context.close();
     }
