@@ -4658,7 +4658,7 @@ test('ResourceTimeline: a click after a drop on another row still books or opens
                     assert.deepEqual(await gala.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]), probe, `${scheme}: tone primary is the primary colour and its foreground`);
                     assert.equal(plain(await gala.locator('> button').getAttribute('aria-label')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'a bar past day-ends reads its real times');
                     assert.equal(plain(await gala.locator('> button').getAttribute('title')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'in its tooltip too');
-                    assert.equal(plain(await gala.locator('> button').innerText()), 'Gala 5:00 PM – 9:00 PM', 'and its text');
+                    assert.equal(plain(await gala.locator('> button').innerText()), 'Gala', 'its hour in view is too narrow for the time, so its text is the title alone');
                     assert.deepEqual(await gala.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['end'], 'a chevron marks the clipped end');
                     assert.equal(await gala.evaluate((e) => getComputedStyle(e).borderTopRightRadius), '0px', 'square on that edge');
                     const setup = tab.locator('[data-timeline-event="b7"]');
@@ -4680,6 +4680,122 @@ test('ResourceTimeline: a click after a drop on another row still books or opens
         await tab.keyboard.press('ArrowRight');
         await tab.keyboard.press('Shift+ArrowLeft');
         assert.deepEqual((await log(tab)).map((l) => l.move.to), [{ resourceId: 'pod', start: '07:15', end: '08:45' }, { resourceId: 'pod', start: '07:00', end: '08:15' }], 'a step key moves a clipped bar from its real times, keeping its length');
+    });
+});
+
+// ResourceTimeline fit (?resource-timeline&long-day&modal&fit): a 7 am to 11 pm day (16 hours, 84rem at the default 4.5rem an hour) in an 80rem box with a
+// modal's padding, Modal size="full" ([L] Hubcommons' desk). With `fit` the hours share the box down to 2.5rem each, so nothing scrolls sideways at 1280px,
+// and at 390px the list shows. An hour under 4rem labels every second hour, with a grid line on every hour. A bar too narrow for its text shows its holder
+// alone, on up to two lines; its tooltip and name keep the room and time. Drag, the step keys, lane booking and hide-title still work. A 40rem box (a
+// slide-over) shows the list at any viewport, and on a page with the kit shell's padding the list still gives way to the grid at 768px. `resource-width`
+// sets the room column and `compact` the miniature's short rows. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves the fit runs.
+test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, every second hour labelled, narrow bars show the holder, drag and keys, the list by the box\'s width, resource-width, compact', async () => {
+    const onTimeline = async (query, run, viewport = { width: 1280, height: 900 }) => {
+        const context = await browser.newContext({ viewport });
+        await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?${query}`);
+            await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+            await tab.waitForTimeout(300);
+            await run(tab);
+        } finally {
+            await context.close();
+        }
+    };
+    const plain = (t) => t.replace(/\s+/g, ' ').trim();
+    const log = async (tab) => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitTimelineLog.splice(0)); };
+    const sideways = (tab) => tab.evaluate(() => { const b = document.querySelector('[data-timeline-body]'); return { body: b.scrollWidth - b.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth }; });
+    const listShown = (tab) => tab.locator('[data-timeline-picker]').isVisible();
+    for (const scheme of ['light', 'dark']) {
+        await onTimeline(`resource-timeline&long-day&modal&fit${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                const frame = await tab.locator('[data-timeline-frame]').boundingBox();
+                assert.equal(frame.width <= 1280, true, `${scheme} ${width}px: the box is at most 80rem (${frame.width}px)`);
+                assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, `${scheme} ${width}px: a 16-hour day doesn't scroll sideways`);
+                if (width === 1280) {
+                    assert.equal(await listShown(tab), false, `${scheme}: the grid, not the list`);
+                    const axis = await tab.locator('[data-timeline-head] .relative').boundingBox();
+                    const hour = axis.width / 16;
+                    assert.equal(hour < 64 && hour >= 40, true, `${scheme}: an hour is between 2.5rem and 4rem (${hour}px)`);
+                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span:not(.opacity-0)', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
+                    assert.equal(await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').evaluate((l) => getComputedStyle(l).backgroundImage.includes('repeating-linear-gradient') && getComputedStyle(l.closest('section')).getPropertyValue('--hours').trim()), '16', 'a grid line on every hour');
+                    const pi = tab.locator('[data-timeline-event="b9"]');
+                    assert.equal(await pi.getAttribute('data-timeline-narrow'), 'true', 'a 90-minute bar is too narrow for its text');
+                    assert.equal(plain(await pi.locator('> button').innerText()), 'Pi Reyes (Pi-Valencia Studio)', 'it shows the holder alone, no time');
+                    const lines = await pi.locator('> button > span').evaluate((s) => Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)));
+                    assert.equal(lines, 2, 'on two lines');
+                    assert.equal(plain(await pi.locator('> button').getAttribute('title')), 'Pi Reyes (Pi-Valencia Studio), Loft, 10:30 AM – 12:00 PM', 'its tooltip keeps the room and time');
+                    assert.equal(await pi.locator('> button').getAttribute('aria-label'), await pi.locator('> button').getAttribute('title'), 'and so does its name');
+                    const lease = tab.locator('[data-timeline-event="b5"]');
+                    assert.equal(await lease.getAttribute('data-timeline-narrow'), null, 'a 6-hour bar has room');
+                    assert.equal(plain(await lease.locator('> button').innerText()), 'Lease 12:00 PM – 6:00 PM', 'and shows its time');
+                } else {
+                    assert.equal(await listShown(tab), true, `${scheme} 390px: the list`);
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-fit-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+    await onTimeline('resource-timeline&long-day&modal&fit&hide-title', async (tab) => {
+        assert.equal(await tab.getByRole('heading', { name: 'Thursday, Dec 10, 2026' }).count(), 0, 'hide-title: no day heading');
+        assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'hide-title: no sideways scroll');
+        const lane = (room) => tab.locator(`[data-timeline-row="${room}"] [data-timeline-lane]`);
+        const hour = (await lane('studio').boundingBox()).width / 16;
+        const b = await tab.locator('[data-timeline-event="b1"] > button').boundingBox();
+        await tab.mouse.move(b.x + 6, b.y + b.height / 2);
+        await tab.mouse.down();
+        for (let i = 1; i <= 5; i++) await tab.mouse.move(b.x + 6 + (hour * i) / 5, b.y + b.height / 2);
+        await tab.mouse.up();
+        assert.deepEqual(await log(tab), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'studio', start: '10:00', end: '11:00' } } }], 'a drag of an hour moves an hour on the narrower hours');
+        const r = await tab.locator('[data-timeline-event="b9"] [data-timeline-resize]').boundingBox();
+        await tab.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+        await tab.mouse.down();
+        for (let i = 1; i <= 5; i++) await tab.mouse.move(r.x + r.width / 2 + (hour / 2 * i) / 5, r.y + r.height / 2);
+        await tab.mouse.up();
+        assert.deepEqual((await log(tab)).map((l) => l.move.to), [{ resourceId: 'loft', start: '10:30', end: '12:30' }], 'a narrow bar\'s right edge resizes');
+        await tab.locator('[data-timeline-event="b9"] > button').focus();
+        await tab.keyboard.press('ArrowRight');
+        await tab.keyboard.press('Shift+ArrowLeft');
+        assert.deepEqual((await log(tab)).map((l) => l.move.to), [{ resourceId: 'loft', start: '10:45', end: '12:15' }, { resourceId: 'loft', start: '10:30', end: '11:45' }], 'the step keys move a narrow bar');
+        await lane('nook').focus();
+        assert.equal(plain(await tab.locator('[data-timeline-ghost]').textContent()), '7:00 AM – 8:00 AM', 'a focused lane offers its first free slot');
+        await tab.keyboard.press('ArrowRight');
+        await tab.keyboard.press('Enter');
+        assert.deepEqual(await log(tab), [{ create: { resourceId: 'nook', start: '07:15', end: '08:15' } }], 'and Enter books it');
+        await tab.locator('[data-timeline-event="b9"] > button').click();
+        assert.deepEqual(await log(tab), [{ open: { id: 'b9', button: 0, ctrl: false } }], 'a click on a narrow bar opens it');
+    });
+    await onTimeline('resource-timeline&long-day&slideover&fit', async (tab) => {
+        assert.equal((await tab.locator('[data-timeline-frame]').boundingBox()).width <= 640, true, 'a 40rem box');
+        assert.equal(await listShown(tab), true, 'a slide-over shows the list on a wide screen');
+        assert.equal(await tab.locator('[data-timeline-lane]').first().isVisible(), false, 'and no grid');
+        assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'nothing scrolls sideways');
+    });
+    await onTimeline('resource-timeline', async (tab) => {
+        // The kit shell's content padding (px-4, sm:px-6): the box is 45rem at a 768px viewport, md's own switch.
+        await tab.evaluate(() => { const m = document.querySelector('main'); m.style.padding = window.innerWidth >= 640 ? '16px 24px' : '16px'; });
+        const at = async (width) => {
+            await tab.setViewportSize({ width, height: 900 });
+            await tab.evaluate(() => { document.querySelector('main').style.padding = window.innerWidth >= 640 ? '16px 24px' : '16px'; });
+            await tab.waitForTimeout(250);
+            return listShown(tab);
+        };
+        assert.equal(await at(767), true, 'on a full-width page, the list at 767px');
+        assert.equal(await at(768), false, 'and the grid from 768px, as at md');
+    }, { width: 1024, height: 900 });
+    await onTimeline('resource-timeline&long-day&modal&fit&compact', async (tab) => {
+        assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] > div').first().boundingBox()).width), 144, 'resource-width 9rem');
+        assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').boundingBox()).height), 32, 'compact rows are 2rem');
+        assert.equal(await tab.locator('[data-timeline-row="studio"]').innerText().then((t) => t.includes('20 people')), false, 'without the room\'s detail');
+        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').innerText()), 'Lease', 'one line a bar, its title');
+        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').getAttribute('title')), 'Lease, Board room, 12:00 PM – 6:00 PM', 'the tooltip keeps the rest');
+        assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'compact: no sideways scroll');
+        assert.deepEqual(await axeWithContrast(tab), [], 'compact: axe with contrast');
+        if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-compact-light-1280.png`, fullPage: true });
     });
 });
 
