@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.144.1
+
+Features affected: none (library components `Kit/Table/LineItems.vue` and `Kit/Layout/PageSection.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+A report page that puts a LineItems in a PageSection titled as the table's caption failed axe's `landmark-unique` (moderate) once per table. The section is a region landmark named by its title, and LineItems' scroll box was a second region, named by the same caption.
+
+### Fixed
+
+- **A LineItems in a PageSection titled as its caption adds no second landmark.** Its scroll box is now `role="group"`, still labelled by the caption and still `tabindex="0"`, so a keyboard reaches it and scrolls the table sideways (WCAG `scrollable-region-focusable`). The names are compared trimmed, with spaces collapsed and case ignored. A LineItems outside a PageSection, or in one with another title, keeps its region. PageSection provides its title to its content for this. Nothing changes for the app.
+  Features affected: none
+
+Checked by a new browser test (`?line-items` at 390px): axe's `landmark-unique`, `scrollable-region-focusable`, `aria-allowed-role` and `aria-prohibited-attr` pass, the page has one region named "Revenue by month", the scroll box is a group with that name and `tabindex="0"`, and ArrowRight scrolls it. A table in a section titled otherwise, and one outside any section, keep their regions. On v0.144.0 the new test and the three existing tests that run axe over the page fail with `landmark-unique`. Not covered: a consumer app's report pages and a screen reader.
 ## v0.144.0
 
 Features affected: core (kit.css re-pinned), shell (Workspace Layout re-pinned), workspaces (provider only, no stub change). Config: `kit.notification_centre.enabled` (new, off by default). No ViewModel changes shape.

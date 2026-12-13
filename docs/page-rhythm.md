@@ -39,7 +39,7 @@ This is the one deliberate exception to the page's rhythm in the kit's own pages
 
 ## PageSection
 
-`<PageSection>` is one titled region of a page: a `<section>` named by its `title`, with a SectionHeader (`title`, `description`, descriptor `actions`, heading `level`, 2 by default) above its content, stacked with `gap-4`. With no `title` it is a plain stacked group (pass `aria-label` to name it). It emits `action` as SectionHeader does.
+`<PageSection>` is one titled region of a page: a `<section>` named by its `title`, with a SectionHeader (`title`, `description`, descriptor `actions`, heading `level`, 2 by default) above its content, stacked with `gap-4`. With no `title` it is a plain stacked group (pass `aria-label` to name it). It emits `action` as SectionHeader does. A LineItems inside captioned with the section's title makes its scroll box a named group rather than a second region with that name ([line-items.md](line-items.md)).
 
 A PageSection's title is never the page's title: the page's heading is `<Page>`'s.
 

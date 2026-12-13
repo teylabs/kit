@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/vue';
-import { computed, ref, useId } from 'vue';
+import { computed, inject, ref, useId } from 'vue';
 import { numberDefaults, numberFormat } from '@/components/Kit/Form/number';
 import { isNumeric, numericParts } from '@/components/Kit/Text/text';
 
@@ -11,6 +11,7 @@ import { isNumeric, numericParts } from '@/components/Kit/Text/text';
  * <th scope=col> headers, and with `rowHeader` that column's cells are <th scope=row>. money and number columns are end-aligned with tabular figures; values
  * render as given (format them on the server, or fill `#cell-<key>="{ row, value }"`). Only the first text column (the one that names the row, sticky on a phone) keeps a minimum width; other text columns shrink to their content. `totals` sit in a <tfoot> (`#total-value="{ total, index }"` renders a value, e.g. through Amount, like the cells above it), each value under the last end-aligned
  * column. On a narrow page the table scrolls sideways inside its own box (a focusable region named by the caption), with the first column kept in view.
+ * Inside a PageSection whose title is the caption, that box is a named group instead, so the page has one landmark with that name (axe landmark-unique).
  * Report tables (computed rows, ReportTable on the server): a numeric money cell is formatted in its row's currency (`currencyKey`, else the column's
  * `currency`, else the kit's default) and a numeric `percent` cell in percentage points, both in the kit's locale; any other value renders as given. A null
  * cell is an em dash read as "none". A `sortable` column's header is a button that sorts the rows here (aria-sort on its <th>): number, money and percent
@@ -65,6 +66,19 @@ const props = withDefaults(
 );
 
 const captionId = useId();
+// Inside a PageSection titled as the caption, the section already is a landmark with that name: the scroll box stays focusable and named, as a group.
+const sectionTitle = inject<() => string | undefined>(
+    'kit.section-title',
+    () => undefined,
+);
+const landmarkName = (name: string | undefined) =>
+    (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const scrollRole = computed(() =>
+    sectionTitle() &&
+    landmarkName(sectionTitle()) === landmarkName(props.caption)
+        ? 'group'
+        : 'region',
+);
 
 const NUMERIC_KINDS = ['money', 'number', 'percent'];
 const alignOf = (column: LineItemsColumn) =>
@@ -223,7 +237,7 @@ const shownRows = computed(() => {
 <template>
     <!-- relative: an empty cell's sr-only "none" (absolutely positioned) stays inside the scroll box, never widening the page. -->
     <div
-        role="region"
+        :role="scrollRole"
         :aria-labelledby="captionId"
         tabindex="0"
         :class="[
