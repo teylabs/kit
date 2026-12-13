@@ -15,6 +15,8 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Fortify\Contracts\LoginResponse;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\FortifyServiceProvider;
+use Laravel\Mcp\Facades\Mcp;
+use Laravel\Mcp\Server\McpServiceProvider;
 use Tey\Kit\Blueprint;
 use Tey\Kit\Features\Access\AccessProvider;
 use Tey\Kit\Features\CacheCommand;
@@ -26,12 +28,14 @@ use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\ViewModels\PageLayouts;
 use Tey\Kit\Features\Core\ViewModels\PlainPageLayouts;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\PackageMigrator;
 use Tey\Kit\Features\SessionUi\SessionUiPageLayouts;
 use Tey\Kit\Features\SessionUi\SessionUiProvider;
 use Tey\Kit\Features\Shell\ShellProvider;
 use Tey\Kit\Features\Workspaces\WorkspacesProvider;
 use Tey\Kit\Features\WorkspaceUi\WorkspaceUiProvider;
+use Tey\Kit\KitServiceProvider;
 
 $loader = require $argv[1];
 $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
@@ -78,6 +82,8 @@ class HostPageLayouts implements PageLayouts
         return (new PlainPageLayouts)->layout($title, $section, $navigationHeader);
     }
 }
+/** A host's own MCP server, served at a path of its choosing. */
+class HostMcpServer extends Laravel\Mcp\Server {}
 class HostPageLayoutsProvider extends ServiceProvider
 {
     public function register(): void
@@ -246,6 +252,29 @@ try {
     check($full->make(PageLayouts::class) instanceof SessionUiPageLayouts, 'session-ui\'s PageLayouts is the default with the shell');
     $trails = host(['core', 'workspaces', 'access', 'session-ui'], [], [HostPageLayoutsProvider::class]);
     check($trails->make(PageLayouts::class) instanceof HostPageLayouts, 'a host\'s own PageLayouts, bound in its register(), wins over session-ui\'s ('.get_class($trails->make(PageLayouts::class)).')');
+
+    // A host without the kit's mcp feature that serves its own MCP server (Mcp::web) behind auth: a guest MCP client that accepts anything (Slack sends `*/*`)
+    // gets laravel/mcp's 401 challenge, not the login redirect, at whatever path the host picked. A guest on its other pages still goes to the login page.
+    $own = host(['core'], [], [KitServiceProvider::class, McpServiceProvider::class]);
+    check($own->getProvider(McpProvider::class) === null, 'own MCP server: the kit\'s mcp feature is not adopted');
+    $own['router']->get('/login', fn () => 'sign in')->name('login');
+    $own['router']->group(['prefix' => 'ai'], fn () => Mcp::web('/assistant', HostMcpServer::class)->middleware('auth'));
+    $own['router']->get('/reports', fn () => 'reports')->middleware('auth');
+    $own['router']->getRoutes()->refreshNameLookups();
+    $handle = function (string $method, string $uri, array $headers, string $body = '') use ($own): Symfony\Component\HttpFoundation\Response {
+        $request = Illuminate\Http\Request::create('https://host.test'.$uri, $method, [], [], [], [], $body);
+        $request->headers->add($headers);
+        $own->instance('request', $request);
+
+        // Through the HTTP kernel, as a real request: global middleware, the router, the route's middleware and the exception handler.
+        return $own->make(Illuminate\Contracts\Http\Kernel::class)->handle($request);
+    };
+    $mcp = $handle('POST', '/ai/assistant', ['Accept' => '*/*', 'Content-Type' => 'application/json'], '{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+    check($mcp->getStatusCode() === 401 && str_starts_with((string) $mcp->headers->get('WWW-Authenticate'), 'Bearer realm="mcp"'), 'own MCP server: a guest POST /ai/assistant with Accept: */* gets 401 with laravel/mcp\'s challenge, not the login redirect ('.$mcp->getStatusCode().' '.$mcp->headers->get('Location').')');
+    $page = $handle('GET', '/reports', ['Accept' => '*/*']);
+    check($page->isRedirect() && str_ends_with((string) $page->headers->get('Location'), '/login') && $page->headers->get('WWW-Authenticate') === null, 'own MCP server: a guest on another page behind auth still gets the login redirect ('.$page->getStatusCode().')');
+    $browser = $handle('GET', '/reports', ['Accept' => 'text/html']);
+    check($browser->isRedirect() && str_ends_with((string) $browser->headers->get('Location'), '/login'), 'own MCP server: a browser on another page behind auth still gets the login redirect ('.$browser->getStatusCode().')');
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);
