@@ -151,7 +151,10 @@ function measureShell(): void {
                     ? el.querySelector('[data-shell-breadcrumbs]')
                     : null;
                 return trail
-                    ? { top: box.top, bottom: trail.getBoundingClientRect().top }
+                    ? {
+                          top: box.top,
+                          bottom: trail.getBoundingClientRect().top,
+                      }
                     : box;
             }),
         window.innerHeight,
