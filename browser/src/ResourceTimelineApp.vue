@@ -7,7 +7,8 @@ import type { CalendarOpen } from '@/components/Kit/Calendar/calendar';
 
 // ResourceTimeline (?resource-timeline, &dark under .dark, &read-only, &hide-title, &toolbar for a page's own controls): two floors of rooms over Thu Dec 10, 2026, 8 am to 6 pm in America/Toronto, the
 // host's FullCalendar passed in. Studio's booking blocks the Board room, which is part of it. beforeMove refuses any move into the Board room and warns for a
-// move past 5 pm. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
+// move past 5 pm. &long-day runs it 7 am to 11 pm (16 hours) with a 90-minute booking whose holder has a long name; &modal puts it in an 80rem box with a
+// modal's padding (Modal size="full"), &slideover in a 40rem one; &fit, &compact (with a 9rem room column, read-only) pass those props. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 type Logged = { move: TimelineMove } | { create: TimelineSlot } | { open: { id: string; button: number; ctrl: boolean } };
@@ -30,6 +31,9 @@ const events: TimelineEvent<{ holder: string }>[] = [
     { id: 'b3', title: 'Pending workshop', start: '13:00', end: '15:00', resourceId: 'loft', variant: 'held', tone: 'warning', extendedProps: { holder: 'Cy' } },
     { id: 'b4', title: 'Missed call', start: '10:00', end: '10:30', resourceId: 'nook', variant: 'noShow', extendedProps: { holder: 'Di' } },
     { id: 'b5', title: 'Lease', start: '12:00', end: '18:00', resourceId: 'board', editable: false, tone: 'slate', extendedProps: { holder: 'Ed' } },
+    ...(query.has('long-day') ? [
+        { id: 'b9', title: 'Pi Reyes (Pi-Valencia Studio)', start: '10:30', end: '12:00', resourceId: 'loft', tone: 'teal' as const, extendedProps: { holder: 'Pi' } },
+    ] : []),
     ...(query.has('clipped') ? [
         { id: 'b6', title: 'Gala', start: '17:00', end: '21:00', resourceId: 'studio', tone: 'primary' as const, extendedProps: { holder: 'Fay' } },
         { id: 'b7', title: 'Early setup', start: '07:00', end: '08:30', resourceId: 'pod', tone: 'teal' as const, extendedProps: { holder: 'Gus' } },
@@ -45,13 +49,14 @@ const opened = (open: CalendarOpen<{ holder: string }>) => log.push({ open: { id
 </script>
 <template>
     <div class="bg-background text-foreground min-h-screen">
-        <main class="mx-auto grid max-w-6xl content-start gap-6 p-4 sm:p-8">
+        <main :class="['mx-auto grid content-start gap-6 p-4 sm:p-8', query.has('modal') ? 'max-w-[90rem]' : 'max-w-6xl']">
             <h1 class="text-xl font-semibold">Rooms</h1>
+            <div :class="query.has('modal') ? 'border-border w-full max-w-7xl min-w-0 rounded-xl border p-6' : query.has('slideover') ? 'border-border w-full max-w-[40rem] min-w-0 rounded-xl border p-6' : 'contents'" data-timeline-frame>
             <ResourceTimeline
                 :full-calendar="FullCalendar"
                 date="2026-12-10"
-                day-starts="08:00"
-                day-ends="18:00"
+                :day-starts="query.has('long-day') ? '07:00' : '08:00'"
+                :day-ends="query.has('long-day') ? '23:00' : '18:00'"
                 :step-minutes="15"
                 :groups="groups"
                 :events="events"
@@ -59,8 +64,11 @@ const opened = (open: CalendarOpen<{ holder: string }>) => log.push({ open: { id
                 time-zone="America/Toronto"
                 caption="Rooms on Thursday, Dec 10"
                 :hide-title="query.has('hide-title')"
-                :can-create="!query.has('read-only')"
-                :read-only="query.has('read-only')"
+                :can-create="!query.has('read-only') && !query.has('compact')"
+                :read-only="query.has('read-only') || query.has('compact')"
+                :fit="query.has('fit')"
+                :compact="query.has('compact')"
+                :resource-width="query.has('compact') ? '9rem' : undefined"
                 :before-move="beforeMove"
                 @move="(move) => log.push({ move })"
                 @create="(create) => log.push({ create })"
@@ -72,6 +80,7 @@ const opened = (open: CalendarOpen<{ holder: string }>) => log.push({ open: { id
                     </button>
                 </template>
             </ResourceTimeline>
+            </div>
         </main>
     </div>
 </template>

@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.141.0
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+### Added
+
+- **ResourceTimeline fits a long day into a modal.** [L] Hubcommons' desk day runs 7 am to 11 pm, 84rem of hours, so it scrolled sideways in `Modal size="full"` (80rem) at every width. Three opt-in props; without them the layout is unchanged:
+  - `fit`: the hours share the width down to 2.5rem each before the grid scrolls, instead of 4.5rem. When an hour is under 4rem the header labels every second hour (every third under 2.75rem); every hour keeps its grid line.
+  - `resource-width` (`12rem` by default): the room column's width. The edge auto-scroll during a drag now measures the column instead of assuming 12rem.
+  - `compact`: 2rem rows, no room detail and one line per bar, for a read-only miniature.
+  Features affected: none
+
+### Changed
+
+- **A ResourceTimeline bar too narrow for its text shows its title alone, on up to two lines.** It used to cut both lines short ("Pi Reyes (Pi-Va… 10:30 AM – 12:0…"). The time drops, and the bar's tooltip and accessible name still give its title, room, time and state. This applies with or without `fit`; such a bar carries `data-timeline-narrow`. A host test that reads a short bar's text should read its `title` or `aria-label` instead.
+- **ResourceTimeline switches to the room list by its own width, not the screen's.** The list shows when the timeline's box is under 45rem (a container query), so a slide-over or side column on a wide screen gets the list instead of a grid that scrolls. On a full-width page in the kit's shell the box is 45rem at a 768px screen, so the switch stays at `md` there; a page with other padding switches a little earlier or later. The timeline is now a size container: a host that sized it from its content (inside a shrink-to-fit flex item) should give it its width from its parent.
+
+Checked by the browser job (`?resource-timeline&long-day&modal&fit`, a 16-hour day in an 80rem box with a modal's padding): light and dark at 1280 and 390px, nothing scrolls sideways and axe with contrast passes. At 1280 the header labels 7 AM, 9 AM … 9 PM over 16 grid lines, a 90-minute booking shows only "Pi Reyes (Pi-Valencia Studio)" on two lines with its full label as tooltip and name, and a 6-hour one keeps its time. With `hide-title`, a drag of an hour, a resize, the step keys, lane booking by keyboard and a click to open all work on the narrower hours. A 40rem box shows the list at 1280px. With the shell's padding the list shows at 767px and the grid at 768px. `compact` with `resource-width="9rem"` gives a 144px room column and 32px rows. On v0.140.0 the new test fails (the body scrolls 180px at 1280). One existing assertion changes with the contract: the clipped Gala bar's text is now "Gala", since its one visible hour has no room for the time; its tooltip and name still give 5:00 PM – 9:00 PM. The browser floor goes from 632 to 633. Not covered: Hubcommons' own desk and Bookings pages.
+
 ## v0.140.0
 
 Features affected: core (kit.css re-pinned; library component `Kit/Feedback/Toaster.vue`). Config: none. No ViewModel changes shape.
