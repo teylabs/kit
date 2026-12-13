@@ -3,8 +3,11 @@
 namespace Tey\Kit\Features\Mcp;
 
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
+use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -131,6 +134,13 @@ final class McpProvider extends ServiceProvider implements Contributes
         $this->callAfterResolving(KernelContract::class, function (mixed $kernel): void {
             if ($kernel instanceof HttpKernel) {
                 $kernel->prependMiddleware(AdvertiseScope::class);
+            }
+        });
+        // A guest on an MCP route gets the 401 that carries the challenge, whatever it accepts: Laravel would send a request not asking for JSON (`Accept: */*`,
+        // or none, as Slack sends) to the login page, and the assistant would never see the challenge or its scope. Other routes keep the app's handling.
+        $this->callAfterResolving(ExceptionHandler::class, function (mixed $handler): void {
+            if ($handler instanceof Handler) {
+                $handler->renderable(fn (AuthenticationException $exception, Request $request) => AdvertiseScope::serves($request) ? response()->json(['message' => $exception->getMessage()], 401) : null);
             }
         });
         $this->commands([ClientsCommand::class]);

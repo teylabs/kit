@@ -1346,6 +1346,16 @@ final class Registry
     }
 
     /**
+     * Every registered MCP tool, on or off.
+     *
+     * @return list<class-string>
+     */
+    public function registeredTools(): array
+    {
+        return $this->tools;
+    }
+
+    /**
      * Every registered tool `kit.mcp.tools` leaves on, before ServedBeside: what a ServedBeside tool looks at.
      *
      * @return list<class-string>

@@ -642,6 +642,37 @@ try {
     })())->firstWhere('id', $accessOnly);
     httpCheck(is_string($row['createdAt'] ?? null) && $row['connected'] === $row['createdAt'], 'each row carries the connection\'s createdAt, and Connected shows it');
 
+    // An assistant asking for every scope (Slack, falling back to scopes_supported): consent grants what the person may hold and drops the rest, the token carries
+    // only that, and "Act as you" is listed once.
+    $asking = function (HttpUser $as, string $scope) use ($send, $authorize, $inertia, $query, $workspace, $client, $verifier): array {
+        $page = $send($as, 'GET', $authorize(['scope' => $scope]), [], $inertia);
+        $props = json_decode((string) $page->getContent(), true)['props'];
+        $before = (int) DB::table('mcp_connections')->max('id');
+        $approved = $send($as, 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], 'workspace' => $workspace->id]);
+        $code = $query($approved)['code'] ?? null;
+        $exchange = is_string($code) ? json_decode((string) $send(null, 'POST', '/oauth/token', ['grant_type' => 'authorization_code', 'client_id' => $client->id, 'redirect_uri' => 'https://assistant.test/callback', 'code' => $code, 'code_verifier' => $verifier], ['HTTP_ACCEPT' => 'application/json'])->getContent(), true) : [];
+        $jti = is_string($exchange['access_token'] ?? null) ? (json_decode(base64_decode(strtr(explode('.', $exchange['access_token'])[1], '-_', '+/')), true)['jti'] ?? null) : null;
+        $connection = DB::table('mcp_connections')->where('id', '>', $before)->where('actor_id', $as->id)->first();
+
+        return ['shown' => $props['scopes'], 'status' => $approved->getStatusCode(), 'body' => (string) $approved->getContent(), 'code' => $code, 'token' => $jti === null ? null : Token::query()->find($jti)?->scopes, 'connection' => $connection === null ? null : json_decode((string) $connection->scopes, true)];
+    };
+    $everything = 'mcp:use mcp:act settings.read settings.write';
+    $member = $asking($people['member'], $everything);
+    httpCheck(array_column($member['shown'], 'key') === ['mcp:use', 'settings.read', 'settings.write'] && count(array_filter(array_column($member['shown'], 'label'), fn (string $label): bool => str_contains($label, 'Act as you'))) === 1, 'mcp:act asked for beside mcp:use is listed once on the consent page ('.implode(' | ', array_column($member['shown'], 'label')).')');
+    httpCheck(is_string($member['code']) && $member['connection'] === ['settings.read'], 'a member asking for settings.write too is granted what they may hold (settings.read), not refused ('.$member['status'].')');
+    httpCheck($member['token'] === ['mcp:use', 'settings.read'], 'the member\'s token carries only the granted scopes ('.json_encode($member['token']).')');
+    $owner = $asking($people['owner'], $everything);
+    httpCheck($owner['connection'] === ['settings.read', 'settings.write'] && $owner['token'] === ['mcp:use', 'settings.read', 'settings.write'], 'an owner asking for the same is granted both settings scopes, and their token drops only mcp:act');
+    // Scopes whose tools are all off: not offered on the consent page, and not granted even to someone who may hold them.
+    $config->set('kit.mcp.tools', ['workspace_settings_update' => false, 'workspace_setup_read' => false]);
+    $off = $asking($people['owner'], $everything);
+    httpCheck(array_column($off['shown'], 'key') === ['mcp:use', 'settings.read'] && $off['connection'] === ['settings.read'] && $off['token'] === ['mcp:use', 'settings.read'], 'with every settings.write tool off, the consent page leaves settings.write out and the owner\'s connection and token do not get it');
+    $config->set('kit.mcp.tools', []);
+    // Nothing the person may hold: a clear page, no code, no connection.
+    $before = $counts();
+    $none = $asking($people['member'], 'mcp:use settings.write');
+    httpCheck($none['status'] === 403 && $none['code'] === null && str_contains($none['body'], 'Nothing was connected') && str_contains($none['body'], 'access_denied') && $counts() === $before, 'when none of the asked-for scopes can be granted, the person gets a 403 page saying nothing was connected, and nothing is issued');
+
     echo "MCP authorize checks on SQLite memory through Passport's real authorize, approve, deny and token routes (session, CSRF), with the kit's Inertia consent page as JSON; no browser render, no consumer app, no MCP transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

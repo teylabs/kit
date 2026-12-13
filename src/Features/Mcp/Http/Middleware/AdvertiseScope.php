@@ -18,8 +18,7 @@ final class AdvertiseScope
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
-        $route = $request->route();
-        if ($response->getStatusCode() !== 401 || ! $route instanceof \Illuminate\Routing\Route || ! in_array(AddWwwAuthenticateHeader::class, app('router')->gatherRouteMiddleware($route), true)) {
+        if ($response->getStatusCode() !== 401 || ! self::serves($request)) {
             return $response;
         }
         $challenge = (string) $response->headers->get('WWW-Authenticate', '');
@@ -29,6 +28,14 @@ final class AdvertiseScope
         $response->headers->set('WWW-Authenticate', $challenge.', scope="'.self::scope().'"');
 
         return $response;
+    }
+
+    /** Whether the request is on an MCP route (one laravel/mcp's challenge middleware runs on), at whatever path the app serves it. */
+    public static function serves(Request $request): bool
+    {
+        $route = $request->route();
+
+        return $route instanceof \Illuminate\Routing\Route && in_array(AddWwwAuthenticateHeader::class, app('router')->gatherRouteMiddleware($route), true);
     }
 
     public static function scope(): string
