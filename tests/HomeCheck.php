@@ -417,6 +417,21 @@ try {
     } finally {
         $config->set('kit.brand.logomark_bar', null);
     }
+    // The kit's placeholder logomark (/logomark.svg) is a file the kit doesn't ship: while the app has no such file the shell sends no logomark (the Wordmark
+    // names the product instead of drawing a broken image), once it has one the mark is sent, and an app's own path is always sent as it is.
+    $placeholder = $config->get('kit.brand.logomark');
+    try {
+        $config->set('kit.brand.logomark', '/logomark.svg');
+        httpCheck($shellFor($many)['product']['logomark'] === null && $shellFor(null)['product']['logomark'] === null, 'the placeholder /logomark.svg with no such file sends no logomark, signed in and as a guest');
+        @mkdir(public_path(), 0777, true);
+        file_put_contents(public_path('logomark.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>');
+        httpCheck($shellFor(null)['product']['logomark'] === '/logomark.svg', 'once the app has public/logomark.svg it is sent');
+        unlink(public_path('logomark.svg'));
+        $config->set('kit.brand.logomark', '/brand/mark.svg');
+        httpCheck($shellFor(null)['product']['logomark'] === '/brand/mark.svg', 'an app\'s own logomark path is sent as it is');
+    } finally {
+        $config->set('kit.brand.logomark', $placeholder);
+    }
     $config->set('kit.home', '/app');
     $shell = $shellFor($many);
     httpCheck($shell['product']['url'] === '/app' && $shell['links']['home'] === '/app', 'with kit.home at /app, the logo and links.home follow it');

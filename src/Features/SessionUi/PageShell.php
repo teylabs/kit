@@ -20,6 +20,7 @@ use Tey\Kit\Features\SessionUi\Data\FocusShellData;
 use Tey\Kit\Features\SessionUi\Data\GuestShellData;
 use Tey\Kit\Features\SessionUi\Search\Searches;
 use Tey\Kit\Features\Shell\Data\ShellData;
+use Tey\Kit\Features\Shell\PlainShell;
 use Tey\Kit\Features\Shell\ShellSource;
 use Tey\Kit\Features\Workspaces\MemberWorkspaces;
 use Tey\Kit\Features\Workspaces\Workspaces;
@@ -86,7 +87,7 @@ final class PageShell implements ShellSource
         $home = Landing::to((string) config('kit.home', '/'));
         $links = ['home' => $home, 'switcher' => Landing::to('/me/workspaces'), 'sign_in' => '/login', 'sign_out' => null];
         // The platform's identity: APP_NAME and its logomark. The workspace is separate (`switcher.current`) and never the mark.
-        $product = ['name' => (string) config('app.name'), 'url' => $home, 'logomark' => config('kit.brand.logomark') ?: null, 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
+        $product = ['name' => (string) config('app.name'), 'url' => $home, 'logomark' => PlainShell::logomark(), 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
         if (! Users::is($user)) {
             return new GuestShellData($product, app(Registry::class)->webFooter());
         }

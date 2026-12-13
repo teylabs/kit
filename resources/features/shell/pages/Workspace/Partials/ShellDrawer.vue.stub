@@ -14,7 +14,7 @@ const open = ref(false);
 // The workspaces' pages, as the switcher has them: the bar's own from the server, the others loaded when the drawer opens.
 const landing = (id: number) => (id === props.shell.workspace?.id ? props.shell.workspace.url : workspaceLanding(id));
 watch(open, (opened) => {
-    if (opened && (props.shell.switcher?.choices ?? []).some((choice) => choice.id !== props.shell.workspace?.id)) loadWorkspaceLandings(props.shell.switcher?.landings);
+    if (opened && (props.shell.switcher?.choices ?? []).some((choice) => choice.id !== props.shell.workspace?.id)) loadWorkspaceLandings();
 });
 const stop = router.on('navigate', () => {
     open.value = false;

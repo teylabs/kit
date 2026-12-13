@@ -3,6 +3,7 @@
 namespace Tey\Kit\Features\SessionUi\ViewModels;
 
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
+use Tey\Kit\Features\Core\ErrorPage;
 use Tey\Kit\Features\Core\ViewModels\PageViewModel;
 
 /**
@@ -13,7 +14,11 @@ use Tey\Kit\Features\Core\ViewModels\PageViewModel;
 #[TypeScript]
 final class ErrorViewModel extends PageViewModel
 {
-    public function __construct(private string $title, private int $status, private string $message, private string $recovery_url, private string $recovery_label) {}
+    /** Marks the request as an error page as soon as one is built, whoever renders it: no trail and no breakout strip (ErrorPage). */
+    public function __construct(private string $title, private int $status, private string $message, private string $recovery_url, private string $recovery_label)
+    {
+        ErrorPage::mark(request());
+    }
 
     public function title(): string
     {

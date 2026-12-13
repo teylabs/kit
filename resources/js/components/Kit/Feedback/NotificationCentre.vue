@@ -40,7 +40,7 @@ watch(
     { immediate: true },
 );
 const classes = {
-    bell: 'size-11 rounded-full text-shell-bar-foreground hover:bg-shell-bar-foreground/10 hover:text-shell-bar-foreground aria-expanded:bg-shell-bar-foreground/10 aria-expanded:text-shell-bar-foreground focus-visible:ring-shell-bar-foreground/40',
+    bell: 'size-11 rounded-full text-shell-bar-foreground hover:bg-shell-bar-foreground/10 hover:text-shell-bar-foreground aria-expanded:bg-shell-bar-foreground/10 aria-expanded:text-shell-bar-foreground focus-visible:ring-shell-bar-foreground',
     badge: 'top-1 inset-e-1',
     panel: 'shadow-(--kit-elevation-3)',
 };

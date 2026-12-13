@@ -1,6 +1,6 @@
 import { createInertiaApp } from '@inertiajs/vue3';
 import { createApp, defineComponent, h, reactive, ref } from 'vue';
-import './app.css';
+import './shell.css';
 import AppearanceToggle from '@/components/Kit/Appearance/AppearanceToggle.vue';
 import Page from '@/components/Kit/Layout/Page.vue';
 import PageTabs from '@/components/Kit/Layout/PageTabs.vue';
@@ -27,6 +27,8 @@ import inter600 from '../../resources/fonts/files/inter-latin-600-normal.woff2?u
 // opts into pills (Registry::moduleVariant(), `variant: 'secondary'` on its group).
 // window.kitRecordTabs(false) unmounts the record's PageTabs (a `v-if` turned off) and (true) brings it back.
 const query = new URLSearchParams(window.location.search);
+// `&animate`: play tw-animate-css's enter and leave animations (shell.css), as the reduced-motion checks need.
+if (query.has('animate')) document.documentElement.dataset.animate = '';
 // `?dark` paints the dark tokens.
 if (query.has('dark')) document.documentElement.classList.add('dark');
 // `?blur=<length>` and `&subblur=<length>` set the host's `--shell-bar-blur` and `--shell-subbar-blur` on the root before the shell mounts.
@@ -93,7 +95,8 @@ if (sidebar && query.has('linked')) navigation[1].label = 'Billing';
 const shell = {
     kind: 'app',
     account: { label: 'Account', url: '/account', current: false },
-    product: { name: 'Example Product', url: '/', logomark: null, logomark_dark: null, wordmark: null, wordmark_dark: null, lockup: false },
+    // `&mark`: a square logomark, as an app with its own sends; without it the product has none and the bar names it.
+    product: { name: 'Example Product', url: '/', logomark: query.has('mark') ? `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6"/></svg>')}` : null, logomark_dark: null, wordmark: null, wordmark_dark: null, lockup: false },
     workspace: { id: 1, name: workspaceName, url: '/@acme', settings: null, all: null, leave: null },
     switcher: { current: { id: 1, name: workspaceName }, choices: [{ id: 1, name: workspaceName, slug: 'acme', current: true }, ...(switching ? [{ id: 2, name: 'Northwind Farms', slug: 'northwind', current: false }, { id: 3, name: 'Globex Labs', slug: 'globex', current: false }] : [])], landings: '/me/switcher' },
     navigation,

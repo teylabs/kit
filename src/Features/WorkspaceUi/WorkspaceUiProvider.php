@@ -92,12 +92,18 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
                 404 => 'Page not found',
                 403 => 'Not allowed',
                 409 => 'Out of date',
+                419 => 'Page expired',
                 422 => 'Check your input',
                 default => 'Something went wrong',
             };
             PageTitle::name($label, $request);
+            // An expired page (a form left open past its session's CSRF token) is fixed by reloading the page it was sent from: the session's previous page,
+            // never the Referer, so the link can't point off the site.
+            [$message, $url, $action] = $status === 419
+                ? [$message ?? 'This page was open too long, so it expired. Reload it and try again.', ($request->hasSession() ? $request->session()->previousUrl() : null) ?? '/', 'Reload the page']
+                : [$message ?? 'This request is unavailable. Your access or the resource may have changed.', '/me/workspaces', 'Return to your workspaces'];
 
-            return Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message ?? 'This request is unavailable. Your access or the resource may have changed.', '/me/workspaces', 'Return to your workspaces'))->toResponse($request)->setStatusCode($status);
+            return Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message, $url, $action))->toResponse($request)->setStatusCode($status);
         });
     }
 

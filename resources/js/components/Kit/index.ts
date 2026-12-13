@@ -362,22 +362,25 @@ export {
 } from './Table/localTable';
 export {
     DropdownMenu,
-    DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuSub,
-    DropdownMenuSubContent,
     DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 export {
     Sheet,
-    SheetContent,
     SheetDescription,
     SheetTitle,
     SheetTrigger,
 } from '@/components/ui/sheet';
+// The host's menu and sheet panels, still under prefers-reduced-motion (Overlay/stillPanels.ts): no slide or zoom as they open and close.
+export {
+    DropdownMenuContent,
+    DropdownMenuSubContent,
+    SheetContent,
+} from './Overlay/stillPanels';
 export { default as InputDate } from './Form/InputDate.vue';
 // InputDate with an empty state ("Not set") and Clear, v-model and a FormCard span (docs/date-pickers.md).
 export { default as InputCalendarDate } from './Form/InputCalendarDate.vue';

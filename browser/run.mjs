@@ -8410,17 +8410,25 @@ for (const [mode, query] of [['light', ''], ['dark', '?dark']]) {
 // ── The workspace list (workspaces.html): each workspace a card that is one real link, keyboard-focusable with a visible ring on the card; Current marked;
 // New workspace a header action only when sent; the empty state; axe-clean light and dark at 1280 and 375, nothing overflowing ─────────────────────────────────
 const workspacesShots = process.env.KIT_WORKSPACES_SCREENSHOTS;
-// The switcher's links (GET /me/switcher), answered as the server would: `hold` keeps the answer back until release(). `seen` lists each request's Accept header.
+// The switcher's links, answered as the server would: a partial reload of the page for its optional `kitSwitcherLandings` prop (pure Inertia, no JSON
+// endpoint). `hold` keeps the answer back until release(). `seen` lists each partial reload's `X-Inertia` and `X-Inertia-Partial-Data` headers, and `json`
+// each request to the old JSON address (GET /me/switcher), which the kit's switcher must never make.
 const answerLandings = async (tab, workspaces, { status = 200, hold = false } = {}) => {
     const seen = [];
+    const json = [];
     let release = () => {};
     const held = hold ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
-    await tab.route('**/me/switcher', async route => {
-        seen.push(route.request().headers().accept ?? null);
+    await tab.route('**/me/switcher', route => { json.push(route.request().url()); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ workspaces }) }); });
+    await tab.route('**/*', async route => {
+        const headers = route.request().headers();
+        if (!(headers['x-inertia-partial-data'] ?? '').split(',').includes('kitSwitcherLandings')) return route.fallback();
+        seen.push(`${headers['x-inertia']} ${headers['x-inertia-partial-data']}`);
         await held;
-        await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { workspaces } : { message: 'Server Error' }) });
+        const address = new URL(route.request().url());
+        if (status !== 200) return route.fulfill({ status, contentType: 'text/html', body: '<h1>Server Error</h1>' });
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ component: headers['x-inertia-partial-component'], props: { kitSwitcherLandings: workspaces }, url: address.pathname + address.search, version: null, flash: {}, clearHistory: false, encryptHistory: false }) });
     });
-    return { seen, release: () => release() };
+    return { seen, json, release: () => release() };
 };
 const listLandings = [{ id: 1, url: '/@acme' }, { id: 2, url: '/@northwind' }, { id: 3, url: null }];
 const settle = (tab) => tab.waitForFunction(() => !document.querySelector('[data-workspace-loading], [data-shell-switcher-loading]'));
@@ -8513,7 +8521,7 @@ for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
     });
 }
 
-// ── The switcher's links, loaded on demand: the shell sends only the workspaces' names (`switcher.choices`), and each one's page comes from GET /me/switcher,
+// ── The switcher's links, loaded on demand: the shell sends only the workspaces' names (`switcher.choices`), and each one's page comes from a partial reload,
 // asked once, when the switcher opens or its caret is hovered or focused (the drawer when it opens, the workspace list as it opens). Until the answer a
 // workspace is its name alone (busy, never "unavailable"); a workspace the server sends no page for, or a failed load, is unavailable. ──────────────────────────
 test('the workspace list loads its links once as it opens: names alone while loading, the links once they arrive, unavailable when the load fails', async () => {
@@ -8531,7 +8539,8 @@ test('the workspace list loads its links once as it opens: names alone while loa
         await settle(tab);
         const links = await tab.$$eval('[data-workspace]', els => els.map(el => el.querySelector('a[data-workspace-link]')?.getAttribute('href') ?? (el.textContent.includes('· unavailable') ? 'unavailable' : null)));
         assert.deepEqual(links, ['/@acme', '/@northwind', 'unavailable'], 'once the answer arrives each links to its page, and Globex (no page) is unavailable');
-        assert.deepEqual(landings.seen, ['application/json'], 'one JSON request');
+        assert.deepEqual(landings.seen, ['true kitSwitcherLandings'], 'one Inertia partial reload for kitSwitcherLandings');
+        assert.deepEqual(landings.json, [], 'and no JSON request to /me/switcher');
         const failed = await context.newPage();
         await answerLandings(failed, listLandings, { status: 500 });
         await failed.goto(`${authUrl}workspaces.html`);
@@ -8576,6 +8585,8 @@ test('the switcher asks for its workspaces\' pages only when wanted: nothing on 
         await tab.click('[data-shell-switcher]');
         await tab.waitForSelector('[role="menu"]');
         assert.equal(landings.seen.length, 1, 'reopening asks nothing more');
+        assert.deepEqual(landings.seen, ['true kitSwitcherLandings'], 'an Inertia partial reload for kitSwitcherLandings');
+        assert.deepEqual(landings.json, [], 'and no JSON request to /me/switcher');
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -8616,6 +8627,7 @@ test('the switcher by keyboard and in the drawer: focusing the caret asks, a fai
         const listed = await narrow.$$eval('[data-shell-sheet] nav[aria-label="Workspaces"] > :not(p)', els => els.map(el => el.getAttribute('href') ?? el.textContent.trim()));
         assert.deepEqual(listed, ['/@acme', '/@northwind', 'Globex Labs · unavailable'], 'the open drawer links each workspace\'s page, Globex unavailable');
         assert.equal(drawer.seen.length, 1, 'one request');
+        assert.deepEqual(drawer.json, [], 'a partial reload, not the JSON address');
         if (workspacesShots) await narrow.screenshot({ path: `${workspacesShots}/switcher-drawer.png` });
         assert.deepEqual(errors, []);
     } finally {
@@ -10577,7 +10589,8 @@ test('the shell bar with four pages and search at 1024: pages that fit stay in t
             const tab = await context.newPage();
             const errors = [];
             tab.on('pageerror', error => errors.push(error.message));
-            await tab.goto(`${authUrl}shell.html?pages=four&bar&current=${current}`);
+            // An app with its logomark (&mark): with none, the bar names the product and four pages no longer fit beside search at 1024.
+            await tab.goto(`${authUrl}shell.html?pages=four&bar&mark&current=${current}`);
             await tab.waitForSelector('[data-shell-nav] a');
             const squeeze = (spare) => tab.evaluate(async (spare) => {
                 const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -19365,3 +19378,257 @@ const phoneSheet = async (scheme) => {
 };
 test("the notification centre's sheet on a 390px phone, under two notices, with 1 and 25 notifications: sized to its content, below the notices, with a labelled Close", () => phoneSheet(''));
 test("the notification centre's sheet on a 390px phone (dark), under two notices, with 1 and 25 notifications: sized to its content, below the notices, with a labelled Close", () => phoneSheet('&dark'));
+// ── Focus outside the fields (?control-focus; shell.html's bar): every focusable kit control shows one solid 2px indicator at 3:1 or more against what it sits
+// on (WCAG 1.4.11, 2.4.13). A Button, PaneToggle or InputCheckbox (the host's real shadcn-vue Button and Checkbox, whose own focus is a 3px ring at half
+// strength, about 2:1) draws a 2px outline in --ring 2px outside it (--destructive when invalid), its border kept; a TextLink the same outline; the
+// AppearanceToggle a 2px ring in its own full text colour; the shell bar's controls a 2px ring in the bar's foreground at full strength. Each indicator is
+// composited over the surface behind it on a canvas, so alpha and any colour space count. `KIT_CONTROL_FOCUS_SCREENSHOT=<path prefix>` saves each run.
+const focusIndicator = (tab, selector, under = null) => tab.evaluate(async ([s, under]) => {
+    const el = document.querySelector(s);
+    const settle = () => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null)));
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const paint = (...colours) => {
+        ctx.clearRect(0, 0, 1, 1);
+        for (const colour of colours) {
+            ctx.fillStyle = colour;
+            ctx.fillRect(0, 0, 1, 1);
+        }
+        return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const token = (value) => {
+        const probe = el.parentElement.appendChild(Object.assign(document.createElement('i'), { style: `color:${value}` }));
+        const out = getComputedStyle(probe).color;
+        probe.remove();
+        return out;
+    };
+    const lum = (rgb) => rgb.map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const paints = (n) => !['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(n).backgroundColor);
+    // What the indicator sits on: `under` (a control drawn over another, such as PasswordInput's toggle over its input), else the nearest ancestor that paints,
+    // over the page's canvas colour.
+    let surface = under ? document.querySelector(under) : el.parentElement;
+    while (surface && !paints(surface)) surface = surface.parentElement;
+    const page = token('Canvas');
+    const groundColour = surface ? getComputedStyle(surface).backgroundColor : page;
+    const resting = getComputedStyle(el).borderTopColor;
+    el.focus();
+    await settle();
+    const style = getComputedStyle(el);
+    const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 ? { kind: 'outline', colour: style.outlineColor, width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset), style: style.outlineStyle } : null;
+    const rings = style.boxShadow.split(/,(?![^(]*\))/).map((part) => part.trim().match(/^(.+\)) 0px 0px 0px ([\d.]+)px( inset)?$/)).filter((m) => m && Number(m[2]) > 0 && !/^rgba\([^)]*, 0\)$/.test(m[1])).map((m) => ({ kind: 'ring', colour: m[1], width: Number(m[2]) }));
+    const ground = paint(page, groundColour);
+    const shown = outline ?? rings[0] ?? null;
+    const colour = shown ? paint(page, groundColour, shown.colour) : ground;
+    return {
+        visible: el.matches(':focus-visible'),
+        outline,
+        rings,
+        colour,
+        ground,
+        contrast: ratio(colour, ground),
+        ring: paint(page, token('var(--ring)')),
+        destructive: paint(page, token('var(--destructive)')),
+        bar: paint(page, token('var(--shell-bar-foreground)')),
+        text: paint(page, groundColour, style.color),
+        resting,
+        focused: style.borderTopColor,
+    };
+}, [selector, under]);
+const sameColour = (a, b) => a.every((c, i) => Math.abs(c - b[i]) <= 1);
+// Focus a control and wait out its transition (the host Button's `transition-all` fades the outline in), so a screenshot shows the settled indicator.
+const focusSettled = (tab, selector) => tab.evaluate(async (s) => { const el = document.querySelector(s); el.focus(); await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null))); }, selector);
+const controlFocus = (width, scheme) => async (t) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${url}?control-focus${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('#client');
+        // Keyboard modality first, so a focused control matches :focus-visible as it does from Tab.
+        await tab.keyboard.press('Tab');
+        const outlined = { 'page-primary': 'ring', 'page-secondary': 'ring', 'page-ghost': 'ring', 'card-primary': 'ring', 'card-destructive': 'ring', 'card-success': 'ring', pane: 'ring', terms: 'ring', reminders: 'ring', consent: 'destructive', client: 'ring' };
+        const measured = {};
+        for (const [id, expected] of Object.entries(outlined)) {
+            const f = await focusIndicator(tab, `#${id}`);
+            measured[id] = Number(f.contrast.toFixed(2));
+            assert.ok(f.visible, `#${id}: matches :focus-visible`);
+            assert.ok(f.outline, `#${id}: one outline (got rings ${JSON.stringify(f.rings)})`);
+            assert.equal(f.outline.style, 'solid', `#${id}: a solid outline`);
+            assert.equal(f.outline.width, 2, `#${id}: 2px wide`);
+            assert.ok(f.outline.offset >= 2, `#${id}: 2px outside the control, so it never merges into a filled one (offset ${f.outline.offset})`);
+            assert.ok(sameColour(f.colour, f[expected]), `#${id}: --${expected} at full strength (${f.colour} against ${f[expected]})`);
+            assert.deepEqual(f.rings, [], `#${id}: no ring under it (the host's 3px half-strength ring is gone)`);
+            assert.ok(f.contrast >= 3, `#${id}: the outline is ${f.contrast.toFixed(2)}:1 on ${f.ground}, under 3:1`);
+            if (['terms', 'reminders', 'consent'].includes(id)) assert.equal(f.focused, f.resting, `#${id}: the box keeps its border colour on focus`);
+        }
+        const toggle = await focusIndicator(tab, '#appearance');
+        measured.appearance = Number(toggle.contrast.toFixed(2));
+        assert.deepEqual(toggle.rings.map((r) => r.width), [2], 'the appearance toggle: one 2px ring');
+        assert.ok(sameColour(toggle.colour, toggle.text) && toggle.contrast >= 3, `the appearance toggle's ring is its full text colour, ${toggle.contrast.toFixed(2)}:1`);
+        t.diagnostic(`${width} ${scheme} contrast on the surface: ${JSON.stringify(measured)}`);
+        await focusSettled(tab, '#card-primary');
+        const shots = process.env.KIT_CONTROL_FOCUS_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-${width}-${scheme}.png`, fullPage: true });
+        await axeClean(tab, `control focus ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+    } finally {
+        await context.close();
+    }
+};
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (1280px, light)', controlFocus(1280, 'light'));
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (1280px, dark)', controlFocus(1280, 'dark'));
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (390px, light)', controlFocus(390, 'light'));
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (390px, dark)', controlFocus(390, 'dark'));
+
+const barFocus = (width, scheme) => async (t) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}shell.html?switch${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-shell-switcher]');
+        await tab.keyboard.press('Tab');
+        const controls = width >= 1024 ? ['[data-shell-wordmark]', '[data-shell-home]', '[data-shell-switcher]', '[data-shell-nav] a', '[data-shell-user-menu]'] : ['[data-shell-wordmark]', '[data-shell-menu-button]', '[data-shell-user-menu]'];
+        const measured = {};
+        for (const selector of controls) {
+            if (!(await tab.locator(selector).first().isVisible())) continue;
+            const f = await focusIndicator(tab, selector);
+            measured[selector] = Number(f.contrast.toFixed(2));
+            const shown = f.outline ?? f.rings[0];
+            assert.ok(shown && shown.width === 2, `${selector}: one 2px indicator (${JSON.stringify(f.outline ?? f.rings)})`);
+            assert.ok(f.contrast >= 3, `${selector}: ${f.contrast.toFixed(2)}:1 on the bar (${f.colour} on ${f.ground}), under 3:1`);
+        }
+        // Below lg the pages and the account menu are in the drawer: the bar keeps the mark and the menu button.
+        assert.ok(Object.keys(measured).length >= (width >= 1024 ? 5 : 2), `measured ${Object.keys(measured).join(', ')}`);
+        t.diagnostic(`${width} ${scheme} bar contrast: ${JSON.stringify(measured)}`);
+        await focusSettled(tab, Object.keys(measured).at(-1));
+        const shots = process.env.KIT_CONTROL_FOCUS_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-bar-${width}-${scheme}.png`, clip: { x: 0, y: 0, width, height: 120 } });
+        await axeClean(tab, `bar focus ${width} ${scheme}`);
+    } finally {
+        await context.close();
+    }
+};
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (1280px, light)', barFocus(1280, 'light'));
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (1280px, dark)', barFocus(1280, 'dark'));
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (390px, light)', barFocus(390, 'light'));
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (390px, dark)', barFocus(390, 'dark'));
+
+// ── PasswordInput's show-password toggle: a button in the Tab order right after the field, named "Show password" whatever its state, with aria-pressed
+// saying whether the password shows, and Space toggles it (auth.html?auth=Login, the real sign-in page). `KIT_PASSWORD_TOGGLE_SCREENSHOT=<path prefix>`.
+const passwordToggle = (width, scheme) => async (t) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}auth.html?auth=Login${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('#password');
+        await tab.fill('#password', 'correct horse battery');
+        await tab.keyboard.press('Tab');
+        const toggle = () => tab.evaluate(() => {
+            const el = document.activeElement;
+            return { tag: el.tagName, type: el.getAttribute('type'), role: el.getAttribute('role'), name: el.getAttribute('aria-label'), pressed: el.getAttribute('aria-pressed'), input: document.querySelector('#password').type };
+        });
+        assert.deepEqual(await toggle(), { tag: 'BUTTON', type: 'button', role: null, name: 'Show password', pressed: 'false', input: 'password' }, 'Tab from the password lands on the toggle: a button named Show password, not pressed');
+        const f = await focusIndicator(tab, '[data-password-toggle]', '#password');
+        assert.ok(f.visible && (f.outline ?? f.rings[0])?.width === 2 && f.contrast >= 3, `its focus is a 2px indicator at ${f.contrast.toFixed(2)}:1 on ${f.ground}`);
+        t.diagnostic(`${width} ${scheme} toggle focus contrast ${f.contrast.toFixed(2)}`);
+        await tab.keyboard.press('Space');
+        assert.deepEqual(await toggle(), { tag: 'BUTTON', type: 'button', role: null, name: 'Show password', pressed: 'true', input: 'text' }, 'Space shows the password: pressed, the name unchanged');
+        const shots = process.env.KIT_PASSWORD_TOGGLE_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-${width}-${scheme}.png`, fullPage: true });
+        await tab.keyboard.press('Space');
+        assert.deepEqual(await toggle(), { tag: 'BUTTON', type: 'button', role: null, name: 'Show password', pressed: 'false', input: 'password' }, 'and Space hides it again');
+        await axeClean(tab, `password toggle ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+    } finally {
+        await context.close();
+    }
+};
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (1280px, light)', passwordToggle(1280, 'light'));
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (1280px, dark)', passwordToggle(1280, 'dark'));
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (390px, light)', passwordToggle(390, 'light'));
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (390px, dark)', passwordToggle(390, 'dark'));
+
+// ── Reduced motion (shell.html, with shadcn-vue's real Sheet and tw-animate-css as an app has them): under prefers-reduced-motion the drawer and the
+// account menu open and close with no slide or zoom (no running animation, the drawer at its resting place on the first frame); without it the drawer still
+// slides (the control). `KIT_REDUCED_MOTION_SCREENSHOT=<path prefix>` saves the open drawer.
+const motionOf = (tab, selector) => tab.evaluate((s) => {
+    const el = document.querySelector(s);
+    return el ? { animations: el.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName ?? 'transition'), name: getComputedStyle(el).animationName } : null;
+}, selector);
+const reducedMotionDrawer = (scheme) => async () => {
+    for (const reducedMotion of ['reduce', 'no-preference']) {
+        const context = await browser.newContext({ viewport: { width: 390, height: 800 }, reducedMotion });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${authUrl}shell.html?animate${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-shell-menu-button]');
+            await tab.click('[data-shell-menu-button]');
+            await tab.waitForSelector('[data-shell-sheet]');
+            const opened = await motionOf(tab, '[data-shell-sheet]');
+            if (reducedMotion === 'reduce') {
+                assert.deepEqual(opened, { animations: [], name: 'none' }, 'reduced motion: the drawer opens with no animation');
+                const box = await tab.evaluate(() => document.querySelector('[data-shell-sheet]').getBoundingClientRect().right);
+                assert.ok(Math.abs(box - 390) <= 1, `and sits at the right edge at once (right ${box})`);
+                const shots = process.env.KIT_REDUCED_MOTION_SCREENSHOT;
+                if (shots) await tab.screenshot({ path: `${shots}-drawer-${scheme}.png` });
+                await axeClean(tab, `drawer ${scheme}`);
+                await tab.keyboard.press('Escape');
+                await tab.waitForSelector('[data-shell-sheet]', { state: 'detached', timeout: 150 });
+                // The account menu is in the bar from lg up.
+                await tab.setViewportSize({ width: 1280, height: 800 });
+                await tab.click('[data-shell-user-menu]');
+                await tab.waitForSelector('[role="menu"]');
+                assert.deepEqual(await motionOf(tab, '[role="menu"]'), { animations: [], name: 'none' }, 'reduced motion: the account menu opens with no zoom');
+            } else {
+                assert.ok(opened.name !== 'none' && opened.animations.length > 0, `without the preference the drawer slides in (${JSON.stringify(opened)})`);
+            }
+        } finally {
+            await context.close();
+        }
+    }
+};
+test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, light)', reducedMotionDrawer('light'));
+test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, dark)', reducedMotionDrawer('dark'));
+
+// ── The error page as a guest (error.html, the PublicShell): the guest copy replaces the server's message only where the error could tell a guest that a
+// page exists (403, 404); an expired page (419) keeps its message, that it was open too long, and offers its reload first. With no logomark (`&mark=none`:
+// the kit's placeholder with no file) the header names the product instead of drawing a monogram or an image. `KIT_ERROR_GUEST_SCREENSHOT=<path prefix>`.
+const guestError = (width, scheme) => async () => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    try {
+        for (const status of [419, 404, 403]) {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.goto(`${authUrl}error.html?shell=public&status=${status}&mark=none${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.getByRole('alert').waitFor();
+            const shown = await tab.evaluate(() => ({
+                message: document.querySelector('[role="alert"]').textContent.trim(),
+                heading: document.querySelector('[data-error-state] h2')?.textContent.trim(),
+                primary: [document.querySelector('[data-error-recovery]').textContent.trim(), document.querySelector('[data-error-recovery]').getAttribute('href')],
+                mark: (() => {
+                    const link = document.querySelector('[data-shell-wordmark]');
+                    const named = link.querySelector('[data-shell-lockup]');
+                    return { images: link.querySelectorAll('img').length, text: link.innerText.trim(), named: Boolean(named) && getComputedStyle(named).display !== 'none' };
+                })(),
+            }));
+            if (status === 419) {
+                assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message, not the guest copy');
+                assert.equal(shown.heading, 'This page expired');
+                assert.deepEqual(shown.primary, ['Reload the page', '/invoices/42/edit'], '419: Reload the page comes first, to a guest too');
+            } else {
+                assert.equal(shown.message, 'This page may not exist, or you may need to sign in to see it.', `${status}: the guest copy hides whether the page exists`);
+                assert.deepEqual(shown.primary, ['Sign in', '/login'], `${status}: Sign in first`);
+            }
+            assert.deepEqual(shown.mark, { images: 0, text: 'Example Product', named: true }, `${status}: no logomark, so the header names the product (no image, no monogram)`);
+            const shots = process.env.KIT_ERROR_GUEST_SCREENSHOT;
+            if (shots && status === 419) await tab.screenshot({ path: `${shots}-419-${width}-${scheme}.png`, fullPage: true });
+            await axeClean(tab, `error ${status} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+            assert.deepEqual(errors, []);
+            await tab.close();
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, light)', guestError(1280, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));

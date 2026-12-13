@@ -29,7 +29,7 @@ const onlyOwner = computed(() => members.value && !props.table.search && props.t
 <template>
     <Page md>
         <template v-if="invite" #actions>
-            <ModalLink :href="invite.url" as="a" navigate prefetch :cache-for="30000" class="inline-flex h-9 cursor-pointer items-center justify-center rounded-md bg-primary px-4 text-sm font-medium whitespace-nowrap text-primary-foreground hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none" data-invite>{{ invite.label }}</ModalLink>
+            <ModalLink :href="invite.url" as="a" navigate prefetch :cache-for="30000" class="inline-flex h-9 cursor-pointer items-center justify-center rounded-md bg-primary px-4 text-sm font-medium whitespace-nowrap text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none" data-invite>{{ invite.label }}</ModalLink>
         </template>
         <Stack>
             <p v-if="invite_link" class="text-sm" role="status" data-invite-link>Invitation link (send it to them; it is shown once): <code class="break-all">{{ invite_link }}</code></p>

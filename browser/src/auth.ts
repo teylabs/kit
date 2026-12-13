@@ -20,6 +20,8 @@ const offerPage = { default: { render: () => h('main', [h(PasskeyOffer)]) } };
 const elsewhere = { default: { props: ['status'], render(this: { status: string | null }) { return h('p', { 'data-elsewhere': '' }, this.status ?? ''); } } };
 const query = new URLSearchParams(window.location.search);
 const name = query.get('auth') ?? 'Login';
+// `&dark` paints the dark tokens, on the page too (the guest pages draw no ground of their own here).
+if (query.has('dark')) document.documentElement.classList.add('dark', 'bg-background');
 const flow = query.get('flow');
 const urls: Record<string, string> = { Login: '/login', Register: flow === 'invited' ? '/invitations/token/register' : flow === 'workspace' ? '/invite/token/register' : '/register', ForgotPassword: '/forgot-password', ResetPassword: '/reset-password/token', ConfirmPassword: '/user/confirm-password', VerifyEmail: '/email/verify', PasskeyOffer: '/dashboard', 'Workspace/Account/Security': '/me/security', 'Workspace/Settings/Connections': '/@acme/settings/connections' };
 const register = {

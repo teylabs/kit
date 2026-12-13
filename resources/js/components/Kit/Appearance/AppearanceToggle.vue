@@ -14,7 +14,7 @@ const { resolvedAppearance, updateAppearance } = useAppearance();
     <Toggle
         :model-value="resolvedAppearance === 'dark'"
         aria-label="Dark mode"
-        class="flex min-h-11 min-w-11 items-center justify-center rounded-full text-current/70 hover:bg-current/10 hover:text-current focus-visible:ring-2 focus-visible:ring-current/40 focus-visible:outline-none"
+        class="flex min-h-11 min-w-11 items-center justify-center rounded-full text-current/70 hover:bg-current/10 hover:text-current focus-visible:text-current focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-none"
         data-appearance-toggle
         @update:model-value="updateAppearance($event ? 'dark' : 'light')"
     >

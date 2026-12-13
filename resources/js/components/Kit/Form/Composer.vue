@@ -147,7 +147,7 @@ function enter(event: KeyboardEvent) {
                 <button
                     v-if="stoppable"
                     type="button"
-                    class="border-input bg-background text-foreground hover:bg-accent focus-visible:ring-ring inline-flex min-h-9 items-center gap-2 rounded-md border px-4 text-sm font-medium focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                    class="border-input bg-background text-foreground hover:bg-accent focus-visible:outline-ring inline-flex min-h-9 items-center gap-2 rounded-md border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
                     data-composer-stop
                     @mousedown.prevent
                     @click="emit('stop')"
@@ -162,7 +162,7 @@ function enter(event: KeyboardEvent) {
                     type="submit"
                     :disabled="empty || busy"
                     :aria-busy="busy || undefined"
-                    class="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring inline-flex min-h-9 items-center rounded-md px-4 text-sm font-medium focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-50"
+                    class="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-ring inline-flex min-h-9 items-center rounded-md px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid disabled:opacity-50"
                 >
                     {{ submitLabel }}
                 </button>

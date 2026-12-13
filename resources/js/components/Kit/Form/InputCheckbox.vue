@@ -4,9 +4,11 @@ import { Checkbox as BaseCheckbox } from '@/components/ui/checkbox';
 import { customProperties } from './inputSelect';
 import { useLocked } from './useLocked';
 import { useFieldAria } from './fieldAria';
+import { controlFocus } from './focusRing';
 
 // A checkbox with its label beside it, in the default slot. `id` is required: the label points at it (`for`), and so does a Field's error.
 // Inside a locked LockedForm it is read-only through the context (the LockedForm spec): `aria-readonly`, the checked state and colours kept at full contrast, still in the Tab order, and click, Space and the label leave it unchanged (the click is stopped before the control sees it). A caller's own `disabled` still wins.
+// Focus is the kit's control focus (focusRing): one solid 2px outline outside the box, its border kept, in place of the host Checkbox's half-strength ring.
 // Caller attributes (`aria-describedby`, `required`, `data-*` and the rest) land on the checkbox itself; `class` stays on the row, and only the custom properties (`--*`) of a `style`. `invalid` sets `aria-invalid`.
 // `description` shows under the label as `<id>-hint` (not `-description`, which is the Field's) and joins the checkbox's `aria-describedby`, after any the caller gives.
 defineOptions({ inheritAttrs: false });
@@ -69,7 +71,11 @@ function guard(event: Event) {
                 :aria-describedby="describedBy"
                 :aria-readonly="locked || undefined"
                 :data-locked="locked || undefined"
-                :class="locked && 'cursor-default'"
+                :class="[
+                    controlFocus,
+                    'focus-visible:border-input',
+                    locked && 'cursor-default',
+                ]"
             />
             <label
                 :for="id"

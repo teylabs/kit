@@ -137,6 +137,9 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
             'passkeyOffer' => fn (): ?array => SessionUiRoutes::on('passkey-offer') ? PasskeyOffer::shared(request()->user('web')) : null,
             // The viewer's timezone for timed values (DateTime, the pickers): a calendar date never uses it.
             'kitTimezone' => fn (): string => ClientTimezone::forViewer(request()),
+            // The page each of the viewer's workspaces opens on (PageShell::landings()), as `{id, url}`: an optional prop, never in a page's own response,
+            // asked for by the switcher's partial reload when it opens (pages/Workspace/Partials/workspaceLandings.ts), so a page costs the same with any number.
+            'kitSwitcherLandings' => Inertia::optional(fn (): array => array_map(fn (int $id, ?string $url): array => ['id' => $id, 'url' => $url], array_keys($landings = app(PageShell::class)->landings(request())), $landings)),
         ]);
         // Inertia::modal() names the tab on a direct visit (ModalPage); after every provider has booted, so it replaces inertiaui/modal's own macro.
         $this->app->booted(fn () => ResponseFactory::macro('modal', fn ($component, $props = []): ModalPage => new ModalPage($component, $props)));
