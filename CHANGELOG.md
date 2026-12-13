@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.145.1
+
+Features affected: none (`KitServiceProvider`, for every app with laravel/mcp; no resource pins change). Config: none. No ViewModel changes shape.
+
+v0.141.4 gave a guest on an MCP route the 401 challenge whatever it accepts, but only in apps that adopt the kit's mcp feature. An app that serves its own `Mcp::web(...)` route without that feature still sent a guest MCP client with `Accept: */*` (Slack's tool fetch) to the login page.
+
+### Fixed
+
+- **An app's own `Mcp::web(...)` route gets the 401 challenge too.** The renderer moves from the mcp feature's provider to `KitServiceProvider`, registered whenever laravel/mcp is installed. It still finds an MCP route by laravel/mcp's challenge middleware (`AddWwwAuthenticateHeader`), which `Mcp::web()` puts on every POST route it registers, so the app's own route counts at any path, with no config. Every other route keeps the app's own handling, so a guest on a page still goes to the login page. Without the mcp feature the challenge is laravel/mcp's own (`Bearer realm="mcp"`, with `resource_metadata` when its protected-resource route exists), with no `scope`. An app with a `shouldRenderJsonWhen` workaround for its MCP path can drop it.
+  Features affected: none
+
+Checked by `composer test:host-boot`: a host that adopted only core and serves its own MCP server with `Mcp::web('/assistant', …)` under an `/ai` prefix behind `auth` answers a guest POST with `Accept: */*` with 401 and `WWW-Authenticate: Bearer realm="mcp"…`, through the HTTP kernel, its global middleware and the exception handler. On v0.145.0 it gets a 302 to `/login`. A guest on another `auth` page, with `Accept: */*` and with `text/html`, still gets the login redirect. `composer test:mcp-registration` passes unchanged apart from booting `KitServiceProvider`, as a real app does. Not covered: a consumer app, and an app that turns off package discovery for the kit's providers.
+
 ## v0.145.0
 
 Features affected: shell (`pages/Workspace/Layout.vue` re-pinned `sha256:9783ccc4…5330be` → `sha256:453e366c…b0c1b1`; library components `Kit/Table/LineItems.vue`, `Kit/Text/text.ts`, `Kit/Form/Composer.vue`, `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts`, and new `Kit/Layout/ShellNotice.vue` and `ShellNotices.vue`). Config: none. No ViewModel changes shape.
