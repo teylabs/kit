@@ -2307,23 +2307,90 @@ test('Select: describedby, aria-invalid, aria-required and data-* land on the ro
     });
 });
 
-test('An invalid field\'s error ring is stronger in dark mode (destructive at 40%, as Textarea), on Select and InputNumber', async () => {
-    await formAttrs(async (tab) => {
-        // The ring colour is `color-mix(… destructive N%, transparent)`; read N light, then with .dark on <html>.
-        const ring = (selector) =>
-            tab.evaluate((s) => {
-                const el = document.querySelector(s);
-                el.focus();
-                const box = el.matches('input') ? el.closest('.rounded-md') : el;
-                return getComputedStyle(box).getPropertyValue('--tw-ring-color').trim();
-            }, selector);
-        const alpha = (colour) => Number(colour.match(/\s([\d.]+)%,\s*transparent\)/)?.[1] ?? 100) / 100;
-        const light = { plan: alpha(await ring('#plan')), qty: alpha(await ring('#qty')) };
-        await tab.evaluate(() => document.documentElement.classList.add('dark'));
-        const dark = { plan: alpha(await ring('#plan')), qty: alpha(await ring('#qty')) };
-        assert.ok(Math.abs(light.plan - 0.2) < 0.01 && Math.abs(light.qty - 0.2) < 0.01, `light ring at 20% (${JSON.stringify(light)})`);
-        assert.ok(Math.abs(dark.plan - 0.4) < 0.01 && Math.abs(dark.qty - 0.4) < 0.01, `dark ring at 40% (${JSON.stringify(dark)})`);
-    });
+// The kit's field focus (?focus-ring, over the stand-in Input's shadcn-vue focus classes): one solid 2px ring in --ring outside the field's resting edge, the edge itself unchanged, red (--destructive) on an
+// invalid field, and at least 3:1 against the surface around it (WCAG 1.4.11). Read off the computed box-shadow, light and dark, on the kit's default tokens and
+// a blue brand with a plum strong accent (&brand), on a card and in a dialog (&dialog).
+async function focusRing(tab, selector) {
+    return tab.evaluate(async (s) => {
+        const el = document.querySelector(s);
+        const box = el.closest('[class*="focus-within:ring"]') ?? el;
+        // The fields transition box-shadow (150ms): read each state once its transition has run.
+        const settle = () => Promise.all(box.getAnimations().map((a) => a.finished.catch(() => null)));
+        const rgb = (value) => {
+            const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: `color:${value}` }));
+            const out = getComputedStyle(probe).color;
+            probe.remove();
+            return out;
+        };
+        const lum = (colour) => {
+            const [r, g, b] = colour.match(/[\d.]+/g).slice(0, 3).map((c) => Number(c) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+        // The surface the ring sits on: the nearest ancestor that paints a fill (InputSelect's `display: contents` popover wrapper reports the UA's canvas but paints none).
+        const paints = (n) => getComputedStyle(n).display !== 'contents' && !['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(n).backgroundColor);
+        let surface = box.parentElement;
+        while (surface && !paints(surface)) surface = surface.parentElement;
+        const ground = surface ? getComputedStyle(surface).backgroundColor : 'rgb(255, 255, 255)';
+        document.activeElement?.blur();
+        await settle();
+        const resting = getComputedStyle(box).borderTopColor;
+        el.focus();
+        await settle();
+        const style = getComputedStyle(box);
+        // Each solid ring: a shadow with no offset and no blur, and a spread.
+        const rings = style.boxShadow
+            .split(/,(?![^(]*\))/)
+            .map((part) => part.trim().match(/^(rgba?\([^)]*\)|oklab\([^)]*\)|color\([^)]*\)) 0px 0px 0px ([\d.]+)px$/))
+            .filter((m) => m && Number(m[2]) > 0)
+            .map((m) => ({ colour: m[1], width: Number(m[2]) }));
+        return { rings, resting, focused: style.borderTopColor, outline: style.outlineStyle, ring: rgb('var(--ring)'), destructive: rgb('var(--destructive)'), contrast: rings[0] ? ratio(rings[0].colour, ground) : 0, ground };
+    }, selector);
+}
+
+const fieldFocus = (scheme, brand) => async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${url}?focus-ring${scheme === 'dark' ? '&dark' : ''}${brand ? '&brand' : ''}`);
+        await tab.waitForSelector('#qty-bad');
+        const fields = { name: false, 'name-bad': true, plan: false, 'plan-bad': true, room: false, notes: false, 'notes-bad': true, qty: false, 'qty-bad': true };
+        for (const [id, invalid] of Object.entries(fields)) {
+            const f = await focusRing(tab, `#${id}`);
+            assert.equal(f.rings.length, 1, `#${id}: one ring (${JSON.stringify(f.rings)})`);
+            assert.equal(f.rings[0].width, 2, `#${id}: 2px wide`);
+            assert.equal(f.rings[0].colour, invalid ? f.destructive : f.ring, `#${id}: ${invalid ? '--destructive' : '--ring'} at full strength`);
+            assert.equal(f.focused, f.resting, `#${id}: the edge keeps its resting colour on focus`);
+            assert.notEqual(f.outline, 'solid', `#${id}: no outline on top of the ring`);
+            assert.ok(f.contrast >= 3, `#${id}: the ring is ${f.contrast.toFixed(2)}:1 on ${f.ground}, under 3:1`);
+        }
+        if (brand) assert.equal((await focusRing(tab, '#name')).ring, scheme === 'dark' ? 'rgb(111, 176, 232)' : 'rgb(20, 107, 173)', 'the brand ring is the button blue, not the plum');
+    } finally {
+        await context.close();
+    }
+};
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (light)', fieldFocus('light', false));
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (dark)', fieldFocus('dark', false));
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (light, brand)', fieldFocus('light', true));
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (dark, brand)', fieldFocus('dark', true));
+
+test('A field in a dialog focuses with the same ring (light and dark, brand)', async () => {
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?focus-ring&dialog&brand${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[role=dialog] #room');
+            for (const id of ['room', 'plan', 'name']) {
+                const f = await focusRing(tab, `#${id}`);
+                assert.deepEqual(f.rings.map((r) => [r.colour, r.width]), [[f.ring, 2]], `${scheme} #${id}: one 2px --ring`);
+                assert.equal(f.focused, f.resting, `${scheme} #${id}: the edge keeps its colour`);
+                assert.ok(f.contrast >= 3, `${scheme} #${id}: ${f.contrast.toFixed(2)}:1 on the dialog`);
+            }
+        } finally {
+            await context.close();
+        }
+    }
 });
 
 test('FileInput: describedby, aria-invalid, required and data-* land on the <input type=file>', async () => {
@@ -3249,7 +3316,8 @@ test('an InputSwitch is a role="switch" that toggles on a click and on its label
 test('an InputSwitch toggles on Space and shows a focus ring when reached by Tab', async () => {
     const { context, tab } = await switchPage();
     try {
-        const ring = () => tab.$eval('#alerts', el => getComputedStyle(el).boxShadow);
+        // The ring transitions in (transition-all): read it once the transition has run.
+        const ring = () => tab.$eval('#alerts', async (el) => (await Promise.all(el.getAnimations().map((a) => a.finished)), getComputedStyle(el).boxShadow));
         const before = await ring();
         await tab.click('h1');
         await tab.keyboard.press('Tab');

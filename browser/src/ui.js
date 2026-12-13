@@ -1,11 +1,13 @@
 import { defineComponent, h } from 'vue';
+import { cn } from 'cn';
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger, DropdownMenuContent as RekaContent, DropdownMenuLabel as RekaLabel, DropdownMenuPortal } from 'reka-ui';
 import { DropdownMenuCheckboxItem as RekaCheckboxItem, DropdownMenuItem as RekaItem, DropdownMenuItemIndicator as RekaIndicator, DropdownMenuRoot, DropdownMenuSeparator as RekaSeparator, DropdownMenuTrigger as RekaTrigger } from 'reka-ui';
 
 // Stand-ins for the shadcn components the tested kit components import. Menus are reka's own, so a menu opens, takes focus and dismisses as in an app.
 const pass = (tag, cls = '') => defineComponent({ inheritAttrs: false, setup: (_, { slots, attrs }) => () => h(tag, { ...attrs, class: [cls, attrs.class] }, slots.default?.()) });
 export const Label = pass('label', 'text-sm font-medium');
-export const Input = defineComponent({ inheritAttrs: false, props: ['modelValue'], emits: ['update:modelValue'], setup: (p, { attrs, emit }) => () => h('input', { ...attrs, value: p.modelValue, onInput: (e) => emit('update:modelValue', e.target.value), class: ['h-9 w-full rounded-md border px-3', attrs.class] }) });
+// Input carries shadcn-vue's own focus and invalid classes, merged through cn() as the host's Input merges them, so the kit Input's focus is read over them.
+export const Input = defineComponent({ inheritAttrs: false, props: ['modelValue'], emits: ['update:modelValue'], setup: (p, { attrs, emit }) => () => h('input', { ...attrs, value: p.modelValue, onInput: (e) => emit('update:modelValue', e.target.value), class: cn('h-9 w-full rounded-md border px-3', 'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3', 'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive', attrs.class) }) });
 export const Spinner = pass('span');
 export const DropdownMenu = DropdownMenuRoot;
 export const DropdownMenuTrigger = RekaTrigger;

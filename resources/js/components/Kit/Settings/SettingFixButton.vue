@@ -15,7 +15,7 @@ defineProps<{
         :href="action.url"
         navigate
         as="a"
-        class="focus-visible:ring-ring/50 inline-flex h-8 cursor-pointer items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap focus-visible:ring-[3px] focus-visible:outline-none"
+        class="focus-visible:ring-ring inline-flex h-8 cursor-pointer items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none"
         :class="
             variant === 'secondary'
                 ? 'bg-secondary text-secondary-foreground hover:bg-secondary/80'

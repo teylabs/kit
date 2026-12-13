@@ -220,7 +220,7 @@ const segment =
                             .join(' ') || undefined
                     "
                     :class="[
-                        'focus-within:border-ring focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 flex h-9 w-full min-w-0 items-center gap-1 rounded-md border px-3 text-base transition-[color,box-shadow] focus-within:ring-[3px] data-disabled:cursor-not-allowed data-disabled:opacity-50 md:text-sm',
+                        'focus-within:ring-ring aria-invalid:border-destructive aria-invalid:ring-destructive flex h-9 w-full min-w-0 items-center gap-1 rounded-md border px-3 text-base transition-[color,box-shadow] focus-within:ring-2 data-disabled:cursor-not-allowed data-disabled:opacity-50 md:text-sm',
                         locked
                             ? 'border-border bg-muted shadow-none'
                             : 'border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) dark:bg-[var(--kit-field,var(--card))]',
@@ -294,7 +294,7 @@ const segment =
                     <DateRangePickerTrigger
                         v-if="!locked"
                         :aria-label="`Choose ${label}`"
-                        class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm focus-visible:ring-[3px] focus-visible:outline-none"
+                        class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:outline-none"
                     >
                         <CalendarDays class="size-4" aria-hidden="true" />
                     </DateRangePickerTrigger>
@@ -316,7 +316,7 @@ const segment =
                             class="flex items-center justify-between gap-2 pb-2"
                         >
                             <DateRangePickerPrev
-                                class="hover:bg-accent focus-visible:ring-ring/50 inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none"
+                                class="hover:bg-accent focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
                                 aria-label="Previous month"
                                 ><ChevronLeft class="size-4" aria-hidden="true"
                             /></DateRangePickerPrev>
@@ -324,7 +324,7 @@ const segment =
                                 class="text-sm font-medium"
                             />
                             <DateRangePickerNext
-                                class="hover:bg-accent focus-visible:ring-ring/50 inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none"
+                                class="hover:bg-accent focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
                                 aria-label="Next month"
                                 ><ChevronRight
                                     class="size-4"
@@ -361,7 +361,7 @@ const segment =
                                         <DateRangePickerCellTrigger
                                             :day="day"
                                             :month="month.value"
-                                            class="hover:bg-accent focus-visible:ring-ring/50 data-outside-view:text-muted-foreground data-highlighted:bg-accent data-selected:bg-primary/15 data-selection-start:bg-primary data-selection-start:text-primary-foreground data-selection-end:bg-primary data-selection-end:text-primary-foreground inline-flex size-9 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-[3px] data-disabled:pointer-events-none data-disabled:opacity-40 data-today:font-semibold data-today:underline data-unavailable:line-through"
+                                            class="hover:bg-accent focus-visible:ring-ring data-outside-view:text-muted-foreground data-highlighted:bg-accent data-selected:bg-primary/15 data-selection-start:bg-primary data-selection-start:text-primary-foreground data-selection-end:bg-primary data-selection-end:text-primary-foreground inline-flex size-9 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-2 data-disabled:pointer-events-none data-disabled:opacity-40 data-today:font-semibold data-today:underline data-unavailable:line-through"
                                         />
                                     </DateRangePickerCell>
                                 </DateRangePickerGridRow>

@@ -8,6 +8,9 @@
 //              a row's or a card's trigger is quiet, and the dialog it opens carries the red;
 //   empty      a text-only empty state (a muted `<p>` saying "No … yet", "Nothing here", "No results", or a `<p data-…-empty>`): EmptyState is used;
 //   destructive-text `text-destructive` as a text colour: on a surface it misses 4.5:1, so text takes `text-destructive-text`.
+//   focus-ring a focus state that turns the border to the ring (`focus-visible:border-ring`), a ring at part strength (`focus-visible:ring-ring/50`, under 3:1 on
+//              a light surface) or a 3px one (`focus-within:ring-[3px]`, `ring-3`): a control's focus is one solid 2px ring (`focus-visible:ring-2 focus-visible:ring-ring`)
+//              outside its resting edge, `ring-destructive` while invalid.
 // A known exception is listed in tests/fixtures/rui-allowlist.json (path, rule, the matched text and a reason); an entry that no longer matches fails
 // too. Usage: php tests/RuiCheck.php [root]. Exits nonzero on any finding.
 
@@ -22,6 +25,7 @@ $rules = [
     'destructive' => '/<[A-Za-z][^<>]*\bvariant="destructive"[^<>]*>/s',
     'empty' => '/<p\b[^<>]*(?:text-muted-foreground[^<>]*>\s*(?:No [^<]{0,40}?\b(?:yet|match|found)|Nothing (?:here|has been|to show)|No results)|data-[a-z-]*-empty\b[^<>]*>)/s',
     'destructive-text' => '/(?<![\w-])(?:[a-z-]+:)*text-destructive(?![\w-])/',
+    'focus-ring' => '/(?<![\w-])(?:[a-z-]+:)*(?:focus|focus-visible|focus-within):(?:border-ring(?:\/\d+)?|ring-ring\/\d+|ring-\[3px\]|ring-3)(?![\w\/-])/',
 ];
 
 // Each rule must catch its own synthetic sample, and pass its good twin, or the check proves nothing.
@@ -31,6 +35,7 @@ $samples = [
     'destructive' => ['<Button variant="destructive" type="button">Remove</Button>', '<Button variant="destructive" data-confirm-action>Remove</Button>'],
     'empty' => ['<p class="text-sm text-muted-foreground">No passkeys yet.</p>', '<EmptyState title="No passkeys yet" />'],
     'destructive-text' => ['<p class="text-destructive">Failed</p>', '<p class="text-destructive-text">Failed</p>'],
+    'focus-ring' => ['<input class="focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]">', '<input class="focus-visible:ring-2 focus-visible:ring-ring aria-invalid:ring-destructive">'],
 ];
 foreach ($samples as $rule => [$bad, $good]) {
     $caught = preg_match($rules[$rule], $bad, $hit) === 1 && ! ($rule === 'destructive' && str_contains($hit[0], 'data-confirm-action'));
@@ -92,4 +97,4 @@ if ($findings !== []) {
     fwrite(STDERR, count(array_unique($findings))." Refactoring UI finding(s) in ".count($files)." files.\n");
     exit(1);
 }
-echo 'PASS '.count($files)." Kit components and feature stubs keep to the Refactoring UI rules (palette, px, destructive, empty, destructive-text).\n";
+echo 'PASS '.count($files)." Kit components and feature stubs keep to the Refactoring UI rules (palette, px, destructive, empty, destructive-text, focus-ring).\n";
