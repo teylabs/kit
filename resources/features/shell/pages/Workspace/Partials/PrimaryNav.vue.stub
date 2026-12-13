@@ -39,15 +39,19 @@ const split = computed((): { visible: Item[]; more: Item[] } => {
 // ResizeObserver callback runs.
 let claimed: { room: HTMLElement | null; controls: HTMLElement[] } = { room: null, controls: [] };
 function release(): void {
-    if (claimed.room) claimed.room.style.flexBasis = '';
+    if (claimed.room) {
+        claimed.room.style.flexBasis = '';
+        claimed.room.style.minWidth = '';
+    }
     for (const control of claimed.controls) control.style.removeProperty('--shell-bar-gives-floor');
     claimed = { room: null, controls: [] };
 }
 
 // The room asks for every page's width, and each control that gives way may shrink to its minimum: its own width or the token, whichever is smaller.
 // The controls shrink ten thousand times as readily as the room (the Layout's flex-shrink), so the flexbox takes the pages' width from them first and from
-// the room only once they are at their minimum; then the room is short of the pages and the split below sends the rest into More.
-function claim(box: HTMLElement, ruler: HTMLElement, total: number): void {
+// the room only once they are at their minimum; then the room is short of the pages and the split below sends the rest into More. The room's own minimum is
+// `least` (the current page and More), so the switcher, which shrinks a millionth as readily as the room, gives way only once the pages can give no more.
+function claim(box: HTMLElement, ruler: HTMLElement, total: number, least: number): void {
     const room = box.closest<HTMLElement>('[data-shell-nav-room]');
     if (!room || box.getClientRects().length === 0) {
         // Below lg the room is not drawn, and the controls keep their own sizing.
@@ -59,6 +63,7 @@ function claim(box: HTMLElement, ruler: HTMLElement, total: number): void {
     const controls = [...(room.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-shell-bar-gives]') ?? [])];
     for (const control of claimed.controls) if (!controls.includes(control)) control.style.removeProperty('--shell-bar-gives-floor');
     room.style.flexBasis = `${total}px`;
+    room.style.minWidth = `${least}px`;
     for (const control of controls) {
         // Its own width, read with nothing taken from it.
         control.style.removeProperty('--shell-bar-gives-floor');
@@ -82,7 +87,9 @@ function fit(): void {
     const gap = Number.parseFloat(getComputedStyle(ruler.firstElementChild as HTMLElement).columnGap) || 0;
     // Every page in the bar: their widths and the gaps between them, none after the last (no More follows it).
     const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(widths.length - 1, 0);
-    claim(box, ruler, total);
+    const current = props.navigation.findIndex((item) => item.current);
+    // The fewest the bar shows: one page (the current one, else the first) and More.
+    claim(box, ruler, total, Math.min(total, (widths[Math.max(current, 0)] ?? 0) + gap + moreWidth));
     // Read after the claim, so the room counts what the controls gave up.
     const available = box.getBoundingClientRect().width;
     if (total <= available + 0.5) {
@@ -98,7 +105,6 @@ function fit(): void {
         count++;
     }
     // The current page takes a place, so it must fit as well as the one it replaces.
-    const current = props.navigation.findIndex((item) => item.current);
     const lead = (n: number): number => widths.slice(0, n).reduce((sum, width) => sum + width + gap, 0);
     if (current >= count) {
         // The first count - 1 pages, then the current one, then More.

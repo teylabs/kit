@@ -214,7 +214,8 @@ const body = module === null
 const appBar = query.has('app');
 const ownBar = query.has('bar') || appBar;
 if (appBar) shell.workspace.name = shell.switcher.current.name = shell.switcher.choices[0].name = 'Harbour workspace';
-if (ownBar) shell.search = null;
+// `&no-search`: the viewer may not search this workspace, so the server sends no `shell.search`.
+if (ownBar || query.has('no-search')) shell.search = null;
 const slots = {
     actions: () => (ownBar ? [h(AppearanceToggle), h('button', { type: 'button', class: 'size-10 rounded-md', 'aria-label': 'Notifications' })] : h(AppearanceToggle)),
     ...(appBar

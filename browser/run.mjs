@@ -10486,9 +10486,10 @@ test('DataTable toolbar at 390: the search spans the toolbar and its placeholder
     }
 });
 
-// ── A long workspace name (shell.html?name=…, #1177): the switcher gives way before search; the name ellipsizes with its full name in title ──
+// ── A long workspace name (shell.html?name=…, #1177): from lg the name gives way last, so a very long one ellipsizes only at the switcher's cap (max-w-72),
+// its full name in title; below lg it takes what the bar leaves. Search never goes below its floor and nothing overflows ──
 for (const scheme of ['light', 'dark'])
-    test(`the shell bar with a long workspace name (${scheme}): the name ellipsizes first, search keeps its width, no overflow, no axe target-size failure`, async () => {
+    test(`the shell bar with a long workspace name (${scheme}): the name ellipsizes at the switcher's cap, search keeps its floor, no overflow, no axe target-size failure`, async () => {
         const name = '10C Shared Space Long Workspace Name';
         for (const width of [1440, 1024, 390]) {
             const context = await browser.newContext({ viewport: { width, height: 700 }, colorScheme: scheme });
@@ -10499,16 +10500,22 @@ for (const scheme of ['light', 'dark'])
                 const short = await context.newPage();
                 await short.goto(`${authUrl}shell.html?pages=four${scheme === 'dark' ? '&dark' : ''}`);
                 await short.waitForSelector('[data-global-search]');
+                await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 const searchWidth = (t) => t.evaluate(() => Math.round(document.querySelector('[data-global-search]').getBoundingClientRect().width));
                 const box = await tab.evaluate(() => {
                     const span = document.querySelector('[data-shell-workspace]');
                     const row = document.querySelector('[data-shell-bar] > div');
-                    return { truncated: span.scrollWidth > span.clientWidth, title: span.closest('[data-shell-home]').getAttribute('title'), overflow: Math.max(document.documentElement.scrollWidth - innerWidth, row.scrollWidth - row.clientWidth) };
+                    return { truncated: span.scrollWidth > span.clientWidth, switcher: document.querySelector('[data-shell-switcher-group]').getBoundingClientRect().width, title: span.closest('[data-shell-home]').getAttribute('title'), overflow: Math.max(document.documentElement.scrollWidth - innerWidth, row.scrollWidth - row.clientWidth) };
                 });
                 assert.equal(box.truncated, true, `${width}: the name ellipsizes`);
                 assert.equal(box.title, name, `${width}: the full name is in title`);
                 assert.ok(box.overflow <= 0, `${width}: nothing overflows (${box.overflow}px)`);
-                assert.equal(await searchWidth(tab), await searchWidth(short), `${width}: search keeps the width it has with a short name`);
+                if (width >= 1024) {
+                    assert.ok(Math.abs(box.switcher - 288) < 0.6, `${width}: the name ellipsizes only at the switcher's cap (${box.switcher}px of 288)`);
+                    assert.ok(await searchWidth(tab) >= 160, `${width}: search keeps at least its 10rem floor (${await searchWidth(tab)}px)`);
+                } else {
+                    assert.equal(await searchWidth(tab), await searchWidth(short), `${width}: search keeps the width it has with a short name`);
+                }
                 await tab.addScriptTag({ path: axeSource });
                 const violations = await tab.evaluate(async () => (await window.axe.run('[data-shell-bar]', { runOnly: ['target-size'] })).violations.map(v => v.nodes.map(n => n.target.join(' ')).join(', ')));
                 assert.deepEqual(violations, [], `${width}: no target-size failure in the bar`);
@@ -10517,6 +10524,95 @@ for (const scheme of ['light', 'dark'])
             }
         }
     });
+
+// ── The switcher's name has priority from lg (shell.html?name=…, Fleet #8764): v0.148.0's bell took the row and cut a 24-character name to "Ra…" at 1280. Search
+// gives way first (to its floor), then the pages (into More, down to the current page and More), and the name last. At 1024, 1280 and 1440, with and
+// without the bell, search and module tabs, light and dark: the name shows in full with its title, every page is in the bar or under More, nothing
+// overflows, the bar's controls are 44px targets with their names, and axe (WCAG 2.2 AA, contrast included) passes on the bar. Then the last resort: a
+// mark wide enough to leave no room makes the name ellipsize (down to min-w-24), the pages at their floor, still with nothing overflowing.
+// `KIT_SWITCHER_SCREENSHOT=<path prefix>` saves the bar with the bell and search at each width and scheme. ──
+test('the switcher\'s name has priority from lg: a 24-character name is not clipped at 1024, 1280 and 1440 with the bell, search and module tabs on or off, light and dark; it ellipsizes only as the last resort', async () => {
+    const name = "Ray's Handy Services Ltd";
+    assert.equal(name.length, 24);
+    const unread = { items: [], nextCursor: null, counts: { unread: 2, unseen: 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+    const read = (tab) => tab.evaluate(() => {
+        const rect = (el) => el.getBoundingClientRect();
+        const row = document.querySelector('[data-shell-bar] > div');
+        const span = document.querySelector('[data-shell-workspace]');
+        // Every control but the product's mark, which is the mark's height (32px) on main too.
+        const controls = [...row.querySelectorAll('a, button')].filter((el) => el.getClientRects().length && !el.closest('[inert]') && !el.matches('[data-shell-wordmark]'));
+        return {
+            clipped: span.scrollWidth > span.clientWidth,
+            title: span.closest('[data-shell-home]').getAttribute('title'),
+            switcher: rect(document.querySelector('[data-shell-switcher-group]')).width,
+            room: rect(document.querySelector('[data-shell-nav-room]')).width,
+            overflow: Math.max(document.documentElement.scrollWidth - innerWidth, row.scrollWidth - row.clientWidth),
+            shown: document.querySelectorAll('[data-shell-nav] > a').length,
+            more: document.querySelector('[data-shell-nav-more]') !== null,
+            current: document.querySelector('[data-shell-nav] [aria-current="page"]')?.textContent.trim() ?? null,
+            search: document.querySelector('[data-shell-search]') ? rect(document.querySelector('[data-shell-search]')).width : null,
+            bell: document.querySelector('[data-shell-notifications] [data-inbox-bell]') !== null,
+            small: controls.filter((el) => { const r = rect(el); return r.width < 44 || r.height < 44; }).map((el) => el.outerHTML.slice(0, 80)),
+            unnamed: controls.filter((el) => !(el.getAttribute('aria-label') || el.textContent.trim())).map((el) => el.outerHTML.slice(0, 80)),
+        };
+    });
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 700 }, colorScheme: scheme });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.route(/\/_inertia-notifications(\/|\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
+            for (const [variant, query] of [['bell and search', 'notifications'], ['bell, no search', 'notifications&no-search'], ['search, no bell', ''], ['bell, search and module tabs', 'notifications&module=1']]) {
+                await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}${query ? `&${query}` : ''}${scheme === 'dark' ? '&dark' : ''}`);
+                if (query.startsWith('notifications')) await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+                // 1280 first: the width Fleet #8764 reported.
+                for (const width of [1280, 1024, 1440]) {
+                    await tab.setViewportSize({ width, height: 700 });
+                    await tab.waitForSelector('[data-shell-nav] a');
+                    await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const label = `${scheme}, ${width}, ${variant}`;
+                    const bar = await read(tab);
+                    assert.equal(bar.bell, query.startsWith('notifications'), `${label}: the bell is ${query.startsWith('notifications') ? 'on' : 'off'}`);
+                    assert.equal(bar.clipped, false, `${label}: the 24-character name shows in full (switcher ${bar.switcher}px)`);
+                    assert.equal(bar.title, name, `${label}: the full name is in title`);
+                    assert.ok(bar.overflow <= 0, `${label}: nothing overflows (${bar.overflow}px)`);
+                    assert.ok(bar.shown === 10 || bar.more, `${label}: every page is in the bar or under More (${bar.shown} shown)`);
+                    assert.ok(bar.current !== null, `${label}: the current page stays in the bar`);
+                    if (query.includes('no-search')) assert.equal(bar.search, null, `${label}: no search`);
+                    else assert.ok(bar.search >= 160 - 0.5, `${label}: search keeps at least its 10rem floor (${bar.search}px)`);
+                    assert.deepEqual(bar.small, [], `${label}: every control in the bar is a 44px target`);
+                    assert.deepEqual(bar.unnamed, [], `${label}: every control in the bar has a name`);
+                    if (!(await tab.evaluate(() => Boolean(window.axe)))) await tab.addScriptTag({ path: axeSource });
+                    const violations = await tab.evaluate(async () => (await window.axe.run('[data-shell-bar]', { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } })).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })));
+                    assert.deepEqual(violations, [], `${label}: axe`);
+                    if (process.env.KIT_SWITCHER_SCREENSHOT && variant === 'bell and search') await tab.screenshot({ path: `${process.env.KIT_SWITCHER_SCREENSHOT}-${scheme}-${width}.png`, clip: { x: 0, y: 0, width, height: 120 } });
+                }
+            }
+            // The last resort: a mark that leaves the row too little room. The pages stop at their floor (the current page and More) and the name ellipsizes, down to
+            // min-w-24 and never past it, with nothing overflowing.
+            await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}&notifications&current=9${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+            await tab.setViewportSize({ width: 1024, height: 700 });
+            await tab.waitForSelector('[data-shell-nav] a');
+            for (const [mark, floored] of [[150, false], [260, true]]) {
+                await tab.evaluate((px) => { document.querySelector('[data-shell-wordmark]').style.marginRight = `${px}px`; }, mark);
+                await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+                const squeezed = await read(tab);
+                const label = `${scheme}, 1024, ${mark}px more mark`;
+                assert.equal(squeezed.clipped, true, `${label}: the name ellipsizes once the pages can give no more`);
+                assert.equal(squeezed.shown, 1, `${label}: the pages are at their floor`);
+                assert.equal(squeezed.current, 'Integrations', `${label}: the current page stays, beside More`);
+                assert.ok(squeezed.more, `${label}: More holds the rest`);
+                assert.equal(Math.abs(squeezed.switcher - 96) < 0.6, floored, `${label}: the switcher ${floored ? 'stops at' : 'stays above'} min-w-24 (${squeezed.switcher}px)`);
+                assert.ok(floored || squeezed.overflow <= 0, `${label}: nothing overflows (${squeezed.overflow}px)`);
+            }
+            assert.deepEqual(errors, [], scheme);
+        } finally {
+            await context.close();
+        }
+    }
+});
 
 // ── The signed-in bar with ten top-level pages (shell.html): the pages that don't fit go into More, so search, the appearance toggle and the avatar stay ──
 test('the shell bar with ten pages at 1440 and 1024: nothing overflows, the avatar can be clicked, the rest are under More, the current page stays, axe-clean', async () => {

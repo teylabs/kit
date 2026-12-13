@@ -127,27 +127,29 @@ onBeforeUnmount(() => {
                     <!-- With no workspace there is nothing to switch: the product's name stands where the switcher would, with no caret (the server decides: no workspace and no switcher). With the lockup in the bar, or no logomark (the Wordmark then shows the name), it already shows the name, so this stays for assistive tech and the data-shell-product-name contract. -->
                     <span v-if="!app.workspace && !app.switcher" :class="app.product.lockup || (!app.product.logomark && !app.product.logomark_bar && !$slots.mark) ? 'sr-only' : 'min-w-0 flex-1 truncate text-sm font-medium lg:flex-none'" data-shell-product-name>{{ app.product.name }}</span>
                     <!-- The workspace switcher is always there: with one workspace its menu is just Workspace settings (when the server sends it), with two or more it lists them too. -->
-                    <!-- The `workspace-switcher` slot replaces it; its props are the switcher's own, plus the bar's sizing `class`. -->
+                    <!-- The `workspace-switcher` slot replaces it; its props are the switcher's own, plus the bar's sizing `class`. From lg the name has priority: it gives way
+                         last, after search has shrunk and the pages have gone into More, and then only down to min-w-24; a name wider than max-w-72 ellipsizes, its full name in `title`. -->
                     <template v-if="app.workspace || app.switcher">
-                        <slot name="workspace-switcher" :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-72', $slots.bar ? 'min-w-24 lg:flex-none' : 'min-w-0 lg:min-w-24 lg:flex-[0_10000000_auto]']">
-                            <WorkspaceSwitcher :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-72', $slots.bar ? 'min-w-24 lg:flex-none' : 'min-w-0 lg:min-w-24 lg:flex-[0_10000000_auto]']" />
+                        <slot name="workspace-switcher" :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-72', $slots.bar ? 'min-w-24' : 'min-w-0 lg:min-w-24', 'lg:flex-[0_1_auto]']">
+                            <WorkspaceSwitcher :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-72', $slots.bar ? 'min-w-24' : 'min-w-0 lg:min-w-24', 'lg:flex-[0_1_auto]']" />
                         </slot>
                     </template>
                     <!-- The nav slot replaces PrimaryNav at every width (an app's own module switcher): one live copy, and the drawer then lists no pages. -->
                     <div v-if="$slots.nav" class="ml-3 flex min-w-0 shrink items-center" data-shell-nav-slot>
                         <slot name="nav" :navigation="app.navigation" :label="app.workspace?.name ?? app.product.name" />
                     </div>
-                    <div v-else class="ml-3 hidden min-w-0 flex-1 items-center lg:flex" data-shell-nav-room>
-                        <!-- The pages' room asks for their width (PrimaryNav sets its flex-basis); search, which shrinks ten thousand times as readily, gives way first. -->
+                    <div v-else class="ml-3 hidden min-w-0 flex-1 items-center lg:flex lg:shrink-[1000000]" data-shell-nav-room>
+                        <!-- The pages' room asks for their width (PrimaryNav sets its flex-basis and, as its floor, the current page and More); search, which shrinks ten
+                             thousand times as readily, gives way first, then the room, a million times as readily as the switcher, which gives way last. -->
                         <PrimaryNav :navigation="app.navigation" :label="app.workspace?.name ?? app.product.name" />
                     </div>
                     <!-- The bar slot: one live copy at every width, so its state, focus and listeners survive crossing lg. It may shrink; the controls after it do not.
                          It gives way to the pages down to its minimum (PrimaryNav), and its content narrows inside it rather than spilling (max-w-full two levels down). -->
-                    <div v-if="$slots.bar" class="ml-auto flex min-w-0 items-center gap-2 *:min-w-0 *:max-w-full *:*:max-w-full lg:shrink-[10000] lg:min-w-[var(--shell-bar-gives-floor,0px)]" data-shell-bar-gives data-shell-bar-slot>
+                    <div v-if="$slots.bar" class="ml-auto flex min-w-0 items-center gap-2 *:min-w-0 *:max-w-full *:*:max-w-full lg:shrink-[10000000000] lg:min-w-[var(--shell-bar-gives-floor,0px)]" data-shell-bar-gives data-shell-bar-slot>
                         <slot name="bar" />
                     </div>
                     <!-- Global search: only when the server sends it (the viewer may search this workspace). -->
-                    <div v-if="app.search" :class="['flex min-w-0 items-center *:min-w-0 *:max-w-full *:*:max-w-full lg:shrink-[10000] lg:min-w-[var(--shell-bar-gives-floor,0px)]', $slots.bar ? '' : 'ml-auto']" data-shell-bar-gives data-shell-search>
+                    <div v-if="app.search" :class="['flex min-w-0 items-center *:min-w-0 *:max-w-full *:*:max-w-full lg:shrink-[10000000000] lg:min-w-[var(--shell-bar-gives-floor,0px)]', $slots.bar ? '' : 'ml-auto']" data-shell-bar-gives data-shell-search>
                         <GlobalSearch :search="app.search" />
                     </div>
                     <div :class="['flex shrink-0 items-center gap-2', $slots.bar || app.search ? '' : 'ml-auto']" data-shell-actions>
