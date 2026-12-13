@@ -4638,10 +4638,10 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
 });
 
 // ResourceTimeline v0.135 (?resource-timeline): after a drop on another row (refused, accepted, or a warning cancelled) the next click on a lane books and
-// the next click on a bar opens ([L] Hubcommons: the drag flag outlived the drop and ate them). Near the lanes' right edge a drag scrolls them, and near the
-// window's bottom the page. &clipped&toolbar&hide-title, light and dark at 1280 and 390px: no day heading but the caption, the page's toolbar wrapping with
-// no sideways scroll, a primary bar on the primary colour, bars cut at day-starts and day-ends marked by a chevron with their real times in the label,
-// tooltip and phone list, and axe with contrast.
+// the next click on a bar opens ([L] Hubcommons: the drag flag outlived the drop and ate them), the first two with the page's clock paused so no timer
+// can let it through. Near the lanes' right edge a drag scrolls them, and near the window's bottom the page. &clipped&toolbar&hide-title, light and dark
+// at 1280 and 390px: no day heading but the caption, the page's toolbar wrapping with no sideways scroll, a primary bar on the primary colour, bars cut at
+// day-starts and day-ends marked by a chevron with their real times in the label, tooltip and phone list, and axe with contrast.
 test('ResourceTimeline: a click after a drop on another row still books or opens, edge auto-scroll, hide-title, a wrapping toolbar, primary tone, clipped bars', async () => {
     const onTimeline = async (query, run, viewport = { width: 1280, height: 900 }) => {
         const context = await browser.newContext({ viewport });
@@ -4672,6 +4672,9 @@ test('ResourceTimeline: a click after a drop on another row still books or opens
         const hour = (await lane(tab, 'studio').boundingBox()).width / 10;
         const book = async () => { const p = await at(tab, 'nook', 0.405); await tab.mouse.click(p.x, p.y); return log(tab); };
         const nookNoon = [{ create: { resourceId: 'nook', start: '12:00', end: '13:00' } }];
+        // The page's clock stands still through the refused and the accepted drop, so no timer runs between a release and the next click: a guard cleared by
+        // one (v0.135 to v0.141.1) eats the click every time here, where it did only on a slow runner before.
+        await tab.clock.pauseAt(new Date('2026-12-10T19:31:00Z'));
         await dropOn(tab, 'b1', 'board');
         assert.equal(plain(await tab.locator('[data-resource-timeline-refusal]').textContent()), 'The Board room is leased.');
         assert.deepEqual(await book(), nookNoon, 'after a refused drop on another row, the next click on a lane books');
@@ -4679,6 +4682,8 @@ test('ResourceTimeline: a click after a drop on another row still books or opens
         assert.equal((await log(tab))[0].move.to.resourceId, 'loft');
         await tab.locator('[data-timeline-event="b5"] > button').click();
         assert.deepEqual(await log(tab), [{ open: { id: 'b5', button: 0, ctrl: false } }], 'after an accepted drop on another row, the next click on a bar (one that can\'t move) opens');
+        // The warning's Dialog needs the page's timers to open and close; its Cancel is the press that follows the drop.
+        await tab.clock.resume();
         await dropOn(tab, 'b3', 'nook', hour * 2.5);
         await tab.getByRole('button', { name: 'Cancel' }).click();
         assert.deepEqual(await book(), nookNoon, 'after a warning cancelled, the next click on a lane books');

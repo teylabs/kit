@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.141.3
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+The browser test for a click after a drop on another row failed on main at v0.140.0 and v0.141.0, though both pull requests had passed it. The toasts in v0.140.0 were not the cause: the test page mounts no Toaster, and the refusal is a line of text above the grid.
+
+### Fixed
+
+- **The next click after a drop always books or opens.** ResourceTimeline swallowed a drop's own click with a flag cleared by a timer on release, so any click that ran before that timer was eaten too. A busy page runs input before timers. In the test, Playwright's installed clock ran the timer 17 to 26 ms after release, and the next click came about 40 ms after it, so a slow runner lost the click. The timeline now swallows only the click the release itself fires, in the same task, and drops the guard at the next press or key when a browser fires none.
+  Features affected: none
+
+Checked by the browser test, which now pauses the page's clock through its refused and accepted drops, so no timer runs between a release and the next click. Without the fix it fails every time, with the error main showed. The warning's drop runs on the moving clock, since its Dialog needs the page's timers. The other two ResourceTimeline tests, which read every emitted move and open after same-row drags, pass unchanged. Not covered: Safari and Firefox, where the guard relies on the release's click reaching the window.
+
+Note on v0.141.1: the branded --ring value changed (the accent when it holds 3:1, else accent_strong), so an app test that pins a brand's --ring needs updating.
+
 ## v0.141.2
 
 Features affected: none (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Action/HeaderActions.vue`; no resource pins change). Config: none. No ViewModel changes shape.

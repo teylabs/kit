@@ -420,9 +420,11 @@ const stepKey = (bar: Bar, key: KeyboardEvent) => {
 };
 
 // Drag: a pointer down on a movable bar (its right edge for a resize) follows the pointer in steps across lanes; up asks to move when anything changed.
-// The click the pointer also fires is swallowed so the bar doesn't open. `dragged` clears on the tick after release: a release over another row fires its
-// click on neither the bar nor a lane, and the flag must not outlive it to eat the next click. `start` and `end` are the event's own times, past the day
-// when it runs past it. Near the lanes' left or right edge the scroller follows, and near the top or bottom, toward rows out of view, the page does.
+// The click the release fires, in the same task (on the bar, a lane, or for a release over another row the rows' common ancestor), is swallowed so the bar
+// doesn't open and no lane books; nothing else is. No timer: a flag cleared on one ate the next click whenever that click ran first (a busy page runs input
+// before timers). A browser that fires no click there leaves the guard to the next press or key, which drops it. `start` and `end` are the event's own
+// times, past the day when it runs past it. Near the lanes' left or right edge the scroller follows, and near the top or bottom, toward rows out of view,
+// the page does.
 type Drag = {
     bar: Bar;
     mode: 'move' | 'resize';
@@ -562,14 +564,27 @@ const stopListening = () => {
     cancelAnimationFrame(scrolling);
     scrolling = 0;
     drag.value = null;
-    setTimeout(() => {
-        dragged = false;
-    });
+};
+const unguard = () => {
+    window.removeEventListener('click', swallowClick, true);
+    window.removeEventListener('pointerdown', unguard, true);
+    window.removeEventListener('keydown', unguard, true);
+};
+const swallowClick = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+    unguard();
 };
 const endDrag = () => {
     const current = drag.value;
     const moved = dragged;
     stopListening();
+
+    if (moved) {
+        window.addEventListener('click', swallowClick, true);
+        window.addEventListener('pointerdown', unguard, true);
+        window.addEventListener('keydown', unguard, true);
+    }
 
     if (current && moved) {
         void request(
@@ -582,10 +597,6 @@ const endDrag = () => {
 };
 const cancelDrag = () => stopListening();
 const open = (bar: Bar, event: MouseEvent) => {
-    if (dragged) {
-        return;
-    }
-
     if (event.button === 0 || event.button === 1) {
         emit('open', {
             id: bar.event.id,
@@ -644,7 +655,7 @@ const hoverAt = (resourceId: string, event: PointerEvent) => {
             : null;
 };
 const createAt = (resourceId: string, event: MouseEvent) => {
-    if (!props.canCreate || dragged) {
+    if (!props.canCreate) {
         return;
     }
 
