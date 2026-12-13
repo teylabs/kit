@@ -6,6 +6,7 @@ import Page from '@/components/Kit/Layout/Page.vue';
 import PageTabs from '@/components/Kit/Layout/PageTabs.vue';
 import DataTable from '@/components/Kit/Table/DataTable.vue';
 import StickyBar from '@/components/Kit/Layout/StickyBar.vue';
+import Workbench from '@/components/Kit/Workbench/Workbench.vue';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { focusFirstInvalid } from '@/components/Kit/Form/formFrame';
 import Layout from '@/pages/Workspace/Layout.vue';
@@ -140,7 +141,8 @@ const tableData = {
 // header has four action descriptors (HeaderActions: a primary, two secondaries, More) in an `md` column; `&editor-bar`: a page with no heading whose
 // first row is a hand-built editor bar, its
 // Publish and More buttons in a row marked `data-header-controls`. `&no-tabs`: the page draws no module tabs, so its header sits right under the trail (a
-// record's show page, an editor).
+// record's show page, an editor). `&workbench`: a deck editor, a Page header with three actions over a Workbench, whose phone tabs (PaneTabs: Slides, Slide,
+// Settings) are the row right under the actions below `lg`.
 const StickyTop = defineComponent({
     setup() {
         const el = ref<HTMLElement>();
@@ -180,6 +182,14 @@ const body = module === null
     ? () => h('h1', { class: 'p-8 text-xl font-semibold' }, 'Overview')
     : record
       ? () => h(Page, { full: true, title }, { default: () => [recordTabs.value && h(PageTabs, { tabs: items.map((item) => ({ href: item.url, label: item.label, current: item.current })), label: 'Project sections', 'data-record-tabs': '' }), content()] })
+      : query.has('workbench')
+        ? () =>
+              h(Page, { full: true, title: 'Opening deck', actions: ['Save slide', 'Present', 'Duplicate'].map((label, index) => ({ label, url: `/decks/1/${label.toLowerCase().replace(' ', '-')}`, method: 'post', key: label.toLowerCase().replace(' ', '-'), priority: index ? 'secondary' : 'primary' })) }, {
+                  default: () => [
+                      h(Workbench, { workbenchKey: 'toast-deck', label: 'Deck', labels: { navigator: 'Slides', stage: 'Slide', inspector: 'Settings' }, items: ['Welcome', 'Agenda', 'Results'].map((label, index) => ({ id: `s${index + 1}`, label })), current: 's1' }),
+                      content(),
+                  ],
+              })
       : query.has('header-actions')
         ? () =>
               h(Page, { md: true, title, actions: ['Retry PDF', 'Email invoice', 'Duplicate', 'Void'].map((label) => ({ label, url: `/invoices/7/${label.toLowerCase().replace(' ', '-')}`, method: 'post', key: label.toLowerCase().replace(' ', '-') })) }, { default: content })

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.144.2
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue` and `Kit/Feedback/toastPlacement.ts`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Since v0.141.2 a top toast starts 16px below a header's control row, but only the header's own rows counted. On a phone a Workbench draws its PaneTabs right under the Page header's actions, so the toast landed on the Slides / Slide / Settings tabs, which couldn't be tapped until it closed. An app's editor held production on v0.140.0 because of it.
+
+### Fixed
+
+- **A top toast clears the lowest control row stacked near the top.** The kit's own tab and control rows now count as control rows beside a header's: `PageTabs` (a page's module or record tabs, and their phone select), `PaneTabs` (a Workbench's phone tabs), `SegmentLinks`, a table's toolbar (`IndexToolbar`, DataTable's search and filters), and SettingsFrame's phone select and All sections button. Rows stacked one under another, each within 40px of the row above, form a run that starts in the top third, and top stacks start 16px below its lowest row, even when that row starts past the top third. With no control row showing, toasts stay under the main navigation, and when the rows scroll away under the bars the stacks move back up, as before. A page with module tabs now shows its toasts under the tab row instead of over it. docs/toasts.md has the list under [Header controls](docs/toasts.md#header-controls).
+  Features affected: none (library components)
+
+What apps do: nothing. A Workbench under a `<Page>` header, PageTabs, SegmentLinks and a DataTable's toolbar are covered as they are. An app that marked a kit row with `data-header-controls` by hand can keep or drop it.
+
+Checked by `composer test:js` (`tests/js/toast.test.mjs`): `controlsClearance` clears PaneTabs under a header's actions in either order, lets a stacked row past the top third join its run, and ignores a row more than 40px lower, a run that starts past the top third and a row under a stuck bar. A new browser test on the real Workspace Layout (`shell.html?module=1&toasts&workbench`, with and without `&no-tabs`) shows a persistent warning over a deck editor: a `<Page>` header with Save slide, Present and Duplicate over a Workbench whose phone tabs read Slides, Slide and Settings, at 1280×800 and 390×844. Every tab, header action and module tab on screen must be the element at its own centre, the toast must start just under the lowest of them, and scrolled away it must sit back under the bar. On v0.144.0 it fails at 390px: the toast (214 to 307) covers Slides (233 to 265). The two tests of the nav-only offset (the default position, and a sticky toolbar still in the flow) now run with `&no-tabs`, since a module tab row moves the toast. The browser floor goes from 649 to 650. Not covered: inertiaui/notifications' real Toaster in a browser, an app's own pages, and Safari and Firefox.
+
 ## v0.144.1
 
 Features affected: none (library components `Kit/Table/LineItems.vue` and `Kit/Layout/PageSection.vue`; no resource pins change). Config: none. No ViewModel changes shape.

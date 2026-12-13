@@ -84,25 +84,37 @@ export function topClearance(
     );
 }
 
-/** How far down the top stacks start so they never cover a header's controls: `base` (topClearance's bars), or the bottom of the lowest header control row
- * (a Page header's actions, HeaderActions, PageTabs' actions, an element marked `data-header-controls`) that is drawn, shows below the bars and starts in the
- * top third. A row scrolled under the bars, or lower on the page, doesn't count; titles and breadcrumbs without controls may still be covered. */
+/** Control rows at most this far apart are stacked: one run (a Page header's actions over a Workbench's PaneTabs are 33px apart). */
+export const CONTROL_ROW_GAP = 40;
+
+/** How far down the top stacks start so they never cover a control row: `base` (topClearance's bars), or the bottom of the lowest control row in a run near
+ * the top. Control rows are a header's (a Page header's actions, HeaderActions, PageTabs' actions, an element marked `data-header-controls`) and the kit's
+ * own tab and control rows (PageTabs, PaneTabs, SegmentLinks, a table's toolbar, SettingsFrame's phone select). A run starts with a drawn row that shows below
+ * the bars and starts in the top third; each row stacked under it (within CONTROL_ROW_GAP) joins it, even one that starts lower, so a Workbench's tabs under
+ * a phone's tall header still count. A row scrolled under the bars, or alone lower on the page, doesn't count; titles and breadcrumbs may still be covered. */
 export function controlsClearance(
     controls: { top: number; bottom: number; left: number; right: number }[],
     base: number,
     viewportHeight: number,
 ): number {
     const cap = viewportHeight / 3;
-    return controls.reduce(
-        (clear, box) =>
-            box.bottom > box.top &&
-            box.right > box.left &&
-            box.bottom > base &&
-            box.top < cap
-                ? Math.max(clear, box.bottom)
-                : clear,
-        Math.max(0, base),
-    );
+    let clear = Math.max(0, base);
+    let run: number | null = null;
+    for (const box of controls
+        .filter(
+            (box) =>
+                box.bottom > box.top &&
+                box.right > box.left &&
+                box.bottom > base,
+        )
+        .sort((a, b) => a.top - b.top)) {
+        if (run !== null && box.top <= run + CONTROL_ROW_GAP)
+            run = Math.max(run, box.bottom);
+        else if (box.top < cap) run = box.bottom;
+        else break;
+        clear = Math.max(clear, run);
+    }
+    return clear;
 }
 
 export function toastPlacement(
