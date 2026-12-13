@@ -87,7 +87,7 @@ Each app chooses its own position with `kit.toasts.position` in `config/kit.php`
 | `bottom-right` | Bottom right, above the bottom bars |
 | `bottom-center` | Bottom, centred, above the bottom bars |
 
-- **Top positions** start 16px below the lowest bar pinned at the top of the screen: the shell's top bar (its header, the main navigation), a layout's own header bar at the top edge (a public layout), and any top bar registered with `useStickyBars` while it's stuck. The shell's breadcrumb bar doesn't count, though it's pinned with the header and inside `--shell-top`: a toast may cover the trail while it shows. Nothing further down counts, so the page's title row, a card's header or a tall hero never push toasts down the page.
+- **Top positions** start 16px below the lowest bar pinned at the top of the screen: the shell's top bar (its header, the main navigation), a layout's own header bar at the top edge (a public layout), and any top bar registered with `useStickyBars` while it's stuck. The shell's breadcrumb bar doesn't count, though it's pinned with the header and inside `--shell-top`: a toast may cover the trail while it shows. Nothing further down counts, so the page's title row, a card's header or a tall hero never push toasts down the page. One exception: a toast never covers a header's controls ([below](#header-controls)).
 - **Bottom positions** sit 16px above the screen's foot, lifted above every bottom bar registered with `useStickyBars` and the safe-area inset.
 - **Under `sm`** a position keeps its edge and centres: top positions show top-center and bottom ones bottom-center, with the same offsets.
 
@@ -106,6 +106,30 @@ While a Modal is open with its footer at the viewport's foot (a full-screen moda
 Bars pinned to an edge of the viewport register with `useStickyBars()`, so a toast never covers them. At the foot, `FloatingToolbar`, `StickyBar`, a pinned FormCard Save bar and a filling Workbench's actions bar do this already. A page's own bar joins with `useStickyBars().track(el)`, which measures the element while it's mounted, or with `register(px)`.
 
 A bar pinned at the top, such as a page toolbar stuck under the shell (`sticky top-(--shell-top)`), registers with the `top` edge: `useStickyBars().track(el, () => true, 'top')` or `register(px, 'top')`. While it's stuck, top toasts start just below it. While it's still in the page's flow, it doesn't count.
+
+### Header controls
+
+A top toast may cover the breadcrumb bar and the page's title, but never a header's buttons. While a header's control row shows in the top third of the screen, below the bars, top stacks start 16px below that row instead of under the main navigation. When the row scrolls away under the bars, they move back up. Persistent toasts (warning and error by default) move with it, so a button such as Retry PDF stays clickable while the warning about it is still up.
+
+These rows count, under either driver:
+
+- A `<Page>` header's actions and status (`actions`, the `actions` slot, `status`), and its actions on the tab row.
+- `HeaderActions`, wherever the page puts it, such as an editor's own title row.
+- Anything marked `data-header-controls`.
+
+**A hand-built header marks its controls.** If a header's buttons aren't in `<Page>`'s actions or `HeaderActions`, put `data-header-controls` on the element that holds them, not on the whole header, so the title beside them can still be covered:
+
+```vue
+<header class="flex items-center gap-2">
+    <h1 class="min-w-0 truncate">{{ slide.title }}</h1>
+    <div class="ml-auto flex gap-2" data-header-controls>
+        <Button @click="publish">Publish</Button>
+        <Button variant="outline">More</Button>
+    </div>
+</header>
+```
+
+A bar that stays pinned at the top while the page scrolls still registers with `useStickyBars` ([Sticky bars](#sticky-bars)); `data-header-controls` is for a header that scrolls with the page. Rows inside a Modal or the FloatingToolbar don't count. `controlsClearance()` in Kit/Feedback/toastPlacement.ts implements this.
 
 ### How a toast looks
 
@@ -197,7 +221,7 @@ $this->get('/dashboard')->assertNoToasts();
 
 - `tests/ToastCheck.php` covers the PHP helper: the payload, the refusals, `from` and `style`, and the shared position and driver.
 - `tests/ToastDeliveryCheck.php` covers delivery over real requests under both drivers, with the real package booted. That includes the package's shape, one entry per re-flash, anchored on the kit's key, kit and package toasts in one list, and `assertToast()` / `assertNoToasts()` passing and failing.
-- `tests/js/toast.test.mjs` covers the default and each position on desktop and phones, the top and bottom offsets with registered bars, trigger resolution, the fallbacks, reduced motion, the shell's single mount, and reading a kit toast back out of the package's list.
+- `tests/js/toast.test.mjs` covers the default and each position on desktop and phones, the top and bottom offsets with registered bars, clearing a header's control row, trigger resolution, the fallbacks, reduced motion, the shell's single mount, and reading a kit toast back out of the package's list.
 - `tests/js/new-version.test.mjs` covers the new-version decision (each hook, clean and unsaved), the handled error, the one persistent notice and its Reload. The browser job (`leave.html`, on the real `@inertiajs/vue3`) dispatches `vite:preloadError` with a clean form (the page reloads) and a dirty one (the notice shows, and the edit is kept), and answers a background reload with a version change (the page is kept, and the notice shows).
 - The browser job (`shell.html?module=1&toasts`, the real Workspace Layout) checks where toasts render at 1280px and 390px: the default is top-center just under the shell's top bar, over its breadcrumb bar and above the page's first card; every top position starts just under a stuck top bar registered with `useStickyBars`, and an unstuck one is ignored; bottom positions sit just above a sticky bottom bar. In light and dark, each toast type, the anchored bubble and a stand-in `.iui-toast` (the package isn't in that build) are 94% opaque with a 12px blur, keep 4.5:1 on their computed colours over black and white, and turn opaque without blur under emulated `prefers-reduced-transparency`. The FLIP animation and the bubble's position are not checked in a browser.
 - The kit's FocusShell (`@kit/shell`, which the Workspace Layout renders for a focus shell) mounts the Toaster, with `:toaster="false"` to leave it to the host's own root shell. A host that renders its own focus shell mounts `<Toaster />` there.

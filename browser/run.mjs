@@ -9868,6 +9868,72 @@ test('an app\'s bottom toast position stays above a sticky bottom bar, on deskto
     }
 });
 
+// ── Top toasts never cover a header's controls (an editor's Publish on a phone, an invoice's Retry PDF under a persistent warning): a Page header with four actions (HeaderActions: Retry PDF,
+// two secondaries, More) and a hand-built editor bar whose Publish and More sit in a `data-header-controls` row, under a persistent warning toast at 1280
+// and 390px, with no top bar and with a stuck one. Each control's centre must be the control itself (elementFromPoint), not the toast; titles and the trail
+// may still be covered. KIT_TOAST_HEADER_SCREENSHOT=<dir> saves each case. ──
+const headerControlsClear = () => {
+    const toasts = [...document.querySelectorAll('[data-kit-toaster] [data-sonner-toast]')].map((t) => t.getBoundingClientRect());
+    const rows = [...document.querySelectorAll('[data-slot="page-header-actions"], [data-header-controls]')];
+    const controls = rows.flatMap((row) => [...row.querySelectorAll('button, a[href]')]).filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > 0 && b.top < window.innerHeight; });
+    return {
+        toasts: toasts.map((t) => ({ top: Math.round(t.top), bottom: Math.round(t.bottom) })),
+        controls: controls.map((el) => {
+            const b = el.getBoundingClientRect();
+            const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+            const covered = toasts.some((t) => t.left < b.right && t.right > b.left && t.top < b.bottom && t.bottom > b.top);
+            return { label: el.textContent.trim() || el.getAttribute('aria-label'), top: Math.round(b.top), bottom: Math.round(b.bottom), clickable: !!hit && (hit === el || el.contains(hit)), covered };
+        }),
+        barBottom: document.querySelector('[data-shell-bar]').getBoundingClientRect().bottom,
+        trailBottom: document.querySelector('[data-shell-breadcrumbs]')?.getBoundingClientRect().bottom ?? null,
+        stickyTop: document.querySelector('[data-sticky-top]')?.getBoundingClientRect().bottom ?? null,
+    };
+};
+const warning = { id: 'pdf-warning', type: 'warning', message: 'Invoice TL-0007 issued, but its PDF could not be archived yet', description: 'Use Retry PDF to try again.', duration: null };
+const assertControlsClear = (at, label) => {
+    assert.ok(at.controls.length > 0, `${label}: the header's controls are on screen`);
+    for (const control of at.controls) {
+        assert.ok(!control.covered, `${label}: the toast (${JSON.stringify(at.toasts)}) covers ${control.label} (${control.top} to ${control.bottom})`);
+        assert.ok(control.clickable, `${label}: ${control.label} is the element at its own centre`);
+    }
+};
+const headerToast = async (fixture) => {
+        const context = await browser.newContext({ viewport: desktop });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.message));
+            for (const viewport of [desktop, phone]) {
+                const shot = async (name) => { if (process.env.KIT_TOAST_HEADER_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_HEADER_SCREENSHOT}/toast-${fixture.slice(1).split('&')[0]}-${name}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(360, viewport.height) } }); };
+                // No top bar of the page's own: the toast starts below the controls (not under the shell's bar, where it would sit on them).
+                await shellToast(tab, fixture, viewport, 0, warning);
+                const plain = await tab.evaluate(headerControlsClear);
+                await shot('top');
+                assertControlsClear(plain, `${viewport.width}px`);
+                assert.ok(plain.toasts[0].top < 360, `${viewport.width}px: the toast stays near the top (${plain.toasts[0].top})`);
+                // With a sticky toolbar, unscrolled (still in the flow) and then stuck: scrolled, the controls are gone under the bars, so the toast sits
+                // just under the stuck toolbar, not down where the controls were.
+                await shellToast(tab, `${fixture}&sticky-top`, viewport, 0, warning);
+                assertControlsClear(await tab.evaluate(headerControlsClear), `${viewport.width}px, sticky toolbar in the flow`);
+                await shot('sticky');
+                await tab.evaluate(() => window.scrollTo(0, 400));
+                await tab.waitForTimeout(400);
+                const stuck = await tab.evaluate(headerControlsClear);
+                await shot('stuck');
+                assert.ok(stuck.toasts[0].top >= stuck.stickyTop && stuck.toasts[0].top <= stuck.stickyTop + 24, `${viewport.width}px: scrolled, the toast (${stuck.toasts[0].top}) sits just under the stuck toolbar (${stuck.stickyTop})`);
+                // Back at the top, the persistent toast moves back below the controls, which are clickable again.
+                await tab.evaluate(() => window.scrollTo(0, 0));
+                await tab.waitForTimeout(400);
+                assertControlsClear(await tab.evaluate(headerControlsClear), `${viewport.width}px, scrolled back`);
+            }
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+};
+test('a persistent top toast never covers a Page header\'s actions, at 1280 and 390px, with and without a stuck top bar', () => headerToast('&header-actions&no-tabs'));
+test('a persistent top toast never covers a hand-built editor bar\'s controls marked data-header-controls, at 1280 and 390px, with and without a stuck top bar', () => headerToast('&editor-bar&no-tabs'));
+
 // ── Toast translucency (shell.html?module=1&toasts, the real Workspace Layout with its breadcrumb bar): each kit toast is a mostly opaque surface (kit.css's
 // --kit-toast-opacity, 94%) over a backdrop blur, opaque under prefers-reduced-transparency. Its text, icon, close button and action keep 4.5:1 on the
 // surface composited over pure black and pure white, read from the computed colours. The anchored bubble and an inertiaui/notifications toast (a synthetic

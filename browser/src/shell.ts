@@ -134,7 +134,11 @@ const tableData = {
 };
 // `&toasts` (with `module`): the page's title, a first card and a long page under the shell's Toaster; `?toast-position=…` is the app's kitToasts.position
 // (none shared by default). `&sticky-top`: a page toolbar stuck under the shell, registered with useStickyBars' top edge; `&sticky-bottom`: a StickyBar the
-// layout holds at the viewport's foot. window.kitToastShow(detail) raises a toast as a kit component does (`kit:toast:show`).
+// layout holds at the viewport's foot. window.kitToastShow(detail) raises a toast as a kit component does (`kit:toast:show`). `&header-actions`: the Page
+// header has four action descriptors (HeaderActions: a primary, two secondaries, More) in an `md` column; `&editor-bar`: a page with no heading whose
+// first row is a hand-built editor bar, its
+// Publish and More buttons in a row marked `data-header-controls`. `&no-tabs`: the page draws no module tabs, so its header sits right under the trail (a
+// record's show page, an editor).
 const StickyTop = defineComponent({
     setup() {
         const el = ref<HTMLElement>();
@@ -145,6 +149,14 @@ const StickyTop = defineComponent({
 (window as unknown as { kitToastShow: (detail: unknown) => void }).kitToastShow = (detail) => window.dispatchEvent(new CustomEvent('kit:toast:show', { detail }));
 const content = query.has('toasts')
     ? () => [
+          query.has('editor-bar') &&
+              h('header', { class: 'flex items-center gap-2 text-sm', 'data-editor-bar': '' }, [
+                  h('span', { class: 'min-w-0 flex-1 truncate font-semibold' }, 'Opening slide'),
+                  h('div', { class: 'flex shrink-0 gap-2', 'data-header-controls': '' }, [
+                      h('button', { type: 'button', class: 'rounded-md bg-primary px-3 py-1.5 text-primary-foreground' }, 'Publish'),
+                      h('button', { type: 'button', class: 'rounded-md border px-3 py-1.5' }, 'More'),
+                  ]),
+              ]),
           query.has('sticky-top') && h(StickyTop),
           h('section', { class: 'rounded-xl border p-6', 'data-first-card': '' }, [h('h2', { class: 'font-semibold' }, 'General'), h('p', { class: 'text-sm' }, 'The first card on the page.')]),
           h('div', { style: 'height: 1500px' }),
@@ -166,6 +178,11 @@ const body = module === null
     ? () => h('h1', { class: 'p-8 text-xl font-semibold' }, 'Overview')
     : record
       ? () => h(Page, { full: true, title }, { default: () => [recordTabs.value && h(PageTabs, { tabs: items.map((item) => ({ href: item.url, label: item.label, current: item.current })), label: 'Project sections', 'data-record-tabs': '' }), content()] })
+      : query.has('header-actions')
+        ? () =>
+              h(Page, { md: true, title, actions: ['Retry PDF', 'Email invoice', 'Duplicate', 'Void'].map((label) => ({ label, url: `/invoices/7/${label.toLowerCase().replace(' ', '-')}`, method: 'post', key: label.toLowerCase().replace(' ', '-') })) }, { default: content })
+      : query.has('editor-bar')
+        ? () => h(Page, { full: true, title, heading: false }, { default: content })
       : query.has('no-heading') || query.has('with-actions')
         ? () =>
               h(Page, { full: true, title, heading: !query.has('no-heading') }, {
@@ -202,7 +219,7 @@ const fonts = appBar
     ? Promise.all(([[400, inter400], [500, inter500], [600, inter600]] as const).map(([weight, url]) => { const face = new FontFace('Inter', `url(${url})`, { weight: String(weight) }); document.fonts.add(face); return face.load(); })).then(() => { document.documentElement.style.fontFamily = 'Inter, sans-serif'; })
     : Promise.resolve();
 const Shown = { render: () => h(Layout, { shell: state, subNav: query.has('strip') ? 'strip' : undefined, breadcrumbs: trail.value }, slots) };
-const layout = module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
+const layout = module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: query.has('no-tabs') ? [] : sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
 (window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, url: module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
 void fonts.then(() => createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,

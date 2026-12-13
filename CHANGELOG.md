@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.141.2
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Action/HeaderActions.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Since v0.140.0 a top toast sits just under the main navigation, so it could land on a header's buttons. On a phone, an app's slide editor lost its Publish and More buttons until the toast closed. In another app, a warning that never times out sat over an issued invoice's Retry PDF, which then couldn't be clicked.
+
+### Fixed
+
+- **A top toast never covers a header's controls.** While a header's control row shows in the top third of the screen, below the bars, top stacks start 16px below it. When it scrolls away under the bars, they go back under the main navigation, or under a stuck top bar. Persistent warning and error toasts move with it, so the button the warning names stays clickable. The breadcrumb bar and the page's title can still be covered, and the translucency is unchanged. The rows that count are a `<Page>` header's actions and status (on the title row or the tab row), `HeaderActions` wherever a page puts it, and anything marked `data-header-controls`. This applies to every top position, under both drivers.
+  Features affected: none (library components)
+
+### Added
+
+- **`data-header-controls` marks a hand-built header's controls.** A header that draws its own buttons outside `<Page>` and `HeaderActions` puts it on the element holding them, not on the whole header, so the title beside them can still be covered. `HeaderActions` now carries it on its ActionBar path (three or fewer actions with no `priority`), so every `HeaderActions` counts. docs/toasts.md has the rule under [Header controls](docs/toasts.md#header-controls).
+  Features affected: none (library component)
+
+What apps do: a header built from `<Page>`'s actions or kit `HeaderActions` is covered with no change, including an editor row that renders `HeaderActions` itself. An app that pinned its toasts to the bottom to keep them off its header can go back to top-center. An app whose header draws its own buttons adds `data-header-controls` to the element that holds them.
+
+Checked by `composer test:js` (`tests/js/toast.test.mjs`): `controlsClearance` puts top stacks below a header row under the trail and below the lowest of two rows, and ignores a row hidden under a stuck bar, one lower than the top third and one not drawn. Two new browser tests on the real Workspace Layout (`shell.html?module=1&toasts&no-tabs`) show a persistent warning toast at 1280×800 and 390×844. One page is an `md` `<Page>` with four header actions (Retry PDF, two secondaries, More). The other has no heading and a hand-built editor bar whose Publish and More sit in a `data-header-controls` row. Each runs with no top bar, with a sticky toolbar still in the flow, stuck under the shell after a scroll, and scrolled back. Every header control on screen must be clear of the toast and the element at its own centre. Once stuck, the toast must sit just under the toolbar. On v0.141.1 both tests fail: the toast covers Retry PDF at 1280 and Publish at 390. The browser floor goes from 637 to 639. Not covered: inertiaui/notifications' real Toaster in a browser (its top offset comes from the same value as Sonner's), an app's own pages, and Safari and Firefox.
 ## v0.141.1
 
 Features affected: none re-pinned (library components under `Kit/Form`, `Kit/Comment/CommentForm.vue` and `Kit/Settings/SettingFixButton.vue`, and `Brand::css`). No ViewModel changes shape.

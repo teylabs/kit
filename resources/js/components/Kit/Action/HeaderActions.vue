@@ -28,13 +28,15 @@ import { useLocked } from '@/components/Kit/Form/useLocked';
 /*
  * A page header's actions, split by headerSplit: one filled primary, up to two outline secondaries, then a "More" ⌄ menu (ActionMenuItems: deferred select,
  * intents, disabled with its reason). Three or fewer actions with no declared `priority` keep today's path: an ActionBar with the same props, so the markup is
- * the same as a page passing those descriptors to ActionBar itself. Below `sm` (a media query, not the container's width) only the primary stays visible and the
+ * the same as a page passing those descriptors to ActionBar itself, plus `data-header-controls`. Below `sm` (a media query, not the container's width) only the primary stays visible and the
  * secondaries move into More. Like ActionBar, a host that listens to `action` runs every non-navigating action itself; otherwise this runs it: its `confirm`
  * first (typed when it has `typed`, sent as `confirmation`), then an Inertia visit. Inside a locked LockedForm an `intent: 'edit'` descriptor is hidden. On the
  * FloatingToolbar's inverse pill the buttons take the pill's tokens and radius. Nothing here checks a permission.
  * On the pill below `sm` the split path is always taken (never ActionBar's, whose buttons would truncate to a letter on a shared row) and More is an icon-only
  * ⋯ named "More actions". The `menu` slot adds rows after the overflow actions, behind a separator, and shows More for them alone: FloatingToolbar puts its
  * client items there on a phone, so the pill keeps one menu; `menuIcons` says those rows have icons, so icon-less overflow rows keep the icon spacer.
+ * Either path is a header's control row (`data-header-actions`, or `data-header-controls` on the ActionBar), so a top toast never covers it, wherever an app
+ * puts it (the Toaster's controlsClearance).
  */
 const props = withDefaults(
     defineProps<{
@@ -109,6 +111,7 @@ const holdFocus = (event: Event) => {
         :dialog-open="dialogOpen"
         :primary="primary"
         v-bind="barListeners"
+        data-header-controls
     />
     <div
         v-else-if="shown.length"
