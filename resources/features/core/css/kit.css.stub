@@ -104,7 +104,12 @@
     --kit-scrim: rgb(0 0 0 / 0.5);
 }
 
+/*
+ * Dark mode tells the browser too: with `color-scheme: dark` every native control under .dark (a checkbox, a radio, a select's list, a date input's picker,
+ * the scrollbars) paints in the browser's dark style instead of a white box on the dark card. .kit-theme-light (below) sets it back to light for its subtree.
+ */
 .dark {
+    color-scheme: dark;
     --kit-elevation-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.4);
     --kit-elevation-2: 0 1px 2px rgb(0 0 0 / 0.3), 0 3px 6px rgb(0 0 0 / 0.4);
     --kit-elevation-3: 0 3px 6px rgb(0 0 0 / 0.3), 0 10px 20px rgb(0 0 0 / 0.45);

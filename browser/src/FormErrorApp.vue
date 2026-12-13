@@ -2,19 +2,26 @@
 import Field from '@/components/Kit/Form/Field.vue';
 import FormActions from '@/components/Kit/Form/FormActions.vue';
 import FormCard from '@/components/Kit/Form/FormCard.vue';
+import FormError from '@/components/Kit/Form/FormError.vue';
 import Input from '@/components/Kit/Form/Input.vue';
 import { useSubmitForm } from '@/components/Kit/Form/submitForm';
+import { ref } from 'vue';
 
 // The form error line (?form-error, &dark): a FormCard over useSubmitForm with a plain and a bracket-named Field (`items[0][name]`, whose error Laravel
 // keys `items.0.name`), and a bare FormActions in a <form> with `form-error-keys` ['stale'] and its own `form-error` slot. window.kitFormError.set(card,
-// errors) replaces a form's errors.
+// errors) replaces a form's errors. A FormError on its own: a refund error that window.kitFormError.refund(message) sets (null clears it), an empty one, and
+// a row action's error in the default slot.
 const card = useSubmitForm({ title: '', items: [{ name: '' }] }, async () => {});
 const bare = useSubmitForm({ note: '' }, async () => {});
 const forms = { card, bare } as const;
+const refund = ref<string | null>(null);
 (window as unknown as { kitFormError: unknown }).kitFormError = {
     set(which: keyof typeof forms, errors: Record<string, string>) {
         forms[which].clearErrors();
         forms[which].setError(errors as never);
+    },
+    refund(message: string | null) {
+        refund.value = message;
     },
 };
 </script>
@@ -35,5 +42,11 @@ const forms = { card, bare } as const;
                 </template>
             </FormActions>
         </form>
+        <section class="bg-card grid gap-2 rounded-xl border p-6" data-test-form="standalone">
+            <h2 class="font-semibold">Refund $40.00</h2>
+            <FormError :message="refund" data-refund-error />
+            <FormError :message="null" data-empty-error />
+            <FormError data-row-error>Couldn't archive <strong>Beta Bot</strong>: it has open bookings.</FormError>
+        </section>
     </main>
 </template>

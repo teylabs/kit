@@ -4177,6 +4177,37 @@ test('FormActions shows a lock_version, _form or unclaimed error on one alert li
     }
 });
 
+// FormError on its own (?form-error, the standalone section): an error that belongs to no input, on one role="alert" line in the same style as FormActions'
+// form error line, which is a FormError too. Nothing renders for an empty message; a message set later appears as an alert. KIT_FORM_ERROR_SCREENSHOT saves it.
+test('FormError: one role="alert" line for an error that belongs to no input, nothing when empty, styled exactly as FormActions\' form error line, axe with contrast light and dark at 1280 and 390px', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'form-error&dark' : 'form-error', async (tab) => {
+            const standalone = '[data-test-form="standalone"]';
+            assert.deepEqual(await tab.$$eval(`${standalone} [data-form-error]`, (lines) => lines.map((line) => [line.getAttribute('role'), line.textContent.trim()])), [['alert', "Couldn't archive Beta Bot: it has open bookings."]], `${scheme}: the slot's line shows; a null or unset message renders nothing`);
+            await tab.evaluate(() => window.kitFormError.refund('The refund didn\'t go through: the card was closed.'));
+            await tab.waitForSelector('[data-refund-error]');
+            assert.deepEqual(await tab.$eval('[data-refund-error]', (line) => [line.tagName, line.getAttribute('role'), line.hasAttribute('data-form-error'), line.textContent.trim()]), ['P', 'alert', true, 'The refund didn\'t go through: the card was closed.'], `${scheme}: a message set later appears as an alert`);
+            await setFormErrors(tab, 'card', { lock_version: 'Someone else saved this event. Reload to see their changes.' });
+            await tab.waitForSelector('[data-test-form="card"] [data-form-error]');
+            const style = (selector) => tab.$eval(selector, (el) => { const s = getComputedStyle(el); return { color: s.color, fontSize: s.fontSize, fontWeight: s.fontWeight, lineHeight: s.lineHeight }; });
+            const token = await tab.evaluate(() => { const probe = document.body.appendChild(Object.assign(document.createElement('span'), { style: 'color: var(--destructive-text)' })); const colour = getComputedStyle(probe).color; probe.remove(); return colour; });
+            const line = await style('[data-refund-error]');
+            assert.deepEqual(line, await style('[data-test-form="card"] [data-form-actions] [data-form-error]'), `${scheme}: the standalone line and FormActions' line are one style`);
+            assert.equal(line.color, token, `${scheme}: in the destructive text tone`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                const lines = await tab.$eval('[data-refund-error]', (el) => ({ lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)), overflow: el.scrollWidth > el.clientWidth }));
+                // A line of text, not a box: one line where it fits, wrapping on a phone rather than cut off.
+                assert.deepEqual(lines, { lines: width === 1280 ? 1 : lines.lines, overflow: false }, `${scheme} ${width}px: one line at 1280, never cut off`);
+                if (process.env.KIT_FORM_ERROR_SCREENSHOT) await tab.locator(standalone).screenshot({ path: `${process.env.KIT_FORM_ERROR_SCREENSHOT}-standalone-${scheme}-${width}.png` });
+            }
+            await tab.evaluate(() => window.kitFormError.refund(null));
+            await tab.waitForSelector('[data-refund-error]', { state: 'detached' });
+        });
+    }
+});
+
 // A column's `href` links the row's name (?row-link): a real <a> (an Inertia Link) in that cell only, from a row key the server sends or a function of the
 // row; a row without a URL keeps its text, the row itself is not a link, and a cell slot gets `href`. KIT_ROW_LINK_SCREENSHOT=<path prefix> saves each scheme
 // at 1280 and 390px.
@@ -6891,6 +6922,66 @@ test('DataTable: a non-destructive bulk action with a confirm asks in a neutral 
         assert.deepEqual(visit.data.ids, [2]);
     } finally {
         await context.close();
+    }
+});
+
+// Dark mode's native controls (?datatable=bulk&dark): kit.css's .dark sets color-scheme: dark, so the select column's native checkboxes paint dark, not as
+// bright white boxes on the dark card. Each box is screenshotted and decoded in the page: its fill (the centre, unchecked) stays under 3:1 against the card,
+// and its edge still reaches 3:1 (WCAG 1.4.11); a checked one fills with the accent. A native radio and select added under .dark follow the scheme too, and
+// a .kit-theme-light subtree stays light. KIT_DARK_CHECKBOX_SCREENSHOT=<path prefix> saves the table at 1280 and 390px.
+test('Dark mode: native controls follow color-scheme dark, so DataTable\'s selection checkboxes are dark boxes, not white ones, at 1280 and 390px, and axe with contrast passes', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?datatable=bulk&dark`);
+            await tab.waitForSelector('table [data-select-row]');
+            const luminance = ([r, g, b]) => [r, g, b].map((c) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+            const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+            const card = await tab.$eval('table', (el) => { let node = el; while (node && getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)') node = node.parentElement; return getComputedStyle(node).backgroundColor.match(/\d+/g).slice(0, 3).map(Number); });
+            const read = async (name, checked) => {
+                const box = tab.getByRole('checkbox', { name });
+                // The page checkbox is in the header, which a phone's stacked rows hide visually; only a box drawn at its size is read for pixels.
+                if ((await box.boundingBox()).width < 10) return;
+                const pixels = await tab.evaluate(async (base64) => {
+                    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+                    const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+                    g.drawImage(bitmap, 0, 0);
+                    const data = g.getImageData(0, 0, bitmap.width, bitmap.height).data;
+                    const at = (x, y) => Array.from(data.slice((y * bitmap.width + x) * 4, (y * bitmap.width + x) * 4 + 3));
+                    const all = [];
+                    for (let y = 0; y < bitmap.height; y++) for (let x = 0; x < bitmap.width; x++) all.push(at(x, y));
+                    return { centre: at(bitmap.width >> 1, bitmap.height >> 1), inset: at(bitmap.width >> 2, bitmap.height >> 2), all };
+                }, (await box.screenshot()).toString('base64'));
+                const edge = Math.max(...pixels.all.map((pixel) => contrast(pixel, card)));
+                assert.ok(edge >= 3, `${width}px ${name}: the box is still visible, at least 3:1 against the card somewhere (${edge.toFixed(2)}:1)`);
+                if (checked) {
+                    // Chromium's dark scheme lightens accent-color a little (#deb100 paints about rgb(255, 208, 23)).
+                    assert.ok(contrast(pixels.inset, [222, 177, 0]) < 1.5, `${width}px ${name}: a checked box fills with the accent (rgb(${pixels.inset}))`);
+                } else {
+                    const fill = contrast(pixels.centre, card);
+                    assert.ok(fill < 3, `${width}px ${name}: the unchecked box's fill is dark, under 3:1 against the card, not a white plate (rgb(${pixels.centre}) at ${fill.toFixed(2)}:1)`);
+                }
+            };
+            for (const name of ['Select the rows on this page', 'Select Acme Assistant', 'Select Beta Bot']) await read(name, false);
+            await tab.getByRole('checkbox', { name: 'Select Beta Bot' }).check();
+            if (process.env.KIT_DARK_CHECKBOX_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DARK_CHECKBOX_SCREENSHOT}-${width}.png` });
+            await read('Select Beta Bot', true);
+            assert.equal(await tab.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark', `${width}px: the dark root declares color-scheme: dark`);
+            assert.deepEqual(await tab.$$eval('table input[type="checkbox"]', (boxes) => boxes.map((box) => getComputedStyle(box).colorScheme)), ['dark', 'dark', 'dark'], `${width}px: every selection checkbox is in the dark scheme`);
+            assert.deepEqual(await tab.evaluate(() => {
+                const radio = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'radio' }));
+                const select = document.body.appendChild(document.createElement('select'));
+                const light = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'kit-theme-light' }));
+                const kept = light.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox' }));
+                const schemes = [radio, select, kept].map((el) => getComputedStyle(el).colorScheme);
+                [radio, select, light].forEach((el) => el.remove());
+                return schemes;
+            }), ['dark', 'dark', 'light'], `${width}px: a native radio and select follow the dark scheme; a .kit-theme-light subtree stays light`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${width}px: axe with contrast`);
+        } finally {
+            await context.close();
+        }
     }
 });
 

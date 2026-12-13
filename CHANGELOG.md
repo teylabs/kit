@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.143.0
+
+Features affected: core (kit.css re-pinned `sha256:afe2d73d…8d174d` → `sha256:5547437d…117e5c`; library components `Kit/Form/FormError.vue`, new, and `Kit/Form/FormActions.vue`). Config: none. No ViewModel changes shape.
+
+In dark mode a DataTable's selection checkboxes painted as bright white native boxes, the loudest thing on Hubcommons' Members page at 1280 and 390px. And an error that belongs to no input (a stale save's `lock_version`, a row action's refusal, a refund error) had no kit home outside a FormActions bar, so apps hand-rolled a red `<p>`.
+
+### Fixed
+
+- **Native controls follow dark mode.** kit.css's `.dark` never set `color-scheme`, so the browser drew every native control in its light style under `.dark`: DataTable's page and row checkboxes, CommentForm's "Remove file" checkboxes, and any native radio, select list, date picker or scrollbar an app renders. `.dark` now sets `color-scheme: dark`, so an unchecked box is a dark box with a light edge and a checked one keeps the accent fill (Chromium lightens `accent-color` a little in its dark style). `.kit-theme-light` already set `light`, so PublicShell's `theme="light"` pages stay light. A host that styles its own `.dark` keeps this unless it sets `color-scheme` itself.
+  Features affected: core
+
+### Added
+
+- **`FormError`: one line for an error that belongs to no input.** `<FormError :message="form.errors.lock_version" />` shows the text in `text-destructive-text` at `text-sm`, `role="alert"` and `data-form-error`, and renders nothing while `message` (or the default slot) is empty. It wraps rather than cutting off and adds no margin. FormActions' form error line is now a FormError, so the two are one style; its markup is unchanged (`<p role="alert" data-form-error data-form-error-key>`). `FormErrorProps` is in `contract.ts`, and the adoption inventory counts it under `feedback.alert`. docs/form-fields.md has [FormError](docs/form-fields.md#formerror), with which to use for a red message: `Field` for one control's error, `FormError` for a one-line error that belongs to no input, an `Alert` for one with a title or an action. That is the guidance standards' `ui.hand-error` can now suggest.
+  Features affected: none (library component)
+
+What apps do: run `kit:update plan|apply` for `core` to take the new `css/kit.css`; until then native checkboxes stay white in dark mode. An app whose own `.dark` block sets the tokens needs no other change. Replace a hand-rolled `<p class="text-destructive">{{ errors.x }}</p>` that belongs to no input with `<FormError :message="errors.x" />`.
+
+Checked by `composer test:token-contrast`, which now requires `.dark` to declare `color-scheme: dark` and `.kit-theme-light` `light`; on v0.141.4 it fails. A new browser test (`?datatable=bulk&dark`, at 1280 and 390px, 2× pixels) screenshots each selection checkbox and decodes it: an unchecked box's centre must sit under 3:1 against the dark card (on v0.141.4 it is `rgb(255, 255, 255)`, 16.19:1, and the test fails), its edge must still reach 3:1, and a checked box must fill with the accent. It also reads `color-scheme: dark` on the root and every checkbox, on a native radio and select added under `.dark`, and `light` inside `.kit-theme-light`, and runs axe with contrast. A second test (`?form-error`, light and dark, 1280 and 390px) renders FormError alone: nothing for a null or unset message, a refund error that appears later as an alert, a slot line with markup, the same colour, size, weight and line height as FormActions' line, in `--destructive-text`, one line at 1280 and never cut off at 390, and axe with contrast; the existing FormActions form error line test passes unchanged. A typecheck fixture covers its props and slot. The browser floor goes from 639 to 641. Not covered: Safari and Firefox's dark controls, CommentForm's checkbox in a browser (it takes the same root rule), and Hubcommons' own pages.
+
 ## v0.141.4
 
 Features affected: mcp (no resource pins change). Config: none. No ViewModel changes shape.

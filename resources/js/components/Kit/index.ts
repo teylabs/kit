@@ -187,6 +187,8 @@ export { default as Page } from './Layout/Page.vue';
 export { default as Breadcrumbs } from './Layout/Breadcrumbs.vue';
 export { default as FileInput } from './Form/FileInput.vue';
 export { default as FormActions } from './Form/FormActions.vue';
+// One role="alert" line for an error that belongs to no input (a stale lock_version, a row action's or a refund's refusal); FormActions' form error line.
+export { default as FormError } from './Form/FormError.vue';
 export { default as FormCard } from './Form/FormCard.vue';
 // A seamless composer: one quiet field that opens in place to write, with its tools and Post (docs/composer.md).
 export { default as Composer } from './Form/Composer.vue';

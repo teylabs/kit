@@ -43,7 +43,7 @@ A compact bar is usually not sticky: pass `:sticky="false"` when it sits in a sm
 
 ## The form error line
 
-Some errors name no field the person can see: `_form` (a refusal with no field), a stale `lock_version` or `version`, or a key the server checks that has no control on the form, such as `venue_id`. Without a home they showed nowhere, so the save just looked broken. `FormActions` now shows one such error on a line of its own above the buttons, `role="alert"` and `data-form-error`.
+Some errors name no field the person can see: `_form` (a refusal with no field), a stale `lock_version` or `version`, or a key the server checks that has no control on the form, such as `venue_id`. Without a home they showed nowhere, so the save just looked broken. `FormActions` now shows one such error on a line of its own above the buttons: a [`FormError`](#formerror), `role="alert"` and `data-form-error`.
 
 - It shows the first of the `form-error-keys` errors, in their order. The default is `['_form', 'lock_version', 'version']`.
 - Otherwise it shows the first error that no field on the form claims. A kit `Field` with a `name` claims it: the Field renders `data-field-name`, and FormActions reads those inside the closest `<form>` (a bracket name such as `items[0][name]` claims Laravel's `items.0.name`). Another element can claim a name with the same attribute.
@@ -57,6 +57,24 @@ Some errors name no field the person can see: `_form` (a refusal with no field),
     <template #form-error="{ message }"><Alert variant="danger" live="alert">{{ message }}</Alert></template>
 </FormActions>
 ```
+
+## FormError
+
+`FormError` is one line of text for an error that belongs to no input: a stale save's `lock_version` outside a FormActions bar, a row action's refusal, a refund that failed. It is the same line FormActions draws: `text-destructive-text` at `text-sm`, `role="alert"` so a screen reader announces it when it appears, and `data-form-error`. The text is `message` or the default slot. While both are empty it renders nothing, so it can stay in the template:
+
+```vue
+<FormError :message="form.errors.lock_version" />
+<FormError :message="refundError" />
+<FormError v-if="failed">Couldn't archive <strong>{{ row.name }}</strong>: it has open bookings.</FormError>
+```
+
+It wraps rather than cutting the message off, and adds no margin; place it with the parent's gap or a class.
+
+Which one to use for a red message (standards' `ui.hand-error` flags a hand-rolled `<p class="text-destructive">` showing `errors.*`):
+
+- The error is about one control: put the control in `Field` with `:error` (and `name`), which shows it under the control and links it with `aria-describedby`.
+- It belongs to no input, and one line says it: `FormError`.
+- It needs a title, more than a sentence, or an action such as Reload: an `Alert` with `variant="danger"`.
 
 ## Choosing a select: InputSelect or Select
 
