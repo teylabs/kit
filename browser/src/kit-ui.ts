@@ -19,6 +19,7 @@ export { passkeySignInSupported, signInWithPasskey } from '@/components/Kit/Feed
 export { default as AppearanceToggle } from '@/components/Kit/Appearance/AppearanceToggle.vue';
 export { default as Toaster } from '@/components/Kit/Feedback/Toaster.vue';
 export { default as NotificationCentre } from '@/components/Kit/Feedback/NotificationCentre.vue';
+export { default as NotificationCentreList } from '@/components/Kit/Feedback/NotificationCentreList.vue';
 // The notes composer's (notes.html).
 export { default as BulkDrop } from '@/components/Kit/Form/BulkDrop.vue';
 export { default as FormActions } from '@/components/Kit/Form/FormActions.vue';

@@ -6,9 +6,16 @@
 // workspace: never another person's, never another workspace's while they are in one, and they can't read or mark another person's. Mark all as read
 // marks only what the current workspace shows. Notifications are sent through the `inbox` channel from a Laravel Notification, as an app would.
 // SQLite memory, real Concierge, Inertia and inertiaui/notifications, synthetic users and workspaces (Northwind Farms, Acme Travel, Globex Labs); no network.
-// Each case boots its own app in its own process: `php tests/NotificationCentreCheck.php vendor/autoload.php` runs both.
+// Live (broadcast, poll and page on), with a fake broadcaster in place of Reverb: each alert goes out on its own person's private channel with its workspace's
+// key, the real /broadcasting/auth admits only that person (not a colleague, a guest or a deactivated account, past the app's own lax channel line), and
+// /me/notifications lists their own in the current workspace, by filter and 20 a page.
+// Each case boots its own app in its own process: `php tests/NotificationCentreCheck.php vendor/autoload.php` runs all three.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
+use Illuminate\Broadcasting\Broadcasters\Broadcaster;
+use Illuminate\Broadcasting\Broadcasters\UsePusherChannelConventions;
+use Illuminate\Broadcasting\BroadcastManager;
+use Illuminate\Broadcasting\BroadcastServiceProvider;
 use Illuminate\Bus\BusServiceProvider;
 use Illuminate\Cache\CacheServiceProvider;
 use Illuminate\Config\Repository;
@@ -29,6 +36,7 @@ use Illuminate\Http\Request;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Notifications\NotificationServiceProvider;
+use Illuminate\Pagination\PaginationServiceProvider;
 use Illuminate\Pipeline\PipelineServiceProvider;
 use Illuminate\Queue\QueueServiceProvider;
 use Illuminate\Routing\Middleware\ThrottleRequests;
@@ -36,6 +44,7 @@ use Illuminate\Routing\RoutingServiceProvider;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\SessionServiceProvider;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -57,6 +66,7 @@ use Spatie\Multitenancy\MultitenancyServiceProvider;
 use Spatie\Permission\PermissionServiceProvider;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Tey\Concierge\Actions\SyncRoleDefinitions;
 use Tey\Concierge\Concierge;
 use Tey\Concierge\ConciergeServiceProvider;
@@ -72,11 +82,12 @@ use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
 use Tey\Mod\ModServiceProvider;
 
+
 $case = $argv[2] ?? null;
 if ($case === null) {
-    // Both cases, each in a fresh process: the package's and the kit's boot-time state (the route macro, the context resolver) is per process.
+    // Every case, each in a fresh process: the package's and the kit's boot-time state (the route macro, the context resolver) is per process.
     $failed = false;
-    foreach (['off', 'on'] as $run) {
+    foreach (['off', 'on', 'live'] as $run) {
         passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($argv[1]).' '.$run, $code);
         $failed = $failed || $code !== 0;
     }
@@ -92,6 +103,38 @@ function centreCheck(bool $ok, string $message): void
         throw new RuntimeException($message);
     }
     echo 'PASS '.$message."\n";
+}
+
+/**
+ * The fake broadcaster (`broadcasting.default` `fake`): no Reverb, no network. It records every event the app broadcasts, and answers /broadcasting/auth
+ * through the channel callbacks the app registered, as Reverb's Pusher protocol does: `private-` stripped, 403 when the callback refuses.
+ */
+class FakeBroadcaster extends Broadcaster
+{
+    use UsePusherChannelConventions;
+
+    /** @var list<array{channels: list<string>, event: string, payload: array<string, mixed>}> */
+    public array $sent = [];
+
+    public function auth($request)
+    {
+        $channel = $this->normalizeChannelName((string) $request->channel_name);
+        if ($request->channel_name === null || ($this->isGuardedChannel($request->channel_name) && ! $this->retrieveUser($request, $channel))) {
+            throw new AccessDeniedHttpException;
+        }
+
+        return parent::verifyUserCanAccessChannel($request, $channel);
+    }
+
+    public function validAuthenticationResponse($request, $result)
+    {
+        return ['auth' => 'fake:'.$request->channel_name];
+    }
+
+    public function broadcast(array $channels, $event, array $payload = [])
+    {
+        $this->sent[] = ['channels' => array_map('strval', $channels), 'event' => $event, 'payload' => $payload];
+    }
 }
 
 class CentreUser extends Authenticatable implements Member
@@ -141,7 +184,8 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => CentreUser::class], 'capabilities' => ['workspace.dashboard' => true], 'notification_centre' => ['enabled' => $case === 'on']],
+        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => CentreUser::class], 'capabilities' => ['workspace.dashboard' => true], 'notification_centre' => ['enabled' => $case !== 'off', ...($case === 'live' ? ['broadcast' => true, 'poll' => 30, 'page' => true] : [])]],
+        'broadcasting' => ['default' => 'fake', 'connections' => ['fake' => ['driver' => 'fake']]],
         'queue' => ['default' => 'sync', 'connections' => ['sync' => ['driver' => 'sync']]],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
     ]));
@@ -155,10 +199,18 @@ try {
         ValidationServiceProvider::class, EncryptionServiceProvider::class, CookieServiceProvider::class,
         BusServiceProvider::class, HashServiceProvider::class, PipelineServiceProvider::class, QueueServiceProvider::class,
         ModServiceProvider::class, PermissionServiceProvider::class, MultitenancyServiceProvider::class, LaravelSettingsServiceProvider::class, LaravelDataServiceProvider::class,
-        PennantServiceProvider::class, FeaturesServiceProvider::class, ConciergeServiceProvider::class, ServiceProvider::class, NotificationServiceProvider::class, NotificationsServiceProvider::class,
+        PennantServiceProvider::class, FeaturesServiceProvider::class, ConciergeServiceProvider::class, ServiceProvider::class, NotificationServiceProvider::class, NotificationsServiceProvider::class, BroadcastServiceProvider::class, PaginationServiceProvider::class,
     ] as $provider) {
         $app->register($provider);
     }
+    $broadcaster = new FakeBroadcaster;
+    $app->make(BroadcastManager::class)->extend('fake', fn (): FakeBroadcaster => $broadcaster);
+    // The app's own broadcasting routes and channels file (bootstrap/app.php's withBroadcasting, after `install:broadcasting`): a lax line for the user
+    // channel (the package names it after the notifiable's class: CentreUser.{id} here, App.Models.User.{id} in an app) that lets anyone signed in listen. The kit's check, registered later, must replace it.
+    $app->booted(function (): void {
+        Broadcast::routes();
+        Broadcast::channel('CentreUser.{id}', fn ($user, $id): bool => true);
+    });
     $app->make(Registry::class);
     // The host's `web` group; the package appends its ShareInbox to it as it boots.
     $app->make(Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, HandleInertiaRequests::class]]);
@@ -228,7 +280,7 @@ try {
 
     // One request through the router with a session the array handler keeps: [status, the decoded Inertia page or JSON body].
     $handler = $app['session']->driver()->getHandler();
-    $send = function (?CentreUser $user, string $method, string $path, array $session = [], bool $json = false) use ($app, $handler): array {
+    $send = function (?CentreUser $user, string $method, string $path, array $session = [], bool $json = false, array $params = []) use ($app, $handler): array {
         Auth::guard('web')->logout();
         if ($user !== null) {
             Auth::guard('web')->setUser($user);
@@ -236,7 +288,7 @@ try {
         $app['session']->driver()->flush();
         $id = bin2hex(random_bytes(20));
         $handler->write($id, serialize(['_token' => 'token', ...$session]));
-        $request = Request::create('https://kit.test'.$path, $method, [], ['s' => $id], server: $json ? ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        $request = Request::create('https://kit.test'.$path, $method, $params, ['s' => $id], server: $json ? ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
         $request->setUserResolver(fn () => Auth::guard('web')->user());
         $app->instance('request', $request);
         RequestMemo::instance()->flush();
@@ -310,6 +362,65 @@ try {
     centreCheck($unread === ['Ben declined the booking', 'Ben personal alert', 'Stray alert'], 'mark all as read in Acme left her Globex alert and both of Ben\'s unread ('.json_encode($unread).')');
     [, $dashboard] = $send($ada, 'GET', '/@northwind');
     centreCheck(($dashboard['props']['inertiauiInbox']['unread'] ?? null) === 0, 'back in Northwind, the bell counts 0 unread');
+
+    if ($case === 'on') {
+        // Real-time updates and the page are their own switches: the centre alone adds neither.
+        centreCheck(! array_key_exists('kitNotificationCentreLive', $props) && ! array_key_exists('kitNotificationCentrePage', $props), 'on, broadcast, poll and page off (the default): no kitNotificationCentreLive and no kitNotificationCentrePage');
+        centreCheck(! Route::has('me.notifications') && $send($ada, 'GET', '/me/notifications', ['kit' => ['workspace' => $northwind->id]])[0] === 404, 'on, page off: no /me/notifications (404)');
+        centreCheck($broadcaster->sent === [] && config('inertia-notifications.inbox.broadcast_notifications') === false, 'on, broadcast off: nothing is broadcast');
+
+        exit(0);
+    }
+
+    // ── live: broadcast, poll and the page on. ──
+    centreCheck(($props['kitNotificationCentreLive'] ?? null) === ['broadcast' => true, 'poll' => 30000], 'live: every page shares kitNotificationCentreLive, Echo on and a 30s poll in milliseconds ('.json_encode($props['kitNotificationCentreLive'] ?? null).')');
+    centreCheck(($props['kitNotificationCentrePage'] ?? null) === '/me/notifications', 'live: every page shares kitNotificationCentrePage, the panel\'s View all link');
+    $adaChannel = 'private-CentreUser.'.$ada->id;
+    $benChannel = 'private-CentreUser.'.$ben->id;
+    centreCheck(($inbox['channel'] ?? null) === 'CentreUser.'.$ada->id, 'live: the shared inbox names Ada\'s own private channel, which the bell listens on ('.json_encode($inbox['channel'] ?? null).')');
+    $northwindKey = Inbox::contextKey($northwind->getMorphClass(), $northwind->getKey());
+    centreCheck(($inbox['context'] ?? null) === $northwindKey, 'live: in Northwind, the shared inbox carries Northwind\'s context key, so the bell keeps only Northwind\'s arrivals');
+
+    // Each notification sent through `inbox` (as a queued job's failure alert would be) went out at once, to its person's channel only.
+    $arrivals = fn (string $channel): array => collect($broadcaster->sent)->filter(fn (array $sent): bool => $sent['event'] === 'inertiaui.inbox.arrived' && in_array($channel, $sent['channels'], true))->map(fn (array $sent): array => ['title' => $sent['payload']['item']['title'], 'context' => $sent['payload']['item']['context'] ?? null])->values()->all();
+    $adas = $arrivals($adaChannel);
+    centreCheck(collect($adas)->pluck('title')->sort()->values()->all() === ['Client accepted the quote', 'Password changed', 'Reminder failed to send', 'Stray alert'], 'live: each of Ada\'s four alerts is broadcast as it is sent, on her channel ('.json_encode($adas).')');
+    centreCheck(collect($arrivals($benChannel))->pluck('title')->sort()->values()->all() === ['Ben declined the booking', 'Ben personal alert'], 'live: Ben\'s two go to his channel, never hers');
+    $byTitle = collect($adas)->keyBy('title');
+    centreCheck($byTitle['Client accepted the quote']['context'] === $northwindKey && $byTitle['Reminder failed to send']['context'] === Inbox::contextKey($acme->getMorphClass(), $acme->getKey()) && $byTitle['Password changed']['context'] === null, 'live: an arrival carries its workspace\'s key (Acme\'s alert is not Northwind\'s) and a personal one none, so it shows in every workspace');
+    $changes = collect($broadcaster->sent)->filter(fn (array $sent): bool => $sent['event'] === 'inertiaui.inbox.changed' && in_array($adaChannel, $sent['channels'], true))->pluck('payload.change.kind')->all();
+    centreCheck(in_array('read', $changes, true), 'live: Mark all as read in one session is broadcast to her other sessions ('.json_encode($changes).')');
+
+    // Who may listen: the channel's own person, through the app's real /broadcasting/auth, and the kit's check replaces the app's lax line.
+    $listen = fn (?CentreUser $user, string $channel): int => $send($user, 'POST', '/broadcasting/auth', ['kit' => ['workspace' => $northwind->id]], true, ['socket_id' => '1.1', 'channel_name' => $channel])[0];
+    centreCheck($listen($ada, $adaChannel) === 200, 'live: Ada may listen on her own channel (200)');
+    centreCheck($listen($ben, $adaChannel) === 403, 'live: Ben, in the same workspace, may not listen on Ada\'s channel (403)');
+    centreCheck($listen(null, $adaChannel) === 403, 'live: a guest may not listen (403)');
+    ConciergeModels::account()::query()->updateOrCreate(['user_id' => $ada->id], ['status' => 'deactivated']);
+    centreCheck($listen($ada, $adaChannel) === 403, 'live: once her account is deactivated, Ada may not listen either (403)');
+    ConciergeModels::account()::query()->where('user_id', $ada->id)->update(['status' => 'active']);
+
+    // The page: her own notifications in the workspace she is in, with the panel's filters, and paging beyond the panel.
+    [$status, $page] = $send($ada, 'GET', '/me/notifications', ['kit' => ['workspace' => $northwind->id]]);
+    centreCheck($status === 200 && ($page['component'] ?? null) === 'Workspace/Notifications/Page', "live: /me/notifications renders Workspace/Notifications/Page ({$status})");
+    $listed = fn (array $page): array => collect($page['props']['notifications']['data'] ?? [])->pluck('title')->sort()->values()->all();
+    centreCheck($listed($page) === ['Client accepted the quote', 'Password changed'] && $page['props']['filter'] === 'all', 'live: in Northwind the page lists only her Northwind alert and her personal one ('.json_encode($listed($page)).')');
+    centreCheck(($page['props']['layout']['title'] ?? null) === 'Notifications' && ($page['props']['inertiauiInbox']['url'] ?? null) === '/_inertia-notifications', 'live: the page is titled Notifications in the shell, with the bell\'s inbox');
+    $back = $page['props']['layout']['navigationHeader'] ?? null;
+    centreCheck(is_array($back) && str_contains((string) ($back['label'] ?? ''), 'Northwind Farms'), 'live: the page is an account page, with the way back to the workspace she was in ('.json_encode($back).')');
+    centreCheck($send(null, 'GET', '/me/notifications')[0] !== 200, 'live: a guest never gets the page');
+    $ada->notify(new OperatorAlert('Backup failed', $northwind));
+    [, $unread] = $send($ada, 'GET', '/me/notifications?filter=unread', ['kit' => ['workspace' => $northwind->id]]);
+    centreCheck($listed($unread) === ['Backup failed'] && $unread['props']['filter'] === 'unread', 'live: the Unread tab (?filter=unread) lists only what is unread ('.json_encode($listed($unread)).')');
+    foreach (range(1, 23) as $n) {
+        $ben->notify(new OperatorAlert("Ben job {$n} failed", $northwind));
+    }
+    [, $first] = $send($ben, 'GET', '/me/notifications', ['kit' => ['workspace' => $northwind->id]]);
+    $next = $first['scrollProps']['notifications']['nextPage'] ?? null;
+    centreCheck(count($first['props']['notifications']['data']) === 20 && is_string($next), 'live: the page shows 20 at a time and offers the next ('.json_encode($first['scrollProps'] ?? null).')');
+    [, $second] = $send($ben, 'GET', '/me/notifications?cursor='.urlencode($next), ['kit' => ['workspace' => $northwind->id]]);
+    $seen = [...$listed($first), ...$listed($second)];
+    centreCheck(count($second['props']['notifications']['data']) === 5 && count(array_unique($seen)) === 25 && ! in_array('Backup failed', $seen, true), 'live: the next page holds the other 5 of Ben\'s 25, none repeated and none of Ada\'s');
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);

@@ -18,11 +18,11 @@ $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
 
 /** Kept in step with Catalog::FEATURES; a changed manifest or stub must be repinned in both places on purpose. */
 const PINS = [
-    'core' => 'sha256:eea8ae681e3fa7f55d94645f697ee0179edbdc448a0f8cb83ac8ec25996a8917',
+    'core' => 'sha256:277586d850c46930f2ce1e11d1bf92657f3a17e839689a26d1db5137ce2b422e',
     'workspaces' => 'sha256:b9d980603245c47565b9bf0e49064faf6cb29b9863da5db2be2abe0338e576a4',
     'access' => 'sha256:98af2e26dd12f50c7e65dcf10e9692afdbc611248571e12d379e0cc7405a2de6',
     'settings' => 'sha256:3c1e24b1ef26ec6d19c8b33a84b0974f82ae2e041a5b0a57c853938bc743faf7',
-    'shell' => 'sha256:453e366c7b01d008c4a4d6c27bfcfed9740b62df862f169cd0b0401770b0c1b1',
+    'shell' => 'sha256:fd6b665eba8624d0802ac5120058e0e63089db9fcf2ce7ca7e1e9d4c311eea70',
     'session-ui' => 'sha256:3fd2fcbd7a35f4ac4ae7e1b063d305889e065e1b03fe16104a31558a1e3249d9',
     'workspace-ui' => 'sha256:7472a8a8f9634654fa60f74a7735af25659d089bfdf224667ac0ee1f203c77ca',
     'mcp' => 'sha256:f94e9057e6575fa3c6f6496004dd2ddd1e370f48fb1d86e682badd8bad80e048',

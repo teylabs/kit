@@ -11,7 +11,8 @@ import ShellNotice from '@/components/Kit/Layout/ShellNotice.vue';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { focusFirstInvalid } from '@/components/Kit/Form/formFrame';
 import Layout from '@/pages/Workspace/Layout.vue';
-import { NotificationCenter } from '@inertiaui/notifications-vue';
+import { NotificationCenter, NotificationList, initNotifications } from '@inertiaui/notifications-vue';
+import NotificationsPage from '@/pages/Workspace/Notifications/Page.vue';
 import { bridgeNotificationCentre } from '@/components/Kit/Feedback/inertiaui';
 import inter400 from '../../resources/fonts/files/inter-latin-400-normal.woff2?url';
 import inter500 from '../../resources/fonts/files/inter-latin-500-normal.woff2?url';
@@ -244,12 +245,34 @@ const fonts = appBar
     : Promise.resolve();
 // `?notifications` (`=empty` for none): the notification centre on (`kitNotificationCentre`), inertiaui/notifications' real NotificationCenter handed over as
 // an app's app.ts does, and the inbox the server shares (`inertiauiInbox`). run.mjs answers its JSON endpoints under /_inertia-notifications from its own store.
+// `&live=echo`: broadcasting on (`kitNotificationCentreLive`), with a stand-in for the app's Laravel Echo handed over beside initNotifications; the inbox names
+// the private channel App.Models.User.7, and window.kitEcho.emit(channel, event, payload) delivers what Reverb would. `&live=poll`: polling every second.
+// `&page`: the notifications page on (`kitNotificationCentrePage`, the panel's View all link). `&notifications-page`: that page itself, the shell's real
+// Workspace/Notifications/Page.vue in the Layout at /me/notifications, its first page of the `notifications` scroll prop from window.kitNotificationsFirst
+// (run.mjs sets it as the server's Inbox::page() would, and answers the page's own visits).
 const notifications = query.get('notifications');
-if (notifications !== null) bridgeNotificationCentre({ NotificationCenter });
-const inbox = notifications === null ? {} : { kitNotificationCentre: true, inertiauiInbox: { url: '/_inertia-notifications', channel: null, announcementsChannel: null, user: 'synthetic-ada', allowedActions: ['snooze', 'archive', 'mute'], selectable: true, categoryFilter: [], tabs: [], pause: null, push: null, unread: notifications === 'empty' ? 0 : 2, unseen: notifications === 'empty' ? 0 : 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+const live = query.get('live');
+const listPage = query.has('notifications-page');
+type Listener = (payload: unknown) => void;
+const echoChannels = new Map<string, Map<string, Listener>>();
+const echo = {
+    private(name: string) {
+        const listeners = echoChannels.get(name) ?? new Map<string, Listener>();
+        echoChannels.set(name, listeners);
+        const channel = { listen: (event: string, callback: Listener) => { listeners.set(event, callback); return channel; }, stopListening: (event: string) => { listeners.delete(event); return channel; } };
+        return channel;
+    },
+    socketId: () => 'synthetic.socket',
+};
+(window as unknown as { kitEcho: unknown }).kitEcho = { listening: () => [...echoChannels].flatMap(([name, listeners]) => [...listeners.keys()].map((event) => `${name} ${event}`)), emit: (name: string, event: string, payload: unknown) => echoChannels.get(name)?.get(event)?.(payload) };
+if (notifications !== null) bridgeNotificationCentre({ NotificationCenter, NotificationList, initNotifications, ...(live === 'echo' ? { echo } : {}) });
+const unread = notifications === 'empty' ? 0 : listPage ? 25 : 2;
+const inbox = notifications === null ? {} : { kitNotificationCentre: true, ...(live ? { kitNotificationCentreLive: { broadcast: live === 'echo', poll: live === 'poll' ? 1000 : null } } : {}), ...(query.has('page') || listPage ? { kitNotificationCentrePage: '/me/notifications' } : {}), inertiauiInbox: { url: '/_inertia-notifications', channel: live === 'echo' ? 'App.Models.User.7' : null, announcementsChannel: null, user: 'synthetic-ada', allowedActions: ['snooze', 'archive', 'mute'], selectable: true, categoryFilter: [], tabs: [], pause: null, push: null, unread, unseen: unread, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+const first = listPage ? (window as unknown as { kitNotificationsFirst: { props: Record<string, unknown>; scrollProps: unknown; mergeProps: string[] } }).kitNotificationsFirst : null;
+if (first) slots.default = () => h(NotificationsPage);
 const Shown = { render: () => h(Layout, { shell: state, subNav: query.has('strip') ? 'strip' : undefined, breadcrumbs: trail.value }, slots) };
-const layout = module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: query.has('no-tabs') ? [] : sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
-(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...inbox, ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, url: module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
+const layout = listPage ? { documentTitle: 'Notifications', title: 'Notifications', breadcrumbs: [], navigation: [] } : module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: query.has('no-tabs') ? [] : sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
+(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...inbox, ...(first?.props ?? {}), ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, ...(first ? { scrollProps: first.scrollProps, mergeProps: first.mergeProps } : {}), url: first ? '/me/notifications' : module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
 void fonts.then(() => createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: () => Shown,

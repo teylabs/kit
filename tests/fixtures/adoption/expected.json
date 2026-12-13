@@ -1057,6 +1057,15 @@
       },
       "row": "hand-rolled",
       "why": "A NotificationBell component of the app's own, in its signed-in layout, is a hand-rolled notification centre."
+    },
+    {
+      "app": "notifications-page-hand-rolled",
+      "surface": "feedback.notifications-page",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "A Notifications page of the app's own, listing its notifications behind auth, is a hand-rolled notifications page."
     }
   ]
 }

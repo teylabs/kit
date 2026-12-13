@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.146.0
+
+Features affected: core (`resources/css/kit.css` re-pinned `sha256:eea8ae68…6a8917` → `sha256:277586d8…2b422e`), shell (re-pinned `sha256:453e366c…b0c1b1` → `sha256:fd6b665e…1eea70`: new `pages/Workspace/Notifications/Page.vue`; `Layout.vue` unchanged), library components `Kit/Feedback/NotificationCentre.vue`, `Kit/Feedback/inertiaui.ts` and new `Kit/Feedback/NotificationCentreList.vue`. Config: `kit.notification_centre.broadcast`, `.poll` and `.page`, each off by default. No ViewModel changes shape.
+
+The notification centre (v0.144.0) became the fleet standard for staff alerts, and an app adopting it asked for two things: a background job's failure on the bell without anyone navigating, and somewhere to read more than the panel holds, on a phone too. A second app found the phone sheet mostly blank and over its "Test mode" notice.
+
+### Added
+
+- **Real-time updates.** `kit.notification_centre.broadcast` (`KIT_NOTIFICATION_CENTRE_BROADCAST`) turns on inertiaui/notifications' own broadcasts: each notification sent through `inbox` reaches its person's open pages over Laravel Echo and Reverb the moment it is stored, and a change made in one session (read, Mark all as read) reaches their others. The kit authorizes the private channel (`App.Models.User.{id}`) for that person only, on the web guard and, with workspaces, only while their account is active, replacing the starter's own line in `routes/channels.php`. Each arrival carries its workspace's key, so the bell shows only the current workspace's and the personal ones. `kit.notification_centre.poll` (`KIT_NOTIFICATION_CENTRE_POLL`, seconds, at least 5) refreshes the count instead, for an app without broadcasting. The client takes the package's `initNotifications` and the app's `echo` through `bridgeNotificationCentre` (docs/notification-centre.md#real-time-updates has the Reverb and Echo setup).
+  Features affected: none (library components)
+- **The notifications page.** `kit.notification_centre.page` (`KIT_NOTIFICATION_CENTRE_PAGE`) adds `/me/notifications` (`me.notifications`), the shell's `Workspace/Notifications/Page` over the package's `Inbox::page()`: its `NotificationList` (handed over as `NotificationList` to `bridgeNotificationCentre`, rendered by the new `NotificationCentreList`) with the panel's tabs, Mark all as read, 20 at a time with the next on scrolling, and the bell's scope. The panel ends with **View all notifications** linking to it. The adoption inventory has a `feedback.notifications-page` row with a hand-rolled fixture (docs/notification-centre.md#the-notifications-page).
+  Features affected: shell
+
+### Fixed
+
+- **The bell's phone sheet fits its content and clears the notices.** Under 40rem, in the shell, the panel drops from under the pinned top (`--shell-top`) instead of filling 85dvh from the foot of the screen, so one notification no longer opens a mostly blank sheet and a ShellNotice stays uncovered. With many it runs to the foot of the screen and its list scrolls. Its footer has a visible **Close** ("Close notifications", 44px). Desktop is unchanged.
+  Features affected: core
+
+What apps do: run `kit:update plan|apply` for `core` and `shell`. Nothing changes until you turn a switch on; then follow docs/notification-centre.md for broadcasting (`install:broadcasting`, Reverb, a queue worker and the bridge's `echo`), polling or the page. The phone sheet fix needs only the updated kit.css.
+
+Checked by `composer test:notification-centre`'s new live run, with a fake broadcaster in place of Reverb: each alert broadcast to its own person's channel with its workspace's key, other-session changes broadcast, the real `/broadcasting/auth` admitting the person and refusing a colleague in the same workspace, a guest and a deactivated account even past the app's lax channel line, and the page listing only the person's own in the current workspace, filtering by Unread, and paging 25 as 20 then 5. The on run checks that the centre alone adds no live prop, page or broadcast. On v0.145.1 the live run fails at its first check. Eight browser tests on the real package components in the real Workspace Layout, with axe and contrast: arrivals through a stand-in for Echo at 1280 and 390px, light and dark, with another workspace's kept out; polling with no Echo; the View all link; the page at both widths, light and dark; and the phone sheet at 390px, light and dark, under two ShellNotices with 1 and 25 notifications (on v0.145.1 a 717px sheet covers the Test mode notice and has no Close). The browser floor goes from 656 to 664. Not covered: a real Reverb server and Echo client, a socket kept open past a deactivation, a translated View all label (the footer's text is English), Safari and Firefox, and a consumer app's own build.
+
 ## v0.145.3
 
 Features affected: core (`CoreProvider`'s error-page renderables), and `KitServiceProvider` for every app with laravel/mcp; MCP route detection moves from mcp's `AdvertiseScope::serves` to core's `McpRoute::matches`, so core's error pages read it without the mcp feature; no resource pins change. Config: none. No ViewModel changes shape.

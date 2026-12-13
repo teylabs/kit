@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features\Shell;
 
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\ServiceProvider;
 use Inertia\Inertia;
 use Tey\Kit\Features\Core\Contributes;
@@ -35,6 +36,19 @@ final class ShellProvider extends ServiceProvider implements Contributes
         // Off, nothing. On, the Layout's bell reads `kitNotificationCentre` beside the package's own `inertiauiInbox` (the workspaces feature scopes the inbox).
         if (NotificationCentre::enabled() && class_exists(Inertia::class)) {
             KitShares::provide(['kitNotificationCentre' => fn (): bool => true]);
+            // Real-time updates and the notifications page, each only when the app turns it on; off, neither prop exists.
+            if (($live = NotificationCentre::live()) !== null) {
+                KitShares::provide(['kitNotificationCentreLive' => fn (): array => $live]);
+            }
+            if (NotificationCentre::hasPage()) {
+                KitShares::provide(['kitNotificationCentrePage' => fn (): string => '/'.NotificationCentre::PAGE]);
+            }
+        }
+        // Broadcasting: the package's arrivals and other-session changes go out on the person's private channel, and the kit authorizes it for that person
+        // only. Registered once the app has booted, after the app's routes/channels.php, so the kit's check replaces the starter's own line for the same channel.
+        if (NotificationCentre::broadcasts()) {
+            config(['inertia-notifications.inbox.broadcast_notifications' => true, 'inertia-notifications.inbox.broadcast_changes' => true]);
+            $this->app->booted(fn () => Broadcast::channel(NotificationCentre::channel(), NotificationCentre::authorize(...), ['guards' => ['web']]));
         }
     }
 }
