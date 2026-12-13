@@ -11735,6 +11735,8 @@ test('General settings: an empty display name is refused with the error inline o
         assert.equal(posts.length, 1);
         assert.match(await tab.textContent('#display-name-error'), /display name field is required/);
         assert.equal(await tab.getAttribute('#display-name', 'aria-invalid'), 'true');
+        await tab.waitForFunction(() => document.activeElement?.id === 'display-name', null, { timeout: 2000 }).catch(() => {});
+        assert.equal(await tab.evaluate(() => document.activeElement?.id || document.activeElement?.tagName), 'display-name', 'focus moves to the first invalid field, not <body>');
         assert.equal(general.store.display_name, 'Acme Workshop', 'nothing saved');
         assert.equal(await tab.locator('[data-sonner-toast]').count(), 0, 'no success toast');
     });
@@ -18165,6 +18167,107 @@ test('WidgetRow, StatusBar and StatPair: two-line rows with capped badges, a zer
             await context.close();
         }
     }
+});
+
+// ── WidgetRow's end value and meta slot, and a queue with no see-all (?widget-parts, docs/widgets.md): the value sits at the row's end in ink and tabular
+// figures, after the text and before the actions; the meta slot holds a DateTime; the queue card has no see-all. At 1280 and 390px. KIT_WIDGET_VALUE_SCREENSHOT=<prefix>.
+test('WidgetRow: an end-aligned value (prop and slot) and a #meta slot with a DateTime; a queue with no index has no see-all', async () => {
+    for (const width of [1280, 390]) {
+        await onPage('widget-parts', async (tab) => {
+            const card = tab.locator('[data-case="values"]');
+            const rows = await card.locator('[data-widget-row]').evaluateAll((els) => els.map((row) => {
+                const value = row.querySelector('[data-widget-row-value]');
+                const text = row.querySelector('[data-widget-row-title]').closest('.grid').getBoundingClientRect();
+                const box = value.getBoundingClientRect();
+                const actions = row.querySelector('[data-widget-row-actions]')?.getBoundingClientRect();
+                const style = getComputedStyle(value);
+                return { value: value.textContent.trim(), afterText: box.left >= text.right - 1, beforeActions: !actions || box.right <= actions.left + 1, atEnd: actions ? true : Math.abs(row.getBoundingClientRect().right - box.right) <= 1, tabular: style.fontVariantNumeric, ink: style.color === getComputedStyle(document.querySelector('h1')).color, time: row.querySelector('[data-widget-row-meta-text] time')?.getAttribute('datetime') ?? null, height: Math.round(row.getBoundingClientRect().height) };
+            }));
+            assert.deepEqual(rows.map(({ height, ...rest }) => rest), [
+                { value: '$12,480.00', afterText: true, beforeActions: true, atEnd: true, tabular: 'tabular-nums', ink: true, time: '2026-12-01' },
+                { value: '$452.00', afterText: true, beforeActions: true, atEnd: true, tabular: 'tabular-nums', ink: true, time: '2026-12-15' },
+                { value: '$90.00', afterText: true, beforeActions: true, atEnd: true, tabular: 'tabular-nums', ink: true, time: null },
+            ], `${width}px: the value is at the end, in ink and tabular figures; the meta slot holds a DateTime`);
+            assert.ok(rows.every((row) => row.height <= 64), `${width}px: still two lines (${rows.map((r) => r.height)})`);
+            const [first, second] = await card.locator('[data-widget-row-value]').evaluateAll((els) => els.slice(0, 2).map((el) => Math.round(el.getBoundingClientRect().right)));
+            assert.equal(first, second, 'the amounts line up at their right edge');
+            assert.equal(await card.locator('[data-test-slot-value]').count(), 1, 'the #value slot renders');
+            assert.equal(await tab.locator('[data-case="queue"] [data-see-all]').count(), 0, 'a queue with no index page has no see-all');
+            assert.equal(await tab.locator('[data-case="queue"] [data-widget-row]').count(), 3);
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+            assert.deepEqual(await notesAxe(tab), [], `${width}px axe`);
+            if (process.env.KIT_WIDGET_VALUE_SCREENSHOT) await card.screenshot({ path: `${process.env.KIT_WIDGET_VALUE_SCREENSHOT}-${width}.png` });
+        }, { width, height: 900 });
+    }
+});
+
+// ── TextLink and ListRow's linked title (?text-link, docs/text.md#textlink, docs/list.md): TextLink is an Inertia Link in the ink tone, underlined at rest like a
+// LineItems or DataTable href cell, in the surrounding size; `external` is a plain <a> in a new tab with rel noopener, an arrow and \"(opens in new tab)\". A
+// ListRow `url` links its title (Inertia Link, ink, the switch still named by it). Light and dark, 1280 and 390px. KIT_TEXT_LINK_SCREENSHOT=<prefix>.
+test('TextLink: ink, underlined at rest like a table href cell, internal an Inertia Link, external a new tab with rel noopener; ListRow url links its title', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'text-link&dark' : 'text-link', async (tab) => {
+                const look = (selector) => tab.$eval(selector, (a) => { const s = getComputedStyle(a); return { color: s.color, line: s.textDecorationLine, decoration: s.textDecorationColor, offset: s.textUnderlineOffset }; });
+                const cell = await look('[data-case="table"] a[data-row-link]');
+                const internal = await look('[data-test-internal]');
+                assert.deepEqual(internal, cell, `${scheme} ${width}: the same ink and underline at rest as a table's href cell`);
+                assert.equal(internal.line, 'underline', 'underlined at rest');
+                assert.equal(internal.color, await tab.$eval('[data-case="sentence"]', (p) => getComputedStyle(p).color), 'in the ink tone of its sentence');
+                assert.deepEqual(await tab.$eval('[data-test-internal]', (a) => ({ href: a.getAttribute('href'), inertia: a.hasAttribute('data-stub-link'), target: a.getAttribute('target'), size: getComputedStyle(a).fontSize === getComputedStyle(a.parentElement).fontSize })), { href: '/@acme/clients/7', inertia: true, target: null, size: true });
+                assert.equal(await tab.$eval('[data-test-meta]', (a) => getComputedStyle(a).fontSize), '12px', 'it keeps a meta line\'s size');
+                assert.deepEqual(await tab.$eval('[data-test-external]', (a) => ({ target: a.getAttribute('target'), rel: a.getAttribute('rel'), inertia: a.hasAttribute('data-stub-link'), arrow: a.querySelector('[data-new-tab-arrow]')?.getAttribute('aria-hidden') })), { target: '_blank', rel: 'noopener noreferrer', inertia: false, arrow: 'true' });
+                assert.equal(await tab.getByRole('link', { name: 'billing guide (opens in new tab)' }).count(), 1, 'named with its new tab');
+                for (const row of ['linked', 'switch', 'ground']) {
+                    const title = tab.locator(`[data-test-row="${row}"] [data-list-row-title]`);
+                    assert.equal(await title.evaluate((a) => a.tagName === 'A' && a.hasAttribute('data-stub-link')), true, `${row}: the title is an Inertia Link`);
+                    assert.equal(await title.evaluate((a) => getComputedStyle(a).color === getComputedStyle(document.querySelector('h1')).color), true, `${row}: in ink`);
+                }
+                assert.equal(await tab.locator('[data-test-row="plain"] a').count(), 0, 'a row without url keeps a plain title');
+                assert.equal(await tab.getByRole('switch', { name: 'Garden room' }).count(), 1, 'the switch is still named by the linked title');
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll');
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}: axe with contrast`);
+                if (process.env.KIT_TEXT_LINK_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_TEXT_LINK_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+// ── LineItems `stack` (?line-items): under 32rem its box shows one block per line (the name, then each column as a label and value), the totals as pairs, and
+// nothing scrolls sideways; at 1280 it is the table. KIT_LINE_ITEMS_STACK_SCREENSHOT=<prefix> saves each scheme at 1280 and 390px.
+test('LineItems stack: at 390px every money value is in view, one block per line with its labels, totals as pairs; at 1280 the table', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'line-items=dark' : 'line-items', async (tab) => {
+            const box = tab.locator('[data-test-stacked]');
+            await tab.setViewportSize({ width: 1280, height: 900 });
+            assert.equal(await box.locator('table').isVisible(), true, '1280: the table');
+            assert.equal(await box.locator('[data-line-items-stacked]').isVisible(), false);
+            await tab.setViewportSize({ width: 390, height: 844 });
+            assert.equal(await box.locator('table').isVisible(), false, '390: the table gives way');
+            assert.equal(await box.evaluate((el) => el.scrollWidth <= el.clientWidth), true, '390: the box does not scroll sideways');
+            const [left, right] = await box.evaluate((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right]);
+            const amounts = await box.locator('[data-stacked-column="amount"]').evaluateAll((els) => els.map((el) => [el.textContent.trim(), el.getBoundingClientRect().left, el.getBoundingClientRect().right, getComputedStyle(el).textAlign, getComputedStyle(el).fontVariantNumeric]));
+            assert.deepEqual(amounts.map((a) => a[0]), ['$240.00', '$70.00', '$90.00']);
+            assert.ok(amounts.every(([, l, r, align, nums]) => l >= left - 1 && r <= right + 1 && align === 'end' && nums === 'tabular-nums'), `every amount is in view, end-aligned and tabular: ${JSON.stringify(amounts)}`);
+            assert.deepEqual(await box.locator('[data-line-items-name]').allInnerTexts(), ['Annual membership', 'Locker rental', 'Guest passes'], 'each line is named first');
+            assert.deepEqual(await box.locator('[data-line-items-line]').first().locator('dt').allInnerTexts(), ['Description', 'Qty', 'Unit price', 'Amount']);
+            assert.deepEqual(await box.locator('[data-stacked-total] [data-test-stacked-total-slot]').allInnerTexts(), ['$400.00', '$52.00', '$452.00'], 'the totals as pairs, through #total-value');
+            assert.equal(await tab.getByRole('region', { name: 'Invoice 1043 lines' }).count(), 1, 'still a region named by the caption');
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no page overflow');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast at 390`);
+            const shots = process.env.KIT_LINE_ITEMS_STACK_SCREENSHOT;
+            if (shots) for (const width of [1280, 390]) { await tab.setViewportSize({ width, height: 900 }); await box.screenshot({ path: `${shots}-${scheme}-${width}.png` }); }
+        });
+    }
+});
+
+// ── InputSelect's chevron button (?select-query): named by the field's label, not reka-ui's \"Show popup\". ─────────────────────────────────────────────────
+test('InputSelect: the chevron button takes the field\'s label as its name, not "Show popup"', async () => {
+    await onPage('select-query', async (tab) => {
+        const names = await tab.$$eval('button[aria-haspopup="listbox"]', (els) => els.map((el) => el.getAttribute('aria-label')));
+        assert.deepEqual(names, ['For', 'Room']);
+        assert.equal(await tab.getByRole('button', { name: 'Show popup' }).count(), 0);
+    });
 });
 
 // ── The early-access form (early-access.html): fields from config, the unticked updates box, an error by its field, the rate-limit message on the form,

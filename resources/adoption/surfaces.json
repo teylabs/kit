@@ -4266,6 +4266,10 @@
       "reason": "Text family display primitive: long text with Show more, rendered inside a host page."
     },
     {
+      "ref": "@/components/Kit:TextLink",
+      "reason": "Text family display primitive: an inline link in the ink tone, rendered inside a host page."
+    },
+    {
       "ref": "@/components/Kit:TextTruncate",
       "reason": "Text family display primitive: text cut at its end or clamped to lines, rendered inside a host page or a kit component."
     },

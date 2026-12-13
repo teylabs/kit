@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.143.0
+
+Features affected: none (library components under `Kit/Text`, `Kit/Layout`, `Kit/Table` and `Kit/Form`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Gaps a single-tenant app found building its dashboard and invoice pages on the kit.
+
+### Added
+
+- **TextLink: one inline link.** Pages hand-rolled four link styles. `<TextLink :href>` is an Inertia Link in the ink tone, underlined at rest exactly as DataTable's and LineItems' `href` cells are, in the surrounding size. `external` makes it a plain `<a>` in a new tab with `rel="noopener noreferrer"`, the kit's new-tab arrow and "(opens in new tab)" for screen readers (docs/text.md#textlink).
+  Features affected: none
+- **WidgetRow takes an end value and a meta slot.** `value` (or `#value`) is one figure at the row's end, before the actions, in ink with tabular figures, so a column of invoice amounts lines up. The `#meta` slot replaces the meta text, so it can hold a `DateTime` or a `TextLink`.
+  Features affected: none
+- **ListRow `url` links its title**, as WidgetRow's does: an Inertia Link in ink, underlined on hover. A switch in the row is still named by the title.
+  Features affected: none
+- **LineItems `stack`: a phone layout.** While its own box is under 32rem, the table gives way to one block per line: the name (the row header, else the first column), then each column as a label and value, numbers end-aligned, then the totals as pairs. Nothing scrolls sideways, so an invoice's amounts stay on screen at 390px. Off by default; the cell and total slots render there too.
+  Features affected: none
+
+### Fixed
+
+- **A FormCard inside an Inertia `<Form>` focuses the first invalid field** after a visit that ends with errors. Focus used to land on `<body>`, because the busy Save button is disabled. It moves only while focus is on `<body>` or inside the card, and a conflict leaves it to the conflict notice. The useSubmitForm path already did this.
+  Features affected: none
+- **InputSelect's chevron button is named by the field** (its `aria-label`, what `aria-labelledby` names, else its `<label>`), not reka-ui's "Show popup".
+  Features affected: none
+
+### Docs
+
+- **Widget, WidgetRow, StatusBar, StatPair, SegmentLinks and the see-all are core**, in the component library: a single-tenant app builds a dashboard aside without workspace-ui. docs/widgets.md says so, and records the rule that a widget for a queue with no index page leaves out the see-all and shows its rows within the cap of about 8.
+  Features affected: none
+
+Checked by four new browser tests and one extended test, each failing on v0.142.0: `?widget-parts` (the value at each row's end, in ink and tabular figures, amounts aligned, a DateTime in the meta slot, still two lines, the queue card with no see-all, at 1280 and 390px, axe), `?text-link` (TextLink's colour and underline equal a LineItems `href` cell's, its Inertia Link, the external link's target, rel, arrow and name, linked ListRow titles and the switch's name, light and dark at 1280 and 390px, axe with contrast), `?line-items` with `stack` (the table at 1280; at 390px every amount inside the box, end-aligned and tabular, each line named first, the totals through `#total-value`, no sideways scroll, light and dark, axe with contrast), `?select-query` (the chevron buttons named "For" and "Room"), and settings' General page on the real Inertia `<Form>`, where an empty display name now leaves focus on that field. The browser floor goes from 641 to 645.
+
+Toasts under the `inertiaui` driver are announced once. With the real `@inertiaui/notifications-vue` 1.1.2 bridged in, only the package's own polite region (role=status) or its assertive region carries a toast's text; the kit's two regions stay empty and the visible list is `aria-live="off"`. Unbridged, and on the `kit` driver, only the kit's region speaks and Sonner's is muted. Nothing changes. Not covered: a host app's own pages, and LineItems `stack` inside a host's public share page.
+
 ## v0.142.0
 
 Features affected: core (kit.css re-pinned `sha256:afe2d73d…8d174d` → `sha256:5547437d…117e5c`; library components `Kit/Form/FormError.vue`, new, and `Kit/Form/FormActions.vue`). Config: none. No ViewModel changes shape.

@@ -28,6 +28,7 @@ import { CopyField, TextAddress, TextChips, TextCode, TextCopy, TextLong, TextNu
 | `TextCode` | Raw text in a monospaced `<pre>`, exactly as written: code, JSON, a log, an email's source. See [below](#textcode). |
 | `TextTable` | A plain `<table>` the app writes, styled for reading: full width, rules between rows, padded cells. It scrolls sideways in its own box, which takes focus, and is a region named by `label`. For sorting or selection, use `DataTable`. |
 | `TextLong` | A long plain-text body cut to `limit` characters (default 360) with a Show more button after it. See [below](#textlong). |
+| `TextLink` | An inline link in a sentence or a value: the ink tone, underlined at rest, as DataTable's linked cells are. See [below](#textlink). |
 | `TextTruncate` | Text cut at its end: one line with an ellipsis, or `lines` 2 to 6 clamped. See [below](#texttruncate). For a file name, path or URL, use [`MiddleTruncate`](middle-truncate.md). |
 | `TextCopy` | The copy primitive: inline text that copies its `value` when pressed, or (`button`, `icon`) a copy button. See [Copy](#copy). |
 | `CopyField` | A value to copy in a labelled read-only field, with a Copy button beside it. See [Copy](#copy). |
@@ -50,6 +51,18 @@ import { CopyField, TextAddress, TextChips, TextCode, TextCopy, TextLong, TextNu
 - **Bounded and scrolling.** `max-height` is `sm` (12rem), `md` (20rem, the default), `lg` (32rem) or `none`. It scrolls inside, as a region named by `title` (else "Code") that takes focus, so a keyboard scrolls it with the arrow keys, Page Down and End. It never widens the column it sits in.
 - **Wrapping.** Long lines wrap by default; `:wrap="false"` scrolls them sideways.
 - **Card and toolbar.** `card` frames it in a kit `Card` with `title` as its heading (at `level`, 3 by default) and a toolbar: Copy, which copies the whole text, also the part scrolled out of view, and Wrap, a toggle with `aria-pressed`. `toolbar` shows the same toolbar without the card. Copy takes slot text from the rendered `<pre>`, kept current on each update and by a `MutationObserver` (a child that writes its own DOM, such as a highlighter, included), so a slot that changes while a copy is in flight makes that copy claim nothing, and the next press copies what is shown. An email body, a webhook payload and a job's raw output are this, with `card`.
+
+## TextLink
+
+```vue
+<p>Billed to <TextLink :href="client.url">{{ client.name }}</TextLink>.</p>
+<TextLink href="https://example.com/guide" external>Setup guide</TextLink>
+```
+
+- **One link style.** The ink tone (`text-foreground`) with an underline at 40% that turns solid on hover, offset 4px, the same as DataTable's and LineItems' `href` cells. It keeps the surrounding size and weight. Use it for a link inside running text, a description value or a meta line, never a hand-rolled `text-primary` or `hover:underline` class.
+- **An Inertia Link** by default, so it visits without a full load.
+- **`external`**: a plain `<a>` in a new tab with `rel="noopener noreferrer"`, the kit's new-tab arrow after the words, and "(opens in new tab)" for screen readers, as an Action's label says it.
+- For a button-shaped link, use `Button` with `href`; for a row's title, `ListRow` and `WidgetRow` take `url`.
 
 ## TextLong
 

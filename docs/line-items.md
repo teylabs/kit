@@ -33,6 +33,7 @@
 | `rowHeader` | A column key whose cells are `<th scope="row">` (a statement's date, an invoice's item). |
 | `totals` | `{ label, value, emphasis? }[]`, drawn in a `<tfoot>`: each value under the last end-aligned column (the amount or the balance), its label a `<th scope="row">` spanning the columns before it. `emphasis` sets the row in bold with a rule above the value. |
 | `empty` | The text of the one row shown when `rows` is empty. Default "Nothing here." |
+| `stack` | A phone layout: while its box is under 32rem, one block per line instead of the table (below). Off by default. |
 
 Slots: `#cell-<key>="{ row, value, href }"` for any column (`href` is the cell's link, if any), `#empty` in place of the `empty` text, and `#footer`, a full-width row at the end of the `<tfoot>`.
 
@@ -52,7 +53,15 @@ Browser checks: `browser/run.mjs` (`?line-items`, light and dark, 1280 and 390px
 
 It is a real `<table>`: `<caption>`, `<th scope="col">` headers, row headers with `rowHeader`, totals in `<tfoot>`. On a page narrower than the table it scrolls sideways inside its own box, a focusable region named by the caption so a keyboard can scroll it, and the page itself never scrolls sideways. The first column is sticky, so a line stays identifiable while the amounts scroll into view; its cells paint their surface's colour (the `--avatar-ring` each kit surface sets: a card, a popover, a dialog; the page background elsewhere), so no wrapper class is needed. Only that first text column keeps a minimum width (rather than wrapping a word per line); other text columns, such as a short tax label, shrink to their content; give a short one `nowrap: true` to keep it on one line. Colours are the theme's tokens, so light and dark follow the app.
 
-Browser checks: `browser/run.mjs` (`?line-items`).
+### Stacked on a phone: `stack`
+
+With `stack`, a LineItems whose own box is under 32rem (a container query, so a narrow aside on a wide screen stacks too) shows each line as a block instead of the table: the line's name first (the `rowHeader` column, else the first column), then every other column as its label and value, the values end-aligned with tabular figures, then the totals as label and value pairs. Nothing scrolls sideways, so an invoice's amounts stay on screen at 390px. The region keeps the caption as its name; the cell and `total-value` slots render there too, and the lines keep the order of the last sort. Use it for a document a client reads on a phone (an invoice, a statement); leave it off for a wide report a reader compares across columns.
+
+```vue
+<LineItems caption="Invoice 1042 lines" :columns="columns" :rows="invoice.lines" :totals="totals" row-header="item" stack />
+```
+
+Browser checks: `browser/run.mjs` (`?line-items`; `&stack` at 1280 and 390px).
 
 ## Formatting totals
 

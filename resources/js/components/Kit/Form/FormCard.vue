@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useOptionalFormContext } from '@/components/Kit/Form/formContext';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import FormActions from './FormActions.vue';
-import { focusFirstInvalid } from './formFrame';
+import { focusFirstInvalid, formConflict, type FormLike } from './formFrame';
 import { provideFormSubmit } from './formSubmit';
 import { provideCard } from '@/components/Kit/Surface/surface';
 import { isSubmitForm } from './submitForm';
@@ -12,7 +12,8 @@ import { provideNoticeOwner, useLockedNotice } from './useLocked';
 // FormActions bar in its footer. The submit and Cancel wording pass through (`submit-label`, `busy-label`, `cancel`, `cancel-url`); `actions` replaces the bar.
 // Inside a locked LockedForm the footer is the notice (and the reason) instead: no submit, no Cancel, no status, no sticky bar and no leave-page warning.
 // Given a useSubmitForm() result as `form` (and no Inertia <Form> around it), the card is the <form> itself: novalidate, Enter and Save call form.submit()
-// with no visit and a failure moves focus to the first invalid field. `submit` stays the action descriptor. The bar shows the form error line (FormActions):
+// with no visit and a failure moves focus to the first invalid field. Inside an Inertia <Form>, a visit that ends with field errors does the same, unless
+// focus has moved outside the card meanwhile; a conflict leaves it to the conflict notice. `submit` stays the action descriptor. The bar shows the form error line (FormActions):
 // `form-error-keys` and the `form-error` slot pass through.
 const props = withDefaults(
     defineProps<{
@@ -64,6 +65,20 @@ async function onSubmit(event: Event) {
     if (form.hasErrors && !form.conflict)
         await focusFirstInvalid(() => [card.value], form.errors);
 }
+// An Inertia <Form>'s visit ending with errors: the browser has dropped focus on <body> (the busy Save is disabled), so it goes to the first invalid field.
+watch(
+    () => (context as FormLike | null)?.processing,
+    async (processing, was) => {
+        const form = context as FormLike | null;
+        if (!was || processing || !form?.hasErrors || formConflict(form))
+            return;
+        const active = document.activeElement;
+        if (active && active !== document.body && !card.value?.contains(active))
+            return;
+        await focusFirstInvalid(() => [card.value], form.errors);
+    },
+    { flush: 'post' },
+);
 // A FormCard is a card on any ground: nothing inside draws a ground card.
 provideCard();
 </script>

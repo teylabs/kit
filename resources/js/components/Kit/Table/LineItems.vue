@@ -18,6 +18,9 @@ import { isNumeric, numericParts } from '@/components/Kit/Text/text';
  * A column with `href` links its cell (the row's name) to that row, as DataTable's does: a real <a> (an Inertia Link) in the ink tone, in that cell only.
  * `href` names the row key holding the URL (what ReportTable's `column(href:)` sends) or is a function of the row; a row with no URL, or an empty cell,
  * keeps its text. The cell slot gets `href` too.
+ * `stack` gives it a phone layout: while its own box is under 32rem the table gives way to one block per line, its naming cell first (the row header, else
+ * the first column) and every other column as a label and value pair, numbers end-aligned, then the totals as pairs, so no money column scrolls out of view.
+ * The rows keep their order (a sort made on a wider box included) and the cell and total slots render there too.
  */
 export type LineItemsColumn = {
     key: string;
@@ -50,9 +53,11 @@ const props = withDefaults(
         rowHeader?: string;
         totals?: LineItemsTotal[];
         empty?: string;
+        stack?: boolean;
     }>(),
     {
         captionHidden: false,
+        stack: false,
         rowHeader: undefined,
         totals: () => [],
         empty: 'Nothing here.',
@@ -91,6 +96,15 @@ const totalsIndex = computed(() => {
         .filter((index) => index >= 0);
     return ends.length ? ends[ends.length - 1] : props.columns.length - 1;
 });
+// The stacked layout's title: the row header's column, else the first; the other columns are its label and value pairs.
+const nameColumn = computed(
+    () =>
+        props.columns.find((column) => column.key === props.rowHeader) ??
+        props.columns[0],
+);
+const pairColumns = computed(() =>
+    props.columns.filter((column) => column !== nameColumn.value),
+);
 const display = (value: unknown) =>
     value === null || value === undefined ? '' : String(value);
 const isNone = (value: unknown) => value === null || value === undefined;
@@ -212,10 +226,14 @@ const shownRows = computed(() => {
         role="region"
         :aria-labelledby="captionId"
         tabindex="0"
-        class="focus-visible:outline-ring relative w-0 min-w-full overflow-x-auto rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-offset-2"
+        :class="[
+            'focus-visible:outline-ring relative w-0 min-w-full overflow-x-auto rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-offset-2',
+            stack && '@container',
+        ]"
         data-slot="line-items"
+        :data-stack="stack || undefined"
     >
-        <table class="w-full border-collapse">
+        <table :class="['w-full border-collapse', stack && '@max-lg:hidden']">
             <caption
                 :id="captionId"
                 :class="
@@ -357,5 +375,134 @@ const shownRows = computed(() => {
                 </tr>
             </tfoot>
         </table>
+        <!-- The stacked layout (`stack`, a box under 32rem): the caption above is the region's name, so this copy of it is hidden from screen readers. -->
+        <div v-if="stack" class="hidden @max-lg:block" data-line-items-stacked>
+            <p
+                v-if="!captionHidden"
+                aria-hidden="true"
+                class="text-foreground px-3 pb-2 font-medium"
+            >
+                {{ caption }}
+            </p>
+            <p
+                v-if="!rows.length"
+                class="text-muted-foreground border-border border-y px-3 py-6 text-center"
+            >
+                <slot name="empty">{{ empty }}</slot>
+            </p>
+            <ul v-else class="divide-border border-border divide-y border-y">
+                <li
+                    v-for="(row, rowIndex) in shownRows"
+                    :key="rowIndex"
+                    class="grid gap-1 px-3 py-2"
+                    data-line-items-line
+                >
+                    <p
+                        class="text-foreground font-medium break-words"
+                        data-line-items-name
+                    >
+                        <slot
+                            :name="`cell-${nameColumn.key}`"
+                            :row="row"
+                            :value="row[nameColumn.key]"
+                            :href="cellHref(nameColumn, row)"
+                            ><template v-if="isNone(row[nameColumn.key])"
+                                ><span aria-hidden="true">—</span
+                                ><span class="sr-only">none</span></template
+                            ><Link
+                                v-else-if="cellHref(nameColumn, row)"
+                                :href="cellHref(nameColumn, row)!"
+                                class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                data-row-link
+                                >{{ formatted(nameColumn, row) }}</Link
+                            ><template v-else>{{
+                                formatted(nameColumn, row)
+                            }}</template></slot
+                        >
+                    </p>
+                    <dl
+                        class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5"
+                    >
+                        <template
+                            v-for="column in pairColumns"
+                            :key="column.key"
+                        >
+                            <dt class="text-muted-foreground">
+                                {{ column.label }}
+                            </dt>
+                            <dd
+                                :class="[
+                                    'text-foreground min-w-0 text-end break-words',
+                                    (NUMERIC_KINDS.includes(
+                                        column.kind ?? '',
+                                    ) ||
+                                        column.kind === 'date') &&
+                                        'tabular-nums',
+                                ]"
+                                :data-stacked-column="column.key"
+                            >
+                                <slot
+                                    :name="`cell-${column.key}`"
+                                    :row="row"
+                                    :value="row[column.key]"
+                                    :href="cellHref(column, row)"
+                                    ><template v-if="isNone(row[column.key])"
+                                        ><span aria-hidden="true">—</span
+                                        ><span class="sr-only"
+                                            >none</span
+                                        ></template
+                                    ><Link
+                                        v-else-if="cellHref(column, row)"
+                                        :href="cellHref(column, row)!"
+                                        class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                        data-row-link
+                                        >{{ formatted(column, row) }}</Link
+                                    ><template v-else>{{
+                                        formatted(column, row)
+                                    }}</template></slot
+                                >
+                            </dd>
+                        </template>
+                    </dl>
+                </li>
+            </ul>
+            <dl
+                v-if="totals.length"
+                class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-3 py-2"
+                data-line-items-totals
+            >
+                <template v-for="(total, index) in totals" :key="total.label">
+                    <dt
+                        :class="[
+                            'text-end',
+                            total.emphasis
+                                ? 'text-foreground font-semibold'
+                                : 'text-muted-foreground',
+                        ]"
+                    >
+                        {{ total.label }}
+                    </dt>
+                    <dd
+                        :class="[
+                            'text-end whitespace-nowrap tabular-nums',
+                            total.emphasis
+                                ? 'text-foreground font-semibold'
+                                : 'text-muted-foreground',
+                        ]"
+                        :data-stacked-total="total.label"
+                    >
+                        <slot
+                            name="total-value"
+                            :total="total"
+                            :index="index"
+                            >{{ display(total.value) }}</slot
+                        >
+                    </dd>
+                </template>
+            </dl>
+            <div v-if="$slots.footer" class="px-3 py-2">
+                <slot name="footer" />
+            </div>
+        </div>
     </div>
 </template>
