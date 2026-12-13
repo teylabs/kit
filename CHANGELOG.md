@@ -13,6 +13,8 @@ The browser test for a click after a drop on another row failed on main at v0.14
 
 Checked by the browser test, which now pauses the page's clock through its refused and accepted drops, so no timer runs between a release and the next click. Without the fix it fails every time, with the error main showed. The warning's drop runs on the moving clock, since its Dialog needs the page's timers. The other two ResourceTimeline tests, which read every emitted move and open after same-row drags, pass unchanged. Not covered: Safari and Firefox, where the guard relies on the release's click reaching the window.
 
+Note on v0.141.1: the branded --ring value changed (the accent when it holds 3:1, else accent_strong), so an app test that pins a brand's --ring needs updating.
+
 ## v0.141.2
 
 Features affected: none (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Action/HeaderActions.vue`; no resource pins change). Config: none. No ViewModel changes shape.
@@ -32,7 +34,6 @@ Since v0.140.0 a top toast sits just under the main navigation, so it could land
 What apps do: a header built from `<Page>`'s actions or kit `HeaderActions` is covered with no change, including an editor row that renders `HeaderActions` itself. An app that pinned its toasts to the bottom to keep them off its header can go back to top-center. An app whose header draws its own buttons adds `data-header-controls` to the element that holds them.
 
 Checked by `composer test:js` (`tests/js/toast.test.mjs`): `controlsClearance` puts top stacks below a header row under the trail and below the lowest of two rows, and ignores a row hidden under a stuck bar, one lower than the top third and one not drawn. Two new browser tests on the real Workspace Layout (`shell.html?module=1&toasts&no-tabs`) show a persistent warning toast at 1280×800 and 390×844. One page is an `md` `<Page>` with four header actions (Retry PDF, two secondaries, More). The other has no heading and a hand-built editor bar whose Publish and More sit in a `data-header-controls` row. Each runs with no top bar, with a sticky toolbar still in the flow, stuck under the shell after a scroll, and scrolled back. Every header control on screen must be clear of the toast and the element at its own centre. Once stuck, the toast must sit just under the toolbar. On v0.141.1 both tests fail: the toast covers Retry PDF at 1280 and Publish at 390. The browser floor goes from 637 to 639. Not covered: inertiaui/notifications' real Toaster in a browser (its top offset comes from the same value as Sonner's), an app's own pages, and Safari and Firefox.
-
 ## v0.141.1
 
 Features affected: none re-pinned (library components under `Kit/Form`, `Kit/Comment/CommentForm.vue` and `Kit/Settings/SettingFixButton.vue`, and `Brand::css`). No ViewModel changes shape.
