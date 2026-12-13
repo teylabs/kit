@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.148.1
+
+Features affected: shell (re-pinned `sha256:bdf91f17…28096c` → `sha256:60d59430…232f00`: `Workspace/Layout.vue`, `Partials/PrimaryNav.vue`). Config: none. No ViewModel changes shape.
+
+With v0.144.0's bell in the signed-in bar, the workspace switcher was the first thing to give way, so at 1280 a name like "Ray's Handy Services Ltd" was cut to a few letters and showed in full only in its title (Fleet #8764).
+
+### Fixed
+
+- **The workspace's name has priority in the bar from lg.** The bar now gives way in this order: search, down to its floor (its own width or 10rem); then the pages, into More, down to the current page and More; then the switcher's name, down to `min-w-24`. A name of about 24 characters shows in full at 1024, 1280 and 1440 with the bell, search and ten pages. A name wider than the switcher's cap (`max-w-72`, about 30 characters) still ellipsizes, with its full name in `title`. This reverses #1177's order, where the name gave way before search; with an app's own `bar` slot the name, which never shrank, now gives way as the last resort too. Below lg nothing changes.
+  Features affected: shell
+
+What apps do: take the shell's Layout and PrimaryNav with `kit:update plan|apply`. An app with its own `workspace-switcher` slot gets the new sizing through the slot's `class`.
+
+Checked by a new browser test at 1024, 1280 and 1440, light and dark, with the bell and search, the bell alone, search alone, and the bell, search and module tabs. In each case a 24-character name is not clipped and keeps its title, every page is in the bar or under More, nothing overflows, every control but the product mark is a 44px target with a name, and axe passes on the bar (WCAG 2.2 AA, contrast included). A wider mark then leaves too little room: the pages stop at the current page and More, and the name ellipsizes down to `min-w-24`. On v0.148.0 the test fails at 1280 with the switcher at 96px. The long-name test (#1177) now checks that a 36-character name ellipsizes at the cap, and that search keeps its floor from lg. The browser floor goes from 685 to 686. Not covered: a consumer app's build, an app's own `bar` slot with a long name, and browsers other than Chromium.
+
 ## v0.148.0
 
 Features affected: workspace-ui (`pages/Workspace/Account/Notifications/Page.vue` new; feature re-pinned `sha256:9a7a8e93…5dbf2` → `sha256:17a893c6…532684`), shell (provider only, no stub change), core (`Registry` only). Config: `kit.notification_centre.preferences` and `kit.notification_centre.push` (new, both off by default). New ViewModel `NotificationPreferencesViewModel`; no existing one changes shape.
