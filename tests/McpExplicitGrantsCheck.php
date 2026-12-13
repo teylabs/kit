@@ -405,6 +405,11 @@ try {
     httpCheck($forged['status'] === 403, 'posting a scope that is not an explicit grant is refused (403) and issues nothing');
     $forgedExplicit = $connectOnce(['presentations:publish', 'nope']);
     httpCheck($forgedExplicit['status'] === 403, 'an unknown grant among valid ones refuses the whole approval');
+    // With the explicit tool turned off, the page offers no grant for it, and posting the grant anyway is refused like any forged grant.
+    $config->set('kit.mcp.tools', ['workspace_publish' => false]);
+    $offTool = $connectOnce(['presentations:publish']);
+    httpCheck($offTool['status'] === 403 && ($offTool['props']['grants'] ?? null) === [], 'with its tool off, an explicit grant is not offered and posting it is refused (403)');
+    $config->set('kit.mcp.tools', []);
     $asked = $connectOnce([], ['scope' => 'mcp:use presentations:publish']);
     httpCheck($asked['status'] === 'connected' && $asked['scopes'] === ['mcp:act'] && $viewTool($asked['token'], (int) $asked['connection']->id) === 'scope_required', 'a client that asks for the explicit scope in its OAuth request gets it only by the tick: unticked, the connection does not hold it');
     DB::table('mcp_connections')->where('id', $asked['connection']->id)->update(['revoked_at' => now()]);
