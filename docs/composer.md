@@ -4,7 +4,7 @@
 
 - **Closed** it is one line: `#avatar`, then the placeholder.
 - **Open** (focused, holding text, or `open` set by the host, say while files are chosen) the field grows to a few lines, `#below` shows under it (chosen files, an error), and a toolbar shows `#tools` on the left (attach, colour) and Cancel and the submit button on the right. The whole box draws the focus ring.
-- **Keys:** Escape (or Cancel) closes it while empty; ⌘/Ctrl+Enter submits.
+- **Keys:** Escape (or Cancel) closes it while empty; ⌘/Ctrl+Enter submits. In [chat mode](#chat-modechat) Enter sends.
 
 | Prop | Default | |
 | --- | --- | --- |
@@ -15,6 +15,23 @@
 | `open` | `false` | Keeps it open. |
 | `as` | `form` | `form` emits `submit` with the text. `div` sits inside the page's own `<Form>`: the textarea is the named field (`name`, default `body`) and the button submits that form. |
 | `id`, `maxlength`, `invalid`, `describedby` | | Passed to the textarea. |
+| `mode` | `post` | `chat` makes it an assistant's message box (below). |
+| `streaming` | `false` | Chat only: a reply is still arriving. Stop stands in Send's place. |
+| `stopLabel` | `Stop` | The Stop button. |
+
+Events: `submit` (the text), `cancel`, and `stop` (chat, Stop pressed).
+
+## Chat: `mode="chat"`
+
+In chat mode **Enter sends** and **Shift+Enter adds a line**. An Enter that commits an IME composition (Japanese, Chinese or Korean input) only commits the text: the composer checks `isComposing`, and Safari's `keyCode` 229, which it fires just after the composition ends. ⌘/Ctrl+Enter still sends too.
+
+While `streaming` is true, a **Stop** button replaces Send and emits `stop`; the box stays open so Stop stays in reach, and Send and Enter wait until the reply ends, keeping the next draft in the field. Clear `v-model` in your `submit` handler, as in post mode.
+
+```vue
+<Composer v-model="draft" mode="chat" :streaming="reply.streaming" label="Message the assistant" submit-label="Send" @submit="ask" @stop="reply.abort()" />
+```
+
+Browser checks: `browser/run.mjs` (`?composer-chat`, light and dark, 1280 and 390px): Shift+Enter, both IME Enters, Enter sending, Stop replacing Send and emitting by keyboard, Enter waiting while streaming, a post-mode Composer keeping Enter as a new line, and axe with contrast.
 
 ## On the dashboard: the seamless widget
 

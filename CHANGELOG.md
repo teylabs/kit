@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.145.0
+
+Features affected: shell (`pages/Workspace/Layout.vue` re-pinned `sha256:9783ccc4…5330be` → `sha256:453e366c…b0c1b1`; library components `Kit/Table/LineItems.vue`, `Kit/Text/text.ts`, `Kit/Form/Composer.vue`, `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts`, and new `Kit/Layout/ShellNotice.vue` and `ShellNotices.vue`). Config: none. No ViewModel changes shape.
+
+Five gaps from a field-service app's UI sweep: estimates with labour and parts groups, an invoice whose amount scrolled out of view on a phone, a money header stuck at the start, an assistant chat box, and status strips teleported into the shell's pinned top.
+
+### Added
+
+- **LineItems sections.** A row `{ section: 'Labour', rows: [...] }` is a heading over its lines: its own `<tbody>` whose first row is a `<th scope="rowgroup">` spanning the table. A sort orders lines within each section. With `stack`, each group is a list named by its section (docs/line-items.md#sections).
+  Features affected: none (library component)
+- **LineItems `hideBelow`.** A column's `hideBelow: 'sm' | 'md' | 'lg'` hides it while the table's own box is under 24, 28 or 32rem (a container query, so a narrow aside counts too), stacked or not. It never hides the first or the totals' column, and each total stays under its column (docs/line-items.md#drop-a-column-on-a-phone-hidebelow).
+  Features affected: none (library component)
+- **Composer `mode="chat"`.** Enter sends and Shift+Enter adds a line; an Enter that commits an IME composition (`isComposing`, or Safari's `keyCode` 229) sends nothing. While `streaming`, a Stop button (`stopLabel`) replaces Send and emits `stop`, and Enter waits, keeping the draft (docs/composer.md#chat-modechat).
+  Features affected: none (library component)
+- **ShellNotice.** `<ShellNotice tone text :action>` is a thin `role="status"` strip mounted anywhere (a page, a slot, or a module mount that is its own Vue app). The Workspace Layout draws every mounted notice under its bar and above the trail, in mount order, so several stack, inside `--shell-top`. `action` with `href` is a link; without, a button that emits `action`. It counts toward the toast offset: top toasts start below the notices, so a toast never hides "Test mode" while it reports a send, and the trail stays the only pinned part a toast may cover. A notice that comes or goes while a toast shows moves it. The top third of the screen, within which a header's control row makes toasts start below it, starts below the notices, so on a short phone two notices pushing a Page header's actions down never leave a toast over them (docs/shell.md#notices). The adoption inventory counts it under `feedback.alert`; `ShellNotices`, the outlet, is a listed non-surface.
+  Features affected: shell
+
+### Fixed
+
+- **A TextTable header keeps its own alignment.** TextTable's start-aligned header default is now zero-specificity (`:where`), so `<th class="text-end">` heads an end-aligned money column (docs/text.md).
+  Features affected: none (library component)
+
+What apps do: run `kit:update plan|apply` for `shell` to take the Layout. Then replace a banner teleported into `[data-shell-top]` with a `<ShellNotice>`; without the new Layout, a ShellNotice shows nothing. Nothing else changes until you use the new props.
+
+Checked by six new browser tests and a `controlsClearance` unit case (`tests/js/toast.test.mjs`), each at 1280 and 390px, light and dark, with axe and contrast, and each failing on v0.144.2: `?line-item-sections` (rowgroup headings and their lines, sorting within sections, Unit price dropped at 390px and in a 22rem aside at 1280 with totals under Amount, stacked lists named by section); `?composer-chat` (Shift+Enter, both IME Enters, Enter sending, Stop replacing Send and emitting by keyboard, Enter waiting while streaming, a post-mode Composer keeping Enter as a new line); `shell.html?module=1&toasts&notices` (a page's and a separate app's notice in order between the bar and the trail, `--shell-top`, pinned on scroll, the toast under the last notice and moving up when one unmounts, both action kinds; and, with a Page header's actions under two notices on a 390×667 phone, the toast below the actions; and with v0.144.2's stacked control rows, a deck editor's header actions and PaneTabs under two notices, every control clear of the toast); and `?text` (TextTable headers start, end and centre, the Amount header ending where its amounts end). A typecheck fixture covers the new props, events and types. The browser floor goes from 650 to 656. Not covered: Safari's and Firefox's IME events (synthesised here), a real streaming reply, and the field-service app's own pages.
+
 ## v0.144.2
 
 Features affected: none (library components `Kit/Feedback/Toaster.vue` and `Kit/Feedback/toastPlacement.ts`; no resource pins change). Config: none. No ViewModel changes shape.

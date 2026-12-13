@@ -26,7 +26,7 @@ import { CopyField, TextAddress, TextChips, TextCode, TextCopy, TextLong, TextNu
 | --- | --- |
 | `TextProse` | Running text. `text` is plain text with its line breaks kept; the default slot takes markup the app renders itself (paragraphs, lists, headings, links, quotes, code, tables), styled from tokens with no outer margin. `size` sm (default), base or lg. It never renders HTML from a string; for Markdown a person wrote, use [`TextMarkdown`](markdown.md). |
 | `TextCode` | Raw text in a monospaced `<pre>`, exactly as written: code, JSON, a log, an email's source. See [below](#textcode). |
-| `TextTable` | A plain `<table>` the app writes, styled for reading: full width, rules between rows, padded cells. It scrolls sideways in its own box, which takes focus, and is a region named by `label`. For sorting or selection, use `DataTable`. |
+| `TextTable` | A plain `<table>` the app writes, styled for reading: full width, rules between rows, padded cells. It scrolls sideways in its own box, which takes focus, and is a region named by `label`. Headers start-align unless a header carries its own alignment: `<th class="text-end">Amount</th>` heads an end-aligned money column. For sorting or selection, use `DataTable`. |
 | `TextLong` | A long plain-text body cut to `limit` characters (default 360) with a Show more button after it. See [below](#textlong). |
 | `TextLink` | An inline link in a sentence or a value: the ink tone, underlined at rest, as DataTable's linked cells are. See [below](#textlink). |
 | `TextTruncate` | Text cut at its end: one line with an ellipsis, or `lines` 2 to 6 clamped. See [below](#texttruncate). For a file name, path or URL, use [`MiddleTruncate`](middle-truncate.md). |

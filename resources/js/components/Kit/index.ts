@@ -188,6 +188,10 @@ export { default as Field } from './Form/Field.vue';
 export { default as Page } from './Layout/Page.vue';
 // The trail above a page's heading; <Page> draws it in the shell, a page without <Page> renders it itself.
 export { default as Breadcrumbs } from './Layout/Breadcrumbs.vue';
+// A thin status strip the shell draws in its pinned top stack (test mode, a support session), and the outlet the Workspace Layout renders them in (docs/shell.md#notices).
+export { default as ShellNotice } from './Layout/ShellNotice.vue';
+export { default as ShellNotices } from './Layout/ShellNotices.vue';
+export type { ShellNoticeAction, ShellNoticeTone } from './Layout/shellNotices';
 export { default as FileInput } from './Form/FileInput.vue';
 export { default as FormActions } from './Form/FormActions.vue';
 // One role="alert" line for an error that belongs to no input (a stale lock_version, a row action's or a refund's refusal); FormActions' form error line.

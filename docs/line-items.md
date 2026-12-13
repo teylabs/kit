@@ -26,8 +26,8 @@
 
 | Prop | |
 | --- | --- |
-| `columns` | `{ key, label, align?, kind?, nowrap?, currency?, currencyKey?, sortable?, href? }[]`. `kind` is `text` (the default), `money`, `number`, `percent` or `date`. money, number and percent are end-aligned; they and date use tabular figures and do not wrap. `align` (`start`, `end`, `center`) overrides. `currency` and `currencyKey` format a money column (below); `sortable` sorts by it (below). |
-| `rows` | `Record<string, unknown>[]`. A value renders as given (format dates on the server, or fill the column's slot), except a numeric money or percent value, which is formatted (below). A `null` or missing value shows an em dash, read as "none"; an empty string stays empty. |
+| `columns` | `{ key, label, align?, kind?, nowrap?, currency?, currencyKey?, sortable?, href?, hideBelow? }[]`. `kind` is `text` (the default), `money`, `number`, `percent` or `date`. money, number and percent are end-aligned; they and date use tabular figures and do not wrap. `align` (`start`, `end`, `center`) overrides. `currency` and `currencyKey` format a money column (below); `sortable` sorts by it (below). |
+| `rows` | `Record<string, unknown>[]`, with any [section](#sections) as `{ section, rows }` among them. A value renders as given (format dates on the server, or fill the column's slot), except a numeric money or percent value, which is formatted (below). A `null` or missing value shows an em dash, read as "none"; an empty string stays empty. |
 | `caption` | The table's `<caption>`, which also names its scroll region. Required. |
 | `captionHidden` | Keeps the caption for assistive technology only (`sr-only`), when a heading above already says it. |
 | `rowHeader` | A column key whose cells are `<th scope="row">` (a statement's date, an invoice's item). |
@@ -64,6 +64,32 @@ With `stack`, a LineItems whose own box is under 32rem (a container query, so a 
 ```
 
 Browser checks: `browser/run.mjs` (`?line-items`; `&stack` at 1280 and 390px).
+
+## Sections
+
+A row `{ section: 'Labour', rows: [...] }` is a heading over a group of lines, for an invoice's or estimate's labour and parts. Plain lines and sections mix in `rows`, in order:
+
+```vue
+<LineItems caption="Estimate 88 lines" :columns="columns" row-header="item" :totals="totals" :rows="[
+    { item: 'Site visit', amount: '$0.00' },
+    { section: 'Labour', rows: estimate.labour },
+    { section: 'Parts', rows: estimate.parts },
+]" />
+```
+
+Each group is its own `<tbody>`; a section's first row is a `<th scope="rowgroup">` spanning the table, so a screen reader announces it with each of its lines. The heading stays at the box's start while the lines scroll sideways. A sort orders the lines within each section; the sections keep their order. With `stack`, each group is a list and a section's heading names its list. Totals stay one block for the whole document.
+
+## Drop a column on a phone: `hideBelow`
+
+A column's `hideBelow` (`sm`, `md` or `lg`) hides it while the table's own box is under 24, 28 or 32rem. It is a container query, so a LineItems in a narrow aside drops it on a wide screen too. Give it to a column the reader can do without, such as Unit price, so the amount stays in view on a 390px phone without scrolling:
+
+```vue
+{ key: 'price', label: 'Unit price', kind: 'money', hideBelow: 'sm' }
+```
+
+It never hides the first column (the line's name) or the totals' column, and the totals stay under the amount at every width. Stacked, the column's label and value drop the same way.
+
+Browser checks: `browser/run.mjs` (`?line-item-sections`, light and dark, 1280 and 390px): a plain line then two sections, each a `<tbody>` headed by a `rowgroup` header, sorting within sections, Unit price dropping at 390px and in a 22rem aside at 1280px with each total under Amount and Amount in view, the stacked lists named by their sections, no page overflow, and axe with contrast.
 
 ## Formatting totals
 

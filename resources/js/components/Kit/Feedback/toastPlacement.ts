@@ -91,13 +91,15 @@ export const CONTROL_ROW_GAP = 40;
  * the top. Control rows are a header's (a Page header's actions, HeaderActions, PageTabs' actions, an element marked `data-header-controls`) and the kit's
  * own tab and control rows (PageTabs, PaneTabs, SegmentLinks, a table's toolbar, SettingsFrame's phone select). A run starts with a drawn row that shows below
  * the bars and starts in the top third; each row stacked under it (within CONTROL_ROW_GAP) joins it, even one that starts lower, so a Workbench's tabs under
- * a phone's tall header still count. A row scrolled under the bars, or alone lower on the page, doesn't count; titles and breadcrumbs may still be covered. */
+ * a phone's tall header still count. A row scrolled under the bars, or alone lower on the page, doesn't count; titles and breadcrumbs may still be covered.
+ * `notices` is the height of the shell's ShellNotice strips: they push the page down, so the top third starts that much lower, and with none the rule is unchanged. */
 export function controlsClearance(
     controls: { top: number; bottom: number; left: number; right: number }[],
     base: number,
     viewportHeight: number,
+    notices = 0,
 ): number {
-    const cap = viewportHeight / 3;
+    const cap = viewportHeight / 3 + Math.max(0, notices);
     let clear = Math.max(0, base);
     let run: number | null = null;
     for (const box of controls

@@ -7,6 +7,7 @@ import PageTabs from '@/components/Kit/Layout/PageTabs.vue';
 import DataTable from '@/components/Kit/Table/DataTable.vue';
 import StickyBar from '@/components/Kit/Layout/StickyBar.vue';
 import Workbench from '@/components/Kit/Workbench/Workbench.vue';
+import ShellNotice from '@/components/Kit/Layout/ShellNotice.vue';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { focusFirstInvalid } from '@/components/Kit/Form/formFrame';
 import Layout from '@/pages/Workspace/Layout.vue';
@@ -220,8 +221,19 @@ const slots = {
         : ownBar
           ? { bar: () => h('div', { class: 'min-w-0', 'data-global-search': '' }, h('div', { class: 'relative w-52' }, h('input', { type: 'search', 'aria-label': 'Search', placeholder: 'Search…', class: 'h-9 w-full rounded-md border px-3 text-sm' }))) }
           : {}),
-    default: body,
+    default: query.has('notices') ? () => [h(ShellNotice, { tone: 'warning', text: "Test mode: messages only go to your team's own phones and inboxes.", action: { label: 'Messaging settings', href: '/@acme/settings/messaging' } }), body()] : body,
 };
+// `&notices`: two ShellNotices in the shell's pinned stack. The page mounts a warning with a link; a module mount (its own Vue app beside the shell, as an
+// app's mounts are) adds a support session with a button. window.kitNoticeActions counts that button's `action`; window.kitDropNotice() unmounts the mount.
+if (query.has('notices')) {
+    const holder = document.body.appendChild(document.createElement('div'));
+    const w = window as unknown as { kitNoticeActions: number; kitDropNotice: () => void };
+    w.kitNoticeActions = 0;
+    const mount = createApp({ render: () => h(ShellNotice, { tone: 'info', text: "You're signed in as Ada Example to help Harbour Dental.", action: { label: 'End session' }, onAction: () => { w.kitNoticeActions++; } }) });
+    // Mounted before the shell is: the outlet draws what was registered before it existed.
+    mount.mount(holder);
+    w.kitDropNotice = () => mount.unmount();
+}
 // `?late`: the bar mounts with no navigation and window.kitShowNavigation() hands it the pages afterwards.
 const state = reactive(query.has('late') ? { ...shell, navigation: [] as typeof navigation } : shell);
 (window as unknown as { kitShowNavigation: () => void }).kitShowNavigation = () => { state.navigation = navigation; };
