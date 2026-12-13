@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.140.0
+
+Features affected: core (kit.css re-pinned; library component `Kit/Feedback/Toaster.vue`). Config: none. No ViewModel changes shape.
+
+Toasts sit over the page's top rows now that they default to top-center, so they become faintly translucent, and they move up to sit just under the main navigation instead of under the breadcrumb bar, as seen on teylabs.com.
+
+### Added
+
+- **Toasts are faintly translucent.** Every kit toast is a mostly opaque surface over a backdrop blur, so the title row or breadcrumb bar behind it shows through faintly. This covers the kit's Toaster (success, info, warning and error, and every style: plain, fly-out, pulse), the anchored bubble, and inertiaui/notifications' toasts under the `inertiaui` driver. Two new kit.css tokens set it: `--kit-toast-opacity` (94%) and `--kit-toast-blur` (12px); a theme overrides either, and 100% makes toasts opaque. Toasts stay fully opaque, with no blur, under `prefers-reduced-transparency: reduce` and where the browser has no `backdrop-filter` (`@supports`).
+  Features affected: core
+
+### Changed
+
+- **Top toasts sit just under the main navigation, over the breadcrumb bar.** In v0.139.0 a top stack started 16px below the shell's breadcrumb bar, because the shell's pinned stack, and its `--shell-top`, include the trail. The offset now counts only the shell's top bar. The Toaster measures the pinned stack down to the breadcrumb bar (`[data-shell-breadcrumbs]`) and no longer adds `--shell-top`, so a toast may cover the trail while it shows. It measures as each toast shows (the new-version notice included) and on resize. Nothing registers the breadcrumb bar with `useStickyBars` and it isn't a `<header>`, so those paths never counted it. A stuck app top bar registered with `useStickyBars('top')` still counts, and so does a layout's own header bar.
+  Features affected: none (library component)
+- **inertiaui/notifications' type icons take the kit's status text tokens.** Under the `inertiaui` driver a toast's info, success, warning and error icons use `--info-text`, `--success-text`, `--warning-text` and `--destructive-text`. The package's amber icon is 3.19:1 on white even when opaque, and its shadcn error colour (`--destructive-foreground`) is near white (1.04:1).
+  Features affected: core
+
+Checked by `composer test:token-contrast`: at 94%, every toast's text, icon, close button and action keeps 4.5:1 on its surface composited over pure black and pure white, light and dark. The worst case is 4.97:1 (the inertiaui error icon, dark, over white); the kit's Toaster's worst is 5.97:1 (success, light, over black) and the anchored bubble's 12.47:1. The check also requires every translucent surface and the blur to sit inside `@supports (backdrop-filter)` and `prefers-reduced-transparency: reduce` to restore 100% and drop the blur. Two new browser tests on the real Workspace Layout (`shell.html?module=1&toasts`), light and dark, show all four toast types, the anchored bubble and a stand-in `.iui-toast`: each is 94% opaque with a 12px blur, the computed colours keep 4.5:1 over black and white, and under emulated `prefers-reduced-transparency` each is opaque with no blur. The default-position browser test now requires the toast to start just under the top bar (65px) and above the breadcrumb bar's bottom (106px) at 1280 and 390px. On v0.139.0 the token check and all three browser tests fail: the toast starts at 122px, under the trail, and the surfaces are fully opaque. The browser floor goes from 630 to 632. Not covered: the inertiaui/notifications package's real Toaster in a browser (the stand-in `.iui-toast` carries kit.css's rules only), Safari and Firefox, and an app's own pages.
+
 ## v0.139.0
 
 Features affected: none re-pinned (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Layout/stickyBars.ts`). Config: `kit.toasts.position`'s `auto` now means top-center. No ViewModel changes shape.

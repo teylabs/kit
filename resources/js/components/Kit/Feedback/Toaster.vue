@@ -38,8 +38,8 @@ import {
 /*
  * The app's one toast renderer, mounted once by the shell (Workspace Layout, GuestShell). It renders the `toast` a controller flashed (Tey\Kit\Features\Core\Toast) and decides
  * nothing: pages never call it, and there is no page-level toast API. Where it sits is the app's (`kitToasts.position`, top-center by default, resolved by
- * toastPlacement): a top stack just below the shell's pinned top and any top bar registered with useStickyBars, a bottom stack above the registered bottom bars
- * and the safe-area inset; below `sm` each stack is centred. An action is one link or request.
+ * toastPlacement): a top stack just below the shell's top bar (its breadcrumb bar doesn't count, so a toast may cover it) and any top bar registered with
+ * useStickyBars, a bottom stack above the registered bottom bars and the safe-area inset; below `sm` each stack is centred. An action is one link or request.
  * A toast `from` an action key meets its trigger (the rendered descriptor's `data-action`): fly-out animates from the trigger into the resolved position, anchored
  * shows a short "✓ message" bubble on the trigger instead of a shell toast, pulse rings the trigger beside a shell toast. No trigger found: a plain toast.
  * Reduced motion never flies: a fly-out is a toast and a pulse, and the bubble appears without animating.
@@ -75,7 +75,8 @@ const placement = computed(() =>
 // A toast may carry its own position (Toast::position()), so several stacks can show at once: every edge gets its offset, the bottom one clearing the sticky
 // bars and an open Modal's footer when it sits at the viewport's foot (a phone's full-screen modal).
 const modalFooter = ref(0);
-// The bottom of the bars pinned at the top of the screen (shell top, a layout's header bar), measured as each toast shows, and of the registered top bars.
+// The bottom of the bars pinned at the top of the screen (the shell's top bar, a layout's header bar), measured as each toast shows and on resize, and of the
+// registered top bars.
 const topBars = ref(0);
 const topClear = computed(() => Math.max(topBars.value, bars.top.value));
 const shellState = () => ({
@@ -85,7 +86,7 @@ const shellState = () => ({
 });
 const edges = computed(() => toastOffsets(shellState(), modalFooter.value));
 const offset = computed(() => ({
-    top: `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
+    top: `${topClear.value + edges.value.top}px`,
     bottom: `calc(${edges.value.bottom}px + env(safe-area-inset-bottom))`,
 }));
 const bubble = ref<{
@@ -130,7 +131,8 @@ function measureShell(): void {
         box && box.bottom >= window.innerHeight - 4
             ? Math.max(0, window.innerHeight - box.top)
             : 0;
-    // Only bars that start at the screen's top edge count (topClearance): a card's <header> lower down, or the page's title row, never does.
+    // Only bars that start at the screen's top edge count (topClearance): a card's <header> lower down, or the page's title row, never does. The shell's
+    // pinned stack counts down to its breadcrumb bar, not past it: the trail is not a top bar, so a toast may cover it (not `--shell-top`, which includes it).
     topBars.value = topClearance(
         [
             ...document.querySelectorAll<HTMLElement>(
@@ -140,10 +142,18 @@ function measureShell(): void {
             .filter(
                 (el) =>
                     !el.closest(
-                        'dialog, [data-sonner-toaster], .iui-toast-list',
+                        'dialog, [data-sonner-toaster], .iui-toast-list, [data-shell-breadcrumbs]',
                     ),
             )
-            .map((el) => el.getBoundingClientRect()),
+            .map((el) => {
+                const box = el.getBoundingClientRect();
+                const trail = el.matches('[data-shell-top]')
+                    ? el.querySelector('[data-shell-breadcrumbs]')
+                    : null;
+                return trail
+                    ? { top: box.top, bottom: trail.getBoundingClientRect().top }
+                    : box;
+            }),
         window.innerHeight,
     );
 }
@@ -262,7 +272,7 @@ watchEffect(() => {
     const root = document.documentElement.style;
     root.setProperty(
         '--kit-iui-toast-top',
-        `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
+        `${topClear.value + edges.value.top}px`,
     );
     root.setProperty(
         '--kit-iui-toast-bottom',
@@ -294,8 +304,9 @@ onMounted(() => {
         unsaved: pageUnsaved,
         reload: () => window.location.reload(),
         toast: iui
-            ? (message, { id, action }) =>
-                  iui.toast(message, {
+            ? (message, { id, action }) => {
+                  measureShell();
+                  return iui.toast(message, {
                       id,
                       // Info, not the package's default (a grey dot), at the kit's resolved position under the shell's pinned top like every kit toast.
                       type: 'info',
@@ -308,14 +319,19 @@ onMounted(() => {
                       actions: [
                           { label: action.label, onClick: action.onClick },
                       ],
-                  })
-            : toast.info,
+                  });
+              }
+            : (message, options) => {
+                  measureShell();
+                  return toast.info(message, options);
+              },
     });
     if (iui) placeInertiaUI();
     window.addEventListener('kit:toast:show', onClientToast);
     media = window.matchMedia('(max-width: 39.99rem)');
     onMedia();
     media.addEventListener('change', onMedia);
+    window.addEventListener('resize', measureShell, { passive: true });
     document.addEventListener('pointerdown', onActivate, true);
     document.addEventListener('keydown', onActivate, true);
     measureShell();
@@ -338,6 +354,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
     window.removeEventListener('kit:toast:show', onClientToast);
     media?.removeEventListener('change', onMedia);
+    window.removeEventListener('resize', measureShell);
     document.removeEventListener('pointerdown', onActivate, true);
     document.removeEventListener('keydown', onActivate, true);
     clearTimeout(bubbleTimer);

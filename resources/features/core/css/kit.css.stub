@@ -298,6 +298,59 @@
     --error-text: var(--kit-tone-error-fg);
 }
 
+/*
+ * Toast translucency: every kit toast (the kit's Toaster, inertiaui/notifications' toasts and the anchored bubble) is a mostly opaque surface over a backdrop
+ * blur, so what it covers (the page's title row, the breadcrumb bar) shows through faintly. `--kit-toast-opacity` is the surface's share (94%) and
+ * `--kit-toast-blur` the blur; a theme overrides either, and 100% makes toasts opaque. At 94% every toast's text, icon and action keeps WCAG AA over pure
+ * black and pure white behind it, the worst a busy page can do (tests/KitTokenContrastCheck.php). The surface is opaque where backdrop-filter is unsupported
+ * (@supports) and under prefers-reduced-transparency. Under inertiaui/notifications a toast's type icon takes the kit's status text tokens: the package's
+ * amber and blue icons miss 3:1 on a near-white surface, and its shadcn error (`--destructive-foreground`) is near white.
+ */
+:where(:root) {
+    --kit-toast-opacity: 94%;
+    --kit-toast-blur: 12px;
+}
+
+.iui-toast {
+    --color-iui-toast-info: var(--info-text);
+    --color-iui-toast-success: var(--success-text);
+    --color-iui-toast-warning: var(--warning-text);
+    --color-iui-toast-error: var(--destructive-text);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :is([data-kit-toaster][data-sonner-toaster], [data-kit-toaster] [data-sonner-toaster])[data-sonner-theme] {
+        --success-bg: color-mix(in srgb, var(--kit-tone-success-bg) var(--kit-toast-opacity), transparent);
+        --info-bg: color-mix(in srgb, var(--kit-tone-info-bg) var(--kit-toast-opacity), transparent);
+        --warning-bg: color-mix(in srgb, var(--kit-tone-warning-bg) var(--kit-toast-opacity), transparent);
+        --error-bg: color-mix(in srgb, var(--kit-tone-error-bg) var(--kit-toast-opacity), transparent);
+    }
+
+    .iui-toast {
+        background-color: color-mix(in srgb, var(--color-iui-toast-surface) var(--kit-toast-opacity), transparent);
+    }
+
+    [data-kit-toast-anchored] {
+        background-color: color-mix(in srgb, var(--foreground) var(--kit-toast-opacity), transparent);
+    }
+
+    :is([data-kit-toaster] [data-sonner-toast], .iui-toast, [data-kit-toast-anchored]) {
+        -webkit-backdrop-filter: blur(var(--kit-toast-blur));
+        backdrop-filter: blur(var(--kit-toast-blur));
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :is([data-kit-toaster][data-sonner-toaster], [data-kit-toaster] [data-sonner-toaster], .iui-toast, [data-kit-toast-anchored]) {
+        --kit-toast-opacity: 100%;
+    }
+
+    :is([data-kit-toaster] [data-sonner-toast], .iui-toast, [data-kit-toast-anchored]) {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}
+
 :where(:root) {
     /* Neutral follows the theme's muted surface, so it matches the theme in light and dark. */
     --kit-tone-neutral-bg: var(--muted);

@@ -170,5 +170,42 @@ foreach ($sources as $label => $file) {
     check($worstText[0] >= 4.5, sprintf('%s held hatch at %d%%: text on a stripe is at least %.2f:1 (%s; 4.5:1)', $label, $share * 100, ...$worstText));
     check($worstStripe[0] >= 1.3, sprintf('%s held hatch at %d%%: a stripe stands off its fill by at least %.2f:1 (%s; 1.3:1, visible at 1x)', $label, $share * 100, ...$worstStripe));
 }
+// Toast translucency (v0.140.0): every kit toast's surface is `--kit-toast-opacity` of its token over a backdrop blur. The worst a busy page can put
+// behind it is pure black or pure white (the composite's luminance is monotonic in the backdrop's), so each toast's text, icon and action is checked on its
+// surface composited over both, light and dark, at 4.5:1: the kit's Toaster (each type's tone foreground on its tone background: title, description, icon
+// and close button), inertiaui/notifications' toast (foreground, muted description and dismiss icon, the primary action, the type icons the kit maps onto
+// the status text tokens) and the anchored bubble (--background on --foreground). Mixed in sRGB, as color-mix(in srgb) and the backdrop are.
+check(preg_match('/--kit-toast-opacity:\s*(\d+)%;/', $css, $opacity) === 1, 'kit.css declares --kit-toast-opacity');
+$alpha = (int) $opacity[1] / 100;
+check($alpha >= 0.9 && $alpha < 1, sprintf('a toast is mostly opaque, not fully: %d%%', $alpha * 100));
+check(preg_match('/@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{(.*?)\n\}/s', $css, $supported) === 1
+    && substr_count($supported[1], 'var(--kit-toast-opacity)') === 6 && str_contains($supported[1], 'backdrop-filter: blur(var(--kit-toast-blur));'), 'the translucent surfaces and the blur are all inside @supports (backdrop-filter), so a browser without it keeps the opaque tokens');
+check(substr_count($css, 'var(--kit-toast-opacity)') === 6, 'nothing outside @supports mixes a toast surface with transparency');
+check(preg_match('/@media \(prefers-reduced-transparency: reduce\) \{\s*:is\(\[data-kit-toaster\]\[data-sonner-toaster\], \[data-kit-toaster\] \[data-sonner-toaster\], \.iui-toast, \[data-kit-toast-anchored\]\) \{\s*--kit-toast-opacity: 100%;\s*\}\s*:is\(\[data-kit-toaster\] \[data-sonner-toast\], \.iui-toast, \[data-kit-toast-anchored\]\) \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/', $css) === 1, 'prefers-reduced-transparency makes every toast surface opaque and drops the blur');
+$composite = function (string $colour, float $share, array $backdrop): string {
+    $rgb = array_map(fn (float $c, float $b): float => $c * $share + $b * (1 - $share), hslToRgb($colour), $backdrop);
+
+    return sprintf('#%02x%02x%02x', ...array_map(fn (float $v): int => (int) round($v * 255), $rgb));
+};
+$worstToast = [INF, ''];
+foreach ($hatchThemes as $theme => $tokens) {
+    $toastPairs = [];
+    foreach (['success', 'info', 'warning', 'error'] as $type) {
+        $toastPairs["Toaster {$type}"] = [$resolve($tokens, "kit-tone-{$type}-fg"), $resolve($tokens, "kit-tone-{$type}-bg")];
+    }
+    $surface = $resolve($tokens, 'popover');
+    foreach (['popover-foreground' => 'title', 'muted-foreground' => 'description and dismiss', 'primary' => 'action', 'info-text' => 'info icon', 'success-text' => 'success icon', 'warning-text' => 'warning icon', 'destructive-text' => 'error icon'] as $token => $part) {
+        $toastPairs["inertiaui {$part}"] = [$resolve($tokens, $token), $surface];
+    }
+    $toastPairs['anchored bubble'] = [$resolve($tokens, 'background'), $resolve($tokens, 'foreground')];
+    foreach ($toastPairs as $label => [$fg, $bg]) {
+        foreach (['black' => [0, 0, 0], 'white' => [1, 1, 1]] as $behind => $backdrop) {
+            $ratio = contrast($fg, $composite($bg, $alpha, $backdrop));
+            check($ratio >= 4.5, sprintf('%s %s at %d%% over %s: %.2f:1 (4.5:1)', $theme, $label, $alpha * 100, $behind, $ratio));
+            $worstToast = $ratio < $worstToast[0] ? [$ratio, "{$theme} {$label} over {$behind}"] : $worstToast;
+        }
+    }
+}
+printf("Toast worst case at %d%%: %.2f:1 (%s)\n", $alpha * 100, ...$worstToast);
 echo "Token contrast is computed from the stub's hsl() and the sample's hex values (WCAG 2.x relative luminance); no browser.\n"
 ;
