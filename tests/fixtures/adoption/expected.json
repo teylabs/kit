@@ -1048,6 +1048,15 @@
       },
       "row": "adopted",
       "why": "An opening-hours form named OpeningSchedule.vue is not a calendar: only the kit Calendar page counts, so the row stays adopted, not hand-rolled."
+    },
+    {
+      "app": "notification-bell-hand-rolled",
+      "surface": "feedback.notification-centre",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "A NotificationBell component of the app's own, in its signed-in layout, is a hand-rolled notification centre."
     }
   ]
 }

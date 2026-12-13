@@ -617,6 +617,9 @@ jobs:
       - name: Toast delivery and test helpers
         timeout-minutes: 4
         run: composer test:toast-delivery
+      - name: Notification centre (off by default; on, each person's own inbox in the current workspace)
+        timeout-minutes: 4
+        run: composer test:notification-centre
       - name: Tables
         timeout-minutes: 4
         run: composer test:tables

@@ -2,7 +2,7 @@
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { ArrowLeft } from '@lucide/vue';
 import { UserMenu, WorkspaceSwitcher } from '@kit/shell';
-import { Breadcrumbs, PasskeyOffer, Toaster } from '@kit/ui';
+import { Breadcrumbs, NotificationCentre, PasskeyOffer, Toaster } from '@kit/ui';
 import { computed, onBeforeUnmount, onMounted, provide, ref, useSlots, watch } from 'vue';
 import GlobalSearch from './Partials/GlobalSearch.vue';
 import PrimaryNav from './Partials/PrimaryNav.vue';
@@ -151,6 +151,8 @@ onBeforeUnmount(() => {
                         <GlobalSearch :search="app.search" />
                     </div>
                     <div :class="['flex shrink-0 items-center gap-2', $slots.bar || app.search ? '' : 'ml-auto']" data-shell-actions>
+                        <!-- The notification centre's bell (kit.notification_centre.enabled): in the bar at every width, never in the drawer. Off, or for a guest, it renders nothing. -->
+                        <NotificationCentre v-if="app.user" />
                         <div :class="['items-center gap-2', drawer ? 'hidden lg:flex' : 'flex']">
                             <slot name="actions" />
                             <!-- The `user-menu` slot replaces it, with the menu's own props. -->

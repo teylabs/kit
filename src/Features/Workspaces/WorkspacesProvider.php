@@ -52,6 +52,8 @@ final class WorkspacesProvider extends ServiceProvider implements Contributes
             $this->app->bind(CallQueuedHandler::class, RlsQueuedHandler::class);
         }
         $this->app->instance('kit.rls-problems', fn (): array => Rls::problems());
+        // The shell's notification centre, when the app turns it on: each inbox is scoped to the workspace the person is in.
+        InboxContext::register();
         // Local and testing only, so production boot never queries for it; Operators::warning() never throws on a missing table or connection.
         if ($this->app->environment('local', 'testing') && ($warning = Operators::warning()) !== null) {
             Log::warning($warning);

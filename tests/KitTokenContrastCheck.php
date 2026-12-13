@@ -210,5 +210,19 @@ foreach ($hatchThemes as $theme => $tokens) {
     }
 }
 printf("Toast worst case at %d%%: %.2f:1 (%s)\n", $alpha * 100, ...$worstToast);
+// The shell's notification centre (kit.notification_centre.enabled): kit.css maps inertiaui/notifications' inbox tokens onto the kit's on `[data-inbox]`, so the
+// bell and panel follow the kit's theme. Each mapped text pair keeps 4.5:1 and the focus ring and unread mark 3:1 (WCAG 1.4.11), light and dark, read from the
+// mapping itself, so a token remapped to a weaker one fails here.
+check(preg_match('/^\[data-inbox\] \{([^}]*)\}/m', $css, $inboxBlock) === 1, 'kit.css maps the notification centre\'s tokens on [data-inbox]');
+preg_match_all('/--color-iui-inbox-([a-z-]+):\s*var\(--([a-z-]+)\);/', $inboxBlock[1], $inboxPairs, PREG_SET_ORDER);
+$inbox = array_column($inboxPairs, 2, 1);
+check(count($inbox) === 15 && preg_match('/--radius-iui-inbox:\s*var\(--radius\);/', $inboxBlock[1]) === 1, sprintf('every one of the package\'s 15 inbox colour tokens and its radius is mapped to a kit token (%d mapped)', count($inbox)));
+foreach ($hatchThemes as $theme => $tokens) {
+    $on = fn (string $part): string => $resolve($tokens, $inbox[$part]);
+    foreach ([['foreground', 'surface', 4.5], ['muted-foreground', 'surface', 4.5], ['icon', 'surface', 4.5], ['icon-hover', 'control-hover', 4.5], ['accent', 'surface', 4.5], ['accent', 'accent-subtle', 4.5], ['badge-foreground', 'badge', 4.5], ['tooltip-foreground', 'tooltip', 4.5], ['ring', 'surface', 3.0], ['unread', 'surface', 3.0]] as [$fg, $bg, $minimum]) {
+        $ratio = contrast($on($fg), $on($bg));
+        check($ratio >= $minimum, sprintf('%s notification centre: %s (--%s) on %s (--%s) is %.2f:1 (%.1f:1)', $theme, $fg, $inbox[$fg], $bg, $inbox[$bg], $ratio, $minimum));
+    }
+}
 echo "Token contrast is computed from the stub's hsl() and the sample's hex values (WCAG 2.x relative luminance); no browser.\n"
 ;

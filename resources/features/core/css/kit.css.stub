@@ -323,6 +323,30 @@
     --color-iui-toast-error: var(--destructive-text);
 }
 
+/*
+ * The shell's notification centre (inertiaui/notifications' NotificationCenter, kit.notification_centre.enabled): its bell, panel, tabs, items and tooltips take
+ * the kit's tokens, whatever the package's theme or the host's shadcn map says. The panel is a popover surface; unread marks and the active tab are primary;
+ * the count badge is destructive with its foreground; the focus ring is the kit's `--ring` (3:1 on the popover, light and dark), not the package's blue.
+ */
+[data-inbox] {
+    --color-iui-inbox-surface: var(--popover);
+    --color-iui-inbox-foreground: var(--popover-foreground);
+    --color-iui-inbox-muted-foreground: var(--muted-foreground);
+    --color-iui-inbox-border: var(--border);
+    --color-iui-inbox-icon: var(--muted-foreground);
+    --color-iui-inbox-icon-hover: var(--foreground);
+    --color-iui-inbox-control-hover: var(--accent);
+    --color-iui-inbox-ring: var(--ring);
+    --color-iui-inbox-accent: var(--primary);
+    --color-iui-inbox-accent-subtle: var(--accent);
+    --color-iui-inbox-badge: var(--destructive);
+    --color-iui-inbox-badge-foreground: var(--destructive-foreground);
+    --color-iui-inbox-unread: var(--primary);
+    --color-iui-inbox-tooltip: var(--foreground);
+    --color-iui-inbox-tooltip-foreground: var(--background);
+    --radius-iui-inbox: var(--radius);
+}
+
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     :is([data-kit-toaster][data-sonner-toaster], [data-kit-toaster] [data-sonner-toaster])[data-sonner-theme] {
         --success-bg: color-mix(in srgb, var(--kit-tone-success-bg) var(--kit-toast-opacity), transparent);

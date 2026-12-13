@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.144.0
+
+Features affected: core (kit.css re-pinned), shell (Workspace Layout re-pinned), workspaces (provider only, no stub change). Config: `kit.notification_centre.enabled` (new, off by default). No ViewModel changes shape.
+
+Apps can opt in to a notification centre in the shell's top bar, so operator alerts that only a Filament panel's bell showed have a home in the app itself. It is inertiaui/notifications' own NotificationCenter on its `inbox` channel, styled with the kit's tokens.
+
+### Added
+
+- **A notification centre in the shell's top bar, opt-in per app.** With `kit.notification_centre.enabled` (`KIT_NOTIFICATION_CENTRE`) on, the Workspace Layout shows a bell before the account menu at every width, never in the phone drawer. It shows the unread count, opens a panel with the list, Mark all as read and an empty state, and opening a notification visits its url and marks it read. On a phone the panel is a bottom sheet. The kit registers the package's endpoints at `/_inertia-notifications` behind `auth:web` (and `concierge.active` with workspaces) and shares `kitNotificationCentre`. The app runs the package's migrations, adds `HasInbox` to its user model and hands the component over in app.ts with the new `bridgeNotificationCentre({ NotificationCenter })` from `@kit/ui`. Off (the default), the kit registers no route and shares no prop, the package's `inertiauiInbox` stays null and the Layout renders nothing. docs/notification-centre.md covers setup, sending from a Laravel Notification and the migration.
+  Features affected: shell
+- **Each person sees only their own notifications, for the workspace they are in.** With the centre on, the workspaces feature makes the current workspace the inbox's context (`Workspaces\InboxContext`), and only a workspace the person is an active member of. The bell, the list and Mark all as read cover that workspace's notifications and those sent for no workspace; the package itself never reads another person's. A host's own `Inbox::resolveContextUsing()` still wins.
+  Features affected: workspaces
+- **The package's inbox tokens follow the kit's.** kit.css maps all 15 of inertiaui/notifications' inbox colour tokens and its radius onto the kit's on `[data-inbox]`: popover surface, primary unread marks and active tab, destructive count, the kit's `--ring`.
+  Features affected: core
+- **New library component `Kit/Feedback/NotificationCentre.vue`**, exported from `@kit/ui` with `bridgeNotificationCentre`, and an adoption row, `feedback.notification-centre`, with a hand-rolled fixture (an app's own NotificationBell).
+  Features affected: none (library component)
+
+Checked by `composer test:notification-centre` (new), on a synthetic app with SQLite, real Concierge, Inertia and inertiaui/notifications. Off: no route, no prop, a null inbox and no resolver. On: the endpoints' middleware, a guest refused, alerts sent through `inbox` from a Laravel Notification listed only for their owner and the current workspace, another person's notification a 404 to open or mark, and Mark all as read in one workspace leaving another's unread. `composer test:token-contrast` checks the token mapping at 4.5:1 for text and 3:1 for the ring and unread mark, light and dark. Three new browser tests run the real package component in the real Workspace Layout at 1280 and 390px: the bell's place, 44px target and name, the dialog's name and fit, axe with contrast, opening a notification, Mark all as read, Escape back to the bell, the empty state, and no bell while off. On v0.143.0 the new check and all three browser tests fail: there is no config, route or bell. The browser floor goes from 645 to 648. Not covered: broadcasting, web push, digests and preferences, databases other than SQLite, RLS on PostgreSQL, Safari and Firefox, and a consumer app's own build.
+
 ## v0.143.0
 
 Features affected: none (library components under `Kit/Text`, `Kit/Layout`, `Kit/Table` and `Kit/Form`; no resource pins change). Config: none. No ViewModel changes shape.
