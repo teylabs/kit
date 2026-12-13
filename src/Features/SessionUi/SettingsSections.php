@@ -28,7 +28,7 @@ final class SettingsSections
             if ($section['ability'] !== null && ! self::may($section['ability'], $principal)) {
                 continue;
             }
-            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'] ?? 'settings', 'keywords' => $section['keywords'] ?? [], 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.$section['key'] : WorkspaceUrl::to($workspace, $section['link'] ?? 'settings/'.$section['key'], null, $request)];
+            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'] ?? 'settings', 'keywords' => $section['keywords'] ?? [], 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.($section['link'] ?? $section['key']) : WorkspaceUrl::to($workspace, $section['link'] ?? 'settings/'.$section['key'], null, $request)];
         }
 
         return $visible;

@@ -3,6 +3,7 @@
 namespace Tey\Kit\Features\Shell;
 
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\ServiceProvider;
 use Inertia\Inertia;
 use Tey\Kit\Features\Core\Contributes;
@@ -43,12 +44,23 @@ final class ShellProvider extends ServiceProvider implements Contributes
             if (NotificationCentre::hasPage()) {
                 KitShares::provide(['kitNotificationCentrePage' => fn (): string => '/'.NotificationCentre::PAGE]);
             }
+            // The preferences page's address, for the notifications page's link to it.
+            if (NotificationCentre::preferences()) {
+                KitShares::provide(['kitNotificationPreferences' => fn (): string => '/'.NotificationCentre::PREFERENCES]);
+            }
         }
         // Broadcasting: the package's arrivals and other-session changes go out on the person's private channel, and the kit authorizes it for that person
         // only. Registered once the app has booted, after the app's routes/channels.php, so the kit's check replaces the starter's own line for the same channel.
         if (NotificationCentre::broadcasts()) {
             config(['inertia-notifications.inbox.broadcast_notifications' => true, 'inertia-notifications.inbox.broadcast_changes' => true]);
             $this->app->booted(fn () => Broadcast::channel(NotificationCentre::channel(), NotificationCentre::authorize(...), ['guards' => ['web']]));
+        }
+        // On, the package's push follows `kit.notification_centre.push` and the VAPID keys; with preferences, its digests go out every minute they are due.
+        if (NotificationCentre::enabled()) {
+            NotificationCentre::configurePackage();
+        }
+        if (NotificationCentre::preferences()) {
+            $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command(NotificationCentre::DIGESTS_COMMAND)->everyMinute()->withoutOverlapping()->onOneServer());
         }
     }
 }

@@ -144,6 +144,8 @@ export {
 export { default as NotificationCentre } from './Feedback/NotificationCentre.vue';
 // With kit.notification_centre.page: the notifications page's list, inertiaui/notifications' NotificationList (notification-centre.md#the-notifications-page).
 export { default as NotificationCentreList } from './Feedback/NotificationCentreList.vue';
+// With kit.notification_centre.preferences: the account's Notifications page body, inertiaui/notifications' NotificationPreferences handed over in the same call.
+export { default as NotificationPreferences } from './Feedback/NotificationPreferences.vue';
 export { useStickyBars } from './Layout/stickyBars';
 export { default as Avatar } from './Layout/Avatar.vue';
 export { avatarColor, avatarPalette } from './Layout/avatarColor';

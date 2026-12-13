@@ -6,10 +6,15 @@
 // workspace: never another person's, never another workspace's while they are in one, and they can't read or mark another person's. Mark all as read
 // marks only what the current workspace shows. Notifications are sent through the `inbox` channel from a Laravel Notification, as an app would.
 // SQLite memory, real Concierge, Inertia and inertiaui/notifications, synthetic users and workspaces (Northwind Farms, Acme Travel, Globex Labs); no network.
-// Live (broadcast, poll and page on), with a fake broadcaster in place of Reverb: each alert goes out on its own person's private channel with its workspace's
+// Live (broadcast, poll, the page and preferences on), with a fake broadcaster in place of Reverb: each alert goes out on its own person's private channel with its workspace's
 // key, the real /broadcasting/auth admits only that person (not a colleague, a guest or a deactivated account, past the app's own lax channel line), and
 // /me/notifications lists their own in the current workspace, by filter and 20 a page.
-// Each case boots its own app in its own process: `php tests/NotificationCentreCheck.php vendor/autoload.php` runs all three.
+// Preferences (kit.notification_centre.preferences): off with the centre alone; on, each person's /me/notifications page and Account section, preferences
+// per category and channel and a digest frequency saved through the package's endpoints for that person only, a category turned off kept out of their inbox,
+// and the package's digest command scheduled. Push (kit.notification_centre.push): with no VAPID keys it fails closed (no endpoints, a null `push` in the
+// shared inbox, pages still render); with synthetic keys, a browser's synthetic subscription is stored for its owner only, listed as their device, removable
+// only by them, and a notification asking for push reaches the package's fake sender, never a push service.
+// Each case boots its own app in its own process: `php tests/NotificationCentreCheck.php vendor/autoload.php` runs all six.
 use Glhd\Gretel\Registry as Breadcrumbs;
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -57,7 +62,13 @@ use InertiaUI\Notifications\Concerns\HasInbox;
 use InertiaUI\Notifications\Inbox;
 use InertiaUI\Notifications\InboxMessage;
 use InertiaUI\Notifications\Models\InboxNotification;
+use InertiaUI\Notifications\Models\NotificationPreference;
+use InertiaUI\Notifications\Models\PushSubscription;
 use InertiaUI\Notifications\NotificationsServiceProvider;
+use InertiaUI\Notifications\Push;
+use InertiaUI\Notifications\WebPush\Base64Url;
+use InertiaUI\Notifications\WebPush\KeyPair;
+use Illuminate\Console\Scheduling\Schedule;
 use Laravel\Pennant\Feature;
 use Laravel\Pennant\PennantServiceProvider;
 use Monolog\Handler\NullHandler;
@@ -80,6 +91,7 @@ use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\FeaturesServiceProvider;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
+use Tey\Kit\Features\Shell\NotificationCentre;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
 use Tey\Mod\ModServiceProvider;
@@ -89,7 +101,7 @@ $case = $argv[2] ?? null;
 if ($case === null) {
     // Every case, each in a fresh process: the package's and the kit's boot-time state (the route macro, the context resolver) is per process.
     $failed = false;
-    foreach (['off', 'on', 'live'] as $run) {
+    foreach (['off', 'on', 'live', 'preferences', 'push-no-keys', 'push'] as $run) {
         passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($argv[1]).' '.$run, $code);
         $failed = $failed || $code !== 0;
     }
@@ -153,7 +165,7 @@ class_alias(CentreUser::class, 'App\Models\User');
 /** An operator alert as an app sends it: through the `inbox` channel, for a workspace or for none. */
 class OperatorAlert extends Notification
 {
-    public function __construct(public string $title, public ?Workspace $workspace = null, public string $url = '/') {}
+    public function __construct(public string $title, public ?Workspace $workspace = null, public string $url = '/', public ?string $category = null, public bool $push = false) {}
 
     public function via(object $notifiable): array
     {
@@ -162,7 +174,7 @@ class OperatorAlert extends Notification
 
     public function toInbox(object $notifiable): InboxMessage
     {
-        $message = InboxMessage::make($this->title)->body('Synthetic alert.')->url($this->url);
+        $message = InboxMessage::make($this->title)->body('Synthetic alert.')->url($this->url)->category($this->category)->push($this->push);
 
         return $this->workspace === null ? $message : $message->for($this->workspace);
     }
@@ -186,7 +198,7 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => CentreUser::class], 'capabilities' => ['workspace.dashboard' => true], 'notification_centre' => ['enabled' => $case !== 'off', ...($case === 'live' ? ['broadcast' => true, 'poll' => 30, 'page' => true] : [])]],
+        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => CentreUser::class], 'capabilities' => ['workspace.dashboard' => true], 'notification_centre' => ['enabled' => $case !== 'off', ...($case === 'live' ? ['broadcast' => true, 'poll' => 30, 'page' => true] : []), ...($case === 'preferences' ? ['page' => true] : []), 'preferences' => in_array($case, ['live', 'preferences', 'push-no-keys', 'push'], true), 'push' => in_array($case, ['push-no-keys', 'push'], true)]],
         'broadcasting' => ['default' => 'fake', 'connections' => ['fake' => ['driver' => 'fake']]],
         'queue' => ['default' => 'sync', 'connections' => ['sync' => ['driver' => 'sync']]],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
@@ -213,6 +225,18 @@ try {
         Broadcast::routes();
         Broadcast::channel('CentreUser.{id}', fn ($user, $id): bool => true);
     });
+    // The app's own declarations in the package's config (config/inertia-notifications.php), after the package merged its defaults: two categories, one with a
+    // digest and one locked; and, for `push`, a synthetic VAPID pair generated here (no push service is ever called). `push-no-keys` sets none.
+    $config->set('inertia-notifications.preferences.categories', [
+        'clients' => ['label' => 'Clients', 'description' => 'Quotes accepted and bookings changed.', 'digest' => true],
+        'security' => ['label' => 'Security', 'locked' => true],
+    ]);
+    $vapid = $case === 'push' ? KeyPair::generate() : null;
+    if ($vapid !== null) {
+        $config->set('inertia-notifications.push.public_key', $vapid->publicKeyAsBase64Url());
+        $config->set('inertia-notifications.push.private_key', $vapid->privateKeyAsBase64Url());
+        $config->set('inertia-notifications.push.subject', 'mailto:ops@example.test');
+    }
     $app->make(Registry::class);
     // The host's `web` group; the package appends its ShareInbox to it as it boots.
     $app->make(Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, HandleInertiaRequests::class]]);
@@ -327,6 +351,131 @@ try {
         exit(0);
     }
 
+    $northwindSession = ['kit' => ['workspace' => $northwind->id]];
+    $scheduled = fn (): bool => collect($app->make(Schedule::class)->events())->contains(fn ($event): bool => str_contains((string) $event->command, NotificationCentre::DIGESTS_COMMAND) && $event->expression === '* * * * *');
+    // The shared inbox carries `push` as null while push is off: present, not left out.
+    $nullPush = fn (array $props): bool => is_array($props['inertiauiInbox'] ?? null) && array_key_exists('push', $props['inertiauiInbox']) && $props['inertiauiInbox']['push'] === null;
+    // A page's trail, each crumb as its label and address.
+    $trailOf = fn (array $body): array => array_map(fn (array $crumb): string => $crumb['label'].' '.$crumb['url'], $body['props']['layout']['breadcrumbs'] ?? []);
+    $sections = fn (): string => json_encode($send($ada, 'GET', '/me')[1]['props'] ?? []);
+    if ($case === 'on') {
+        centreCheck(! Route::has('me.notifications.preferences') && $send($ada, 'GET', '/me/notifications/preferences')[0] === 404, 'on, preferences off (the default): no /me/notifications/preferences page');
+        centreCheck(! str_contains($sections(), '/me/notifications'), 'on, preferences off: the Account sections list no notification preferences');
+        centreCheck(! array_key_exists('kitNotificationPreferences', $props), 'on, preferences off: no page shares kitNotificationPreferences');
+        centreCheck(! $scheduled(), 'on, preferences off: the kit schedules no digest command');
+        centreCheck($nullPush($props) && config('inertia-notifications.push.enabled') === false, 'on, push off (the default): the shared inbox has a null push and the package\'s push is off');
+        centreCheck($send($ada, 'GET', '/_inertia-notifications/push/devices', $northwindSession, true)[0] === 404, 'on, push off: the push endpoints are 404');
+    }
+
+    if ($case === 'preferences') {
+        // The page, its place among the Account sections, and the package's own endpoints behind it.
+        centreCheck(Route::has('me.notifications.preferences') && $app['router']->getRoutes()->getByName('me.notifications.preferences')->uri() === 'me/notifications/preferences', 'preferences: /me/notifications/preferences is registered');
+        centreCheck(in_array('concierge.active', $app['router']->getRoutes()->getByName('me.notifications.preferences')->gatherMiddleware(), true), 'preferences: the page sits behind auth:web and concierge.active, as the other /me pages');
+        // The notifications page (`page`) keeps /me/notifications, and shares the link to the preferences.
+        [$status, $list] = $send($ada, 'GET', '/me/notifications', $northwindSession);
+        centreCheck($status === 200 && ($list['component'] ?? null) === 'Workspace/Notifications/Page' && ($list['props']['kitNotificationPreferences'] ?? null) === '/me/notifications/preferences', "preferences with the page on: /me/notifications is still the notifications page ({$status}), sharing the link to /me/notifications/preferences");
+        [$status, $page] = $send($ada, 'GET', '/me/notifications/preferences');
+        centreCheck($status === 200 && ($page['component'] ?? null) === 'Workspace/Account/Notifications/Page', "preferences: Ada opens Workspace/Account/Notifications/Page ({$status})");
+        // An account page's trail is the product root and Account, as Security's, then the page's own crumbs.
+        $account = array_slice($trailOf($send($ada, 'GET', '/me/security')[1]), 0, 2);
+        centreCheck(count($account) === 2 && $trailOf($page) === [...$account, 'Notifications /me/notifications', 'Preferences /me/notifications/preferences'], 'preferences with the page on: the trail is Security\'s root and Account, then Notifications, Preferences ('.json_encode($trailOf($page)).')');
+        centreCheck(($page['props']['layout']['title'] ?? null) === 'Notification preferences' && str_starts_with($page['props']['layout']['documentTitle'] ?? '', 'Preferences · Notifications · '), 'preferences with the page on: the heading stays Notification preferences, the tab names the nearest two crumbs ('.($page['props']['layout']['documentTitle'] ?? '').')');
+        centreCheck(($page['props']['digests'] ?? null) === 'hourly at the start of each hour, daily at 08:00 or weekly on Mondays at 08:00', 'preferences: the page says when digests go out, from the package\'s digests config ('.json_encode($page['props']['digests'] ?? null).')');
+        centreCheck($nullPush($page['props']), 'preferences, push off: the shared inbox has a null push, so no device control');
+        centreCheck(str_contains($sections(), '"label":"Notification preferences"') && str_contains($sections(), '"url":"\/me\/notifications\/preferences"'), 'preferences: the Account sections list Notification preferences at /me/notifications/preferences');
+        centreCheck(in_array($send(null, 'GET', '/me/notifications/preferences')[0], [302, 401], true), 'preferences: a guest is refused the page');
+        centreCheck($scheduled(), 'preferences: the kit schedules the package\'s inertia-notifications:send-digests every minute');
+        centreCheck(config('inertia-notifications.digests.preferences_url') === '/me/notifications/preferences', 'preferences: the digest mail links to /me/notifications/preferences');
+
+        $prefs = function (CentreUser $user) use ($send, $northwindSession): array {
+            [$status, $body] = $send($user, 'GET', '/_inertia-notifications/preferences', $northwindSession, true);
+            centreCheck($status === 200, "the preferences endpoint answers ({$status})");
+
+            return $body;
+        };
+        $before = $prefs($ada);
+        centreCheck(collect($before['categories'] ?? [])->pluck('key')->all() === ['clients', 'security'] && collect($before['channels'] ?? [])->pluck('key')->all() === ['inbox', 'mail'], 'preferences: the endpoint lists the app\'s declared categories and the inbox and mail channels, no push ('.json_encode([collect($before['categories'] ?? [])->pluck('key'), collect($before['channels'] ?? [])->pluck('key')]).')');
+        // Ada keeps Clients out of her inbox and takes their mail as a daily digest; Ben changes nothing.
+        [$status] = $send($ada, 'POST', '/_inertia-notifications/preferences', $northwindSession, true, ['preferences' => ['clients' => ['inbox' => false]], 'frequencies' => ['clients' => 'daily'], 'timezone' => 'America/Toronto']);
+        centreCheck($status === 200, "preferences: Ada saves Clients off in the inbox and daily by mail ({$status})");
+        $clients = fn (array $body): array => collect($body['categories'] ?? [])->firstWhere('key', 'clients') ?? [];
+        $adas = $clients($prefs($ada));
+        centreCheck(($adas['channels']['inbox'] ?? null) === false && ($adas['channels']['mail'] ?? null) === true && ($adas['frequency'] ?? null) === 'daily', 'preferences: Ada\'s answer keeps Clients off in the inbox, on by mail, daily ('.json_encode($adas).')');
+        $bens = $clients($prefs($ben));
+        centreCheck(($bens['channels']['inbox'] ?? null) === true && ($bens['frequency'] ?? null) === 'instant', 'preferences: Ben\'s own preferences are untouched ('.json_encode($bens).')');
+        centreCheck(NotificationPreference::query()->where('notifiable_id', $ben->id)->doesntExist(), 'preferences: nothing is stored for Ben');
+        $count = fn (CentreUser $user): int => InboxNotification::query()->where('notifiable_id', $user->id)->count();
+        [$adaBefore, $benBefore] = [$count($ada), $count($ben)];
+        $ada->notify(new OperatorAlert('Quote 9 accepted', $northwind, '/', 'clients'));
+        $ben->notify(new OperatorAlert('Quote 9 accepted', $northwind, '/', 'clients'));
+        centreCheck($count($ada) === $adaBefore && $count($ben) === $benBefore + 1, 'preferences: a Clients alert stays out of Ada\'s inbox and reaches Ben\'s');
+        $ada->notify(new OperatorAlert('New sign-in', null, '/', 'security'));
+        centreCheck($count($ada) === $adaBefore + 1, 'preferences: a locked category (Security) still reaches Ada');
+        centreCheck($send($ada, 'POST', '/_inertia-notifications/preferences', $northwindSession, true, ['frequencies' => ['clients' => 'monthly']])[0] === 422, 'preferences: a frequency the package does not offer is refused (422)');
+
+        exit(0);
+    }
+
+    if ($case === 'push-no-keys') {
+        centreCheck(str_contains((string) NotificationCentre::pushProblem(), 'VAPID'), 'push with no VAPID keys: the kit names the problem ('.NotificationCentre::pushProblem().')');
+        centreCheck(config('inertia-notifications.push.enabled') === false, 'push with no VAPID keys: the package\'s push stays off (fails closed)');
+        [$status, $page] = $send($ada, 'GET', '/me/notifications/preferences');
+        centreCheck($status === 200 && $nullPush($page['props']), "push with no VAPID keys: the Notifications page still renders ({$status}), with a null push, so no device control");
+        $account = array_slice($trailOf($send($ada, 'GET', '/me/security')[1]), 0, 2);
+        centreCheck(count($account) === 2 && $trailOf($page) === [...$account, 'Notification preferences /me/notifications/preferences'], 'preferences with the page off: the trail is Security\'s root and Account, then Notification preferences ('.json_encode($trailOf($page)).')');
+        centreCheck($status === 200 && $nullPush($dashboard['props']), 'push with no VAPID keys: every other page renders too, with a null push');
+        foreach ([['POST', '/_inertia-notifications/push/subscribe'], ['GET', '/_inertia-notifications/push/devices'], ['GET', '/_inertia-notifications/push/worker.js']] as [$method, $path]) {
+            centreCheck($send($ada, $method, $path, $northwindSession, true)[0] === 404, "push with no VAPID keys: {$method} {$path} is a 404");
+        }
+        centreCheck(! collect($send($ada, 'GET', '/_inertia-notifications/preferences', $northwindSession, true)[1]['channels'] ?? [])->contains('key', 'push'), 'push with no VAPID keys: the preferences offer no Push channel');
+        // A key pair that does not belong together, or a subject that is not mailto:/https://, fails closed the same way.
+        $one = KeyPair::generate();
+        $other = KeyPair::generate();
+        config(['inertia-notifications.push.public_key' => $one->publicKeyAsBase64Url(), 'inertia-notifications.push.private_key' => $other->privateKeyAsBase64Url(), 'inertia-notifications.push.subject' => 'mailto:ops@example.test']);
+        NotificationCentre::configurePackage();
+        centreCheck(NotificationCentre::pushProblem() !== null && config('inertia-notifications.push.enabled') === false, 'push with mismatched VAPID keys: off ('.NotificationCentre::pushProblem().')');
+        config(['inertia-notifications.push.private_key' => $one->privateKeyAsBase64Url(), 'inertia-notifications.push.subject' => 'ops@example.test']);
+        NotificationCentre::configurePackage();
+        centreCheck(NotificationCentre::pushProblem() !== null && config('inertia-notifications.push.enabled') === false, 'push with a subject that is not mailto: or https://: off');
+        config(['inertia-notifications.push.subject' => 'mailto:ops@example.test']);
+        NotificationCentre::configurePackage();
+        centreCheck(NotificationCentre::pushProblem() === null && config('inertia-notifications.push.enabled') === true, 'the same pair with a mailto: subject: on');
+
+        exit(0);
+    }
+
+    if ($case === 'push') {
+        $fake = Push::fake();
+        centreCheck(config('inertia-notifications.push.enabled') === true && NotificationCentre::pushProblem() === null, 'push with synthetic VAPID keys: the package\'s push is on');
+        [, $page] = $send($ada, 'GET', '/me/notifications/preferences');
+        $push = $page['props']['inertiauiInbox']['push'] ?? null;
+        centreCheck(($push['publicKey'] ?? null) === $vapid->publicKeyAsBase64Url() && str_starts_with($push['worker'] ?? '', '/_inertia-notifications/push/worker.js?v=') && ($push['subscribed'] ?? null) === false, 'push: the page shares the public key and the package\'s service worker, not yet subscribed ('.json_encode($push).')');
+        centreCheck($send($ada, 'GET', '/_inertia-notifications/push/worker.js')[0] === 200, 'push: the service worker is served');
+        centreCheck(collect($send($ada, 'GET', '/_inertia-notifications/preferences', $northwindSession, true)[1]['channels'] ?? [])->contains('key', 'push'), 'push: the preferences offer a Push channel');
+        // A browser's subscription, as PushSubscription.toJSON() sends it: a synthetic endpoint on an allowed host and a real P-256 key, never contacted.
+        $subscription = ['endpoint' => 'https://fcm.googleapis.com/fcm/send/synthetic-ada', 'expirationTime' => null, 'keys' => ['p256dh' => KeyPair::generate()->publicKeyAsBase64Url(), 'auth' => Base64Url::encode(random_bytes(16))]];
+        centreCheck($send(null, 'POST', '/_inertia-notifications/push/subscribe', [], true, $subscription)[0] === 401, 'push: a guest cannot subscribe (401)');
+        centreCheck($send($ada, 'POST', '/_inertia-notifications/push/subscribe', $northwindSession, true, ['endpoint' => 'https://push.example.test/x'] + $subscription)[0] === 422, 'push: an endpoint on a host outside the package\'s push.hosts is refused (422)');
+        [$status, $body] = $send($ada, 'POST', '/_inertia-notifications/push/subscribe', $northwindSession, true, $subscription);
+        centreCheck($status === 200 && ($body['subscribed'] ?? null) === true, "push: Ada's browser subscribes ({$status})");
+        [, $devices] = $send($ada, 'GET', '/_inertia-notifications/push/devices', $northwindSession, true);
+        centreCheck(count($devices['devices'] ?? []) === 1, 'push: Ada lists her one device');
+        $device = $devices['devices'][0]['id'];
+        centreCheck(($send($ben, 'GET', '/_inertia-notifications/push/devices', $northwindSession, true)[1]['devices'] ?? null) === [], 'push: Ben lists none of Ada\'s devices');
+        $send($ben, 'POST', "/_inertia-notifications/push/devices/{$device}/delete", $northwindSession, true);
+        centreCheck(PushSubscription::query()->whereKey($device)->exists(), 'push: Ben removing Ada\'s device changes nothing');
+        $ada->notify(new OperatorAlert('Booking moved', $northwind, '/@northwind/bookings/3', 'clients', push: true));
+        $ben->notify(new OperatorAlert('Booking moved', $northwind, '/@northwind/bookings/3', 'clients', push: true));
+        centreCheck(count($fake->pushed($ada)) === 1 && ($fake->pushed($ada)[0]['title'] ?? null) === 'Booking moved' && $fake->pushed($ben) === [], 'push: an alert asking for push reaches Ada\'s device through the package\'s fake sender, and nothing for Ben, who has none');
+        $send($ada, 'POST', '/_inertia-notifications/preferences', $northwindSession, true, ['preferences' => ['clients' => ['push' => false]]]);
+        $ada->notify(new OperatorAlert('Booking moved again', $northwind, '/', 'clients', push: true));
+        centreCheck(count($fake->pushed($ada)) === 1, 'push: with Clients off for Push, the next Clients alert is not pushed');
+        $send($ada, 'POST', "/_inertia-notifications/push/devices/{$device}/delete", $northwindSession, true);
+        centreCheck(PushSubscription::query()->whereKey($device)->doesntExist(), 'push: Ada removes her own device');
+
+        exit(0);
+    }
+
     $route = $app['router']->getRoutes()->getByName('inertia-notifications.index');
     centreCheck($route !== null && $route->uri() === '_inertia-notifications', 'on: the package\'s endpoints are registered at its own /_inertia-notifications');
     centreCheck(array_values(array_intersect(['web', 'auth:web', 'concierge.active'], $route->gatherMiddleware())) === ['web', 'auth:web', 'concierge.active'], 'on: behind web, auth:web and concierge.active, as the kit\'s own /me pages ('.json_encode($route->gatherMiddleware()).')');
@@ -424,7 +573,7 @@ try {
     $seen = [...$listed($first), ...$listed($second)];
     centreCheck(count($second['props']['notifications']['data']) === 5 && count(array_unique($seen)) === 25 && ! in_array('Backup failed', $seen, true), 'live: the next page holds the other 5 of Ben\'s 25, none repeated and none of Ada\'s');
 
-    // Every page the kit registers, with the centre and its page on, has a trail that starts at home. Each GET route with no parameter but the workspace is
+    // Every page the kit registers, with the centre, its page and preferences on, has a trail that starts at home. Each GET route with no parameter but the workspace is
     // opened as Ada in Northwind, and whatever renders a page (200, not an error page) must lead with the home crumb. A declared page that takes other
     // parameters, or that this fixture does not render (a capability it does not grant, a redirect), has its declared trail walked to home instead.
     $crumbs = fn (array $page): array => array_map(fn (array $crumb): string => $crumb['label'], $page['props']['layout']['breadcrumbs'] ?? []);
@@ -454,7 +603,7 @@ try {
         }
     }
     $pages = [...$rendered, ...$declared];
-    centreCheck(in_array('me/notifications', $pages, true) && in_array('me/security', $pages, true) && count($pages) >= 10, 'live: the pages checked include /me/notifications and /me/security ('.count($rendered).' rendered, '.count($declared).' by their declared trail)');
+    centreCheck(in_array('me/notifications', $pages, true) && in_array('me/notifications/preferences', $pages, true) && in_array('me/security', $pages, true) && count($pages) >= 10, 'live: the pages checked include /me/notifications, /me/notifications/preferences and /me/security ('.count($rendered).' rendered, '.count($declared).' by their declared trail)');
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);

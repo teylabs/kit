@@ -1,6 +1,6 @@
 # Notification centre
 
-The shell can show a bell in its top bar with the signed-in person's notifications: an unread count on the bell, a panel with the list, **Mark all as read** and an empty state. Opening a notification visits its url and marks it read. The bell is [inertiaui/notifications](https://inertiaui.com/inertia-notifications/docs)' own `NotificationCenter`, on the package's inbox channel, tables and endpoints, styled with the kit's tokens. It is off by default, and an app that doesn't turn it on gets no route, no prop and no bell.
+The shell can show a bell in its top bar with the signed-in person's notifications: an unread count on the bell, a panel with the list, **Mark all as read** and an empty state. Opening a notification visits its url and marks it read. The bell is [inertiaui/notifications](https://inertiaui.com/inertia-notifications/docs)' own `NotificationCenter`, on the package's inbox channel, tables and endpoints, styled with the kit's tokens. It is off by default, and an app that doesn't turn it on gets no route, no prop and no bell. Two more switches, also off by default, add a [preferences and digests](#preferences-and-digests) page to the account settings and [web push](#web-push) on it.
 
 ## Turning it on
 
@@ -10,6 +10,8 @@ The shell can show a bell in its top bar with the signed-in person's notificatio
    // config/kit.php
    'notification_centre' => [
        'enabled' => (bool) env('KIT_NOTIFICATION_CENTRE', false),
+       'preferences' => (bool) env('KIT_NOTIFICATION_PREFERENCES', false),
+       'push' => (bool) env('KIT_NOTIFICATION_PUSH', false),
    ],
    ```
 
@@ -167,6 +169,7 @@ Without `initNotifications` in the bridge, the bell warns once in the console an
 - the same scope as the bell: the signed-in person's own, in the workspace they are in, and those sent for no workspace. It is an account page, so the shell offers the way back to that workspace, and its trail is home, Account, Notifications (with workspace-ui; else the page is its own root);
 - with `broadcast` on, an arrival at the top, or behind a **1 new** button once the person has scrolled down;
 - the kit's tokens, as on the panel, and on a phone a single column with the actions above the tabs.
+- with [preferences](#preferences-and-digests) on, a **Notification preferences** link above the list.
 
 Hand `NotificationList` to `bridgeNotificationCentre`, as above. Without it, the page lists nothing and warns once. An app that already has a route named `me.notifications` keeps its own.
 
@@ -180,9 +183,84 @@ The Workspace Layout mounts `NotificationCentre` in its top bar's actions, befor
 - **View all notifications** ends the panel while [the page](#the-notifications-page) is on.
 - **The rest of the package's panel** (the Unread, Snoozed and Archived tabs, snooze, archive and mute, selection) follows its `inbox` config (`config/inertia-notifications.php`).
 
+## Preferences and digests
+
+With the centre on, `kit.notification_centre.preferences` (`KIT_NOTIFICATION_PREFERENCES`, off by default) adds **Notification preferences** at `/me/notifications/preferences` (route `me.notifications.preferences`), listed in each person's account settings in the Account group beside Profile, Password and Security. With the [notifications page](#the-notifications-page) on, that page links to it and the trail runs through it (Account › Notifications › Preferences); off, the trail is Account › Notification preferences. The heading says Notification preferences either way. It is the package's own `NotificationPreferences` on the kit's tokens: a switch for each category and channel, a switch per channel for every category ("All notifications"), and a frequency for each category that offers a digest. Every change saves as it is made, through the package's own `/_inertia-notifications/preferences` endpoint, and only for the signed-in person. The page has no write route of its own.
+
+1. **Declare the categories** in the package's config, `config/inertia-notifications.php` (`php artisan vendor:publish --tag=inertia-notifications-config`). A notification with no listed category is always sent. `locked` keeps one on for everyone; `digest` lets a person take it in a digest; `channels` limits the channels it offers:
+
+   ```php
+   'preferences' => [
+       'channels' => [
+           'inbox' => ['label' => 'In the app', 'via' => ['inbox', 'database', 'broadcast']],
+           'mail' => ['label' => 'Email', 'via' => ['mail']],
+       ],
+       'categories' => [
+           'clients' => ['label' => 'Clients', 'description' => 'Quotes accepted and bookings changed.', 'digest' => true],
+           'security' => ['label' => 'Security', 'locked' => true],
+       ],
+   ],
+   ```
+
+2. **Give each notification its category**: `->category('clients')` on its `InboxMessage`, or a `notificationCategory()` method for one that doesn't use `inbox`. The package's listener drops a channel the person turned off, so `via()` stays as it is.
+
+3. **Hand the component over** in app.ts, in the same call as the bell:
+
+   ```ts
+   import { NotificationCenter, NotificationPreferences } from '@inertiaui/notifications-vue';
+   import { bridgeNotificationCentre } from '@kit/ui';
+
+   bridgeNotificationCentre({ NotificationCenter, NotificationPreferences });
+   ```
+
+   Without it the preferences page shows "Notification preferences aren't available in this app yet." and warns once in the console.
+
+4. **Take the page**: `kit:update plan|apply` for `workspace-ui` adds `pages/Workspace/Account/Notifications/Page.vue`.
+
+**Digests.** The package's `digests` config decides the schedule: `frequencies` (hourly, daily, weekly), `time` (08:00) and `weekday` (monday), in each person's timezone (the browser's, sent with their last change). The page says when they go out, from that config. The kit schedules the package's `inertia-notifications:send-digests` every minute (on one server, without overlap) while preferences are on, so the app's scheduler must run. Digests hold the mail channel by default (`digests.channels`). The digest mail links back to `/me/notifications/preferences` unless the app set `digests.preferences_url`.
+
+## Web push
+
+With preferences on, `kit.notification_centre.push` (`KIT_NOTIFICATION_PUSH`, off by default) adds the package's device control to the preferences page: **Turn on for this device**, which asks the browser for permission on that click, **Turn off**, and the person's other devices with **Remove**. It also adds a Push channel to the preferences, so a person picks the categories that reach their devices. A notification is pushed only when its message asks for it, `InboxMessage::make(...)->push()`, and only to the person's own devices.
+
+**VAPID keys.** Push services accept only signed pushes. Generate a pair once per app and keep it: a new pair cuts off every device until it turns push on again.
+
+```sh
+php artisan inertia-notifications:vapid   # writes VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to .env
+```
+
+```dotenv
+VAPID_SUBJECT=mailto:ops@example.com    # or an https:// URL; push services contact it about problems
+KIT_NOTIFICATION_PUSH=true
+```
+
+Put the three `VAPID_*` values in each environment's secrets. The private key never leaves the server; the page gets the public key alone. `php artisan inertia-notifications:check-push` checks the setup, and `inertia-notifications:test-push` sends a real push to a person's devices. Pushes go out on the queue (`push.connection` and `push.queue` in the package's config).
+
+**It fails closed.** The kit owns the package's `push.enabled`: it is on only with `kit.notification_centre.push` on and keys that pass the package's own check (both keys set, one P-256 pair, a subject that is a `mailto:` or `https://` URL). A missing or broken key leaves push off instead of an error on every page: the push endpoints and the service worker are 404, the shared inbox's `push` is null, the preferences page shows no device control, the preferences offer no Push channel, and nothing is pushed. In local, the log says which key is wrong.
+
+**The service worker.** The package serves its own worker from `/_inertia-notifications/push/worker.js` and registers it with that directory as its scope when a person turns push on, so the app adds no file and no registration. The worker shows each push and opens its notification on a click, in an open window of the app when there is one. Its narrow scope means it never handles the app's own requests, so it sits beside an app's own service worker (a PWA's `sw.js` at `/`) without either replacing the other. An app with a Content Security Policy needs `worker-src 'self'`.
+
+**The browser's permission.** The control follows the browser, in the package's words:
+
+| The browser | The control |
+| --- | --- |
+| Hasn't been asked | **Turn on for this device**; the click asks |
+| Allowed, subscribed | On, with **Turn off** |
+| Blocked, or the prompt answered Block | How to allow notifications in the site settings, no button |
+| iPhone or iPad, not from the Home Screen | How to add the app to the Home Screen |
+| Brave with Google push services off | How to turn them on, and **Try again** |
+| Not served over HTTPS | That push needs a secure connection |
+| No web push at all | No control |
+
+A device the person removed elsewhere shows as off the next time it opens the app.
+
+**On a phone** (the card under 32rem) the preferences table stacks: each category on its own line, then its switches and frequency side by side, each under its channel's name, so nothing sits off the card's edge. At wider sizes it is the package's table.
+
 ## Coverage
 
-- `composer test:notification-centre` boots a synthetic app three times. Off: no route, no `kitNotificationCentre`, a null `inertiauiInbox` and no context resolver. On: the endpoints sit behind `auth:web` and `concierge.active`, a guest is refused, and notifications sent through `inbox` from a Laravel Notification list only the person's own, scoped to the workspace they are in. Marking another person's is a 404, and Mark all as read in one workspace leaves another's unread. With only the centre on, there is no live prop, no page and nothing broadcast. Live, with a fake broadcaster in place of Reverb: each alert is broadcast as it is sent, to its own person's channel only, carrying its workspace's key (none for a personal one); Mark all as read reaches the person's other sessions; through the real `/broadcasting/auth`, the person may listen on their own channel, while another member of the same workspace, a guest and the person once deactivated get a 403, even though the app's own `channels.php` line lets anyone in. The page renders `Workspace/Notifications/Page` with only the person's own in the current workspace, the Unread filter, and 25 alerts as 20 then 5 by cursor, none repeated and none of another person's.
+- `composer test:notification-centre` boots a synthetic app six times. Off: no route, no `kitNotificationCentre`, a null `inertiauiInbox` and no context resolver. On: the endpoints sit behind `auth:web` and `concierge.active`, a guest is refused, and notifications sent through `inbox` from a Laravel Notification list only the person's own, scoped to the workspace they are in. Marking another person's is a 404, and Mark all as read in one workspace leaves another's unread. With only the centre on, there is no live prop, no page and nothing broadcast. Live, with a fake broadcaster in place of Reverb: each alert is broadcast as it is sent, to its own person's channel only, carrying its workspace's key (none for a personal one); Mark all as read reaches the person's other sessions; through the real `/broadcasting/auth`, the person may listen on their own channel, while another member of the same workspace, a guest and the person once deactivated get a 403, even though the app's own `channels.php` line lets anyone in. The page renders `Workspace/Notifications/Page` with only the person's own in the current workspace, the Unread filter, and 25 alerts as 20 then 5 by cursor, none repeated and none of another person's.
 - `composer test:token-contrast` checks the token mapping: every text pair 4.5:1, the focus ring and unread mark 3:1, light and dark.
-- The browser job (`shell.html?notifications`) runs the real package components in the real Workspace Layout at 1280 and 390px. It checks the bell's place, 44px target and name, the panel's dialog name and fit, axe with contrast, opening a notification (an Inertia visit and its read), Mark all as read, Escape back to the bell, the empty state, and no bell while the centre is off. `&live=echo`, light and dark, delivers broadcasts through a stand-in for Echo: an arrival for the workspace raises the count and leads the panel with no visit, and one for another workspace stays out. `&live=poll` raises the count from the counts endpoint with no Echo. `&page` checks the View all link and its Inertia visit, and its absence without `page`. At 390px, light and dark, under two ShellNotices, with 1 and with 25 notifications, the sheet starts at `--shell-top` with every notice uncovered, fits one notification with no blank space, runs to the foot of the screen with 25, and has a visible, named Close with a 44px target that closes it, axe-clean; at 1280 there is no Close. `&notifications-page`, light and dark, runs the shell's page with the package's `NotificationList` over 25 alerts: the title, the tabs, the kit's tokens, no sideways scroll, axe with contrast, 20 then all 25 on scrolling, and the Unread tab.
-- **Not covered:** a real Reverb server and Echo client (the broadcaster and Echo are fakes), a listener whose account is deactivated while its socket stays open (the check runs when it subscribes), web push, digests and preferences, a real database other than SQLite, the RLS transaction on PostgreSQL, Safari and Firefox, and a consumer app's own build.
+- The browser job (`shell.html?notifications`) runs the real package components in the real Workspace Layout at 1280 and 390px. It checks the bell's place, 44px target and name, the panel's dialog name and fit, axe with contrast, opening a notification (an Inertia visit and its read), Mark all as read, Escape back to the bell, the empty state, and no bell while the centre is off. `&live=echo`, light and dark, delivers broadcasts through a stand-in for Echo: an arrival for the workspace raises the count and leads the panel with no visit, and one for another workspace stays out. `&live=poll` raises the count from the counts endpoint with no Echo. `&page` checks the View all link and its Inertia visit, and its absence without `page`. At 390px, light and dark, under two ShellNotices, with 1 and with 25 notifications, the sheet starts at `--shell-top` with every notice uncovered, fits one notification with no blank space, runs to the foot of the screen with 25, and has a visible, named Close with a 44px target that closes it, axe-clean; at 1280 there is no Close. `&notifications-page`, light and dark, runs the shell's page, with its link to the preferences, with the package's `NotificationList` over 25 alerts: the title, the tabs, the kit's tokens, no sideways scroll, axe with contrast, 20 then all 25 on scrolling, and the Unread tab.
+- The same check covers preferences and push in three more cases. Preferences on: the page at `/me/notifications/preferences` and its Account section, its trail (through Notifications with the page on, straight to Account with it off), the notifications page still at `/me/notifications` with its link to it, the digest schedule it states, the scheduled digest command, saving a category off and a daily digest for the person alone, a turned-off category kept out of their inbox while a locked one still arrives, and a frequency the package doesn't offer refused. Push with no keys, mismatched keys or a bad subject: push stays off, its endpoints and worker are 404, pages still render. Push with a synthetic key pair: the public key and worker shared, a synthetic subscription stored for its owner only, an endpoint outside `push.hosts` refused, another person unable to list or remove the device, and a push recorded by the package's fake sender, never sent to a push service.
+- The browser job (`forms.html?form=Notifications`) runs the package's real component in the kit's page at 1280 and 390px, light and dark, with axe and contrast. Notification, the service worker and PushManager are synthetic stand-ins: the switches and frequency save, the click asks for permission once and turns push on, another device is removed, push turns off; blocked, a prompt answered Block, iOS outside the Home Screen, no web push, missing keys and an unbridged app each show their own state. At both widths no control sits outside the card and the table never scrolls sideways; at 390px each stacked control is named by its column.
+- **Not covered:** a real Reverb server and Echo client (the broadcaster and Echo are fakes), a listener whose account is deactivated while its socket stays open (the check runs when it subscribes), a real push service and a real browser push, the service worker itself, the digest mail's delivery, notification hours and pausing, a real database other than SQLite, the RLS transaction on PostgreSQL, Safari and Firefox, and a consumer app's own build.

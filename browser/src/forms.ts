@@ -9,6 +9,9 @@ import Profile from '@/pages/Workspace/Account/Profile/Page.vue';
 import Password from '@/pages/Workspace/Account/Password/Page.vue';
 import Security from '@/pages/Workspace/Account/Security/Page.vue';
 import DeleteAccount from '@/pages/Workspace/Account/Delete/Page.vue';
+import NotificationsAccount from '@/pages/Workspace/Account/Notifications/Page.vue';
+import { NotificationCenter, NotificationPreferences } from '@inertiaui/notifications-vue';
+import { bridgeNotificationCentre } from '@/components/Kit/Feedback/inertiaui';
 import WelcomeTimezone from '@/pages/Welcome/Timezone/Page.vue';
 import WelcomePhoto from '@/pages/Welcome/Photo/Page.vue';
 import Notes from '@/pages/Workspace/Notes/Index/Page.vue';
@@ -26,6 +29,7 @@ Object.assign(pages, {
     'Workspace/Account/Password/Page': Password,
     'Workspace/Account/Security/Page': Security,
     'Workspace/Account/Delete/Page': DeleteAccount,
+    'Workspace/Account/Notifications/Page': NotificationsAccount,
     'Welcome/Timezone/Page': WelcomeTimezone,
     'Welcome/Photo/Page': WelcomePhoto,
     'Workspace/Notes/Index/Page': Notes,
@@ -53,6 +57,11 @@ const layout = new URLSearchParams(window.location.search).has('shell')
     ? (name: string) => (name.startsWith('Workspace/Account/') ? [Shell, AccountLayout] : Shell)
     : undefined;
 const lazy = new URLSearchParams(window.location.search).has('lazy');
+// Account › Notifications (kit.notification_centre.preferences): the app hands over inertiaui/notifications' NotificationCenter and NotificationPreferences, as
+// its app.ts does; `&unbridged` leaves the preferences out. `&dark` paints the dark tokens.
+const search = new URLSearchParams(window.location.search);
+bridgeNotificationCentre(search.has('unbridged') ? { NotificationCenter } : { NotificationCenter, NotificationPreferences });
+if (search.has('dark')) document.documentElement.classList.add('dark');
 const response = await fetch(window.location.href, { headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' } });
 const initial = await response.json();
 createInertiaApp({

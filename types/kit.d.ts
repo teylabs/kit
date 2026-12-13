@@ -947,6 +947,11 @@ readonly explanation: string,
 readonly create: Tey.Kit.Features.Core.Data.Action | null,
 readonly account: Tey.Kit.Features.Core.Data.Action,
 };
+export type NotificationPreferencesViewModel = {
+readonly title: string,
+readonly layout: Tey.Kit.Features.Core.Data.PageLayout,
+readonly digests: string | null,
+};
 export type PasswordViewModel = {
 readonly title: string,
 readonly layout: Tey.Kit.Features.Core.Data.PageLayout,

@@ -2764,6 +2764,48 @@
       }
     },
     {
+      "id": "feedback.notification-preferences",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "Notification preferences, digests and push on this device",
+      "feature": "workspace-ui",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "files": [
+          "resources/js/pages/Workspace/Account/Notifications/Page.vue"
+        ],
+        "imports": [
+          "@/components/Kit:NotificationPreferences"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*NotificationPreferences*.vue",
+            "resources/js/**/*NotificationSettings*.vue",
+            "resources/js/**/*PushNotification*.vue",
+            "resources/js/**/*PushSubscription*.vue",
+            "resources/js/**/*WebPush*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**",
+            "resources/js/pages/Workspace/Account/**"
+          ]
+        }
+      ],
+      "docs": "docs/notification-centre.md",
+      "status": "stable",
+      "replaces": {
+        "components": [
+          "*NotificationPreferences*",
+          "*NotificationSettings*",
+          "*PushNotification*"
+        ]
+      }
+    },
+    {
       "id": "feed.activity",
       "layer": "ui",
       "group": "activity",

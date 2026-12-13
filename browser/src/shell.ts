@@ -250,7 +250,7 @@ const fonts = appBar
 // an app's app.ts does, and the inbox the server shares (`inertiauiInbox`). run.mjs answers its JSON endpoints under /_inertia-notifications from its own store.
 // `&live=echo`: broadcasting on (`kitNotificationCentreLive`), with a stand-in for the app's Laravel Echo handed over beside initNotifications; the inbox names
 // the private channel App.Models.User.7, and window.kitEcho.emit(channel, event, payload) delivers what Reverb would. `&live=poll`: polling every second.
-// `&page`: the notifications page on (`kitNotificationCentrePage`, the panel's View all link). `&notifications-page`: that page itself, the shell's real
+// `&page`: the notifications page on (`kitNotificationCentrePage`, the panel's View all link). `&preferences`: preferences on (`kitNotificationPreferences`, the page's link to them). `&notifications-page`: that page itself, the shell's real
 // Workspace/Notifications/Page.vue in the Layout at /me/notifications, its first page of the `notifications` scroll prop from window.kitNotificationsFirst
 // (run.mjs sets it as the server's Inbox::page() would, and answers the page's own visits).
 const notifications = query.get('notifications');
@@ -270,7 +270,7 @@ const echo = {
 (window as unknown as { kitEcho: unknown }).kitEcho = { listening: () => [...echoChannels].flatMap(([name, listeners]) => [...listeners.keys()].map((event) => `${name} ${event}`)), emit: (name: string, event: string, payload: unknown) => echoChannels.get(name)?.get(event)?.(payload) };
 if (notifications !== null) bridgeNotificationCentre({ NotificationCenter, NotificationList, initNotifications, ...(live === 'echo' ? { echo } : {}) });
 const unread = notifications === 'empty' ? 0 : listPage ? 25 : 2;
-const inbox = notifications === null ? {} : { kitNotificationCentre: true, ...(live ? { kitNotificationCentreLive: { broadcast: live === 'echo', poll: live === 'poll' ? 1000 : null } } : {}), ...(query.has('page') || listPage ? { kitNotificationCentrePage: '/me/notifications' } : {}), inertiauiInbox: { url: '/_inertia-notifications', channel: live === 'echo' ? 'App.Models.User.7' : null, announcementsChannel: null, user: 'synthetic-ada', allowedActions: ['snooze', 'archive', 'mute'], selectable: true, categoryFilter: [], tabs: [], pause: null, push: null, unread, unseen: unread, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+const inbox = notifications === null ? {} : { kitNotificationCentre: true, ...(live ? { kitNotificationCentreLive: { broadcast: live === 'echo', poll: live === 'poll' ? 1000 : null } } : {}), ...(query.has('page') || listPage ? { kitNotificationCentrePage: '/me/notifications' } : {}), ...(query.has('preferences') ? { kitNotificationPreferences: '/me/notifications/preferences' } : {}), inertiauiInbox: { url: '/_inertia-notifications', channel: live === 'echo' ? 'App.Models.User.7' : null, announcementsChannel: null, user: 'synthetic-ada', allowedActions: ['snooze', 'archive', 'mute'], selectable: true, categoryFilter: [], tabs: [], pause: null, push: null, unread, unseen: unread, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
 const first = listPage ? (window as unknown as { kitNotificationsFirst: { props: Record<string, unknown>; scrollProps: unknown; mergeProps: string[] } }).kitNotificationsFirst : null;
 if (first) slots.default = () => h(NotificationsPage);
 const Shown = { render: () => h(Layout, { shell: state, subNav: query.has('strip') ? 'strip' : undefined, breadcrumbs: trail.value }, slots) };

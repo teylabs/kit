@@ -192,6 +192,12 @@ return [
         'poll' => env('KIT_NOTIFICATION_CENTRE_POLL'),
         // A full-page list at /me/notifications, linked from the panel's "View all notifications" (docs/notification-centre.md#the-notifications-page).
         'page' => (bool) env('KIT_NOTIFICATION_CENTRE_PAGE', false),
+        // With the centre on: a Notifications section in each person's account settings (/me/notifications/preferences, linked from the notifications page) with inertiaui/notifications' own preferences,
+        // per category and channel, and each category's digest frequency. The app declares its categories in the package's `preferences.categories`.
+        'preferences' => (bool) env('KIT_NOTIFICATION_PREFERENCES', false),
+        // With the centre on: web push, turned on per device in that section. Stays off (no endpoints, no control) until VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
+        // and VAPID_SUBJECT form a valid pair (php artisan inertia-notifications:vapid writes them).
+        'push' => (bool) env('KIT_NOTIFICATION_PUSH', false),
     ],
 
     // Where the bar shows the workspace's Settings link: 'primary' (among the pages), 'menu' (the account menu) or false (nowhere, for an app that places
