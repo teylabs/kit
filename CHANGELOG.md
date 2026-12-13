@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.143.0
+## v0.142.0
 
 Features affected: core (kit.css re-pinned `sha256:afe2d73d…8d174d` → `sha256:5547437d…117e5c`; library components `Kit/Form/FormError.vue`, new, and `Kit/Form/FormActions.vue`). Config: none. No ViewModel changes shape.
 
