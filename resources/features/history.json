@@ -142170,7 +142170,7 @@
                 "database/migrations/kit/core/0001_01_02_000100_create_kit_core_tables.php": "6ebd68bba9944d628919b630ce018866e152a81e725b04a06b8d6e0b2838eebd",
                 "database/migrations/kit/core/0001_01_02_000101_create_kit_meta_table.php": "6bde147f20d309c08bbad0d703c13a4ed8fab2e17a3cf19c17eda8aadca54991",
                 "database/migrations/kit/core/0001_01_02_000102_unprefix_kit_tables.php": "3526241d66f0a3064c6da7a51ee8da0a8825de80940168f7e9ff631a6daaddbb",
-                "resources/css/kit.css": "a3891ceaf295313be2a941779dbd92def0fcec558d951ff870893c80010da7a5"
+                "resources/css/kit.css": "7cd55a168eaea656025ab59c19e0a5efed461f48451d1fc66a5793f531332c79"
             },
             "workspaces": {
                 "database/migrations/kit/workspaces/0001_01_02_000200_create_kit_workspaces_table.php": "ea545bc8318275e405cd9f8b94cccbb0fffdff19f244f39ad6b79d1077750717",
@@ -142216,7 +142216,8 @@
             },
             "shell": {
                 "resources/js/pages/Public/Markdown/Page.vue": "e69233e2e68896afeed58ce40bdac4f1ac838482d53cab088b01334978677529",
-                "resources/js/pages/Workspace/Layout.vue": "f989bed38f23cba0da07f92e9875646059f3d84362cc3ef3216e808d5419af97",
+                "resources/js/pages/Workspace/Layout.vue": "643d790e1e5eea154f9de121376e17d47599b4fe707ebde43d900bdb607c7061",
+                "resources/js/pages/Workspace/Notifications/Page.vue": "62ea49f5785ba19ab85b6ce4f9063118214a41bbf7f09b4b298d971c096d9bc9",
                 "resources/js/pages/Workspace/Partials/Breadcrumbs.vue": "260cebb033875998fefca59e11860f14447e31e01a8005e67df663b6eb9440d1",
                 "resources/js/pages/Workspace/Partials/FocusShell.vue": "ce21cdf40696bee9106574161003fe06a215bbbbfeca4bc8d685335e1ccb4a4e",
                 "resources/js/pages/Workspace/Partials/GlobalSearch.vue": "ebf08e2b04af463b9a45afaaea1efe87dae0b7746cac559a8b164e4b19242149",

@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
-import { inertiaUINotificationCentre } from './inertiaui';
+import { Link, usePage } from '@inertiajs/vue3';
+import { computed, watch } from 'vue';
+import {
+    configureNotificationCentreLive,
+    inertiaUINotificationCentre,
+    type NotificationCentreLive,
+} from './inertiaui';
 
 /*
  * The shell's bell (docs/notification-centre.md), mounted once by the Workspace Layout in the top bar, at every width (never in the phone drawer). It is
@@ -12,15 +16,28 @@ import { inertiaUINotificationCentre } from './inertiaui';
  * It renders nothing unless the server turned the centre on (`kitNotificationCentre`, from kit.notification_centre.enabled) and shares the signed-in person's
  * inbox (`inertiauiInbox`, null for a guest), and the app bridged the component. The bell takes the bar's own control styling (UserMenu's trigger) and a
  * 44px target; the panel's colours are the kit's tokens, mapped in kit.css on `[data-inbox]`.
+ * Real-time updates (`kitNotificationCentreLive`, from kit.notification_centre.broadcast or .poll): the package's client listens on the person's private channel
+ * through the app's Echo, or refreshes the count every few seconds, so a background job's alert shows without a visit. The notifications page
+ * (`kitNotificationCentrePage`) is the panel's "View all notifications" link, the package's own `href`.
+ * On a phone (under 40rem) kit.css drops the panel from under the shell's pinned top (`--shell-top`), sized to its content, so it never covers a ShellNotice,
+ * and the footer adds a labelled Close (the package's sheet has none; Escape and a tap outside also close it).
  */
 const page = usePage<{
     kitNotificationCentre?: boolean;
     inertiauiInbox?: unknown;
+    kitNotificationCentreLive?: NotificationCentreLive;
+    kitNotificationCentrePage?: string;
 }>();
 const NotificationCenter = computed(() =>
     page.props.kitNotificationCentre === true && page.props.inertiauiInbox
         ? inertiaUINotificationCentre()
         : null,
+);
+watch(
+    () =>
+        NotificationCenter.value ? page.props.kitNotificationCentreLive : null,
+    (live) => configureNotificationCentreLive(live),
+    { immediate: true },
 );
 const classes = {
     bell: 'size-11 rounded-full text-shell-bar-foreground hover:bg-shell-bar-foreground/10 hover:text-shell-bar-foreground aria-expanded:bg-shell-bar-foreground/10 aria-expanded:text-shell-bar-foreground focus-visible:ring-shell-bar-foreground/40',
@@ -33,7 +50,39 @@ const classes = {
         :is="NotificationCenter"
         v-if="NotificationCenter"
         :classes="classes"
+        :href="page.props.kitNotificationCentrePage"
         placement="bottom-end"
         data-shell-notifications
-    />
+    >
+        <!-- The package's own footer (View all notifications, while the page is on), and on a phone a labelled Close beside it: the sheet has no other visible way out. -->
+        <template #footer="{ href, close }">
+            <div
+                class="border-iui-inbox-border flex shrink-0 border-t"
+                :class="href ? '' : 'sm:hidden'"
+                data-shell-notifications-footer
+            >
+                <Link
+                    v-if="href"
+                    :href="href"
+                    class="text-iui-inbox-accent hover:bg-iui-inbox-control-hover focus-visible:ring-iui-inbox-ring flex min-h-11 flex-1 items-center justify-center px-4 py-2.5 text-center text-sm font-medium focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+                    data-inbox-view-all
+                    @click="close"
+                >
+                    View all notifications
+                </Link>
+                <button
+                    type="button"
+                    :class="[
+                        'text-iui-inbox-foreground hover:bg-iui-inbox-control-hover focus-visible:ring-iui-inbox-ring flex min-h-11 flex-1 items-center justify-center px-4 py-2.5 text-sm font-medium focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset sm:hidden',
+                        href ? 'border-iui-inbox-border border-s' : '',
+                    ]"
+                    aria-label="Close notifications"
+                    data-shell-notifications-close
+                    @click="close"
+                >
+                    Close
+                </button>
+            </div>
+        </template>
+    </component>
 </template>

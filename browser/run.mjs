@@ -19046,19 +19046,40 @@ test('DataTable from useLocalTable at 390px: the status filter shows in the tool
 // its read; Mark all as read posts the read-all and clears the badge; Escape closes the panel and returns focus to the bell; the panel fits the viewport.
 // `=empty` shows the empty state. Off (no `notifications`), no bell. KIT_NOTIFICATIONS_SCREENSHOT=<path prefix> saves the open panel at each width. ──────
 const inboxItem = (id, title, url, minutes) => ({ id, type: 'App\\Notifications\\OperatorAlert', title, body: 'Synthetic alert for the kit\'s browser check.', icon: null, image: null, url, actions: [], actor: null, actors: [], actorCount: 0, total: 1, toast: null, category: null, group: null, data: [], readAt: null, seenAt: null, archivedAt: null, snoozedUntil: null, result: null, muted: false, createdAt: new Date(Date.now() - minutes * 60000).toISOString(), revision: 1, announcement: false, expiresAt: null, context: 'acme' });
-const openInbox = async (viewport, query) => {
+// `extra` adds to the query (`&live=echo`, `&page`, `&notifications-page`, `&dark`); `items` replaces the two alerts. With `&notifications-page` the test also
+// answers /me/notifications as the server's Inbox::page() would: 20 a page under the `notifications` scroll prop, the next by `cursor`, `?filter=unread` the
+// unread ones, and a reset (a tab's visit) starting the list again; the first page goes in as window.kitNotificationsFirst. `gets` records each GET path.
+const openInbox = async (viewport, query, extra = '', items = null) => {
     const context = await browser.newContext({ viewport });
     const tab = await context.newPage();
     const errors = [];
     tab.on('pageerror', (error) => errors.push(error.message));
-    const store = query === 'empty' ? [] : [inboxItem('0b6f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b', 'Client accepted the quote', '/@acme/quotes/7', 3), inboxItem('1c7a3b5f-2d4e-4f6a-9b0c-1d2e3f4a5b6c', 'Reminder failed to send', '/@acme/reminders', 50)];
+    const store = items ?? (query === 'empty' ? [] : [inboxItem('0b6f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b', 'Client accepted the quote', '/@acme/quotes/7', 3), inboxItem('1c7a3b5f-2d4e-4f6a-9b0c-1d2e3f4a5b6c', 'Reminder failed to send', '/@acme/reminders', 50)]);
     const posts = [];
+    const gets = [];
+    const listPage = (filter, cursor) => {
+        const matching = store.filter((item) => filter !== 'unread' || item.readAt === null);
+        const start = Number(cursor ?? 0);
+        const next = start + 20 < matching.length ? String(start + 20) : null;
+        return { props: { filter, category: null, notifications: { data: matching.slice(start, start + 20), path: '/me/notifications', per_page: 20, next_cursor: next, next_page_url: next === null ? null : `/me/notifications?cursor=${next}`, prev_cursor: null, prev_page_url: null } }, scrollProps: { notifications: { pageName: 'cursor', previousPage: null, nextPage: next, currentPage: start / 20 + 1, reset: false } }, mergeProps: ['notifications.data'] };
+    };
+    if (extra.includes('notifications-page')) await tab.addInitScript((first) => { window.kitNotificationsFirst = first; }, listPage('all', null));
+    await tab.route(/\/me\/notifications(\?|$)/, async (route) => {
+        const request = route.request();
+        const at = new URL(request.url());
+        gets.push(at.pathname + at.search);
+        const reset = (request.headers()['x-inertia-reset'] ?? '').includes('notifications');
+        const answer = listPage(at.searchParams.get('filter') ?? 'all', at.searchParams.get('cursor'));
+        const page = await tab.evaluate(() => window.kitInitialPage);
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, url: at.pathname + at.search, props: { ...page.props, layout: { documentTitle: 'Notifications', title: 'Notifications', breadcrumbs: [], navigation: [] }, kitNotificationCentrePage: '/me/notifications', ...answer.props }, scrollProps: { notifications: { ...answer.scrollProps.notifications, reset } }, mergeProps: reset ? [] : answer.mergeProps }) });
+    });
     const counts = () => { const unread = store.filter((item) => item.readAt === null).length; return { unread, unseen: unread, categories: [], latest: store[0]?.createdAt ?? null, latestIds: store.map((item) => item.id), revision: Date.now() * 1000, context: 'acme' }; };
     await tab.route(/\/_inertia-notifications(\/|\?|$)/, async (route) => {
         const request = route.request();
         const at = new URL(request.url());
         const path = at.pathname.replace(/^\/_inertia-notifications\/?/, '');
         if (request.method() === 'POST') posts.push(path);
+        else gets.push(path);
         const now = new Date().toISOString();
         if (path === 'read') store.forEach((item) => { item.readAt ??= now; });
         if (path === 'seen' || path === 'seen/items') store.forEach((item) => { item.seenAt ??= now; });
@@ -19075,9 +19096,9 @@ const openInbox = async (viewport, query) => {
         const page = await tab.evaluate(() => window.kitInitialPage);
         await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, url: new URL(route.request().url()).pathname, props: { ...page.props, inertiauiInbox: { ...page.props.inertiauiInbox, ...counts() } } }) });
     });
-    await tab.goto(`${authUrl}shell.html${query === null ? '' : `?notifications${query ? `=${query}` : ''}`}`);
+    await tab.goto(`${authUrl}shell.html${query === null ? '' : `?notifications${query ? `=${query}` : ''}${extra}`}`);
     await tab.waitForSelector('[data-shell-bar]');
-    return { context, tab, errors, posts, visits };
+    return { context, tab, errors, posts, gets, visits, store };
 };
 const bellFacts = (tab) => tab.evaluate(() => {
     const bell = document.querySelector('[data-shell-notifications] [data-inbox-bell]');
@@ -19168,3 +19189,179 @@ test('the shell\'s notification centre with no notifications shows its empty sta
         }
     }
 });
+
+// ── The notification centre's real-time updates and its page (kit.notification_centre.broadcast, .poll and .page). `&live=echo`: the bell's package client
+// listens through a stand-in for the app's Laravel Echo on the private channel the inbox names, and the test delivers what Reverb would: an arrival shows in
+// the bell and the panel with no visit, one for another workspace is kept out. `&live=poll`: the count refreshes from the counts endpoint without a visit.
+// `&page`: the panel links View all notifications to /me/notifications and opens it with Inertia. `&notifications-page`: the shell's Workspace/Notifications
+// page with the package's NotificationList over 25 synthetic alerts: 20, the other 5 on scrolling, the Unread tab, no overflow at 390px, axe with contrast,
+// light and dark. KIT_NOTIFICATIONS_SCREENSHOT=<path prefix> saves the live panel and the page at each width and scheme. ──────────────────────────────────
+const liveArrival = (id, title, context, minutes = 0) => ({ item: { ...inboxItem(id, title, '/@acme/jobs/backup', minutes), context } });
+const panelSettled = (tab) => tab.waitForFunction(() => document.querySelector('[data-inbox-panel]').getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running') && getComputedStyle(document.querySelector('[data-inbox-panel]')).opacity === '1');
+const liveBell = async (scheme) => {
+    {
+        for (const viewport of [desktop, phone]) {
+            const { context, tab, errors, visits } = await openInbox(viewport, '', `&live=echo${scheme}`);
+            try {
+                await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+                await tab.waitForFunction(() => window.kitEcho.listening().includes('App.Models.User.7 .inertiaui.inbox.arrived'));
+                assert.ok((await tab.evaluate(() => window.kitEcho.listening())).includes('App.Models.User.7 .inertiaui.inbox.changed'), 'it also listens for changes made in other sessions');
+                const path = await tab.evaluate(() => location.pathname);
+                // Another workspace's alert, as the server broadcasts it with Globex's context key: the bell in Acme keeps it out.
+                await tab.evaluate((payload) => window.kitEcho.emit('App.Models.User.7', '.inertiaui.inbox.arrived', payload), liveArrival('2d8b4c6a-3e5f-4a7b-8c9d-0e1f2a3b4c5d', 'Globex export failed', 'globex'));
+                // A background job's failure in Acme.
+                await tab.evaluate((payload) => window.kitEcho.emit('App.Models.User.7', '.inertiaui.inbox.arrived', payload), liveArrival('3e9c5d7b-4f6a-4b8c-9d0e-1f2a3b4c5d6e', 'Nightly backup failed', 'acme'));
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications, 3 new');
+                assert.equal((await bellFacts(tab)).badge, '3', 'the badge counts the arrival, not the other workspace\'s');
+                assert.equal(await tab.evaluate(() => location.pathname), path, 'no visit happened');
+                assert.deepEqual(visits, []);
+                await tab.click('[data-inbox-bell]');
+                await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+                await panelSettled(tab);
+                await tab.waitForTimeout(100);
+                const titles = await tab.evaluate(() => [...document.querySelectorAll('[data-inbox-panel] [data-inbox-link]')].map((link) => link.textContent.replace(/\s+/g, ' ').trim()));
+                assert.ok(titles[0].includes('Nightly backup failed'), `the arrival is first in the panel (${JSON.stringify(titles)})`);
+                assert.ok(!titles.some((title) => title.includes('Globex')), 'and Globex\'s is not listed');
+                await axeClean(tab, `${viewport.width}px live notification centre${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+                if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-live-${viewport.width}${scheme ? '-dark' : ''}.png` });
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+};
+test("the notification centre's bell over Echo: an arrival for the workspace shows at once at 1280 and 390px, with no visit; another workspace's stays out", () => liveBell(''));
+test("the notification centre's bell over Echo (dark): an arrival for the workspace shows at once at 1280 and 390px, with no visit; another workspace's stays out", () => liveBell('&dark'));
+test('the notification centre\'s bell with polling and no Echo: a new alert raises the count without a visit, at 1280 and 390px', async () => {
+    for (const viewport of [desktop, phone]) {
+        const { context, tab, errors, gets, store, visits } = await openInbox(viewport, '', '&live=poll');
+        try {
+            await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+            assert.equal((await bellFacts(tab)).name, 'Notifications, 2 new');
+            assert.deepEqual(await tab.evaluate(() => window.kitEcho.listening()), [], 'polling only: no Echo channel');
+            store.unshift(inboxItem('4f0d6e8c-5a7b-4c9d-8e0f-2a3b4c5d6e7f', 'Nightly backup failed', '/@acme/jobs/backup', 0));
+            await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications, 3 new', null, { timeout: 5000 });
+            assert.ok(gets.includes('counts'), `the count came from the counts endpoint (${JSON.stringify(gets)})`);
+            assert.deepEqual(visits, [], 'no visit');
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+});
+test('the notification centre\'s panel links View all notifications to the notifications page, opened with Inertia, at 1280 and 390px; without `page` it has no link', async () => {
+    for (const viewport of [desktop, phone]) {
+        const on = await openInbox(viewport, '', '&page');
+        try {
+            await on.tab.click('[data-inbox-bell]');
+            await on.tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-view-all]');
+            const link = on.tab.locator('[data-inbox-view-all]');
+            assert.equal(await link.getAttribute('href'), '/me/notifications');
+            assert.equal((await link.innerText()).trim(), 'View all notifications');
+            await link.click();
+            await on.tab.waitForFunction(() => location.pathname === '/me/notifications');
+            assert.ok(on.gets.includes('/me/notifications'), `an Inertia visit to the page (${JSON.stringify(on.gets)})`);
+            assert.deepEqual(on.errors, []);
+        } finally {
+            await on.context.close();
+        }
+        const off = await openInbox(viewport, '');
+        try {
+            await off.tab.click('[data-inbox-bell]');
+            await off.tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+            assert.equal(await off.tab.locator('[data-inbox-view-all]').count(), 0, 'page off: no View all link');
+        } finally {
+            await off.context.close();
+        }
+    }
+});
+const manyAlerts = () => Array.from({ length: 25 }, (_, n) => ({ ...inboxItem(`00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, `Job ${n + 1} failed`, `/@acme/jobs/${n + 1}`, n * 7), readAt: n % 5 === 4 ? new Date(Date.now() - 3600000).toISOString() : null }));
+const notificationsPage = async (scheme) => {
+    {
+        for (const viewport of [desktop, phone]) {
+            const { context, tab, errors, gets } = await openInbox(viewport, '', `&notifications-page${scheme}`, manyAlerts());
+            try {
+                const items = '[data-notification-centre-list] [data-inbox-link]';
+                await tab.waitForSelector(items);
+                assert.equal(await tab.locator('main h1, [data-shell-main] h1').first().innerText(), 'Notifications', 'the page is titled Notifications');
+                assert.equal(await tab.locator(items).count(), 20, 'the first 20');
+                const tabs = await tab.locator('[data-notification-centre-list] [data-inbox-tab]').allInnerTexts();
+                assert.ok(tabs.some((t) => t.includes('All')) && tabs.some((t) => t.includes('Unread')), `the panel's tabs (${JSON.stringify(tabs)})`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 0.5), true, `${viewport.width}px: no sideways scroll`);
+                // The kit's tokens, as on the panel: the active tab and the unread marks are the kit's primary, not the package's blue.
+                const tokens = await tab.evaluate(() => { const list = document.querySelector('[data-notification-centre-list]'); const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--primary)'; const primary = getComputedStyle(probe).color; probe.remove(); return { inbox: list.hasAttribute('data-inbox'), unread: getComputedStyle(list).getPropertyValue('--color-iui-inbox-unread').trim(), primary, tab: getComputedStyle(list.querySelector('[data-inbox-tab][aria-current="page"]')).color }; });
+                assert.ok(tokens.inbox && tokens.unread !== '' && tokens.tab === tokens.primary, `the list takes the kit's tokens (${JSON.stringify(tokens)})`);
+                await axeClean(tab, `${viewport.width}px notifications page${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+                if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-page-${viewport.width}${scheme ? '-dark' : ''}.png` });
+                // History beyond the first page: scrolling to the end loads the other 5, none repeated.
+                await tab.locator(items).last().scrollIntoViewIfNeeded();
+                await tab.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+                await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 25, items, { timeout: 5000 });
+                const titles = await tab.locator(items).allInnerTexts();
+                assert.equal(new Set(titles.map((t) => t.replace(/\s+/g, ' ').trim())).size, 25, 'all 25, none repeated');
+                assert.ok(gets.some((get) => get.includes('cursor=20')), `the next page by its cursor (${JSON.stringify(gets)})`);
+                // The Unread tab lists only the unread (20 of the 25).
+                await tab.locator('[data-notification-centre-list] [data-inbox-tab]', { hasText: 'Unread' }).first().click();
+                await tab.waitForFunction(() => new URL(location.href).searchParams.get('filter') === 'unread');
+                await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 20, items, { timeout: 5000 });
+                assert.ok(gets.some((get) => get.includes('filter=unread')), 'an Inertia visit with filter=unread');
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+};
+test('the notifications page: the NotificationList in the shell lists 20, loads the rest on scrolling and filters by the Unread tab, at 1280 and 390px, axe-clean', () => notificationsPage(''));
+test('the notifications page (dark): the NotificationList in the shell lists 20, loads the rest on scrolling and filters by the Unread tab, at 1280 and 390px, axe-clean', () => notificationsPage('&dark'));
+// ── The bell's sheet on a phone (Fleet #8608): under two ShellNotices (`&notices`), at 390×844, light and dark, with 1 and with 25 notifications. The sheet starts
+// at `--shell-top`, below every notice, which stays the element at its own centre; with one notification it is sized to it (no blank sheet), with 25 it runs
+// to the foot of the screen and its list scrolls. Its footer has a visible Close named "Close notifications" with a 44px target, which closes it; axe with
+// contrast. At 1280 the panel is unchanged and shows no Close. KIT_NOTIFICATIONS_SCREENSHOT saves each phone state. ──────────────────────────────────────
+const phoneSheet = async (scheme) => {
+    for (const [label, items] of [['one', [inboxItem('5a1e7f9d-6b8c-4d0e-9f1a-3b4c5d6e7f80', 'Nightly backup failed', '/@acme/jobs/backup', 2)]], ['many', manyAlerts()]]) {
+        const { context, tab, errors } = await openInbox(phone, '', `&notices&page${scheme}`, items);
+        try {
+            await tab.waitForSelector('[data-shell-notice] >> nth=1');
+            await tab.click('[data-inbox-bell]');
+            await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+            await panelSettled(tab);
+            await tab.waitForTimeout(100);
+            const sheet = await tab.evaluate(() => {
+                const panel = document.querySelector('[data-inbox-panel]');
+                const box = panel.getBoundingClientRect();
+                const scroller = panel.querySelector('[data-inbox-scroller]');
+                const close = panel.querySelector('[data-shell-notifications-close]');
+                const closeBox = close?.getBoundingClientRect();
+                const notices = [...document.querySelectorAll('[data-shell-notice]')].map((notice) => { const r = notice.getBoundingClientRect(); return { bottom: r.bottom, ownCentre: notice.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+                return { top: box.top, bottom: box.bottom, height: box.height, shellTop: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shell-top')), scrolls: scroller.scrollHeight > scroller.clientHeight + 1, notices, close: close && { name: close.getAttribute('aria-label'), text: close.textContent.trim(), visible: closeBox.height > 0 && getComputedStyle(close).visibility !== 'hidden', height: closeBox.height, inside: closeBox.bottom <= box.bottom + 0.5 } };
+            });
+            assert.equal(sheet.notices.length, 2, 'two notices');
+            assert.ok(sheet.notices.every((notice) => notice.bottom <= sheet.top + 0.5 && notice.ownCentre), `${label}: the sheet starts below every notice, which stays uncovered (${JSON.stringify(sheet)})`);
+            assert.ok(Math.abs(sheet.top - sheet.shellTop) <= 1, `${label}: it starts at --shell-top (${sheet.top} vs ${sheet.shellTop})`);
+            if (label === 'one') assert.ok(sheet.height < 320 && !sheet.scrolls, `one notification: the sheet fits it, no blank sheet (${sheet.height}px)`);
+            else assert.ok(Math.abs(sheet.bottom - phone.height) <= 1 && sheet.scrolls, `25: the sheet runs to the foot of the screen and its list scrolls (${sheet.bottom}, scrolls ${sheet.scrolls})`);
+            assert.ok(sheet.close?.visible && sheet.close.inside && sheet.close.height >= 44, `a visible Close in the sheet with a 44px target (${JSON.stringify(sheet.close)})`);
+            assert.equal(sheet.close.name, 'Close notifications');
+            assert.equal(sheet.close.text, 'Close');
+            await axeClean(tab, `390px phone sheet, ${label}${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+            if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-sheet-${label}-390${scheme ? '-dark' : ''}.png` });
+            await tab.click('[data-shell-notifications-close]');
+            await tab.waitForFunction(() => !document.querySelector('[data-inbox-panel]').matches(':popover-open'));
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+    const wide = await openInbox(desktop, '', `&notices&page${scheme}`);
+    try {
+        await wide.tab.click('[data-inbox-bell]');
+        await wide.tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-view-all]');
+        assert.equal(await wide.tab.locator('[data-shell-notifications-close]').isVisible(), false, '1280px: no Close; the panel is a popover under the bell');
+    } finally {
+        await wide.context.close();
+    }
+};
+test("the notification centre's sheet on a 390px phone, under two notices, with 1 and 25 notifications: sized to its content, below the notices, with a labelled Close", () => phoneSheet(''));
+test("the notification centre's sheet on a 390px phone (dark), under two notices, with 1 and 25 notifications: sized to its content, below the notices, with a labelled Close", () => phoneSheet('&dark'));

@@ -5,7 +5,8 @@
     "resources/js/pages/Workspace/Layout.vue",
     "resources/js/pages/Workspace/Partials",
     "resources/js/types/kit-shell.d.ts",
-    "resources/js/pages/Public/Markdown"
+    "resources/js/pages/Public/Markdown",
+    "resources/js/pages/Workspace/Notifications"
   ],
   "files": {
     "resources/js/pages/Workspace/Layout.vue": {
@@ -100,6 +101,11 @@
     },
     "resources/js/types/kit-shell.d.ts": {
       "stub": "types/kit-shell.d.ts.stub",
+      "scaffold": "kit",
+      "ownership": "generated"
+    },
+    "resources/js/pages/Workspace/Notifications/Page.vue": {
+      "stub": "pages/Workspace/Notifications/Page.vue.stub",
       "scaffold": "kit",
       "ownership": "generated"
     },

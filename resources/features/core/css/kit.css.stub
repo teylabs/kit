@@ -347,6 +347,25 @@
     --radius-iui-inbox: var(--radius);
 }
 
+/*
+ * On a phone the package opens the panel as a fixed 85dvh sheet at the foot of the screen: mostly blank with one notification, and over the shell's notices.
+ * In the shell it drops from under the pinned top stack instead (`--shell-top`: the bar, any ShellNotices and the trail), sized to its content up to the
+ * rest of the screen, so the notices stay in view and the tabs stay put at its top while the list changes. The bell's footer adds a Close button here.
+ */
+@media (width < 40rem) {
+    [data-shell-notifications] .iui-inbox-panel {
+        --inbox-enter: translateY(-0.5rem);
+        top: var(--shell-top, 0px);
+        bottom: auto;
+        height: auto;
+        max-height: calc(100dvh - var(--shell-top, 0px) - env(safe-area-inset-bottom));
+        padding-bottom: 0;
+        border-top-width: 0;
+        border-bottom-width: 1px;
+        border-radius: 0 0 calc(var(--radius-iui-inbox) * 2) calc(var(--radius-iui-inbox) * 2);
+    }
+}
+
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     :is([data-kit-toaster][data-sonner-toaster], [data-kit-toaster] [data-sonner-toaster])[data-sonner-theme] {
         --success-bg: color-mix(in srgb, var(--kit-tone-success-bg) var(--kit-toast-opacity), transparent);

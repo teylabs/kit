@@ -2725,6 +2725,45 @@
       }
     },
     {
+      "id": "feedback.notifications-page",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "A full-page list of the notification centre",
+      "feature": "shell",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "files": [
+          "resources/js/pages/Workspace/Notifications/Page.vue"
+        ],
+        "imports": [
+          "@/components/Kit:NotificationCentreList"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/pages/**/Notifications/**/*.vue",
+            "resources/js/pages/**/*Notifications*.vue",
+            "resources/js/pages/**/Inbox/**/*.vue"
+          ],
+          "except": [
+            "resources/js/pages/Workspace/Notifications/**",
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/notification-centre.md#the-notifications-page",
+      "status": "stable",
+      "replaces": {
+        "components": [
+          "*NotificationsPage*",
+          "*NotificationList*"
+        ]
+      }
+    },
+    {
       "id": "feed.activity",
       "layer": "ui",
       "group": "activity",

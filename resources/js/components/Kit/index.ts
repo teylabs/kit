@@ -138,9 +138,12 @@ export {
     bridgeInertiaUIToasts,
     bridgeNotificationCentre,
     type InertiaUIToasts,
+    type NotificationCentreParts,
 } from './Feedback/inertiaui';
 // With kit.notification_centre.enabled: the shell's bell, inertiaui/notifications' NotificationCenter handed over with bridgeNotificationCentre (notification-centre.md).
 export { default as NotificationCentre } from './Feedback/NotificationCentre.vue';
+// With kit.notification_centre.page: the notifications page's list, inertiaui/notifications' NotificationList (notification-centre.md#the-notifications-page).
+export { default as NotificationCentreList } from './Feedback/NotificationCentreList.vue';
 export { useStickyBars } from './Layout/stickyBars';
 export { default as Avatar } from './Layout/Avatar.vue';
 export { avatarColor, avatarPalette } from './Layout/avatarColor';

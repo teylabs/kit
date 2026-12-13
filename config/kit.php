@@ -185,6 +185,13 @@ return [
     // in app.ts. On, the kit registers the package's routes and scopes the inbox to the current workspace. Off, it registers and shares nothing.
     'notification_centre' => [
         'enabled' => (bool) env('KIT_NOTIFICATION_CENTRE', false),
+        // Real-time updates (docs/notification-centre.md#real-time-updates). `broadcast`: each inbox notification, and each change made in another session,
+        // reaches the bell over Laravel Echo on the person's private channel, which the kit authorizes for that person only. Needs a broadcast connection
+        // (Reverb) and the app's Echo handed to bridgeNotificationCentre. `poll`: seconds between count refreshes, for an app without broadcasting; null is off.
+        'broadcast' => (bool) env('KIT_NOTIFICATION_CENTRE_BROADCAST', false),
+        'poll' => env('KIT_NOTIFICATION_CENTRE_POLL'),
+        // A full-page list at /me/notifications, linked from the panel's "View all notifications" (docs/notification-centre.md#the-notifications-page).
+        'page' => (bool) env('KIT_NOTIFICATION_CENTRE_PAGE', false),
     ],
 
     // Where the bar shows the workspace's Settings link: 'primary' (among the pages), 'menu' (the account menu) or false (nowhere, for an app that places
