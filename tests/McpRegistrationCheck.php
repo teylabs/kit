@@ -272,6 +272,8 @@ try {
     // A non-MCP route behind the same guard keeps Laravel's redirect.
     $config->set('auth.guards.api', ['driver' => 'passport', 'provider' => 'users']);
     $app['router']->get('/login', fn () => 'sign in')->name('login');
+    // The app is already set up by hand: marked bootstrapped, so the kernel does not load .env and config files over it.
+    $app->bootstrapWith([]);
     // What a host's bootstrap/app.php sets by default (redirectGuestsTo): guests who do not ask for JSON go to the login page.
     Illuminate\Auth\Middleware\Authenticate::redirectUsing(fn () => route('login'));
     $app['router']->prefix('agents')->group(fn () => Laravel\Mcp\Facades\Mcp::web('/mcp', Tey\Kit\Features\Mcp\WorkspaceServer::class)->middleware(['auth:api']));
@@ -282,7 +284,8 @@ try {
         $accept === null ? $request->headers->remove('Accept') : $request->headers->set('Accept', $accept);
         $app->instance('request', $request);
 
-        return (new Tey\Kit\Features\Mcp\Http\Middleware\AdvertiseScope)->handle($request, fn ($request) => $app['router']->dispatch($request));
+        // Through the HTTP kernel, as a real request: its global middleware (the kit prepends AdvertiseScope), the router and the exception handler.
+        return $app->make(Illuminate\Contracts\Http\Kernel::class)->handle($request);
     };
     foreach ([['/mcp', '*/*'], ['/mcp', null], ['/mcp', 'text/html'], ['/agents/mcp', '*/*']] as [$uri, $accept]) {
         $refused = $guest($uri, $accept);

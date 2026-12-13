@@ -73,9 +73,10 @@ class BindConsentWorkspace
         // Explicit grants come only from the ticked boxes, never from the OAuth scope parameter: each must be an explicit scope the person may hold in the chosen workspace.
         $granted = $request->input('grants', []);
         abort_unless(is_array($granted) && array_is_list($granted), 403);
-        // Each grant goes to every approved workspace where the person may hold it, and must be one they may hold in the default.
+        // Each grant goes to every approved workspace where the person may hold it, and must be one they may hold in the default, with its tool on (the page offers no other).
+        $unserved = OAuthMetadata::unserved();
         foreach ($granted as $scope) {
-            abort_unless(is_string($scope) && isset($explicit[$scope]) && AuthorizationView::allows($userId, $workspace, $scope), 403);
+            abort_unless(is_string($scope) && isset($explicit[$scope]) && ! in_array($scope, $unserved, true) && AuthorizationView::allows($userId, $workspace, $scope), 403);
         }
         $base = array_values(array_diff($scopes, array_keys($explicit)));
         $each = [];
