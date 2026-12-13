@@ -142170,7 +142170,7 @@
                 "database/migrations/kit/core/0001_01_02_000100_create_kit_core_tables.php": "6ebd68bba9944d628919b630ce018866e152a81e725b04a06b8d6e0b2838eebd",
                 "database/migrations/kit/core/0001_01_02_000101_create_kit_meta_table.php": "6bde147f20d309c08bbad0d703c13a4ed8fab2e17a3cf19c17eda8aadca54991",
                 "database/migrations/kit/core/0001_01_02_000102_unprefix_kit_tables.php": "3526241d66f0a3064c6da7a51ee8da0a8825de80940168f7e9ff631a6daaddbb",
-                "resources/css/kit.css": "4a83949fd33cdb4e1ec0e572a6ed7f602a666fdf9b01697d4a8bdb26b55747fb"
+                "resources/css/kit.css": "bc16811506b1c97e32a4437aadf329a4874b4d10e4e31dd3d65f8cc30168de3c"
             },
             "workspaces": {
                 "database/migrations/kit/workspaces/0001_01_02_000200_create_kit_workspaces_table.php": "ea545bc8318275e405cd9f8b94cccbb0fffdff19f244f39ad6b79d1077750717",

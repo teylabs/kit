@@ -4,9 +4,9 @@
  * Position: the app's `kit.toasts.position` (shared as `kitToasts`): auto, top-center, top-right, bottom-right or bottom-center; `auto` and an unknown value
  * are top-center, the most neutral spot. A toast may carry its own position (Toast::position()), which wins over the app's. Below `sm` a position keeps its
  * edge and centres, so a phone shows at most a top-center and a bottom-center stack.
- * Offsets: a top stack starts just below what is pinned at the screen's top: the shell's pinned stack (its live `--shell-top`, added in CSS, so it follows the
- * bar as it resizes), a layout's own header bar at the top edge, and any top bar registered with useStickyBars. Nothing lower on the page counts, so a toast never
- * drops onto the page's title or first card. A bottom stack is lifted above the registered bottom bars (the safe-area inset is added in CSS).
+ * Offsets: a top stack starts just below what is pinned at the screen's top: the shell's top bar (its pinned stack down to the breadcrumb bar, which doesn't
+ * count, so a toast may cover the trail), a layout's own header bar at the top edge, and any top bar registered with useStickyBars. Nothing lower on the page
+ * counts, so a toast never drops onto the page's title or first card. A bottom stack is lifted above the registered bottom bars (the safe-area inset is added in CSS).
  *
  * Trigger: the server names it by action-descriptor key (`from`), and rendered descriptor buttons carry that key as `data-action`. The last activated
  * element with that key wins (a row's own button among many rows), else the only one on the page. Anything else, a gone or offscreen element, is no trigger.
@@ -53,8 +53,7 @@ export function toastPosition(
     );
 }
 
-/** The gap from each edge, for every stack at once: top is below the shell's pinned stack (`--shell-top` added in CSS) and the registered top bars
- * (topClearance); bottom clears the registered bottom bars and, while a Modal is open, its footer, whichever is taller. */
+/** The gap from each edge, for every stack at once: top is below the shell's top bar and the registered top bars (topClearance, added by the Toaster); bottom clears the registered bottom bars and, while a Modal is open, its footer, whichever is taller. */
 export function toastOffsets(
     shell: ShellState,
     modalFooter = 0,
@@ -66,8 +65,8 @@ export function toastOffsets(
     return { top: GAP, bottom: GAP + (lift > 0 ? lift + GAP / 2 : 0) };
 }
 
-/** How far down the top stacks start: the bottom of the bars pinned at the screen's top when a toast shows (the shell's pinned stack, a layout's own header
- * bar, as a public layout publishes no `--shell-top`) or of the top bars registered with useStickyBars (`stickyTop`), whichever is lower. A bar counts only
+/** How far down the top stacks start: the bottom of the bars pinned at the screen's top when a toast shows (the shell's top bar, without the breadcrumb bar
+ * under it, or a layout's own header bar) or of the top bars registered with useStickyBars (`stickyTop`), whichever is lower. A bar counts only
  * while it starts at the top edge and ends in the top third, so the page's title row, a card's header or a tall hero never push toasts down the page. */
 export function topClearance(
     boxes: { top: number; bottom: number }[],

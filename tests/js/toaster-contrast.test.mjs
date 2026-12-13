@@ -36,7 +36,8 @@ function hslToHex(h, s, l) {
 
 test('every Sonner rich-colour variable is mapped onto a kit tone token', () => {
     assert.deepEqual(Object.keys(toaster).sort(), [...SONNER].sort());
-    for (const name of SONNER) assert.match(toaster[name], /^var\(--kit-tone-(success|info|warning|error)-(bg|border|fg)\)$/, name);
+    // A background is its tone token, or (where backdrop-filter is supported) that token at --kit-toast-opacity: the translucent surface.
+    for (const name of SONNER) assert.match(toaster[name], /^(?:var\(--kit-tone-(success|info|warning|error)-(bg|border|fg)\)|color-mix\(in srgb, var\(--kit-tone-(success|info|warning|error)-bg\) var\(--kit-toast-opacity\), transparent\))$/, name);
     const sonnerCss = new URL('../../typecheck/node_modules/vue-sonner/lib/index.css', import.meta.url);
     if (existsSync(sonnerCss)) {
         const used = new Set([...readFileSync(sonnerCss, 'utf8').matchAll(/--(?:success|info|warning|error)-(?:bg|border|text)\b/g)].map(match => match[0]));

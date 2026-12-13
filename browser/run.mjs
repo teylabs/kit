@@ -9581,7 +9581,7 @@ test('a sticky top-(--shell-top) row sits flush under the shell after scrolling,
 
 // ── The shell's toasts (shell.html?module=1&toasts): top-center by default, just under the shell's top bar, or under a page toolbar registered with
 // useStickyBars' top edge, at every top position, and never down on the title row or the first card; bottom positions above a sticky bottom bar ───────────
-const shellToast = async (tab, query, viewport, scroll = 0) => {
+const shellToast = async (tab, query, viewport, scroll = 0, detail = { id: 'shell-toast', type: 'success', message: 'Booking saved', duration: null }) => {
     await tab.setViewportSize(viewport);
     await tab.goto(`${authUrl}shell.html?module=1&toasts${query}`);
     await tab.waitForSelector('[data-first-card]');
@@ -9591,7 +9591,7 @@ const shellToast = async (tab, query, viewport, scroll = 0) => {
         await tab.waitForFunction((y) => window.scrollY >= y, scroll);
         await tab.waitForTimeout(100);
     }
-    await tab.evaluate(() => window.kitToastShow({ id: 'shell-toast', type: 'success', message: 'Booking saved', duration: null }));
+    await tab.evaluate((shown) => window.kitToastShow(shown), detail);
     await tab.waitForSelector('[data-sonner-toast][data-mounted="true"]');
     // The list, not the toast, for the offset: the toast is mid-way through its enter animation. Its horizontal box is final.
     await tab.waitForTimeout(500);
@@ -9604,6 +9604,8 @@ const shellToast = async (tab, query, viewport, scroll = 0) => {
             listTop: box('[data-sonner-toaster]').top,
             toastTop: t.top, toastBottom: t.bottom, centre: (t.left + t.right) / 2, right: t.right,
             shellBottom: box('[data-shell-top]').bottom,
+            barBottom: box('[data-shell-bar]').bottom,
+            trailBottom: box('[data-shell-breadcrumbs]')?.bottom ?? null,
             stickyTop: box('[data-sticky-top]')?.bottom ?? null,
             stickyBottom: box('[data-sticky-bottom]')?.top ?? null,
             card: box('[data-first-card]').top,
@@ -9613,7 +9615,7 @@ const shellToast = async (tab, query, viewport, scroll = 0) => {
 };
 const desktop = { width: 1280, height: 800 };
 const phone = { width: 390, height: 844 };
-test('shell toasts default to top-center, just under the shell\'s top bar, on desktop and on a phone, never down on the page\'s first card', async () => {
+test('shell toasts default to top-center, just under the shell\'s top bar and over its breadcrumb bar, on desktop and on a phone, never down on the page\'s first card', async () => {
     const context = await browser.newContext({ viewport: desktop });
     try {
         const tab = await context.newPage();
@@ -9624,7 +9626,10 @@ test('shell toasts default to top-center, just under the shell\'s top bar, on de
             if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/toast-default-${viewport.width}.png` });
             assert.equal(at.where, 'top-center', `${viewport.width}px: no kit.toasts.position shared is top-center`);
             assert.ok(Math.abs(at.centre - at.width / 2) <= 2, `${viewport.width}px: centred (${at.centre} of ${at.width})`);
-            assert.ok(at.listTop >= at.shellBottom && at.listTop <= at.shellBottom + 24, `${viewport.width}px: the toasts start at ${at.listTop}px, just under the shell's bar (bottom ${at.shellBottom})`);
+            // The offset counts the shell's top bar only: the breadcrumb bar under it (inside the pinned stack and its --shell-top) doesn't, so the toast covers it.
+            assert.ok(at.trailBottom > at.barBottom + 30, `${viewport.width}px: the page has a breadcrumb bar under the top bar (${at.barBottom} to ${at.trailBottom})`);
+            assert.ok(at.listTop >= at.barBottom && at.listTop <= at.barBottom + 24, `${viewport.width}px: the toasts start at ${at.listTop}px, just under the shell's top bar (bottom ${at.barBottom}), not under the breadcrumb bar (bottom ${at.trailBottom})`);
+            assert.ok(at.listTop < at.trailBottom, `${viewport.width}px: the toast overlaps the breadcrumb bar`);
             assert.ok(at.toastTop < at.card, `${viewport.width}px: the toast (top ${at.toastTop}) is above the first card (top ${at.card}), not on it`);
         }
         assert.deepEqual(errors, []);
@@ -9642,7 +9647,7 @@ test('every top toast position starts just under a stuck top bar registered with
             // Unscrolled, the toolbar is still in the page's flow: it is not a top bar yet, so the toast stays just under the shell's bar, not down by the card.
             const before = await shellToast(tab, '&sticky-top', viewport);
             assert.ok(before.stickyTop > before.shellBottom + 40, `${viewport.width}px: the toolbar starts in the flow, well below the bar`);
-            assert.ok(before.listTop >= before.shellBottom && before.listTop <= before.shellBottom + 24, `${viewport.width}px: an unstuck toolbar leaves the toasts under the bar (${before.listTop}px, bar ${before.shellBottom})`);
+            assert.ok(before.listTop >= before.barBottom && before.listTop <= before.barBottom + 24, `${viewport.width}px: an unstuck toolbar leaves the toasts under the top bar (${before.listTop}px, bar ${before.barBottom})`);
             for (const position of ['auto', 'top-center', 'top-right']) {
                 const at = await shellToast(tab, `&sticky-top&toast-position=${position}`, viewport, 400);
                 if (process.env.SHOTS && position !== 'top-center') await tab.screenshot({ path: `${process.env.SHOTS}/toast-sticky-top-${position}-${viewport.width}.png` });
@@ -9678,6 +9683,101 @@ test('an app\'s bottom toast position stays above a sticky bottom bar, on deskto
         await context.close();
     }
 });
+
+// ── Toast translucency (shell.html?module=1&toasts, the real Workspace Layout with its breadcrumb bar): each kit toast is a mostly opaque surface (kit.css's
+// --kit-toast-opacity, 94%) over a backdrop blur, opaque under prefers-reduced-transparency. Its text, icon, close button and action keep 4.5:1 on the
+// surface composited over pure black and pure white, read from the computed colours. The anchored bubble and an inertiaui/notifications toast (a synthetic
+// `.iui-toast`: the package is not in this build) take the same tokens. KIT_TOAST_SCREENSHOT=<dir> saves a toast over the title row at 1280 and 390px. ──
+const toastLook = () => {
+    const rgba = (value) => {
+        const m = value.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/) ?? value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
+        if (!m) throw new Error(`unread colour ${value}`);
+        const scale = value.startsWith('color(') ? 1 : 255;
+        return { rgb: [m[1], m[2], m[3]].map((v) => Number(v) / scale), a: m[4] === undefined ? 1 : Number(m[4]) };
+    };
+    const lum = (rgb) => rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    // The worst of the surface over black and over white (an opaque part, such as Sonner's action button, is its own surface).
+    const worst = (fg, surface) => Math.min(...[[0, 0, 0], [1, 1, 1]].map((behind) => ratio(fg.rgb, surface.rgb.map((c, i) => c * surface.a + behind[i] * (1 - surface.a)))));
+    const style = (el) => getComputedStyle(el);
+    return [...document.querySelectorAll('[data-kit-toaster] [data-sonner-toast], [data-kit-toast-anchored], .iui-toast')].map((toast) => {
+        const surface = rgba(style(toast).backgroundColor);
+        const parts = { text: toast };
+        if (toast.matches('[data-sonner-toast]')) Object.assign(parts, { title: toast.querySelector('[data-title]'), description: toast.querySelector('[data-description]'), icon: toast.querySelector('[data-icon] svg'), close: toast.querySelector('[data-close-button]') });
+        if (toast.matches('.iui-toast')) Object.assign(parts, { icon: toast.querySelector('[data-iui-icon]') });
+        const contrast = Object.fromEntries(Object.entries(parts).filter(([, el]) => el).map(([name, el]) => {
+            const own = rgba(style(el).backgroundColor);
+            return [name, +worst(rgba(style(el).color), own.a > 0 && el !== toast ? own : surface).toFixed(2)];
+        }));
+        const button = toast.querySelector('[data-button]');
+        if (button) contrast.action = +worst(rgba(style(button).color), rgba(style(button).backgroundColor)).toFixed(2);
+        const kind = toast.matches('[data-kit-toast-anchored]') ? 'anchored' : toast.matches('.iui-toast') ? `iui-${toast.dataset.type}` : toast.dataset.type;
+        return { kind, alpha: surface.a, blur: style(toast).backdropFilter, contrast };
+    });
+};
+const translucentToasts = async (tab) => {
+    await tab.evaluate(() => {
+        window.kitToastShow({ id: 't-error', type: 'error', message: 'Could not send the invoice', description: 'The mail server refused it.', duration: null });
+        window.kitToastShow({ id: 't-warning', type: 'warning', message: 'Two bookings overlap', duration: null });
+        window.kitToastShow({ id: 't-info', type: 'info', message: 'Sync started', action: { label: 'View', href: '/sync' }, duration: null });
+        window.kitToastShow({ id: 't-success', type: 'success', message: 'Booking saved', description: 'Everyone in the workspace sees it now.', duration: null });
+        // A synthetic inertiaui/notifications toast, with a type icon reading the package's own token.
+        const iui = document.createElement('li');
+        iui.className = 'iui-toast';
+        iui.dataset.type = 'warning';
+        // The package's shadcn.css maps its surface onto --popover; its own `bg-iui-toast-surface` utility isn't in this build, so kit.css alone paints it.
+        iui.style.cssText = 'position:fixed;left:16px;bottom:16px;padding:12px;border:1px solid var(--border);color:var(--popover-foreground);--color-iui-toast-surface:var(--popover)';
+        iui.innerHTML = '<span data-iui-icon style="color:var(--color-iui-toast-warning)">!</span> Two bookings overlap';
+        document.body.append(iui);
+        // The anchored bubble needs its trigger: one button carrying the action key.
+        const trigger = document.createElement('button');
+        trigger.dataset.action = 'save';
+        trigger.textContent = 'Save';
+        trigger.style.cssText = 'position:fixed;right:24px;bottom:120px';
+        document.body.append(trigger);
+        window.kitToastShow({ id: 't-anchored', type: 'success', message: 'Saved', from: 'save', style: 'anchored', duration: null });
+    });
+    await tab.waitForFunction(() => document.querySelectorAll('[data-kit-toaster] [data-sonner-toast][data-mounted="true"]').length === 4 && document.querySelector('[data-kit-toast-anchored]'));
+    await tab.waitForTimeout(500);
+    return tab.evaluate(toastLook);
+};
+const translucency = async (scheme) => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            await shellToast(tab, scheme === 'dark' ? '&dark' : '', viewport, 0, { id: 'shot', type: 'success', message: 'Booking saved', description: 'Everyone in the workspace sees the new timeline now.', duration: null });
+            if (process.env.KIT_TOAST_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_SCREENSHOT}/toast-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(320, viewport.height) } });
+        }
+        await tab.setViewportSize(desktop);
+        await tab.goto(`${authUrl}shell.html?module=1&toasts${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-first-card]');
+        const look = await translucentToasts(tab);
+        assert.deepEqual(look.map((t) => t.kind).sort(), ['anchored', 'error', 'info', 'iui-warning', 'success', 'warning'], 'every toast rendered');
+        for (const toast of look) {
+            assert.ok(Math.abs(toast.alpha - 0.94) < 0.01, `${toast.kind}: the surface is 94% opaque (${toast.alpha})`);
+            assert.equal(toast.blur, 'blur(12px)', `${toast.kind}: a backdrop blur`);
+            for (const [part, ratio] of Object.entries(toast.contrast)) assert.ok(ratio >= 4.5, `${scheme} ${toast.kind} ${part}: ${ratio}:1 over black or white (4.5:1)`);
+        }
+        console.log(`# ${scheme} worst contrast:`, JSON.stringify(Object.fromEntries(look.map((t) => [t.kind, t.contrast]))));
+        const cdp = await context.newCDPSession(tab);
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+        await tab.goto(`${authUrl}shell.html?module=1&toasts${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-first-card]');
+        assert.ok(await tab.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches), 'reduced transparency is emulated');
+        for (const toast of await translucentToasts(tab)) {
+            assert.equal(toast.alpha, 1, `${toast.kind}: opaque under prefers-reduced-transparency`);
+            assert.equal(toast.blur, 'none', `${toast.kind}: no blur under prefers-reduced-transparency`);
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (light)', () => translucency('light'));
+test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (dark)', () => translucency('dark'));
 
 // ── DataTable's sticky header (shell.html?module=1&table, #2092): one page scroll; the header sticks under the shell's bar and nothing inside scrolls ──
 for (const scheme of ['light', 'dark'])
