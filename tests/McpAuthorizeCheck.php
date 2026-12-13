@@ -99,7 +99,7 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'mcp'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true]],
+        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'mcp', 'finalize', 'deliver'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.finalize' => true, 'workspace.deliver' => true]],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => Monolog\Handler\NullHandler::class]]],
     ]));
     $app->instance('request', Request::create('https://kit.test'));
@@ -667,6 +667,24 @@ try {
     $config->set('kit.mcp.tools', ['workspace_settings_update' => false, 'workspace_setup_read' => false]);
     $off = $asking($people['owner'], $everything);
     httpCheck(array_column($off['shown'], 'key') === ['mcp:use', 'settings.read'] && $off['connection'] === ['settings.read'] && $off['token'] === ['mcp:use', 'settings.read'], 'with every settings.write tool off, the consent page leaves settings.write out and the owner\'s connection and token do not get it');
+    $config->set('kit.mcp.tools', []);
+    // Bluecone's case: the app turns every finalize and deliver tool off, and Slack's saved client asks for every scope it was once offered, explicit ones included.
+    // Consent connects, granting the rest; finalize.* and deliver.* are neither shown nor granted.
+    $all = implode(' ', array_keys($app->make(Registry::class)->tokenScopes()));
+    $offTools = array_values(array_filter($app->make(Registry::class)->registeredTools(), fn (string $class): bool => str_contains($class, '\\Finalize\\') || str_contains($class, '\\Deliver\\')));
+    $isOff = fn (string $scope): bool => str_starts_with($scope, 'finalize.') || str_starts_with($scope, 'deliver.');
+    $on = $asking($people['owner'], $all);
+    httpCheck($offTools !== [] && array_filter($on['connection'] ?? [], $isOff) !== [], 'with the finalize and deliver tools on, an owner asking for every scope is granted finalize.* and deliver.* (the control)');
+    $config->set('kit.mcp.tools', array_fill_keys(array_map(fn (string $class): string => $app->make($class)->name(), $offTools), false));
+    $bluecone = $asking($people['owner'], $all);
+    $tokenScopes = $bluecone['token'] ?? [];
+    sort($tokenScopes);
+    $expected = ['mcp:use', ...($bluecone['connection'] ?? [])];
+    sort($expected);
+    httpCheck(is_string($bluecone['code']) && in_array('settings.write', $bluecone['connection'] ?? [], true) && array_filter($bluecone['connection'], $isOff) === [] && $tokenScopes === $expected, 'with every finalize and deliver tool off, an owner asking for every scope connects with the rest (settings.*), and the connection and token carry no finalize.* or deliver.* ('.$bluecone['status'].', '.json_encode($bluecone['token']).')');
+    httpCheck(array_filter(array_column($bluecone['shown'], 'key'), $isOff) === [], 'and the consent page lists no finalize.* or deliver.* scope');
+    $memberAll = $asking($people['member'], $all);
+    httpCheck(is_string($memberAll['code']) && $memberAll['connection'] === ['settings.read'] && $memberAll['token'] === ['mcp:use', 'settings.read'], 'a member asking for every scope with those tools off connects with what they may hold ('.json_encode($memberAll['token']).')');
     $config->set('kit.mcp.tools', []);
     // Nothing the person may hold: a clear page, no code, no connection.
     $before = $counts();
