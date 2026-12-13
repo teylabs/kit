@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Card from '@/components/Kit/Card/Card.vue';
+import PageSection from '@/components/Kit/Layout/PageSection.vue';
 import LineItems from '@/components/Kit/Table/LineItems.vue';
 
 if (new URLSearchParams(window.location.search).get('line-items') === 'dark') document.documentElement.classList.add('dark');
@@ -91,6 +92,13 @@ const reportRows = [
         <LineItems :columns="reportColumns" :rows="[]" caption="Empty report" caption-hidden data-test-empty-slot>
             <template #empty><span data-test-empty-text>No stays in this period.</span></template>
         </LineItems>
+        <!-- A report page's PageSection titled as its table's caption (one landmark with that name), and one titled otherwise (the table keeps its own region). -->
+        <PageSection title="Revenue by month" data-test-same-section>
+            <LineItems :columns="reportColumns" :rows="reportRows" caption="Revenue by month" caption-hidden row-header="room" />
+        </PageSection>
+        <PageSection title="Occupancy" data-test-other-section>
+            <LineItems :columns="reportColumns" :rows="reportRows" caption="Occupancy by room" caption-hidden row-header="room" />
+        </PageSection>
         <LineItems :columns="linkedColumns" :rows="linkedRows" caption="Rooms" data-test-linked>
             <template #cell-nights="{ value, href }"><span data-test-slot-href :data-href="href ?? ''">{{ value ?? '' }}</span></template>
         </LineItems>

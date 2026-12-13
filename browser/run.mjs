@@ -33,7 +33,8 @@
 // when it closes (never per tick) keeping other params, apply a select at once, reset, keep its pin and floor headings in view while it scrolls, work by
 // keyboard (Escape applies the draft), pass axe in light and dark and fit 390px.
 // LineItems (?line-items) must pass axe, carry a caption and col/row header scopes, end-align money in tabular figures, put totals under the amount
-// column, render its cell slot, and scroll inside its own box at 390px with the first column in view and no page overflow.
+// column, render its cell slot, and scroll inside its own box at 390px with the first column in view and no page overflow. In a PageSection titled as its
+// caption, its scroll box is a focusable, named group (not a second region with that name, axe landmark-unique).
 // Money and percent inputs and amounts (?money) must pass axe, name their unit in the label, keep the symbol out of the accessible text, submit percentage
 // points as typed, and read accounting negatives as "negative".
 // An AddressFieldset (?address) must pass axe, be a group named by its title, carry autocomplete tokens, relabel region and postal code with the country, and
@@ -1028,6 +1029,34 @@ test('LineItems has a caption, column and row headers, a filled cell slot, and n
         assert.equal(await tab.locator('[data-test-empty] [data-line-items-empty]').innerText(), 'No entries this period.');
     } finally {
         await tab.close();
+    }
+});
+
+// A report page (Fleet #8420): a PageSection titled as its LineItems' caption made two region landmarks with one name, which axe reports as landmark-unique.
+test('LineItems in a PageSection titled as its caption: one landmark with that name, and the scroll box stays a focusable, named, keyboard-scrollable group', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?line-items`);
+        await tab.waitForSelector('[data-test-same-section] table');
+        await tab.addScriptTag({ path: axeSource });
+        const violations = await tab.evaluate(async () => (await window.axe.run(document, { runOnly: ['landmark-unique', 'scrollable-region-focusable', 'aria-allowed-role', 'aria-prohibited-attr'] })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+        assert.deepEqual(violations, []);
+        assert.equal(await tab.getByRole('region', { name: 'Revenue by month', exact: true }).count(), 1, 'the section is the one region with that name');
+        const box = tab.locator('[data-test-same-section] [data-slot="line-items"]');
+        assert.equal(await box.getAttribute('role'), 'group');
+        assert.equal(await tab.getByRole('group', { name: 'Revenue by month', exact: true }).count(), 1, 'the scroll box is still named by the caption');
+        assert.equal(await box.getAttribute('tabindex'), '0');
+        assert.ok(await box.evaluate(el => el.scrollWidth > el.clientWidth), 'the table overflows its box at 390px');
+        await box.focus();
+        await tab.keyboard.press('ArrowRight');
+        await tab.waitForFunction(el => el.scrollLeft > 0, await box.elementHandle());
+        // The control: a section titled otherwise leaves the table its own region, as outside any PageSection.
+        assert.equal(await tab.getByRole('region', { name: 'Occupancy', exact: true }).count(), 1);
+        assert.equal(await tab.getByRole('region', { name: 'Occupancy by room', exact: true }).count(), 1, 'a differently named table keeps its region');
+        assert.equal(await tab.getByRole('region', { name: 'Revenue by room', exact: true }).count(), 1, 'a table outside any section keeps its region');
+    } finally {
+        await context.close();
     }
 });
 
