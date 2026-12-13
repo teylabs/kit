@@ -15,6 +15,7 @@ import {
 import { fieldPath } from './repeaterState';
 import Spinner from '@/components/ui/spinner/Spinner.vue';
 import Button from './Button.vue';
+import FormError from './FormError.vue';
 import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import {
     useFormFrameStatus,
@@ -302,15 +303,12 @@ onBeforeUnmount(() => {
                 :message="formError.message"
                 :key="formError.key"
             />
-            <p
+            <FormError
                 v-else
-                role="alert"
-                class="text-destructive-text min-w-0 basis-full text-sm"
-                data-form-error
+                :message="formError.message"
+                class="min-w-0 basis-full"
                 :data-form-error-key="formError.key"
-            >
-                {{ formError.message }}
-            </p>
+            />
         </template>
         <slot name="status" :state="state">
             <span

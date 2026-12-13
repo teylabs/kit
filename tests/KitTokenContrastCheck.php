@@ -76,6 +76,9 @@ foreach ($themes as $theme => $tokens) {
         check($ratio >= 4.5, sprintf('%s: --%s on --%s is %.2f:1 (AA 4.5:1)', $theme, $text, $surface, $ratio));
     }
 }
+// Native controls follow the theme: .dark declares color-scheme: dark (a checkbox under .dark was a white box on the dark card), .kit-theme-light sets it back.
+check(preg_match('/\n\.dark \{[^}]*\bcolor-scheme: dark;/', $css) === 1, '.dark declares color-scheme: dark, so native checkboxes, radios, selects and scrollbars paint dark');
+check(preg_match('/\n\.kit-theme-light \{[^}]*\bcolor-scheme: light;/', $css) === 1, '.kit-theme-light declares color-scheme: light, so its subtree\'s native controls stay light under .dark');
 // Page grounds.
 $tinted = file_get_contents(__DIR__.'/fixtures/tinted-ground-theme.css');
 $tintedLight = [...$light, ...block($tinted, ':root')];
