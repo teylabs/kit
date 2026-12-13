@@ -4720,7 +4720,7 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
                     const axis = await tab.locator('[data-timeline-head] .relative').boundingBox();
                     const hour = axis.width / 16;
                     assert.equal(hour < 64 && hour >= 40, true, `${scheme}: an hour is between 2.5rem and 4rem (${hour}px)`);
-                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
+                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span:not(.opacity-0)', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
                     assert.equal(await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').evaluate((l) => getComputedStyle(l).backgroundImage.includes('repeating-linear-gradient') && getComputedStyle(l.closest('section')).getPropertyValue('--hours').trim()), '16', 'a grid line on every hour');
                     const pi = tab.locator('[data-timeline-event="b9"]');
                     assert.equal(await pi.getAttribute('data-timeline-narrow'), 'true', 'a 90-minute bar is too narrow for its text');

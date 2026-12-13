@@ -233,7 +233,6 @@ const axis = ref<HTMLElement | null>(null);
 const corner = ref<HTMLElement | null>(null);
 const axisWidth = ref(0);
 const rem = ref(16);
-const font = ref('');
 let observer: ResizeObserver | undefined;
 let measuring = 0;
 const measure = () => {
@@ -244,7 +243,7 @@ const measure = () => {
         rem.value =
             parseFloat(getComputedStyle(document.documentElement).fontSize) ||
             16;
-        font.value = getComputedStyle(axis.value).fontFamily;
+        widths.clear();
     }
 };
 onMounted(() => {
@@ -270,18 +269,21 @@ const labels = computed(() => {
         .map((m, i) => ({ m, i }))
         .filter(({ i }) => i % every === 0);
 });
-let ruler: CanvasRenderingContext2D | null = null;
-/** How wide `text` sets in the bar's text-xs at `weight`. */
+/** A hidden span in the header, in the bar's type, that measures a text's width; widths are kept until the next resize. */
+const ruler = ref<HTMLElement | null>(null);
+const widths = new Map<string, number>();
 const textWidth = (text: string, weight: number) => {
-    ruler ??= document.createElement('canvas').getContext('2d');
+    const key = `${weight} ${text}`;
+    let width = widths.get(key);
 
-    if (!ruler) {
-        return 0;
+    if (width === undefined && ruler.value) {
+        ruler.value.style.fontWeight = String(weight);
+        ruler.value.textContent = text;
+        width = ruler.value.getBoundingClientRect().width;
+        widths.set(key, width);
     }
 
-    ruler.font = `${weight} ${0.75 * rem.value}px ${font.value}`;
-
-    return ruler.measureText(text).width;
+    return width ?? 0;
 };
 /** The bars narrower than their title or time (with the button's padding and border): they show the title alone, on up to two lines. */
 const narrow = computed(() => {
@@ -847,6 +849,10 @@ const barClass = (bar: Bar) => [
                         {{ resourceLabel }}
                     </div>
                     <div ref="axis" class="relative h-8">
+                        <span
+                            ref="ruler"
+                            class="pointer-events-none absolute top-0 left-0 text-xs whitespace-nowrap opacity-0"
+                        />
                         <span
                             v-for="{ m, i } in labels"
                             :key="m"
