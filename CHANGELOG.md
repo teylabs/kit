@@ -11,7 +11,7 @@ The browser test for a click after a drop on another row failed on main at v0.14
 - **The next click after a drop always books or opens.** ResourceTimeline swallowed a drop's own click with a flag cleared by a timer on release, so any click that ran before that timer was eaten too. A busy page runs input before timers. In the test, Playwright's installed clock ran the timer 17 to 26 ms after release, and the next click came about 40 ms after it, so a slow runner lost the click. The timeline now swallows only the click the release itself fires, in the same task, and drops the guard at the next press or key when a browser fires none.
   Features affected: none
 
-Checked by the browser test, which now pauses the page's clock before its three drops, so no timer runs between a release and the next click. Without the fix it fails every time, with the error main showed; with it, it passed 10 runs out of 10 locally. The other two ResourceTimeline tests, which read every emitted move and open after same-row drags, pass unchanged. Not covered: Safari and Firefox, where the guard relies on the release's click reaching the window.
+Checked by the browser test, which now pauses the page's clock through its refused and accepted drops, so no timer runs between a release and the next click. Without the fix it fails every time, with the error main showed. The warning's drop runs on the moving clock, since its Dialog needs the page's timers. The other two ResourceTimeline tests, which read every emitted move and open after same-row drags, pass unchanged. Not covered: Safari and Firefox, where the guard relies on the release's click reaching the window.
 
 ## v0.141.2
 
