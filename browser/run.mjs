@@ -18699,3 +18699,133 @@ test('DataTable from useLocalTable at 390px: the status filter shows in the tool
         assert.deepEqual(await axeWithContrast(tab), [], 'axe, dark');
     }, '&dark');
 });
+
+// ── The shell's notification centre (shell.html?notifications, kit.notification_centre.enabled): inertiaui/notifications' real NotificationCenter in the
+// Workspace Layout's top bar, on the real Inertia, handed over with bridgeNotificationCentre. The test answers its JSON endpoints (/_inertia-notifications)
+// from its own store of two synthetic alerts, and the visit an opened notification makes. At 1280 and 390px: the bell sits in the bar (not the drawer) with
+// a 44px target, is named with its count, opens a dialog named Notifications listing both, axe-clean with contrast; opening one visits its url and posts
+// its read; Mark all as read posts the read-all and clears the badge; Escape closes the panel and returns focus to the bell; the panel fits the viewport.
+// `=empty` shows the empty state. Off (no `notifications`), no bell. KIT_NOTIFICATIONS_SCREENSHOT=<path prefix> saves the open panel at each width. ──────
+const inboxItem = (id, title, url, minutes) => ({ id, type: 'App\\Notifications\\OperatorAlert', title, body: 'Synthetic alert for the kit\'s browser check.', icon: null, image: null, url, actions: [], actor: null, actors: [], actorCount: 0, total: 1, toast: null, category: null, group: null, data: [], readAt: null, seenAt: null, archivedAt: null, snoozedUntil: null, result: null, muted: false, createdAt: new Date(Date.now() - minutes * 60000).toISOString(), revision: 1, announcement: false, expiresAt: null, context: 'acme' });
+const openInbox = async (viewport, query) => {
+    const context = await browser.newContext({ viewport });
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', (error) => errors.push(error.message));
+    const store = query === 'empty' ? [] : [inboxItem('0b6f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b', 'Client accepted the quote', '/@acme/quotes/7', 3), inboxItem('1c7a3b5f-2d4e-4f6a-9b0c-1d2e3f4a5b6c', 'Reminder failed to send', '/@acme/reminders', 50)];
+    const posts = [];
+    const counts = () => { const unread = store.filter((item) => item.readAt === null).length; return { unread, unseen: unread, categories: [], latest: store[0]?.createdAt ?? null, latestIds: store.map((item) => item.id), revision: Date.now() * 1000, context: 'acme' }; };
+    await tab.route(/\/_inertia-notifications(\/|\?|$)/, async (route) => {
+        const request = route.request();
+        const at = new URL(request.url());
+        const path = at.pathname.replace(/^\/_inertia-notifications\/?/, '');
+        if (request.method() === 'POST') posts.push(path);
+        const now = new Date().toISOString();
+        if (path === 'read') store.forEach((item) => { item.readAt ??= now; });
+        if (path === 'seen' || path === 'seen/items') store.forEach((item) => { item.seenAt ??= now; });
+        const one = path.match(/^([0-9a-f-]{36})\/read$/);
+        if (one) store.filter((item) => item.id === one[1]).forEach((item) => { item.readAt ??= now; });
+        const filter = at.searchParams.get('filter') ?? 'all';
+        const body = path === '' ? { items: store.filter((item) => filter !== 'unread' || item.readAt === null), nextCursor: null, counts: counts() } : { counts: counts(), ...(path === 'read' ? { change: { kind: 'read', before: now, ids: null, category: null } } : {}) };
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    // The visit an opened notification makes: answered as Inertia's server would, with the same shell page at the notification's url.
+    const visits = [];
+    await tab.route(/\/@acme\/(quotes|reminders)/, async (route) => {
+        visits.push(new URL(route.request().url()).pathname);
+        const page = await tab.evaluate(() => window.kitInitialPage);
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, url: new URL(route.request().url()).pathname, props: { ...page.props, inertiauiInbox: { ...page.props.inertiauiInbox, ...counts() } } }) });
+    });
+    await tab.goto(`${authUrl}shell.html${query === null ? '' : `?notifications${query ? `=${query}` : ''}`}`);
+    await tab.waitForSelector('[data-shell-bar]');
+    return { context, tab, errors, posts, visits };
+};
+const bellFacts = (tab) => tab.evaluate(() => {
+    const bell = document.querySelector('[data-shell-notifications] [data-inbox-bell]');
+    if (!bell) return null;
+    const box = bell.getBoundingClientRect();
+    return { name: bell.getAttribute('aria-label'), width: box.width, height: box.height, inBar: Boolean(bell.closest('[data-shell-bar]')), inActions: Boolean(bell.closest('[data-shell-actions]')), visible: box.width > 0 && getComputedStyle(bell).visibility !== 'hidden', badge: document.querySelector('[data-shell-notifications] [data-inbox-badge]')?.textContent.trim() ?? null, count: document.querySelectorAll('[data-shell-notifications]').length };
+});
+const notificationCentre = async (viewport) => {
+    const { context, tab, errors, posts, visits } = await openInbox(viewport, '');
+    try {
+        await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+        const bell = await bellFacts(tab);
+        assert.equal(bell.count, 1, 'one bell');
+        assert.ok(bell.inBar && bell.inActions && bell.visible, `${viewport.width}px: the bell is in the bar's actions, visible at every width (${JSON.stringify(bell)})`);
+        assert.ok(bell.width >= 44 && bell.height >= 44, `${viewport.width}px: a 44px target (${bell.width}×${bell.height})`);
+        assert.equal(bell.name, 'Notifications, 2 new', 'the bell is named with its count');
+        assert.equal(bell.badge, '2', 'the badge shows 2');
+        await tab.click('[data-inbox-bell]');
+        await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+        // Past the panel's enter transition (the phone's sheet slides up).
+        await tab.waitForFunction(() => document.querySelector('[data-inbox-panel]').getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running') && getComputedStyle(document.querySelector('[data-inbox-panel]')).opacity === '1');
+        await tab.waitForTimeout(100);
+        const panel = await tab.evaluate(() => {
+            const el = document.querySelector('[data-inbox-panel]');
+            const box = el.getBoundingClientRect();
+            const title = document.getElementById(el.getAttribute('aria-labelledby'))?.textContent.trim();
+            return { role: el.getAttribute('role'), title, focusInside: el.contains(document.activeElement), left: box.left, right: box.right, top: box.top, bottom: box.bottom, titles: [...el.querySelectorAll('[data-inbox-link]')].map((link) => link.textContent.replace(/\s+/g, ' ').trim()), readAll: Boolean(el.querySelector('[data-inbox-read-all]')) };
+        });
+        assert.equal(panel.role, 'dialog');
+        assert.equal(panel.title, 'Notifications', 'the panel is a dialog named Notifications');
+        assert.ok(panel.focusInside, 'opening moves focus into the panel');
+        assert.ok(panel.left >= 0 && panel.right <= viewport.width + 0.5 && panel.bottom <= viewport.height + 0.5, `${viewport.width}px: the panel fits the viewport (${JSON.stringify(panel)})`);
+        assert.ok(panel.titles[0].includes('Client accepted the quote') && panel.titles[1].includes('Reminder failed to send'), `both notifications listed, newest first (${JSON.stringify(panel.titles)})`);
+        assert.ok(panel.readAll, 'Mark all as read is offered');
+        await axeClean(tab, `${viewport.width}px open notification centre`, { rules: { 'color-contrast': { enabled: true } } });
+        if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-${viewport.width}.png` });
+        // Escape closes it and returns focus to the bell.
+        await tab.keyboard.press('Escape');
+        await tab.waitForFunction(() => !document.querySelector('[data-inbox-panel]').matches(':popover-open'));
+        assert.ok(await tab.evaluate(() => document.activeElement?.matches('[data-inbox-bell]')), 'Escape returns focus to the bell');
+        // Opening a notification visits its url and marks it read.
+        await tab.click('[data-inbox-bell]');
+        await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+        await tab.locator('[data-inbox-link]', { hasText: 'Client accepted the quote' }).click();
+        await tab.waitForFunction(() => location.pathname === '/@acme/quotes/7');
+        assert.deepEqual(visits, ['/@acme/quotes/7'], 'opening it visits its url with Inertia');
+        assert.ok(posts.includes('0b6f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b/read'), `and posts its read (${JSON.stringify(posts)})`);
+        await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications, 1 new');
+        // Mark all as read clears the rest.
+        await tab.click('[data-inbox-bell]');
+        await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-read-all]');
+        await tab.click('[data-inbox-read-all]');
+        await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications' && !document.querySelector('[data-inbox-badge]'));
+        assert.ok(posts.includes('read'), `Mark all as read posts the read-all (${JSON.stringify(posts)})`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test("the shell's notification centre at 1280px: a bell with the unread count in the top bar opens the list; opening one visits its url and marks it read; Mark all as read clears the count; Escape returns to the bell", () => notificationCentre(desktop));
+test("the shell's notification centre at 390px: a bell with the unread count in the top bar opens the list; opening one visits its url and marks it read; Mark all as read clears the count; Escape returns to the bell", () => notificationCentre(phone));
+test('the shell\'s notification centre with no notifications shows its empty state, and without kit.notification_centre the shell has no bell, at 1280 and 390px', async () => {
+    for (const viewport of [desktop, phone]) {
+        const { context, tab, errors } = await openInbox(viewport, 'empty');
+        try {
+            await tab.waitForSelector('[data-inbox-bell]');
+            const bell = await bellFacts(tab);
+            assert.equal(bell.name, 'Notifications', 'no count in its name');
+            assert.equal(bell.badge, null, 'no badge');
+            await tab.click('[data-inbox-bell]');
+            await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-empty]');
+            // Past the panel's enter transition: mid-fade, axe reads the text at part opacity.
+            await tab.waitForFunction(() => document.querySelector('[data-inbox-panel]').getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running') && getComputedStyle(document.querySelector('[data-inbox-panel]')).opacity === '1');
+            assert.equal(await tab.locator('[data-inbox-empty]').innerText(), 'You have no notifications.');
+            await axeClean(tab, `${viewport.width}px empty notification centre`, { rules: { 'color-contrast': { enabled: true } } });
+            if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-empty-${viewport.width}.png` });
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+        const off = await openInbox(viewport, null);
+        try {
+            await off.tab.waitForSelector('[data-shell-user-menu]', { state: 'attached' });
+            assert.equal(await bellFacts(off.tab), null, `${viewport.width}px: off, the shell has no bell`);
+            assert.equal(await off.tab.locator('[data-inbox]').count(), 0);
+        } finally {
+            await off.context.close();
+        }
+    }
+});

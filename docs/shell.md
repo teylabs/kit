@@ -55,3 +55,7 @@ On a module's own tab page, the strip skips every ancestor crumb that is a page 
 ## The Settings link
 
 The bar shows the workspace's Settings link (to the settings landing, when the viewer can open any section) where `kit.shell.settings_link` says: `'primary'` among the pages (the default), `'menu'` in the account menu, or `false` nowhere, for an app that places Settings itself, such as a module tab (`modulePage('admin', …, 'Settings', 'settings', active: ['settings', 'settings/*'])`). Only the link moves: the settings pages, the workspace landing and the switcher's "Workspace settings" stay.
+
+## The notification centre
+
+With `kit.notification_centre.enabled` on, the bar shows a bell before the account menu, at every width, with the signed-in person's notifications from inertiaui/notifications' `inbox` channel. Off (the default), there is none. Setup, sending and scoping are in [notification-centre.md](notification-centre.md).

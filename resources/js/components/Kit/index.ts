@@ -136,8 +136,11 @@ export { default as Toaster } from './Feedback/Toaster.vue';
 // With kit.toasts.driver `inertiaui`: the app hands over inertiaui/notifications' Toaster and toast() once (toasts.md#inertia-notifications).
 export {
     bridgeInertiaUIToasts,
+    bridgeNotificationCentre,
     type InertiaUIToasts,
 } from './Feedback/inertiaui';
+// With kit.notification_centre.enabled: the shell's bell, inertiaui/notifications' NotificationCenter handed over with bridgeNotificationCentre (notification-centre.md).
+export { default as NotificationCentre } from './Feedback/NotificationCentre.vue';
 export { useStickyBars } from './Layout/stickyBars';
 export { default as Avatar } from './Layout/Avatar.vue';
 export { avatarColor, avatarPalette } from './Layout/avatarColor';

@@ -94,7 +94,7 @@ final class FeaturesServiceProvider extends ServiceProvider
      * The adopted features in canonical order. Unknown ids, duplicates and missing requirements are refused.
      *
      * One compatibility rule: session-ui owned the shell before shell was its own feature, so a `kit.features` list
-     * that names session-ui without shell carries shell with it. Shell's provider adds no routes; it shares the `shell` prop.
+     * that names session-ui without shell carries shell with it. Shell's provider shares the `shell` prop and adds no routes, except the notification centre's when the app turns it on.
      *
      * @param  list<string>|null  $ids
      * @return list<string>

@@ -2686,6 +2686,44 @@
       }
     },
     {
+      "id": "feedback.notification-centre",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "A notification centre in the shell's top bar",
+      "feature": "shell",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "imports": [
+          "@/components/Kit:NotificationCentre",
+          "@/components/Kit:bridgeNotificationCentre"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*NotificationBell*.vue",
+            "resources/js/**/*NotificationCenter*.vue",
+            "resources/js/**/*NotificationCentre*.vue",
+            "resources/js/**/*NotificationDropdown*.vue",
+            "resources/js/**/*NotificationsMenu*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/notification-centre.md",
+      "status": "stable",
+      "replaces": {
+        "components": [
+          "*NotificationBell*",
+          "*NotificationDropdown*"
+        ]
+      }
+    },
+    {
       "id": "feed.activity",
       "layer": "ui",
       "group": "activity",

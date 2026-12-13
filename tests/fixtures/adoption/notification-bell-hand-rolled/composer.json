@@ -1,0 +1,6 @@
+{
+    "name": "fixture/notification-bell-hand-rolled",
+    "require": {
+        "tey/kit": "^0.7"
+    }
+}

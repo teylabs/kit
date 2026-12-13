@@ -26,6 +26,31 @@ export function bridgeInertiaUIToasts(parts: InertiaUIToasts): void {
     applyFormDefaults();
 }
 
+/*
+ * The client half of `kit.notification_centre.enabled` (docs/notification-centre.md): the app hands inertiaui/notifications' NotificationCenter over once, in
+ * app.ts, with `bridgeNotificationCentre({ NotificationCenter })`, and the shell's NotificationCentre mounts it in the top bar on the kit's tokens. It is a
+ * call of its own, so an app on the `kit` toasts driver can have the bell without handing over the package's Toaster.
+ */
+let centre: Component | null = null;
+
+export function bridgeNotificationCentre(parts: {
+    NotificationCenter: Component;
+}): void {
+    centre = parts.NotificationCenter;
+}
+
+// The server turned the centre on but the app never handed the component over: no bell, and one warning saying how.
+let centreWarned = false;
+export function inertiaUINotificationCentre(): Component | null {
+    if (!centre && !centreWarned) {
+        centreWarned = true;
+        console.warn(
+            "kit.notification_centre.enabled is on, but the app has not called bridgeNotificationCentre({ NotificationCenter }) from '@inertiaui/notifications-vue' in app.ts: the shell shows no bell (docs/notification-centre.md).",
+        );
+    }
+    return centre;
+}
+
 // Unbridged, the shell's Toaster falls back to the kit's own rendering (kit toasts still show; the package's own don't) and warns once, so an app that
 // upgraded before its client setup keeps working.
 let warned = false;

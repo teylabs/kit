@@ -8,6 +8,7 @@
     "@fullcalendar/vue3": "7.1.5",
     "@inertiajs/vue3": "3.11.0",
     "@inertiaui/modal-vue": "4.0.1",
+    "@inertiaui/notifications-vue": "1.1.2",
     "@internationalized/date": "3.12.4",
     "@lucide/vue": "1.63.0",
     "@tailwindcss/vite": "4.3.3",

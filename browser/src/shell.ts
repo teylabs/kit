@@ -9,6 +9,8 @@ import StickyBar from '@/components/Kit/Layout/StickyBar.vue';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { focusFirstInvalid } from '@/components/Kit/Form/formFrame';
 import Layout from '@/pages/Workspace/Layout.vue';
+import { NotificationCenter } from '@inertiaui/notifications-vue';
+import { bridgeNotificationCentre } from '@/components/Kit/Feedback/inertiaui';
 import inter400 from '../../resources/fonts/files/inter-latin-400-normal.woff2?url';
 import inter500 from '../../resources/fonts/files/inter-latin-500-normal.woff2?url';
 import inter600 from '../../resources/fonts/files/inter-latin-600-normal.woff2?url';
@@ -218,9 +220,14 @@ const tile = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3
 const fonts = appBar
     ? Promise.all(([[400, inter400], [500, inter500], [600, inter600]] as const).map(([weight, url]) => { const face = new FontFace('Inter', `url(${url})`, { weight: String(weight) }); document.fonts.add(face); return face.load(); })).then(() => { document.documentElement.style.fontFamily = 'Inter, sans-serif'; })
     : Promise.resolve();
+// `?notifications` (`=empty` for none): the notification centre on (`kitNotificationCentre`), inertiaui/notifications' real NotificationCenter handed over as
+// an app's app.ts does, and the inbox the server shares (`inertiauiInbox`). run.mjs answers its JSON endpoints under /_inertia-notifications from its own store.
+const notifications = query.get('notifications');
+if (notifications !== null) bridgeNotificationCentre({ NotificationCenter });
+const inbox = notifications === null ? {} : { kitNotificationCentre: true, inertiauiInbox: { url: '/_inertia-notifications', channel: null, announcementsChannel: null, user: 'synthetic-ada', allowedActions: ['snooze', 'archive', 'mute'], selectable: true, categoryFilter: [], tabs: [], pause: null, push: null, unread: notifications === 'empty' ? 0 : 2, unseen: notifications === 'empty' ? 0 : 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
 const Shown = { render: () => h(Layout, { shell: state, subNav: query.has('strip') ? 'strip' : undefined, breadcrumbs: trail.value }, slots) };
 const layout = module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: query.has('no-tabs') ? [] : sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
-(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, url: module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
+(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...inbox, ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, url: module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
 void fonts.then(() => createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: () => Shown,

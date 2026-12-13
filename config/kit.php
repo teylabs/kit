@@ -178,6 +178,13 @@ return [
         'driver' => env('KIT_TOASTS_DRIVER', 'inertiaui'),
     ],
 
+    // The shell's notification centre (docs/notification-centre.md): a bell in the top bar with the signed-in person's notifications from inertiaui/notifications'
+    // `inbox` channel. Off by default; an app turns it on, publishes and runs the package's migrations, and hands the package's NotificationCenter to the shell
+    // in app.ts. On, the kit registers the package's routes and scopes the inbox to the current workspace. Off, it registers and shares nothing.
+    'notification_centre' => [
+        'enabled' => (bool) env('KIT_NOTIFICATION_CENTRE', false),
+    ],
+
     // Where the bar shows the workspace's Settings link: 'primary' (among the pages), 'menu' (the account menu) or false (nowhere, for an app that places
     // Settings itself, such as a module tab). Only the link moves; the settings pages, the landing and the switcher's "Workspace settings" stay.
     'shell' => ['settings_link' => 'primary'],
