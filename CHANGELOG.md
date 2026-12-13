@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.139.0
+
+Features affected: none re-pinned (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Layout/stickyBars.ts`). Config: `kit.toasts.position`'s `auto` now means top-center. No ViewModel changes shape.
+
+Toasts go back to top-center by default, the most neutral spot. The offset that made top toasts sit too far down is fixed at its source instead of moving them to the bottom.
+
+### Changed
+
+- **Toasts default to top-center again, on desktop and on phones.** `kit.toasts.position` `auto` (and an unknown value) now resolves to `top-center` at every width, instead of bottom-right on desktop and bottom-center on phones. v0.91.0 moved `auto` to bottom-right because a top toast "could sit over a settings page's first card" (#1389). That happened because v0.62.2 (#1347) pushed top toasts below the page's title row, which put them down by the first card. An app that set `KIT_TOASTS_POSITION=bottom-right` after v0.91.0 keeps it; one that wants the new default drops it.
+- **Below `sm`, a position keeps its edge.** A top position shows top-center and a bottom one bottom-center on a phone, where every toast used to be bottom-center whatever was set. `Toast::position()` follows the same rule.
+
+### Fixed
+
+- **Top toasts sit just below the top bars, not down the page.** A top stack now starts 16px below the lowest bar pinned at the top of the screen: the shell's pinned stack (`--shell-top`), a layout's own header bar at the top edge, and any stuck top bar registered with `useStickyBars`. The page's title row no longer counts, and neither does a header that doesn't start at the screen's top edge, so a top toast stays near the top instead of dropping onto the first card. This applies to every top position (`top-center`, `top-right`, a toast's own `->position()`) under both drivers.
+
+### Added
+
+- **`useStickyBars` takes top bars.** `track(el, enabled, 'top')` and `register(px, 'top')` register a bar pinned at the top, such as a page toolbar stuck under the shell. A tracked top bar counts only while it's stuck, so one still in the page's flow never pulls toasts down. `height` and `count` stay the bottom edge's, so bottom toasts, BulkBar and FloatingToolbar are unchanged. Bottom positions still lift above every registered bottom bar and the safe-area inset.
+- **docs/toasts.md documents how an app chooses its position.** `kit.toasts.position` (`KIT_TOASTS_POSITION`) already existed and is the supported, per-app way to choose. A local CSS rule or a second Toaster isn't, because it fights the kit's offsets.
+
+Checked by `composer test:js` (`tests/js/toast.test.mjs`): `auto` is top-center with and without bars on desktop and phones; each position keeps its edge on phones; every top position's offset includes the registered top bars, and every bottom position's offset clears the bottom bars; `topClearance` ignores the title row, a header scrolled half off and a box lower down. Three new browser tests run on the real Workspace Layout (`shell.html?module=1&toasts`) at 1280×800 and 390×844. With no position shared, the toast is centred just under the shell's bar and above the first card. `auto`, `top-center` and `top-right` start just under a stuck top toolbar, and an unstuck one leaves them under the bar. `bottom-center` and `bottom-right` sit just above a sticky bottom bar. On v0.138.4 the five unit tests and all three browser tests fail. Two browser tests change with the contract: the per-toast test sets the app to `bottom-right`, and a phone shows a top-center and a bottom-center stack. The public-layout test now expects the toast just under the header bar, not below the title row. The browser floor goes from 627 to 630. Not covered: an app's own pages, and the `inertiaui` driver in a browser (its offsets come from the same values as Sonner's).
+
 ## v0.138.4
 
 Features affected: settings, deliver, mcp (no resource pins change). Config: `kit.mcp.title_words` (new, empty by default). No ViewModel changes shape.

@@ -167,8 +167,9 @@ return [
     // fails either rule is not shown. `[]` turns it off everywhere. No product name belongs in a label.
     'environment_indicator' => ['staging' => ['label' => 'Staging', 'colour' => '#b45309']],
 
-    // Where the shell's Toaster sits: auto, top-center (just under the shell's header), top-right, bottom-right or bottom-center. Below `sm` it is always
-    // bottom-center, above any sticky bar and the safe-area inset. `auto` is then bottom-right, above any sticky bar, so a toast never covers page content. Controllers decide whether to toast (Tey\Kit\Features\Core\Toast); pages never do.
+    // Where the shell's Toaster sits, per app: auto (top-center), top-center, top-right, bottom-right or bottom-center. A top position sits just under the shell's
+    // top bar and any registered sticky top bar; a bottom one above the sticky bottom bars and the safe-area inset. Below `sm` each centres on its edge
+    // (docs/toasts.md). Controllers decide whether to toast (Tey\Kit\Features\Core\Toast); pages never do.
     'toasts' => [
         'position' => env('KIT_TOASTS_POSITION', 'auto'),
         // Milliseconds per type; null stays until dismissed. A toast with an action stays at least 8000 (docs/toasts.md).

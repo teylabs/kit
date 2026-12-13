@@ -108,7 +108,7 @@ final class Toast
         return $this->flash();
     }
 
-    /** Where this one toast shows on desktop (top-center, top-right, bottom-right or bottom-center), over the app's `kit.toasts.position`. Phones always stack bottom-center. */
+    /** Where this one toast shows (top-center, top-right, bottom-right or bottom-center), over the app's `kit.toasts.position`. Phones centre it on its edge. */
     public function position(string $position): self
     {
         if ($position === 'auto' || ! in_array($position, self::POSITIONS, true)) {
