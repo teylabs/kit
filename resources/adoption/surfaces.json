@@ -2598,7 +2598,8 @@
           "@/components/Kit:EmptyState",
           "@/components/Kit:DoneState",
           "@/components/Kit:FormStatus",
-          "@/components/Kit:FormError"
+          "@/components/Kit:FormError",
+          "@/components/Kit:ShellNotice"
         ]
       },
       "handRolled": [
@@ -4302,6 +4303,10 @@
     {
       "ref": "@/components/Kit:TextLong",
       "reason": "Text family display primitive: long text with Show more, rendered inside a host page."
+    },
+    {
+      "ref": "@/components/Kit:ShellNotices",
+      "reason": "The outlet the Workspace Layout renders its ShellNotice strips in; apps mount ShellNotice (feedback.alert), never this."
     },
     {
       "ref": "@/components/Kit:TextLink",

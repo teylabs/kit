@@ -1,6 +1,6 @@
 # The app shell's top stack
 
-The Workspace Layout (`pages/Workspace/Layout.vue`, the shell feature) pins its top stack: the environment edge outside production, the bar, and the trail bar under it when `breadcrumbs` is `bar`. The SubNav strip and a "Back to …" strip scroll with the page and are not part of it.
+The Workspace Layout (`pages/Workspace/Layout.vue`, the shell feature) pins its top stack: the environment edge outside production, the bar, any [notices](#notices) under it, and the trail bar when `breadcrumbs` is `bar`. The SubNav strip and a "Back to …" strip scroll with the page and are not part of it.
 
 ## `--shell-top`
 
@@ -13,6 +13,27 @@ A row that should stay pinned just under the bar:
 ```
 
 In your own CSS, give it a fallback for pages outside the shell: `top: var(--shell-top, 0px)`.
+
+## Notices
+
+`<ShellNotice>` is a thin status strip in the pinned stack, for state that holds on every page: test mode, a support session, a demo copy. Mount it anywhere, on a page, in a layout slot or in a module mount that is its own Vue app beside the shell; it draws nothing where it sits, and the Layout draws every mounted notice under its bar and above the trail, in mount order, so several stack. It replaces teleporting a banner into `[data-shell-top]`.
+
+```vue
+<ShellNotice v-if="testMode" tone="warning" text="Test mode: messages only go to your team's own phones and inboxes." :action="{ label: 'Messaging settings', href: '/settings/messaging' }" />
+<ShellNotice tone="info" :text="`You're signed in as ${support.name} to help ${support.workspace}.`" :action="{ label: 'End session' }" @action="endSession" />
+```
+
+| Prop | |
+| --- | --- |
+| `tone` | `neutral`, `info` (the default), `success`, `warning` or `danger`: the kit's tone colours, light and dark. |
+| `text` | The line. Required. It wraps on a phone. |
+| `action` | `{ label, href? }`: with `href` an Inertia link after the text, without it a button that emits `action`. |
+
+Each strip is a `role="status"` region. The notices are inside `--shell-top`, so a page's sticky row sits under them and scroll targets clear them.
+
+**Toasts start below them.** Top toasts start under the pinned stack down to the trail bar, which they may cover. Notices sit above the trail, so they count: a toast never hides "Test mode" while it says a message went out, and the trail, which only repeats where you are, is still the part a toast may cover. A notice that comes or goes while a toast shows moves it. The top third of the screen, where a header's control row makes toasts start below it ([toasts.md](toasts.md#header-controls)), starts below the notices, so the notices never push a Page header's actions out of that rule. Keep notices few: like any top bar, the stack only counts while it ends in the top third of the screen.
+
+Browser checks: `browser/run.mjs` (`shell.html?module=1&toasts&notices`, light and dark, 1280 and 390px): a page's notice and a separate mount's, in order, between the bar and the trail; `--shell-top`; pinned on scroll; a toast under the last notice, moving up when one unmounts; the link and button actions; a toast below a Page header's actions under two notices on a 390×667 phone; axe with contrast.
 
 ## Scroll targets
 

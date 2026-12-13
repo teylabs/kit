@@ -18,9 +18,10 @@ export const TEXT_SIZES: Record<TextSize, string> = {
 export const PROSE =
     'text-foreground [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_p]:my-3 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:ps-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:ps-6 [&_li]:my-1 [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-[1.25em] [&_h2]:font-semibold [&_h3]:mt-5 [&_h3]:mb-2 [&_h3]:text-[1.1em] [&_h3]:font-semibold [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:font-semibold [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_strong]:font-semibold [&_blockquote]:my-3 [&_blockquote]:border-s-2 [&_blockquote]:border-border [&_blockquote]:ps-4 [&_blockquote]:text-muted-foreground [&_hr]:my-6 [&_hr]:border-border [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0';
 
-/** A table's styles for TextTable: full width, a rule under the header and between rows, cells padded, header cells in the muted colour. */
+/** A table's styles for TextTable: full width, a rule under the header and between rows, cells padded, header cells in the muted colour. A header
+ * start-aligns at zero specificity (`:where`), so its own class (`<th class="text-end">` over a money column) wins. */
 export const TABLE =
-    '[&_table]:w-full [&_table]:border-collapse [&_th]:border-b [&_th]:border-border [&_th]:px-3 [&_th]:py-2 [&_th]:text-start [&_th]:font-medium [&_th]:text-muted-foreground [&_td]:border-b [&_td]:border-border [&_td]:px-3 [&_td]:py-2 [&_td]:align-top [&_tr:last-child_td]:border-b-0';
+    '[&_table]:w-full [&_table]:border-collapse [&_th]:border-b [&_th]:border-border [&_th]:px-3 [&_th]:py-2 [:where(&)_th]:text-start [&_th]:font-medium [&_th]:text-muted-foreground [&_td]:border-b [&_td]:border-border [&_td]:px-3 [&_td]:py-2 [&_td]:align-top [&_tr:last-child_td]:border-b-0';
 
 // TextTruncate's line clamps: one line is `truncate` (an end ellipsis), more is `line-clamp-*` (its own display, so never with `block`).
 export const CLAMP_LINES = {

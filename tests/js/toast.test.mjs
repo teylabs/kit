@@ -60,6 +60,10 @@ test('top toasts clear a header\'s control row while it shows near the top, and 
     const row = (top, bottom, left = 900, right = 1150) => ({ top, bottom, left, right });
     assert.equal(controlsClearance([], 65, 800), 65, 'no controls: under the bars');
     assert.equal(controlsClearance([row(120, 156)], 65, 800), 156, 'a Page header\'s actions under the trail: below them');
+    // A 667px phone: the top third ends at 222. Two notices (100px) push the actions to 268, so they count only with the notices' height given.
+    assert.equal(controlsClearance([row(268, 304)], 171, 667), 171, 'past the top third, the actions do not count');
+    assert.equal(controlsClearance([row(268, 304)], 171, 667, 100), 304, 'below 100px of notices, the top third starts 100px lower and they do');
+    assert.equal(controlsClearance([row(420, 456)], 171, 667, 100), 171, 'a row lower still stays out');
     assert.equal(controlsClearance([row(120, 156), row(150, 190, 0, 390)], 65, 800), 190, 'the lowest row (a phone\'s wrapped actions)');
     assert.equal(controlsClearance([row(20, 56)], 113, 800), 113, 'scrolled under a stuck top bar: the bar');
     assert.equal(controlsClearance([row(90, 126)], 113, 800), 126, 'half under the bar, still showing: below it');

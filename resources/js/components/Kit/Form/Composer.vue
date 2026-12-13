@@ -8,6 +8,8 @@ import { computed, nextTick, ref } from 'vue';
  * Escape or Cancel closes it while it is empty; ⌘/Ctrl+Enter submits. `as="form"` (the default) emits `submit` with the text; `as="div"` sits inside the
  * page's own <Form> (Inertia's), whose fields it submits: the textarea is a named field (`name`), and Post is that form's submit button. `rows` (3) is
  * the open field's height in lines; `rows=1` keeps it one line, with no empty space below the text.
+ * `mode="chat"` is an assistant's message box: Enter sends and Shift+Enter adds a line (Enter that commits an IME composition sends nothing), and while
+ * `streaming` (a reply is still arriving) a Stop button stands in Send's place and emits `stop`; Send and Enter wait until it ends.
  */
 const props = withDefaults(
     defineProps<{
@@ -23,6 +25,9 @@ const props = withDefaults(
         invalid?: boolean;
         describedby?: string;
         rows?: number;
+        mode?: 'post' | 'chat';
+        streaming?: boolean;
+        stopLabel?: string;
     }>(),
     {
         as: 'form',
@@ -37,16 +42,24 @@ const props = withDefaults(
         busy: false,
         open: false,
         rows: 3,
+        mode: 'post',
+        streaming: false,
+        stopLabel: 'Stop',
     },
 );
 const body = defineModel<string>({ default: '' });
-const emit = defineEmits<{ submit: [body: string]; cancel: [] }>();
+const emit = defineEmits<{ submit: [body: string]; cancel: []; stop: [] }>();
 const focused = ref(props.open);
 const field = ref<HTMLTextAreaElement | null>(null);
-// Open while focused, while it holds text, or while the host says so (`open`: files chosen, say).
+// Open while focused, while it holds text, while a reply streams (Stop stays in reach), or while the host says so (`open`: files chosen, say).
 const expanded = computed(
-    () => focused.value || body.value.length > 0 || props.open,
+    () =>
+        focused.value ||
+        body.value.length > 0 ||
+        props.open ||
+        (props.mode === 'chat' && props.streaming),
 );
+const stoppable = computed(() => props.mode === 'chat' && props.streaming);
 const empty = computed(() => body.value.trim() === '');
 function close() {
     if (empty.value) focused.value = false;
@@ -58,9 +71,18 @@ async function expand() {
     field.value?.focus();
 }
 function submit() {
-    if (empty.value || props.busy) return;
+    if (empty.value || props.busy || stoppable.value) return;
     if (props.as === 'form') emit('submit', body.value);
     else field.value?.form?.requestSubmit();
+}
+// Chat: a bare Enter sends; Shift+Enter is the browser's new line. Enter that ends an IME composition (isComposing, or keyCode 229 in Safari, which fires
+// keydown after compositionend) only commits the text.
+function enter(event: KeyboardEvent) {
+    if (props.mode !== 'chat' || event.shiftKey || event.altKey) return;
+    if (event.metaKey || event.ctrlKey) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    submit();
 }
 </script>
 <template>
@@ -99,6 +121,7 @@ function submit() {
                 @keydown.esc.prevent="close"
                 @keydown.meta.enter.prevent="submit"
                 @keydown.ctrl.enter.prevent="submit"
+                @keydown.enter="enter"
             />
         </div>
         <div v-if="expanded && $slots.below" class="grid gap-2 px-3 pt-2">
@@ -122,6 +145,20 @@ function submit() {
                     Cancel
                 </button>
                 <button
+                    v-if="stoppable"
+                    type="button"
+                    class="border-input bg-background text-foreground hover:bg-accent focus-visible:ring-ring inline-flex min-h-9 items-center gap-2 rounded-md border px-4 text-sm font-medium focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                    data-composer-stop
+                    @mousedown.prevent
+                    @click="emit('stop')"
+                >
+                    <span
+                        class="size-2.5 rounded-xs bg-current"
+                        aria-hidden="true"
+                    />{{ stopLabel }}
+                </button>
+                <button
+                    v-else
                     type="submit"
                     :disabled="empty || busy"
                     :aria-busy="busy || undefined"

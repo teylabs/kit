@@ -7,11 +7,13 @@ import {
     onBeforeUnmount,
     onMounted,
     ref,
+    watch,
     watchEffect,
 } from 'vue';
 import { Toaster as Sonner, toast } from 'vue-sonner';
 import 'vue-sonner/style.css';
 import { pageUnsaved } from '@/components/Kit/Form/formFrame';
+import { shellNotices } from '@/components/Kit/Layout/shellNotices';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { useTopLayer } from '@/components/Kit/Overlay/layer';
 import { inertiaUIToasts } from './inertiaui';
@@ -183,6 +185,10 @@ function measureShell(): void {
             .map((el) => el.getBoundingClientRect()),
         Math.max(topBars.value, bars.top.value),
         window.innerHeight,
+        // ShellNotice strips push the page's header down: the top third that decides which control rows count starts below them.
+        document
+            .querySelector('[data-shell-top] [data-shell-notices]')
+            ?.getBoundingClientRect().height ?? 0,
     );
 }
 let scrollFrame = 0;
@@ -375,6 +381,11 @@ onMounted(() => {
     });
     // A new page brings its own header: measured once it has rendered, for a toast that stays across the visit.
     stopNavigate = router.on('navigate', () => void nextTick(measureShell));
+    // A ShellNotice coming or going moves the shell's pinned stack (the notices sit above its breadcrumb bar): measured again once it has rendered.
+    watch(
+        () => shellNotices.length,
+        () => void nextTick(measureShell),
+    );
     document.addEventListener('pointerdown', onActivate, true);
     document.addEventListener('keydown', onActivate, true);
     measureShell();

@@ -34,6 +34,7 @@ export { default as Checklist } from '@/components/Kit/Feedback/Checklist.vue';
 export type { ChecklistItem } from '@/components/Kit/Feedback/checklist';
 // The Workspace shell's (shell.html): the Layout and its partials.
 export { default as Breadcrumbs } from '@/components/Kit/Layout/Breadcrumbs.vue';
+export { default as ShellNotices } from '@/components/Kit/Layout/ShellNotices.vue';
 export { default as PasskeyOffer } from '@/components/Kit/Feedback/PasskeyOffer.vue';
 export { default as Dialog } from '@/components/Kit/Overlay/Dialog.vue';
 export { default as SearchBox } from '@/components/Kit/Search/SearchBox.vue';

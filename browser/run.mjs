@@ -1139,6 +1139,68 @@ test('LineItems at 390px scrolls inside its own box, keeps the first column in v
     }
 });
 
+// ── LineItems sections and hideBelow (?line-item-sections, `=dark`): a section row is a <tbody> headed by a <th scope="rowgroup">, a sort orders lines
+// within their section, a `hideBelow: 'sm'` Unit price drops on a narrow box (a phone, or a 22rem aside at 1280px) with each total still under Amount, and
+// stacked, each section names its list. Light and dark at 1280 and 390px with axe and contrast; KIT_LINE_ITEM_SECTIONS_SCREENSHOT=<path prefix> saves each.
+test('LineItems sections: rowgroup headings over their lines, sorted within each section, and a hideBelow column that drops on a narrow box', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            const tab = await browser.newPage({ viewport: { width, height: 900 } });
+            const label = `${scheme} ${width}px`;
+            try {
+                await tab.goto(`${url}?line-item-sections${scheme === 'dark' ? '=dark' : ''}`);
+                const table = tab.locator('[data-test-estimate] table');
+                const groups = () => table.locator('tbody').evaluateAll((bodies) => bodies.map((body) => ({
+                    heading: body.querySelector('th[scope="rowgroup"]')?.textContent.trim() ?? null,
+                    colspan: body.querySelector('th[scope="rowgroup"]')?.getAttribute('colspan') ?? null,
+                    lines: [...body.querySelectorAll('tr:not([data-line-items-section]) [data-column="item"]')].map((cell) => cell.textContent.trim()),
+                })));
+                assert.deepEqual(await groups(), [
+                    { heading: null, colspan: null, lines: ['Site visit'] },
+                    { heading: 'Labour', colspan: '5', lines: ['Demolition', 'Install'] },
+                    { heading: 'Parts', colspan: '5', lines: ['Cabinets', 'Hinges'] },
+                ], `${label}: a plain line, then each section its own <tbody> headed by a rowgroup <th>`);
+                const narrow = width === 390;
+                const shown = (selector) => tab.locator(selector).evaluateAll((els) => els.map((el) => getComputedStyle(el).display !== 'none'));
+                assert.deepEqual([...new Set(await shown('[data-test-estimate] [data-column="price"]'))], [!narrow], `${label}: Unit price ${narrow ? 'drops' : 'shows'}`);
+                assert.deepEqual([...new Set(await shown('[data-test-aside] [data-column="price"]'))], [false], `${label}: in a 22rem aside it drops at any window width`);
+                for (const box of ['[data-test-estimate]', '[data-test-aside]']) {
+                    const amount = await tab.locator(`${box} thead [data-column="amount"]`).evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });
+                    const values = await tab.locator(`${box} [data-total-value]`).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }));
+                    assert.deepEqual(values, Array(3).fill(amount), `${label} ${box}: every total sits under Amount`);
+                    const region = await tab.locator(box === '[data-test-aside]' ? `${box} [data-slot="line-items"]` : box).evaluate((el) => Math.round(el.getBoundingClientRect().right));
+                    assert.ok(amount[1] <= region, `${label} ${box}: Amount (right ${amount[1]}) is in view without scrolling (box right ${region})`);
+                }
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: no sideways scroll`);
+                // Stacked (a box under 32rem: the phone): each section's heading names its list, and the hidden column's pairs drop too.
+                const stacked = tab.locator('[data-test-estimate-stacked]');
+                if (narrow) {
+                    assert.deepEqual(await stacked.getByRole('list').evaluateAll((lists) => lists.map((list) => [list.getAttribute('aria-labelledby') ? document.getElementById(list.getAttribute('aria-labelledby')).textContent.trim() : null, list.querySelectorAll('li').length])), [[null, 1], ['Labour', 2], ['Parts', 2]], 'stacked: a list per group, a section names its own');
+                    assert.equal(await stacked.getByRole('list', { name: 'Parts' }).count(), 1);
+                    assert.deepEqual([...new Set(await shown('[data-test-estimate-stacked] [data-stacked-column="price"]'))], [false], 'stacked: Unit price drops');
+                    assert.deepEqual([...new Set(await shown('[data-test-estimate-stacked] [data-stacked-column="amount"]'))], [true], 'stacked: Amount shows');
+                } else {
+                    assert.equal(await stacked.locator('table').isVisible(), true, 'a wide box keeps the table');
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+                const shots = process.env.KIT_LINE_ITEM_SECTIONS_SCREENSHOT;
+                if (shots) {
+                    await tab.locator('[data-test-estimate]').screenshot({ path: `${shots}-table-${scheme}-${width}.png` });
+                    await stacked.screenshot({ path: `${shots}-stacked-${scheme}-${width}.png` });
+                }
+                if (!narrow) {
+                    // Sorting by Amount orders the lines within each section; the sections and the plain line keep their places.
+                    await table.locator('thead [data-column="amount"] button').click();
+                    await table.locator('thead [data-column="amount"] button').click();
+                    assert.deepEqual((await groups()).map((group) => [group.heading, group.lines]), [[null, ['Site visit']], ['Labour', ['Install', 'Demolition']], ['Parts', ['Cabinets', 'Hinges']]], 'descending by amount, within each section');
+                }
+            } finally {
+                await tab.close();
+            }
+        }
+    }
+});
+
 // ── LineItems as a report: percent, empty cells, per-row currency, the empty slot, client-side sort (aria-sort, numeric, empty last, keyboard) ───────────
 const reportPage = async (run) => {
     const tab = await browser.newPage({ locale: 'en-CA', viewport: { width: 1280, height: 900 } });
@@ -9947,6 +10009,94 @@ test('shell toasts default to top-center, just under the shell\'s top bar and ov
         await context.close();
     }
 });
+// ── ShellNotice (shell.html?module=1&toasts&notices): strips in the pinned stack between the bar and the trail, inside --shell-top, counted by the toasts ──
+// KIT_SHELL_NOTICE_SCREENSHOT=<path prefix> saves the top of the page, toast showing, in each scheme at 1280 and 390px.
+test('ShellNotice: notices from the page and from a separate mount stack under the bar, stay pinned, count toward --shell-top and push top toasts below them', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const viewport of [desktop, phone]) {
+            const context = await browser.newContext({ viewport });
+            try {
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                // No module tabs: a tab row may be a control row, and this is the notices' own offset.
+                const at = await shellToast(tab, `&notices&no-tabs${scheme === 'dark' ? '&dark' : ''}`, viewport);
+                const read = () => tab.evaluate(() => {
+                    const box = (el) => el.getBoundingClientRect();
+                    const notices = [...document.querySelectorAll('[data-shell-top] [data-shell-notice]')];
+                    return {
+                        notices: notices.map((el) => ({ text: el.textContent.replace(/\s+/g, ' ').trim(), role: el.getAttribute('role'), tone: el.dataset.tone, top: box(el).top, bottom: box(el).bottom })),
+                        bar: box(document.querySelector('[data-shell-bar]')).bottom,
+                        trail: box(document.querySelector('[data-shell-breadcrumbs]')).top,
+                        stack: Math.round(box(document.querySelector('[data-shell-top]')).height),
+                        shellTop: document.documentElement.style.getPropertyValue('--shell-top'),
+                        listTop: box(document.querySelector('[data-sonner-toaster]')).top,
+                    };
+                });
+                const seen = await read();
+                const label = `${scheme} ${viewport.width}px`;
+                assert.deepEqual(seen.notices.map(({ text, role, tone }) => ({ text, role, tone })), [
+                    { text: "You're signed in as Ada Example to help Harbour Dental. End session", role: 'status', tone: 'info' },
+                    { text: "Test mode: messages only go to your team's own phones and inboxes. Messaging settings", role: 'status', tone: 'warning' },
+                ], `${label}: both notices, in mount order, each a status region`);
+                assert.ok(Math.abs(seen.notices[0].top - seen.bar) <= 1 && Math.abs(seen.notices[1].bottom - seen.trail) <= 1, `${label}: the notices sit between the bar (${seen.bar}) and the trail (${seen.trail})`);
+                assert.equal(seen.shellTop, `${seen.stack}px`, `${label}: --shell-top includes them`);
+                const lastNotice = seen.notices[1].bottom;
+                assert.ok(at.listTop >= lastNotice && at.listTop <= lastNotice + 24, `${label}: the toast starts at ${at.listTop}px, just under the last notice (${lastNotice}), not over it`);
+                assert.ok(at.toastTop < at.card, `${label}: the toast stays above the first card`);
+                assert.equal(await tab.locator('[data-shell-notice] a[data-shell-notice-action]').getAttribute('href'), '/@acme/settings/messaging', 'an action with href is a link');
+                if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, at.toastBottom + 24) } });
+                assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+                await tab.getByRole('button', { name: 'End session' }).click();
+                assert.equal(await tab.evaluate(() => window.kitNoticeActions), 1, 'a button action emits `action`');
+                await tab.evaluate(() => window.scrollTo(0, 600));
+                await tab.waitForFunction(() => window.scrollY >= 600);
+                assert.deepEqual((await read()).notices.map((n) => Math.round(n.top)), seen.notices.map((n) => Math.round(n.top)), `${label}: the notices stay pinned on scroll`);
+                await tab.evaluate(() => window.kitDropNotice());
+                await tab.waitForFunction(() => document.querySelectorAll('[data-shell-notice]').length === 1);
+                await tab.waitForTimeout(200);
+                const after = await read();
+                const height = seen.notices[0].bottom - seen.notices[0].top;
+                assert.equal(after.shellTop, `${seen.stack - Math.round(height)}px`, `${label}: --shell-top shrinks when a notice unmounts`);
+                assert.ok(after.listTop >= after.notices[0].bottom && after.listTop <= after.notices[0].bottom + 24, `${label}: the open toast moves up under the remaining notice (${after.listTop}px, notice ${after.notices[0].bottom})`);
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+// Notices push a Page header's actions down: on a phone two of them take ~100px, so the actions start below the screen's top third. The top third that
+// decides which control rows count starts below the notices (checked on a 390×667 phone, where they push the actions past it), so a persistent toast still clears the actions instead of covering them.
+test('ShellNotice: with notices pinned, a persistent top toast still clears a Page header\'s actions, at 1280 and 390px, light and dark', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const viewport of [desktop, { width: 390, height: 667 }]) {
+            const context = await browser.newContext({ viewport });
+            try {
+                const tab = await context.newPage();
+                const label = `${scheme} ${viewport.width}px`;
+                await shellToast(tab, `&notices&header-actions&no-tabs${scheme === 'dark' ? '&dark' : ''}`, viewport, 0, { id: 'notice-warning', type: 'warning', message: 'Invoice saved, but the PDF is still being made', description: 'Use Retry PDF if it does not appear.', duration: null });
+                const at = await tab.evaluate(() => {
+                    const toast = document.querySelector('[data-sonner-toast]').getBoundingClientRect();
+                    const actions = [...document.querySelectorAll('[data-slot="page-header-actions"] button, [data-slot="page-header-actions"] a[href]')].filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.bottom > 0 && b.top < window.innerHeight; });
+                    return {
+                        toastTop: Math.round(toast.top),
+                        lastNotice: Math.round([...document.querySelectorAll('[data-shell-notice]')].at(-1).getBoundingClientRect().bottom),
+                        actions: actions.map((el) => { const b = el.getBoundingClientRect(); const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); return { label: el.textContent.trim() || el.getAttribute('aria-label'), top: Math.round(b.top), bottom: Math.round(b.bottom), clickable: !!hit && (hit === el || el.contains(hit)) }; }),
+                    };
+                });
+                assert.ok(at.actions.length >= 1, `${label}: the header's actions are on screen`);
+                for (const action of at.actions) assert.ok(action.clickable, `${label}: ${action.label} (${action.top} to ${action.bottom}) is not under the toast (top ${at.toastTop})`);
+                const lowest = Math.max(...at.actions.map((action) => action.bottom));
+                assert.ok(at.toastTop >= lowest && at.toastTop <= lowest + 24, `${label}: the toast (${at.toastTop}) starts just under the actions (${lowest}), below the notices (${at.lastNotice})`);
+                if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-actions-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, 520) } });
+                assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
 test('every top toast position starts just under a stuck top bar registered with useStickyBars (and ignores one still in the flow), on desktop and on a phone', async () => {
     const context = await browser.newContext({ viewport: desktop });
     try {
@@ -10110,6 +10260,37 @@ test('a persistent top toast clears a Page header\'s actions and the Workbench\'
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
+    }
+});
+
+// ShellNotices with the stacked control rows (v0.144.2's rule): two notices push a deck editor's header actions and PaneTabs down, past the screen's top
+// third on a phone; the top third starts below the notices, so a persistent toast still clears every row, with and without the module's tabs, in each scheme.
+test('ShellNotice with stacked control rows: under two notices, a persistent top toast clears the header\'s actions and the PaneTabs, at 1280 and 390px, light and dark', async () => {
+    const deckWarning = { id: 'thumb-warning', type: 'warning', message: 'Slide saved, but its thumbnail could not be made yet', description: 'Use Save slide to try again.', duration: null };
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: desktop });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            for (const fixture of ['&workbench&no-tabs', '&workbench'])
+                for (const viewport of [desktop, phone]) {
+                    const label = `${scheme} ${fixture} ${viewport.width}px`;
+                    await shellToast(tab, `&notices${fixture}${scheme === 'dark' ? '&dark' : ''}`, viewport, 0, deckWarning);
+                    const at = await tab.evaluate(controlRowsClear);
+                    const lastNotice = await tab.evaluate(() => Math.round([...document.querySelectorAll('[data-shell-notice]')].at(-1).getBoundingClientRect().bottom));
+                    assert.equal(at.paneTabs, viewport.width < 1024 ? 3 : 0, `${label}: PaneTabs ${viewport.width < 1024 ? 'shows' : 'is not drawn'}`);
+                    for (const control of at.controls) assert.ok(control.clickable, `${label}: ${control.label} (${control.top} to ${control.bottom}) is not under the toast (${JSON.stringify(at.toasts)})`);
+                    const lowest = Math.max(...at.controls.map((control) => control.bottom));
+                    assert.ok(lowest > lastNotice, `${label}: the rows (to ${lowest}) sit below the notices (${lastNotice})`);
+                    assert.ok(at.toasts[0].top >= lowest && at.toasts[0].top <= lowest + 24, `${label}: the toast (${at.toasts[0].top}) starts just under the lowest control row (${lowest})`);
+                    if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-rows${fixture.includes('no-tabs') ? '' : '-module-tabs'}-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, at.toasts[0].bottom + 24) } });
+                }
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
     }
 });
 
@@ -13782,6 +13963,62 @@ test('Composer rows: an open composer is three lines by default, and rows=1 keep
     } finally { await tab.close(); }
 });
 
+// Composer's chat mode (?composer-chat, `=dark`): Enter sends and Shift+Enter adds a line, an Enter that ends an IME composition sends nothing, and while a
+// reply streams Stop replaces Send (emitting `stop`) and Enter waits. A post-mode Composer beside it keeps Enter as a new line. At 1280 and 390px, light and
+// dark, with axe and contrast; KIT_COMPOSER_CHAT_SCREENSHOT=<path prefix> saves the streaming box in each.
+test('Composer mode="chat": Enter sends, Shift+Enter is a new line, IME Enter never sends, and Stop replaces Send while a reply streams', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            const tab = await browser.newPage({ viewport: { width, height: 700 } });
+            try {
+                await tab.goto(`${url}?composer-chat${scheme === 'dark' ? '=dark' : ''}`);
+                const field = tab.getByRole('textbox', { name: 'Message the assistant' });
+                const chat = () => tab.evaluate(() => window.kitChat());
+                await field.click();
+                await field.type('Draft the invoice');
+                await field.press('Shift+Enter');
+                await field.type('for Harbour');
+                assert.equal(await field.inputValue(), 'Draft the invoice\nfor Harbour', `${scheme} ${width}: Shift+Enter adds a line`);
+                assert.deepEqual((await chat()).sent, [], 'nothing sent yet');
+                // An Enter that commits an IME composition: Chromium's isComposing, and Safari's keyCode 229 after compositionend.
+                for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+                    const prevented = await field.evaluate((el, init) => !el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, ...init })), init);
+                    assert.equal(prevented, false, `IME Enter (${JSON.stringify(init)}) is left to the IME`);
+                }
+                assert.deepEqual((await chat()).sent, [], 'an IME Enter sends nothing');
+                await field.press('Enter');
+                assert.deepEqual((await chat()).sent, ['Draft the invoice\nfor Harbour'], 'Enter sends the text, its line break kept');
+                const stop = tab.locator('[data-test-chat] [data-composer-stop]');
+                assert.equal(await stop.isVisible(), true, 'Stop shows while the reply streams');
+                assert.equal(await tab.locator('[data-test-chat] button[type="submit"]').count(), 0, 'and replaces Send');
+                assert.equal(await tab.getByRole('button', { name: 'Stop' }).count(), 1, 'Stop is a named button');
+                await field.type('Next question');
+                await field.press('Enter');
+                assert.deepEqual((await chat()).sent.length, 1, 'Enter waits while the reply streams');
+                assert.equal(await field.inputValue(), 'Next question', 'the draft is kept');
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}: axe with contrast while streaming`);
+                if (process.env.KIT_COMPOSER_CHAT_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_COMPOSER_CHAT_SCREENSHOT}-${scheme}-${width}.png` });
+                await stop.focus();
+                await tab.keyboard.press('Enter');
+                assert.equal((await chat()).stops, 1, 'Stop emits stop by keyboard');
+                assert.equal(await tab.locator('[data-test-chat] button[type="submit"]').innerText(), 'Send', 'Send is back once the reply ends');
+                await field.press('Enter');
+                assert.deepEqual((await chat()).sent, ['Draft the invoice\nfor Harbour', 'Next question'], 'Enter sends again');
+                await tab.evaluate(() => window.kitFinishReply());
+                const post = tab.getByRole('textbox', { name: 'Post an update' });
+                await post.click();
+                await post.type('One');
+                await post.press('Enter');
+                await post.type('Two');
+                assert.equal((await chat()).posted, 'One\nTwo', 'a post-mode Composer keeps Enter as a new line');
+            } finally {
+                await tab.close();
+            }
+        }
+    }
+});
+
 // ── v0.48.0 defaults: the near-white ground with lifted white cards, the five-level elevation scale, and --kit-outline following --border ──
 test('defaults (v0.48.0): a near-white ground (#fafafa since v0.51.4) with lifted white cards at elevation 1, menus at elevation 3, dark cards lighter than the ground, and --kit-outline is --border', async () => {
     for (const scheme of ['light', 'dark']) {
@@ -15822,6 +16059,25 @@ test('The Text family passes axe in light and dark: chips and tags as lists of b
             const violations = await tab.evaluate(async () => (await window.axe.run(document.querySelector('main'))).violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(' ')) })));
             if (violations.length) console.log(query, JSON.stringify(violations, null, 1));
             assert.deepEqual(violations, []);
+        });
+    }
+});
+
+// TextTable (?text): a header's own alignment class wins over the table's start-aligned default, so a money column's header sits over its end-aligned
+// amounts; a header with no class still starts. KIT_TEXT_TABLE_SCREENSHOT=<path prefix> saves the table in each scheme at 1280 and 390px.
+test('TextTable: a header carrying text-end or text-center keeps it over its column; a plain header start-aligns', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await textPage(scheme === 'dark' ? 'text=dark' : 'text', async (tab) => {
+            const table = tab.getByRole('region', { name: 'Totals' });
+            assert.deepEqual(await table.locator('th').evaluateAll((els) => els.map((el) => getComputedStyle(el).textAlign)), ['start', 'start', 'end', 'center'], `${scheme}: each header keeps its own alignment`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                const [header, cell] = await table.evaluate((el) => [el.querySelector('[data-money-header]'), el.querySelector('tbody td.text-end')].map((node) => Math.round(node.getBoundingClientRect().right)));
+                assert.equal(header, cell, `${scheme} ${width}px: the Amount header ends where its amounts end`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_TEXT_TABLE_SCREENSHOT) await table.screenshot({ path: `${process.env.KIT_TEXT_TABLE_SCREENSHOT}-${scheme}-${width}.png` });
+            }
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
         });
     }
 });

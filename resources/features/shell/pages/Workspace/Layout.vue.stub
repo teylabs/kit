@@ -2,7 +2,7 @@
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { ArrowLeft } from '@lucide/vue';
 import { UserMenu, WorkspaceSwitcher } from '@kit/shell';
-import { Breadcrumbs, NotificationCentre, PasskeyOffer, Toaster } from '@kit/ui';
+import { Breadcrumbs, NotificationCentre, PasskeyOffer, ShellNotices, Toaster } from '@kit/ui';
 import { computed, onBeforeUnmount, onMounted, provide, ref, useSlots, watch } from 'vue';
 import GlobalSearch from './Partials/GlobalSearch.vue';
 import PrimaryNav from './Partials/PrimaryNav.vue';
@@ -78,7 +78,7 @@ onMounted(() => {
     rootObserver.observe(document.documentElement, { attributes: true });
 });
 onBeforeUnmount(() => rootObserver?.disconnect());
-// The pinned top stack's height (the environment edge, the bar and the trail bar), published on the root as `--shell-top` so a page's sticky element sits
+// The pinned top stack's height (the environment edge, the bar, any notices and the trail bar), published on the root as `--shell-top` so a page's sticky element sits
 // flush under it (`sticky top-(--shell-top)`) and kit.css keeps scroll targets out from under it. One ResizeObserver, owned here: it follows the trail bar
 // coming and going, the bar growing at a narrow width and a theme changing the mark. Written in whole pixels and only on a change; 0px with nothing pinned.
 const top = ref<HTMLElement | null>(null);
@@ -177,6 +177,8 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
             </header>
+            <!-- Every mounted ShellNotice (test mode, a support session), one strip each under the bar and above the trail: pinned, inside --shell-top, and counted by the toasts. -->
+            <ShellNotices />
             <!-- The trail as a bar, unless the page has a "Back to <parent>" strip, which replaces the trail. -->
             <div v-if="props.breadcrumbs === 'bar' && app.user && page.props.layout?.breadcrumbs?.some((crumb) => !crumb.home) && (!page.props.layout?.navigationHeader || page.props.layout.navigationHeader.trail)" ref="subbar" :class="['border-b border-shell-subbar-border bg-shell-subbar text-foreground', subbarBlur && 'backdrop-blur-(--shell-subbar-blur)']" :data-shell-subbar-blur="subbarBlur || undefined" data-shell-breadcrumbs>
                 <div :class="['mx-auto flex h-10 min-w-0 items-center px-4 sm:px-6 lg:px-8', props.widthClass]">

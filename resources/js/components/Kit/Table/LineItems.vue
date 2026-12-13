@@ -22,6 +22,10 @@ import { isNumeric, numericParts } from '@/components/Kit/Text/text';
  * `stack` gives it a phone layout: while its own box is under 32rem the table gives way to one block per line, its naming cell first (the row header, else
  * the first column) and every other column as a label and value pair, numbers end-aligned, then the totals as pairs, so no money column scrolls out of view.
  * The rows keep their order (a sort made on a wider box included) and the cell and total slots render there too.
+ * Sections: a row `{ section: 'Labour', rows: [...] }` is a heading over a group of lines (an invoice's labour and parts): its own <tbody> whose first row
+ * is a <th scope="rowgroup"> spanning the table; stacked, a labelled list under the heading. A sort orders the lines within each section.
+ * A column's `hideBelow` (sm, md, lg: the box under 24, 28 or 32rem, a container query) drops it on a narrow box, a unit price on a phone, so the amount
+ * stays in view; never the first column or the totals' column. Each totals row keeps one empty cell per hideable column, so the values stay under theirs.
  */
 export type LineItemsColumn = {
     key: string;
@@ -38,6 +42,13 @@ export type LineItemsColumn = {
     sortable?: boolean | null;
     /** Links each row's cell: the row key holding its URL, or a function of the row. A row with no URL keeps its text. */
     href?: string | ((row: never) => string | null | undefined) | null;
+    /** Hide the column while the table's own box is narrower than sm (24rem), md (28rem) or lg (32rem). Ignored on the first and the totals' column. */
+    hideBelow?: 'sm' | 'md' | 'lg' | null;
+};
+/** A heading over the lines that follow it (an invoice's "Labour" and "Parts"), given in `rows` among plain lines. */
+export type LineItemsSection = {
+    section: string;
+    rows: Record<string, unknown>[];
 };
 export type LineItemsTotal = {
     label: string;
@@ -48,7 +59,7 @@ export type LineItemsTotal = {
 const props = withDefaults(
     defineProps<{
         columns: LineItemsColumn[];
-        rows: Record<string, unknown>[];
+        rows: (Record<string, unknown> | LineItemsSection)[];
         caption: string;
         captionHidden?: boolean;
         rowHeader?: string;
@@ -101,6 +112,7 @@ const cellClass = (column: LineItemsColumn, index: number) => [
             : '',
     // The sticky first column is painted in its surface's colour: --avatar-ring is the colour each surface (a card, a popover, a dialog) sets for what sits on it.
     index === 0 ? 'sticky start-0 bg-(--avatar-ring,var(--background))' : '',
+    hideOf(column, index),
 ];
 
 // The totals' value column: the last end-aligned one (the amount), else the last column. The label spans the columns before it.
@@ -110,6 +122,27 @@ const totalsIndex = computed(() => {
         .filter((index) => index >= 0);
     return ends.length ? ends[ends.length - 1] : props.columns.length - 1;
 });
+// `hideBelow`, as whole class strings (Tailwind scans the source): the region is a container, so the box's width decides, not the window's.
+const HIDE = {
+    sm: '@max-sm:hidden',
+    md: '@max-md:hidden',
+    lg: '@max-lg:hidden',
+} as const;
+const hideOf = (column: LineItemsColumn, index: number) =>
+    index > 0 && index !== totalsIndex.value && column.hideBelow
+        ? (HIDE[column.hideBelow] ?? '')
+        : '';
+// A totals row spans the columns before the value with one label, and those after it with one empty cell; a hideable column gets its own empty cell instead
+// (hidden with it), so the label and value keep their columns at every width.
+const spanOf = (from: number, to: number) =>
+    props.columns
+        .slice(from, to)
+        .filter((column, offset) => !hideOf(column, from + offset)).length;
+const hideableBetween = (from: number, to: number) =>
+    props.columns
+        .map((column, index) => ({ column, index }))
+        .slice(from, to)
+        .filter(({ column, index }) => hideOf(column, index));
 // The stacked layout's title: the row header's column, else the first; the other columns are its label and value pairs.
 const nameColumn = computed(
     () =>
@@ -204,13 +237,16 @@ const sortValue = (column: LineItemsColumn, value: unknown) => {
         : Number(String(value).replace(/[^\d.-]/g, ''));
     return Number.isFinite(number) ? number : null;
 };
-const shownRows = computed(() => {
+type Line = Record<string, unknown>;
+const isSection = (row: Line | LineItemsSection): row is LineItemsSection =>
+    typeof row.section === 'string' && Array.isArray(row.rows);
+function sorted(lines: Line[]): Line[] {
     const column = props.columns.find(
         (item) => item.key === sortKey.value && item.sortable,
     );
-    if (!column) return props.rows;
+    if (!column) return lines;
     const direction = descending.value ? -1 : 1;
-    return props.rows
+    return lines
         .map((row, index) => ({
             row,
             index,
@@ -232,6 +268,18 @@ const shownRows = computed(() => {
             return order * direction || a.index - b.index;
         })
         .map((item) => item.row);
+}
+// The lines in groups: each section with its lines, and the plain lines before or between sections as a group with no heading. A sort orders each group.
+const shownGroups = computed(() => {
+    const groups: { section: string | null; rows: Line[] }[] = [];
+    for (const row of props.rows) {
+        if (isSection(row))
+            groups.push({ section: row.section, rows: [...row.rows] });
+        else if (groups.length && groups[groups.length - 1].section === null)
+            groups[groups.length - 1].rows.push(row);
+        else groups.push({ section: null, rows: [row] });
+    }
+    return groups.map((group) => ({ ...group, rows: sorted(group.rows) }));
 });
 </script>
 <template>
@@ -241,8 +289,8 @@ const shownRows = computed(() => {
         :aria-labelledby="captionId"
         tabindex="0"
         :class="[
-            'focus-visible:outline-ring relative w-0 min-w-full overflow-x-auto rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-offset-2',
-            stack && '@container',
+            // A container, so `stack` and a column's `hideBelow` follow the table's own box (an aside on a wide screen too).
+            'focus-visible:outline-ring @container relative w-0 min-w-full overflow-x-auto rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-offset-2',
         ]"
         data-slot="line-items"
         :data-stack="stack || undefined"
@@ -300,8 +348,8 @@ const shownRows = computed(() => {
                     </th>
                 </tr>
             </thead>
-            <tbody>
-                <tr v-if="!rows.length">
+            <tbody v-if="!rows.length">
+                <tr>
                     <td
                         :colspan="columns.length"
                         class="text-muted-foreground px-3 py-6 text-center"
@@ -310,7 +358,24 @@ const shownRows = computed(() => {
                         <slot name="empty">{{ empty }}</slot>
                     </td>
                 </tr>
-                <tr v-for="(row, rowIndex) in shownRows" :key="rowIndex">
+            </tbody>
+            <!-- One <tbody> per group: a section's heading is a <th scope="rowgroup"> over its lines; plain lines have none. -->
+            <tbody
+                v-for="(group, groupIndex) in shownGroups"
+                :key="groupIndex"
+                :data-line-items-group="group.section ?? undefined"
+            >
+                <tr v-if="group.section !== null" data-line-items-section>
+                    <th
+                        scope="rowgroup"
+                        :colspan="columns.length"
+                        class="border-border bg-muted/60 text-foreground border-b px-3 py-1.5 text-start font-semibold"
+                    >
+                        <!-- Sticky inside the full-width cell, so the heading stays in view while the lines scroll sideways. -->
+                        <span class="sticky start-3">{{ group.section }}</span>
+                    </th>
+                </tr>
+                <tr v-for="(row, rowIndex) in group.rows" :key="rowIndex">
                     <component
                         :is="column.key === rowHeader ? 'th' : 'td'"
                         v-for="(column, index) in columns"
@@ -355,9 +420,17 @@ const shownRows = computed(() => {
                             : 'text-muted-foreground font-normal'
                     "
                 >
+                    <td
+                        v-for="{ column, index: at } in hideableBetween(
+                            0,
+                            totalsIndex,
+                        )"
+                        :key="column.key"
+                        :class="hideOf(column, at)"
+                    />
                     <th
                         scope="row"
-                        :colspan="Math.max(totalsIndex, 1)"
+                        :colspan="Math.max(spanOf(0, totalsIndex), 1)"
                         class="px-3 py-1.5 text-end"
                         :class="
                             total.emphasis ? 'font-semibold' : 'font-normal'
@@ -378,8 +451,16 @@ const shownRows = computed(() => {
                         >
                     </td>
                     <td
-                        v-if="totalsIndex < columns.length - 1"
-                        :colspan="columns.length - 1 - totalsIndex"
+                        v-if="spanOf(totalsIndex + 1, columns.length)"
+                        :colspan="spanOf(totalsIndex + 1, columns.length)"
+                    />
+                    <td
+                        v-for="{ column, index: at } in hideableBetween(
+                            totalsIndex + 1,
+                            columns.length,
+                        )"
+                        :key="column.key"
+                        :class="hideOf(column, at)"
                     />
                 </tr>
                 <tr v-if="$slots.footer">
@@ -404,82 +485,127 @@ const shownRows = computed(() => {
             >
                 <slot name="empty">{{ empty }}</slot>
             </p>
-            <ul v-else class="divide-border border-border divide-y border-y">
-                <li
-                    v-for="(row, rowIndex) in shownRows"
-                    :key="rowIndex"
-                    class="grid gap-1 px-3 py-2"
-                    data-line-items-line
+            <!-- Each group a list; a section's heading names its list. -->
+            <div v-else class="divide-border border-border divide-y border-y">
+                <div
+                    v-for="(group, groupIndex) in shownGroups"
+                    :key="groupIndex"
+                    :data-line-items-group="group.section ?? undefined"
                 >
                     <p
-                        class="text-foreground font-medium break-words"
-                        data-line-items-name
+                        v-if="group.section !== null"
+                        :id="`${captionId}-section-${groupIndex}`"
+                        class="border-border bg-muted/60 text-foreground border-b px-3 py-1.5 font-semibold"
+                        data-line-items-section
                     >
-                        <slot
-                            :name="`cell-${nameColumn.key}`"
-                            :row="row"
-                            :value="row[nameColumn.key]"
-                            :href="cellHref(nameColumn, row)"
-                            ><template v-if="isNone(row[nameColumn.key])"
-                                ><span aria-hidden="true">—</span
-                                ><span class="sr-only">none</span></template
-                            ><Link
-                                v-else-if="cellHref(nameColumn, row)"
-                                :href="cellHref(nameColumn, row)!"
-                                class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-                                data-row-link
-                                >{{ formatted(nameColumn, row) }}</Link
-                            ><template v-else>{{
-                                formatted(nameColumn, row)
-                            }}</template></slot
-                        >
+                        {{ group.section }}
                     </p>
-                    <dl
-                        class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5"
+                    <ul
+                        class="divide-border divide-y"
+                        :aria-labelledby="
+                            group.section !== null
+                                ? `${captionId}-section-${groupIndex}`
+                                : undefined
+                        "
                     >
-                        <template
-                            v-for="column in pairColumns"
-                            :key="column.key"
+                        <li
+                            v-for="(row, rowIndex) in group.rows"
+                            :key="rowIndex"
+                            class="grid gap-1 px-3 py-2"
+                            data-line-items-line
                         >
-                            <dt class="text-muted-foreground">
-                                {{ column.label }}
-                            </dt>
-                            <dd
-                                :class="[
-                                    'text-foreground min-w-0 text-end break-words',
-                                    (NUMERIC_KINDS.includes(
-                                        column.kind ?? '',
-                                    ) ||
-                                        column.kind === 'date') &&
-                                        'tabular-nums',
-                                ]"
-                                :data-stacked-column="column.key"
+                            <p
+                                class="text-foreground font-medium break-words"
+                                data-line-items-name
                             >
                                 <slot
-                                    :name="`cell-${column.key}`"
+                                    :name="`cell-${nameColumn.key}`"
                                     :row="row"
-                                    :value="row[column.key]"
-                                    :href="cellHref(column, row)"
-                                    ><template v-if="isNone(row[column.key])"
+                                    :value="row[nameColumn.key]"
+                                    :href="cellHref(nameColumn, row)"
+                                    ><template
+                                        v-if="isNone(row[nameColumn.key])"
                                         ><span aria-hidden="true">—</span
                                         ><span class="sr-only"
                                             >none</span
                                         ></template
                                     ><Link
-                                        v-else-if="cellHref(column, row)"
-                                        :href="cellHref(column, row)!"
+                                        v-else-if="cellHref(nameColumn, row)"
+                                        :href="cellHref(nameColumn, row)!"
                                         class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
                                         data-row-link
-                                        >{{ formatted(column, row) }}</Link
+                                        >{{ formatted(nameColumn, row) }}</Link
                                     ><template v-else>{{
-                                        formatted(column, row)
+                                        formatted(nameColumn, row)
                                     }}</template></slot
                                 >
-                            </dd>
-                        </template>
-                    </dl>
-                </li>
-            </ul>
+                            </p>
+                            <dl
+                                class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5"
+                            >
+                                <template
+                                    v-for="column in pairColumns"
+                                    :key="column.key"
+                                >
+                                    <dt
+                                        :class="[
+                                            'text-muted-foreground',
+                                            hideOf(
+                                                column,
+                                                columns.indexOf(column),
+                                            ),
+                                        ]"
+                                    >
+                                        {{ column.label }}
+                                    </dt>
+                                    <dd
+                                        :class="[
+                                            'text-foreground min-w-0 text-end break-words',
+                                            (NUMERIC_KINDS.includes(
+                                                column.kind ?? '',
+                                            ) ||
+                                                column.kind === 'date') &&
+                                                'tabular-nums',
+                                            hideOf(
+                                                column,
+                                                columns.indexOf(column),
+                                            ),
+                                        ]"
+                                        :data-stacked-column="column.key"
+                                    >
+                                        <slot
+                                            :name="`cell-${column.key}`"
+                                            :row="row"
+                                            :value="row[column.key]"
+                                            :href="cellHref(column, row)"
+                                            ><template
+                                                v-if="isNone(row[column.key])"
+                                                ><span aria-hidden="true"
+                                                    >—</span
+                                                ><span class="sr-only"
+                                                    >none</span
+                                                ></template
+                                            ><Link
+                                                v-else-if="
+                                                    cellHref(column, row)
+                                                "
+                                                :href="cellHref(column, row)!"
+                                                class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                                data-row-link
+                                                >{{
+                                                    formatted(column, row)
+                                                }}</Link
+                                            ><template v-else>{{
+                                                formatted(column, row)
+                                            }}</template></slot
+                                        >
+                                    </dd>
+                                </template>
+                            </dl>
+                        </li>
+                    </ul>
+                </div>
+            </div>
             <dl
                 v-if="totals.length"
                 class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-3 py-2"
