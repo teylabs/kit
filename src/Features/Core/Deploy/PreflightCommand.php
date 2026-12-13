@@ -58,6 +58,12 @@ final class PreflightCommand extends Command
             $this->newLine();
             $this->warn('kit.fonts_source is self but the font files are not published: pages use the system fonts. Deploy `php artisan vendor:publish --tag=kit-fonts --force`, or commit public/vendor/kit/fonts.');
         }
+        // The MCP server with no instructions of the app's own: assistants get the kit's, written from the app's name and its tools' areas. Advice, never a failure.
+        $instructions = $this->laravel->bound('kit.mcp-default-instructions') ? rescue(fn (): ?string => ($this->laravel->make('kit.mcp-default-instructions'))(), null, false) : null;
+        if (is_string($instructions)) {
+            $this->newLine();
+            $this->warn('kit.mcp.server.instructions is not set, so assistants read the kit\'s: "'.$instructions.'" Word your own in config/kit.php so an agent knows what the app is for and when to pick it (docs/mcp-tools.md).');
+        }
         $forms = array_filter($this->laravel->bound('kit.passport-key-forms') ? ($this->laravel->make('kit.passport-key-forms'))() : [], fn (string $form): bool => $form !== 'missing');
         if ($forms !== []) {
             $this->newLine();

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.145.2
+
+Features affected: mcp (`WorkspaceServer`, `McpProvider`; no resource pins change), core (`kit:preflight`, `Brand`). Config: comments only. No ViewModel changes shape.
+
+Two defaults misled the apps that left them alone. The MCP server introduced itself as "Workspace operations" with settings-only instructions, so an assistant asked "what's on Ray's schedule this week?" never picked it. And a brand that set `terms_url` or `privacy_url` to null to hide them still counted them as placeholders, so branded mail stayed off (or an opted-in `/up` failed) and the postal address never reached mail.
+
+### Fixed
+
+- **The MCP server is named for the app and says what it covers.** Unset, `kit.mcp.server.name` is `app.name`, and the instructions name the app and the areas of the tools it serves: each tool's `#[Capability]`, else its `ABILITY`'s capability, as the last segment in words ("Tools for Acme Rota, covering its schedule and time off. Use them for any question about Acme Rota. …"). A tool turned off in `kit.mcp.tools` takes its area out. An app's own name and instructions still win. `kit:preflight` prints an advisory with the served default while `kit.mcp.server.instructions` is unset; it never fails the run (docs/mcp-tools.md).
+  Features affected: mcp, core
+- **A brand part set to null on purpose is no placeholder.** `Brand::placeholders()` skips `terms_url`, `privacy_url`, `privacy_email`, `legal_name`, `postal_address`, `support_email` and `hello_email` when `config/brand.php` sets them to null or blank: the footers and mail already leave each out. A key left out of `config/brand.php` keeps the kit's example value and stays a placeholder, and a null `logomark`, `accent` or `mail_from_address` still is one.
+  Features affected: none (`Brand`)
+
+Checked by `composer test:mcp-server-config`: an `initialize` and a `tools/list` sent through `WorkspaceServer` on an in-memory transport, with synthetic tools for a `workspace.schedule` capability and a `time_off.read` ability gated by `rota.time_off`, answer with the app's name and both areas; turning `schedule_read` off drops it from the list and "schedule" from the instructions; the app's own name and instructions win. On v0.145.1 the server is "Workspace operations" with the settings instructions. `composer test:host-boot`: a host with the full brand but `terms_url` and `privacy_url` null has no placeholders, branded mail and the postal address in its footer, and with `brand_mail` true `/up` does not fail on the brand; the same brand without those keys keeps both as placeholders and the host's mail. On v0.145.1 the nulls are placeholders and mail stays the host's. A host with mcp adopted hands `kit:preflight` the default ("Tools for Acme, covering its settings. …") and nothing once the app sets its own; `composer test:preflight-exit` checks the advisory prints and the run exits 0. Missing coverage: no real assistant (Slackbot, Claude) was asked to pick the server; no browser or database.
+
 ## v0.145.1
 
 Features affected: none (`KitServiceProvider`, for every app with laravel/mcp; no resource pins change). Config: none. No ViewModel changes shape.

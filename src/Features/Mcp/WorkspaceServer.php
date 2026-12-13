@@ -3,6 +3,8 @@
 namespace Tey\Kit\Features\Mcp;
 
 use Illuminate\Container\Container;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\ServerContext;
 use Laravel\Mcp\Transport\JsonRpcRequest;
@@ -13,7 +15,8 @@ use Tey\Kit\Features\Mcp\Methods\ListTools;
 use Tey\Kit\Features\Mcp\Methods\ReadResource;
 
 /**
- * The workspace MCP server. A host names it for its own assistants with `kit.mcp.server.name` and `kit.mcp.server.instructions`; unset, the kit's defaults stand.
+ * The workspace MCP server. A host names it for its own assistants with `kit.mcp.server.name` and `kit.mcp.server.instructions`; unset, it is named for the app
+ * (`app.name`) and its instructions name the app and the areas its enabled tools cover (defaultInstructions()).
  * It carries MCP's multi round-trip requests for ConsentGate: a call's `inputResponses` and `requestState` reach the gate, and the gate's `input_required` is sent in place of the tool's result.
  */
 final class WorkspaceServer extends Server
@@ -22,18 +25,13 @@ final class WorkspaceServer extends Server
 
     protected string $version = '0.1.0';
 
-    protected string $instructions = 'Read and update the approved workspace settings. Writes require the current version and a stable intent key.';
-
     protected function boot(): void
     {
+        // Unset, the server is the app (`app.name`), and its instructions say what the app's enabled tools cover, so an agent picks it for questions about the app.
         $name = config('kit.mcp.server.name');
         $instructions = config('kit.mcp.server.instructions');
-        if (is_string($name) && trim($name) !== '') {
-            $this->name = $name;
-        }
-        if (is_string($instructions) && trim($instructions) !== '') {
-            $this->instructions = $instructions;
-        }
+        $this->name = self::filled($name) ? $name : (self::filled(config('app.name')) ? (string) config('app.name') : $this->name);
+        $this->instructions = self::filled($instructions) ? $instructions : self::defaultInstructions();
         // One page holds every tool by default: some assistants read the first list answer only, so laravel/mcp's 15 would hide the rest. Never above its maximum.
         $size = filter_var(config('kit.mcp.server.page_size', 50), FILTER_VALIDATE_INT);
         $this->defaultPaginationLength = max(1, min($size === false ? 50 : $size, $this->maxPaginationLength));
@@ -43,6 +41,37 @@ final class WorkspaceServer extends Server
         $this->addMethod('tools/call', CallTool::class);
         $this->addMethod('tools/list', ListTools::class);
         $this->addMethod('resources/read', ReadResource::class);
+    }
+
+    /** Whether the app set `kit.mcp.server.instructions` itself; kit:preflight advises it while not. */
+    public static function hasOwnInstructions(): bool
+    {
+        return self::filled(config('kit.mcp.server.instructions'));
+    }
+
+    /**
+     * The instructions an app that sets none gets: its name and the areas its enabled tools cover ("Tools for Acme, covering its schedule, notes and settings. ...").
+     * A tool's area is its `#[Capability]`, else the capability its `ABILITY` is gated by, as the capability's last segment in words (`workspace.time_off` is "time off").
+     */
+    public static function defaultInstructions(): string
+    {
+        $registry = app(Registry::class);
+        $areas = [];
+        foreach ($registry->mcpTools() as $tool) {
+            $capability = Capability::of($tool)?->capability ?? (defined($tool.'::ABILITY') ? $registry->capabilityFor((string) $tool::ABILITY) : null);
+            $area = $capability === null ? '' : trim(str_replace(['_', '-'], ' ', Str::afterLast($capability, '.')));
+            if ($area !== '' && ! in_array($area, $areas, true)) {
+                $areas[] = $area;
+            }
+        }
+        $app = self::filled(config('app.name')) ? (string) config('app.name') : 'this app';
+
+        return 'Tools for '.$app.($areas === [] ? '' : ', covering its '.Arr::join($areas, ', ', ' and ')).'. Use them for any question about '.$app.'. Writes require the current version and a stable intent key.';
+    }
+
+    private static function filled(mixed $value): bool
+    {
+        return is_string($value) && trim($value) !== '';
     }
 
     /** A call's `inputResponses` and `requestState`, which laravel/mcp's Request leaves out, are the gate's while the method runs. */

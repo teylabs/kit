@@ -31,6 +31,9 @@ final class Brand
         'privacy_url' => ['/privacy'],
     ];
 
+    /** The placeholder keys the footers and mail leave out when empty, so an app may set them to null on purpose (placeholders() then does not ask for them). */
+    private const OPTIONAL = ['hello_email', 'support_email', 'privacy_email', 'legal_name', 'postal_address', 'terms_url', 'privacy_url'];
+
     /** @var array<string, mixed>|null the brand mailFor() is building, read before config while it runs (never config itself) */
     private static ?array $scope = null;
 
@@ -603,6 +606,10 @@ final class Brand
                 continue;
             }
             $value = $key === 'name' ? self::name() : self::get($key);
+            // An optional part set to null (or blank) in config/brand.php is hidden on purpose, a choice rather than a placeholder; left out, it keeps the kit's placeholder.
+            if (($value === null || $value === '') && in_array($key, self::OPTIONAL, true) && (BrandConfig::sources()[$key] ?? null) === BrandConfig::SOURCE_CONFIG) {
+                continue;
+            }
             if ($value === null || $value === '' || in_array($value, $values, true)) {
                 $left[] = 'brand.'.$key;
             }
