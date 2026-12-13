@@ -40,9 +40,10 @@ import {
  * The app's one toast renderer, mounted once by the shell (Workspace Layout, GuestShell). It renders the `toast` a controller flashed (Tey\Kit\Features\Core\Toast) and decides
  * nothing: pages never call it, and there is no page-level toast API. Where it sits is the app's (`kitToasts.position`, top-center by default, resolved by
  * toastPlacement): a top stack just below the shell's top bar (its breadcrumb bar doesn't count, so a toast may cover it) and any top bar registered with
- * useStickyBars, a bottom stack above the registered bottom bars and the safe-area inset; below `sm` each stack is centred. A top stack never covers a header's
- * controls: while a Page header's actions, HeaderActions, PageTabs' actions or a `data-header-controls` row shows near the top, it starts below that row
- * (controlsClearance), and moves back up when the row scrolls away. An action is one link or request.
+ * useStickyBars, a bottom stack above the registered bottom bars and the safe-area inset; below `sm` each stack is centred. A top stack never covers a control
+ * row: while a Page header's actions, HeaderActions, PageTabs (and its actions), PaneTabs, SegmentLinks, a table's toolbar, SettingsFrame's phone select or a
+ * `data-header-controls` row shows near the top, it starts below the lowest row stacked there (controlsClearance), and moves back up when the rows scroll
+ * away. An action is one link or request.
  * A toast `from` an action key meets its trigger (the rendered descriptor's `data-action`): fly-out animates from the trigger into the resolved position, anchored
  * shows a short "✓ message" bubble on the trigger instead of a shell toast, pulse rings the trigger beside a shell toast. No trigger found: a plain toast.
  * Reduced motion never flies: a fly-out is a toast and a pulse, and the bubble appears without animating.
@@ -170,7 +171,7 @@ function measureShell(): void {
     headerControls.value = controlsClearance(
         [
             ...document.querySelectorAll<HTMLElement>(
-                '[data-slot="page-header-actions"], [data-header-actions], [data-page-tabs-actions], [data-header-controls]',
+                '[data-slot="page-header-actions"], [data-header-actions], [data-page-tabs-actions], [data-header-controls], [data-page-tabs], [data-pane-tabs], [data-segment-links], [data-index-toolbar], [data-sidebar-select], [data-settings-sidebar-toggle]',
             ),
         ]
             .filter(

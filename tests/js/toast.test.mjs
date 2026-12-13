@@ -66,6 +66,16 @@ test('top toasts clear a header\'s control row while it shows near the top, and 
     assert.equal(controlsClearance([row(300, 336)], 65, 800), 65, 'lower than the top third: not a header');
     assert.equal(controlsClearance([row(120, 120, 0, 0)], 65, 800), 65, 'not drawn (an empty or hidden row)');
 });
+test('top toasts clear the lowest control row stacked in a run that starts in the top third', () => {
+    const row = (top, bottom) => ({ top, bottom, left: 0, right: 390 });
+    // A phone's Page header actions (162 to 198), then the Workbench's PaneTabs 33px lower: one run, cleared below the tabs.
+    assert.equal(controlsClearance([row(231, 267), row(162, 198)], 65, 844), 267, 'PaneTabs under the header\'s actions, in either order');
+    // Module tabs, a wrapped title, then the actions and PaneTabs starting past the top third (281): the actions start the run, the tabs join it.
+    assert.equal(controlsClearance([row(122, 158), row(222, 258), row(291, 327)], 65, 844), 327, 'a stacked row past the top third joins its run');
+    assert.equal(controlsClearance([row(222, 258), row(299, 335)], 65, 844), 258, 'more than 40px lower: not stacked');
+    assert.equal(controlsClearance([row(290, 326), row(330, 366)], 65, 844), 65, 'a run that starts past the top third: none');
+    assert.equal(controlsClearance([row(20, 56), row(80, 116)], 113, 844), 116, 'a row under the bars starts no run; the one showing below them does');
+});
 test('a flashed position is kept when known and dropped when not', () => {
     assert.equal(flashedToast({ type: 'success', message: 'Saved', position: 'bottom-right' }).position, 'bottom-right');
     assert.equal('position' in flashedToast({ type: 'success', message: 'Saved', position: 'middle' }), false);
