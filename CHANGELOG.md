@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.147.1
+
+Features affected: shell (the notification centre's routes: `/me/notifications` declares its breadcrumb); no resource pins change. Config: none. No ViewModel changes shape.
+
+v0.146.0's notifications page (`kit.notification_centre.page`) registered no breadcrumb, so its trail was empty: no home crumb and no Account, unlike every other account page.
+
+### Fixed
+
+- **The notifications page has the Account trail.** `me.notifications` now registers through `PersonalPages::page(...)` as Security does: its trail is home, Account, Notifications with workspace-ui, and on a host without workspace-ui (no Account page) it is its own root, as Security is there. Its URL, name, middleware and switches are unchanged, and it now counts as a declared page for `kit:query-report`. The centre's other routes, the package's `/_inertia-notifications` endpoints, answer JSON, a redirect or the push worker script, so none is a page.
+  Features affected: shell
+
+Checked by `composer test:notification-centre`, on a workspace-ui host with the centre, real-time updates and the page on: the notifications page's trail is home, Account, Notifications (on v0.146.0, empty); every GET route with no parameter but the workspace is opened as a signed-in member, and each that renders a page (9) leads with the home crumb; each declared page the fixture does not render or cannot open without other parameters (12, such as `/welcome/{step}` and `/invitations/{token}`) declares a trail that runs to home. Missing coverage: a consumer app and a host without workspace-ui; no browser.
+
 ## v0.147.0
 
 Features affected: shell (re-pinned `sha256:fd6b665e…1eea70` → `sha256:bdf91f17…28096c`: `Workspace/Layout.vue`, `Partials/workspaceLandings.ts`, `Wordmark.vue`, `WorkspaceSwitcher.vue`, `ShellDrawer.vue`, `PrimaryNav.vue`, `UserMenu.vue`, `FocusShell.vue`), workspace-ui (re-pinned `sha256:7472a8a8…c77ca` → `sha256:9a7a8e93…5dbf2`: `Workspace/Error/Page.vue`, `Workspace/Index/Page.vue`, `Workspace/Settings/People/Page.vue`), and library components (`Kit/Form/Button.vue`, `InputCheckbox.vue`, `PasswordInput.vue`, `Composer.vue`, new `Kit/Form/focusRing.ts`, `Kit/Layout/PaneToggle.vue`, `Kit/Workbench/WorkbenchZoom.vue`, `Kit/Appearance/AppearanceToggle.vue`, `Kit/Feedback/NotificationCentre.vue`, `Kit/Menu/MenuContent.vue`, `Kit/Data/sortable.ts`, new `Kit/Overlay/reducedMotion.ts` and `stillPanels.ts`, and the `@kit/ui` barrel). Config: none. No ViewModel changes shape; session-ui shares one new optional prop, `kitSwitcherLandings`.
