@@ -31,15 +31,30 @@ export function bridgeInertiaUIToasts(parts: InertiaUIToasts): void {
  * app.ts, with `bridgeNotificationCentre({ NotificationCenter })`, and the shell's NotificationCentre mounts it in the top bar on the kit's tokens. It is a
  * call of its own, so an app on the `kit` toasts driver can have the bell without handing over the package's Toaster.
  * Two more parts are optional, each for a switch of its own: `initNotifications` (and `echo`, Laravel Echo or a function returning it) for real-time updates
- * (`broadcast` or `poll`), which the bell configures from `kitNotificationCentreLive`; and `NotificationList` for the notifications page (`page`).
+ * (`broadcast` or `poll`), which the bell configures from `kitNotificationCentreLive`; `NotificationList` for the notifications page (`page`); and
+ * `NotificationPreferences` for the preferences page (`preferences`).
  */
+// The parts of Laravel Echo the package uses, mirrored from @inertiaui/notifications-vue's own EchoChannelLike and EchoLike (the kit never imports the package,
+// not even its types, so an app without it still type-checks). Its initNotifications takes these, so they must match: private() returns a channel.
+export type EchoChannelLike = {
+    listen(event: string, callback: (payload: unknown) => void): unknown;
+    stopListening(
+        event: string,
+        callback?: (payload: unknown) => void,
+    ): unknown;
+};
 export type EchoLike = {
-    private(channel: string): unknown;
+    private(channel: string): EchoChannelLike;
     socketId(): string | null | undefined;
+    connector?: {
+        onConnectionChange?(callback: (status: string) => void): unknown;
+    };
 };
 export type NotificationCentreParts = {
     NotificationCenter: Component;
     NotificationList?: Component;
+    // With `kit.notification_centre.preferences`: the account's notification preferences page.
+    NotificationPreferences?: Component;
     initNotifications?: (options: {
         inbox: {
             echo?: EchoLike | (() => EchoLike | undefined) | null;
@@ -86,6 +101,16 @@ export function inertiaUINotificationList(): Component | null {
             "kit.notification_centre.page is on, but the app has not handed NotificationList from '@inertiaui/notifications-vue' to bridgeNotificationCentre in app.ts: the notifications page lists nothing (docs/notification-centre.md#the-notifications-page).",
         );
     return centre?.NotificationList ?? null;
+}
+
+// The preferences page shows but the app handed over no preferences component: the page says so, and the console says how, once.
+export function inertiaUINotificationPreferences(): Component | null {
+    if (!centre?.NotificationPreferences)
+        warnOnce(
+            'preferences',
+            "kit.notification_centre.preferences is on, but the app has not handed NotificationPreferences from '@inertiaui/notifications-vue' to bridgeNotificationCentre in app.ts: the preferences page shows no preferences (docs/notification-centre.md#preferences-and-digests).",
+        );
+    return centre?.NotificationPreferences ?? null;
 }
 
 /*

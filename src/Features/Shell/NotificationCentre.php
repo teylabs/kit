@@ -4,6 +4,9 @@ namespace Tey\Kit\Features\Shell;
 
 use Illuminate\Database\Eloquent\Model;
 use Tey\Concierge\Contracts\Member;
+use Illuminate\Support\Facades\Log;
+use InertiaUI\Notifications\Push;
+use InertiaUI\Notifications\WebPush\VapidException;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Core\Users;
@@ -28,6 +31,14 @@ final class NotificationCentre
 
     public const PAGE_ROUTE = 'me.notifications';
 
+    /** The preferences page's path and route name (`preferences`), under the notifications page; listed among the Account settings as Notifications. */
+    public const PREFERENCES = 'me/notifications/preferences';
+
+    public const PREFERENCES_ROUTE = 'me.notifications.preferences';
+
+    /** The package's console command that sends the digests that are due; the kit schedules it every minute while preferences are on. */
+    public const DIGESTS_COMMAND = 'inertia-notifications:send-digests';
+
     public static function enabled(): bool
     {
         return (bool) config('kit.notification_centre.enabled', false);
@@ -49,6 +60,53 @@ final class NotificationCentre
     public static function hasPage(): bool
     {
         return self::enabled() && (bool) config('kit.notification_centre.page', false);
+    }
+
+    /** The Notifications section of each person's account settings (`kit.notification_centre.preferences`): only with the centre on, whose endpoints it uses. */
+    public static function preferences(): bool
+    {
+        return self::enabled() && (bool) config('kit.notification_centre.preferences', false);
+    }
+
+    /** Whether the app asked for web push (`kit.notification_centre.push`), whose control lives in the Notifications section. Push itself also needs valid VAPID keys (pushProblem()). */
+    public static function pushRequested(): bool
+    {
+        return self::preferences() && (bool) config('kit.notification_centre.push', false);
+    }
+
+    /**
+     * Why push stays off although the app asked for it, or null when it is on or was not asked for. The package's own check (Push::vapid()) decides: a missing
+     * key or subject, keys that are not one P-256 pair, or a subject that is not a mailto: or https:// URL.
+     */
+    public static function pushProblem(): ?string
+    {
+        if (! self::pushRequested()) {
+            return null;
+        }
+        try {
+            Push::vapid();
+        } catch (VapidException $error) {
+            return $error->getMessage();
+        }
+
+        return null;
+    }
+
+    /**
+     * Hands the kit's switches to the package, as the shell boots with the centre on. The kit owns the package's `push.enabled`: true only with push asked for and
+     * VAPID keys that pass, so a missing or broken key fails closed (no push endpoints, a null `push` in the shared inbox, no device control) instead of the
+     * package's exception on every page. With preferences on, the digest mail links to the section unless the app set `digests.preferences_url` itself.
+     */
+    public static function configurePackage(): void
+    {
+        $problem = self::pushProblem();
+        config(['inertia-notifications.push.enabled' => self::pushRequested() && $problem === null]);
+        if ($problem !== null && app()->isLocal()) {
+            Log::warning('kit.notification_centre.push is on, but web push stays off: '.$problem.' Run php artisan inertia-notifications:vapid (docs/notification-centre.md#web-push).');
+        }
+        if (self::preferences() && config('inertia-notifications.digests.preferences_url') === null) {
+            config(['inertia-notifications.digests.preferences_url' => '/'.self::PREFERENCES]);
+        }
     }
 
     /** The middleware in front of the package's endpoints: a signed-in session, and an active account where workspaces are adopted (as the kit's own `/me` pages). */

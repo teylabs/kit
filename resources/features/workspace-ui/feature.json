@@ -138,6 +138,11 @@
       "scaffold": "kit",
       "ownership": "generated"
     },
+    "resources/js/pages/Workspace/Account/Notifications/Page.vue": {
+      "stub": "pages/Workspace/Account/Notifications/Page.vue.stub",
+      "scaffold": "kit",
+      "ownership": "generated"
+    },
     "resources/js/pages/Workspace/Settings/Delete/Page.vue": {
       "stub": "pages/Workspace/Settings/Delete/Page.vue.stub",
       "scaffold": "kit",

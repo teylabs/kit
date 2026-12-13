@@ -12385,9 +12385,11 @@ async function sentBody(request) {
 // `pages` maps a form name (forms.html?form=<name>) to its component and props; `routes` are the writes: [method, path or RegExp, handle(body, match)].
 // A handle returns { errors, flash, to } (the page the redirect lands on, else the same one), { location } (Inertia::location, or a redirect off Inertia),
 // or { json, status } (a JSON endpoint, as Fortify's passkey registration).
-async function accountPage({ start, pages, routes, seed = 0, query = '' }, run) {
+async function accountPage({ start, pages, routes, seed = 0, query = '', init = null }, run) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
+        // `init`: [function, argument], a script of the test's own that runs before the page's (a synthetic browser API).
+        if (init) await context.addInitScript(...init);
         // Stable intent keys, distinct per test (`seed`), so no two fixtures replay each other's key in the PHP check.
         await context.addInitScript((group) => {
             let next = 0;
@@ -19293,12 +19295,16 @@ const manyAlerts = () => Array.from({ length: 25 }, (_, n) => ({ ...inboxItem(`0
 const notificationsPage = async (scheme) => {
     {
         for (const viewport of [desktop, phone]) {
-            const { context, tab, errors, gets } = await openInbox(viewport, '', `&notifications-page${scheme}`, manyAlerts());
+            const { context, tab, errors, gets } = await openInbox(viewport, '', `&notifications-page${scheme}&preferences`, manyAlerts());
             try {
                 const items = '[data-notification-centre-list] [data-inbox-link]';
                 await tab.waitForSelector(items);
                 assert.equal(await tab.locator('main h1, [data-shell-main] h1').first().innerText(), 'Notifications', 'the page is titled Notifications');
                 assert.equal(await tab.locator(items).count(), 20, 'the first 20');
+                // With preferences on, the page links to them (kit.notification_centre.preferences).
+                const prefsLink = tab.getByRole('link', { name: 'Notification preferences', exact: true });
+                assert.equal(await prefsLink.getAttribute('href'), '/me/notifications/preferences', 'the page links to the preferences');
+                assert.equal(await prefsLink.isVisible(), true, `${viewport.width}px: the preferences link shows`);
                 const tabs = await tab.locator('[data-notification-centre-list] [data-inbox-tab]').allInnerTexts();
                 assert.ok(tabs.some((t) => t.includes('All')) && tabs.some((t) => t.includes('Unread')), `the panel's tabs (${JSON.stringify(tabs)})`);
                 assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 0.5), true, `${viewport.width}px: no sideways scroll`);
@@ -19632,3 +19638,178 @@ test('a guest\'s error page keeps an expired page\'s message and Reload, hides o
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
+
+// ── Account › Notifications (kit.notification_centre.preferences and .push, docs/notification-centre.md#preferences-and-digests): inertiaui/notifications'
+// real NotificationPreferences in the kit's page (forms.html, on the real Inertia), handed over with bridgeNotificationCentre. The test answers the package's
+// endpoints (/_inertia-notifications/preferences and push/*) from its own store. Web push runs on synthetic browser APIs only: `fakePush` stands in for
+// Notification, the service worker registration and its PushManager, so no push service is ever reached. KIT_NOTIFICATION_PREFS_SCREENSHOT=<path prefix>
+// saves each scheme and width. ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function fakePush({ permission = 'default', answer = 'granted', subscribed = false, ios = false }) {
+    if (ios) {
+        Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', configurable: true });
+        delete window.PushManager;
+        return;
+    }
+    let current = permission;
+    let sub = null;
+    const make = () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic-this-browser', options: { applicationServerKey: null }, toJSON() { return { endpoint: this.endpoint, expirationTime: null, keys: { p256dh: 'BSynthetic', auth: 'synthetic' } }; }, unsubscribe: async () => { sub = null; return true; } });
+    if (subscribed) sub = make();
+    const registration = { scope: '', active: { scriptURL: '' }, installing: null, waiting: null, pushManager: { getSubscription: async () => sub, subscribe: async () => (sub = make()) }, getNotifications: async () => [] };
+    const worker = {
+        getRegistration: async (scope) => { if (!registration.scope && subscribed) registration.scope = scope; return registration.scope ? registration : undefined; },
+        register: async (script, { scope }) => { registration.scope = scope; registration.active.scriptURL = script; return registration; },
+        addEventListener() {}, removeEventListener() {}, startMessages() {},
+    };
+    Object.defineProperty(navigator, 'serviceWorker', { value: worker, configurable: true });
+    window.PushManager = function PushManager() {};
+    window.Notification = class Notification { static get permission() { return current; } static async requestPermission() { current = answer; return current; } };
+    window.kitPushPrompts = 0;
+    const ask = window.Notification.requestPermission;
+    window.Notification.requestPermission = async () => { window.kitPushPrompts++; return ask(); };
+}
+const prefsStore = () => ({
+    categories: [
+        { key: 'clients', label: 'Clients', description: 'Quotes accepted and bookings changed.', group: null, locked: false, channels: { inbox: true, mail: true, push: true }, frequency: 'instant' },
+        { key: 'security', label: 'Security', description: null, group: null, locked: true, channels: { inbox: true, mail: true, push: true }, frequency: null },
+    ],
+    devices: [{ id: 7, browser: 'Firefox', platform: 'Android', activeAt: new Date(Date.now() - 3 * 86400000).toISOString(), current: false }],
+    subscribed: false,
+});
+function notificationsAccount({ push = true, store = prefsStore(), digests = 'hourly at the start of each hour, daily at 08:00 or weekly on Mondays at 08:00' } = {}) {
+    const channels = () => [
+        { key: 'inbox', label: 'In the app', globalSwitch: true, enabled: true, digest: false, inbox: true, push: false },
+        { key: 'mail', label: 'Email', globalSwitch: true, enabled: true, digest: true, inbox: false, push: false },
+        ...(push ? [{ key: 'push', label: 'Push', globalSwitch: true, enabled: true, digest: false, inbox: false, push: true }] : []),
+    ];
+    const prefs = () => ({ channels: channels(), groups: [], categories: store.categories.map((c) => ({ ...c, channels: Object.fromEntries(Object.entries(c.channels).filter(([k]) => push || k !== 'push')) })), frequencies: ['instant', 'hourly', 'daily', 'weekly'], notificationHours: null });
+    const inbox = () => ({ url: '/_inertia-notifications', channel: null, announcementsChannel: null, user: 'synthetic-robin', allowedActions: [], selectable: false, categoryFilter: [], tabs: [], pause: null, push: push ? { publicKey: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', worker: '/_inertia-notifications/push/worker.js?v=synthetic', subscribed: store.subscribed } : null, unread: 0, unseen: 0, categories: [], latest: null, latestIds: [], revision: 1, context: null });
+    return {
+        store,
+        start: 'Notifications',
+        pages: { Notifications: () => ({ component: 'Workspace/Account/Notifications/Page', props: { ...titled('Notification preferences'), digests, kitNotificationCentre: true, inertiauiInbox: inbox() } }) },
+        routes: [
+            // Anything else of the package's (counts, seen): answered empty, recorded like the rest.
+            ['GET', /^\/_inertia-notifications(\/.*)?$/, () => ({ json: {} })],
+            ['POST', /^\/_inertia-notifications(\/.*)?$/, () => ({ json: {} })],
+            ['GET', '/_inertia-notifications/preferences', () => ({ json: prefs() })],
+            ['POST', '/_inertia-notifications/preferences', (body) => {
+                for (const [key, chosen] of Object.entries(body.preferences ?? {})) Object.assign(store.categories.find((c) => c.key === key).channels, chosen);
+                for (const [key, frequency] of Object.entries(body.frequencies ?? {})) store.categories.find((c) => c.key === key).frequency = frequency;
+                return { json: prefs() };
+            }],
+            ['GET', '/_inertia-notifications/push/devices', () => ({ json: { devices: [...(store.subscribed ? [{ id: 9, browser: 'Chrome', platform: 'Linux', activeAt: new Date().toISOString(), current: true }] : []), ...store.devices] } })],
+            ['POST', '/_inertia-notifications/push/subscribe', (body) => { if (!String(body.endpoint).startsWith('https://fcm.googleapis.com/')) return { json: { message: 'host' }, status: 422 }; store.subscribed = true; return { json: { subscribed: true } }; }],
+            ['POST', '/_inertia-notifications/push/unsubscribe', () => { store.subscribed = false; return { json: { subscribed: false } }; }],
+            ['POST', /^\/_inertia-notifications\/push\/devices\/(\d+)\/delete$/, (body, match) => { store.devices = store.devices.filter((d) => d.id !== Number(match[1])); return { json: { removed: true } }; }],
+        ],
+    };
+}
+const prefsShot = process.env.KIT_NOTIFICATION_PREFS_SCREENSHOT;
+const pushState = (tab) => tab.locator('[data-inbox-push-device]').getAttribute('data-state');
+const prefsReady = (tab) => tab.locator('[data-inbox-preference="clients.inbox"]').waitFor();
+
+const notificationPrefs = async (viewport) => {
+    {
+        for (const dark of [false, true]) {
+            const account = notificationsAccount();
+            await accountPage({ ...account, query: dark ? '&dark' : '', init: [fakePush, { permission: 'default', answer: 'granted' }] }, async ({ tab, posts }) => {
+                await tab.setViewportSize(viewport);
+                await prefsReady(tab);
+                const scheme = `${viewport.width}px ${dark ? 'dark' : 'light'}`;
+                assert.equal(await tab.getByRole('heading', { level: 1 }).innerText(), 'Notification preferences');
+                assert.match(await tab.locator('main').innerText(), /A digest gathers a kind into one message: hourly at the start of each hour, daily at 08:00 or weekly on Mondays at 08:00/, 'the section says when digests go out');
+                // One switch per category and channel, named for both; the locked category says so.
+                for (const name of ['Clients: In the app', 'Clients: Email', 'Clients: Push', 'Security: Email']) assert.equal(await tab.getByRole('switch', { name, exact: true }).count(), 1, `${scheme}: the ${name} switch`);
+                assert.equal(await tab.getByRole('switch', { name: 'Security: In the app', exact: true }).getAttribute('aria-disabled'), 'true', 'a locked category cannot be turned off');
+                // Each switch's hit area is at least 44px tall.
+                const hit = await tab.locator('[data-inbox-preference="clients.inbox"]').evaluate((el) => { const after = getComputedStyle(el, '::after'); return el.getBoundingClientRect().height - parseFloat(after.top) - parseFloat(after.bottom); });
+                assert.ok(hit >= 44, `${scheme}: the switch's target is ${hit}px tall`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme}: the page does not scroll sideways`);
+                // Nothing hides off the card's edge: no sideways scroll inside it, and every switch and the frequency sit within the card. At 390 the rows stack,
+                // each switch under its channel's name.
+                const fit = await tab.evaluate(() => {
+                    const card = document.querySelector('[data-kit-notification-preferences]').getBoundingClientRect();
+                    const scroller = document.querySelector('[data-kit-notification-preferences] table').parentElement;
+                    const controls = [...document.querySelectorAll('[data-inbox-preference], [data-inbox-preference-channel], [data-inbox-preference-frequency]')];
+                    return { scrolls: scroller.scrollWidth > scroller.clientWidth, outside: controls.filter((el) => { const box = el.getBoundingClientRect(); return box.left < card.left || box.right > card.right; }).length, labels: [...document.querySelectorAll('[data-inbox-preference-category="clients"] td')].filter((td) => td.querySelector('button, select')).map((td) => getComputedStyle(td, '::before').content) };
+                });
+                assert.equal(fit.scrolls, false, `${scheme}: the table does not scroll sideways`);
+                assert.equal(fit.outside, 0, `${scheme}: every switch and the frequency sit inside the card`);
+                if (viewport === phone) assert.deepEqual(fit.labels, ['"In the app"', '"Email"', '"Push"', '"Frequency"'], `${scheme}: stacked, each control is named by its column`);
+                // A switch and a frequency, saved as they change.
+                await tab.getByRole('switch', { name: 'Clients: In the app', exact: true }).click();
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-preference="clients.inbox"]').getAttribute('aria-checked') === 'false');
+                await tab.getByRole('combobox', { name: 'Clients: frequency' }).selectOption('daily');
+                for (let i = 0; i < 100 && account.store.categories[0].frequency !== 'daily'; i++) await tab.waitForTimeout(20);
+                assert.equal(account.store.categories[0].channels.inbox, false, 'Clients off in the inbox was saved');
+                assert.equal(account.store.categories[0].frequency, 'daily', 'the daily digest was saved');
+                assert.ok(posts.some((p) => p.url === '/_inertia-notifications/preferences' && p.body.preferences?.clients?.inbox === false), 'posted preferences[clients][inbox] = false');
+                // Push on this device: off, with the browser's prompt on the click; then on, with the other device listed.
+                assert.equal(await pushState(tab), 'off');
+                await tab.locator('[data-inbox-push-other-device]').first().waitFor();
+                assert.equal(await tab.locator('[data-inbox-push-other-device]').count(), 1, 'the other device is listed while push is off here');
+                assert.match(await tab.locator('[data-inbox-push-other-device]').innerText(), /Firefox on Android/);
+                await axeClean(tab, `${scheme} Notifications, push off`, { rules: { 'color-contrast': { enabled: true } } });
+                if (prefsShot) await tab.screenshot({ path: `${prefsShot}-${viewport.width}-${dark ? 'dark' : 'light'}.png`, fullPage: true });
+                await tab.getByRole('button', { name: 'Turn on for this device' }).click();
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-push-device]')?.dataset.state === 'on');
+                assert.equal(await tab.evaluate(() => window.kitPushPrompts), 1, 'the browser asked once, on the click');
+                assert.equal(account.store.subscribed, true, 'the subscription was posted');
+                assert.equal(posts.find((p) => p.url === '/_inertia-notifications/push/subscribe').body.endpoint, 'https://fcm.googleapis.com/fcm/send/synthetic-this-browser');
+                await axeClean(tab, `${scheme} Notifications, push on`, { rules: { 'color-contrast': { enabled: true } } });
+                if (prefsShot) await tab.screenshot({ path: `${prefsShot}-on-${viewport.width}-${dark ? 'dark' : 'light'}.png`, fullPage: true });
+                await tab.getByRole('button', { name: 'Remove Firefox on Android' }).click();
+                await tab.waitForFunction(() => document.querySelectorAll('[data-inbox-push-other-device]').length === 0);
+                assert.deepEqual(account.store.devices, [], 'the other device was removed');
+                await tab.getByRole('button', { name: 'Turn off' }).click();
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-push-device]')?.dataset.state === 'off');
+                assert.equal(account.store.subscribed, false, 'turning off removed the subscription');
+            });
+        }
+    }
+};
+test("Account › Notifications at 1280px, light and dark: a switch per category and channel and a digest frequency save through the package's endpoints; push turns on for this device after the browser's prompt, lists and removes another device, and turns off; axe with contrast", () => notificationPrefs(desktop));
+test("Account › Notifications at 390px, light and dark: a switch per category and channel and a digest frequency save through the package's endpoints; push turns on for this device after the browser's prompt, lists and removes another device, and turns off; axe with contrast", () => notificationPrefs(phone));
+
+test('Account › Notifications follows the browser and the server at 1280 and 390px: blocked notifications show the fix and no button, a prompt answered Block shows it too, iOS outside the Home Screen says how, a browser without push and missing VAPID keys show no device control, and an app that bridged no preferences gets a notice', async () => {
+    const cases = [
+        { name: 'blocked', init: { permission: 'denied' }, state: 'blocked', text: /blocked for this site/ },
+        { name: 'answered Block', init: { permission: 'default', answer: 'denied' }, click: true, state: 'blocked', text: /blocked for this site/ },
+        { name: 'iOS in Safari', init: { ios: true }, state: 'home-screen', text: /Add to Home Screen/ },
+        { name: 'no push in this browser', init: { unsupported: true }, state: null },
+        { name: 'no VAPID keys (push null)', init: { permission: 'granted' }, push: false, state: null },
+    ];
+    for (const viewport of [desktop, phone]) {
+        for (const kase of cases) {
+            const account = notificationsAccount({ push: kase.push ?? true });
+            const init = kase.init.unsupported ? [() => { delete window.PushManager; }, null] : [fakePush, kase.init];
+            await accountPage({ ...account, init }, async ({ tab, posts }) => {
+                await tab.setViewportSize(viewport);
+                await prefsReady(tab);
+                const label = `${viewport.width}px ${kase.name}`;
+                if (kase.click) {
+                    await tab.getByRole('button', { name: 'Turn on for this device' }).click();
+                    await tab.waitForFunction(() => document.querySelector('[data-inbox-push-device]')?.dataset.state === 'blocked');
+                }
+                if (kase.state === null) {
+                    await tab.waitForTimeout(100);
+                    assert.equal(await tab.locator('[data-inbox-push-device]').count(), 0, `${label}: no device control`);
+                    assert.equal(await tab.getByRole('switch', { name: 'Clients: In the app', exact: true }).count(), 1, `${label}: the preferences still show`);
+                } else {
+                    assert.equal(await pushState(tab), kase.state, label);
+                    assert.match(await tab.locator('[data-inbox-push-device-status]').innerText(), kase.text, `${label}: says what to do`);
+                    assert.equal(await tab.getByRole('button', { name: 'Turn on for this device' }).count(), 0, `${label}: no Turn on button`);
+                }
+                assert.equal(posts.some((p) => p.url.includes('/push/subscribe')), false, `${label}: nothing subscribed`);
+                await axeClean(tab, label, { rules: { 'color-contrast': { enabled: true } } });
+                if (prefsShot && viewport === phone && kase.name === 'blocked') await tab.screenshot({ path: `${prefsShot}-blocked-390.png`, fullPage: true });
+            });
+        }
+        const unbridged = notificationsAccount();
+        await accountPage({ ...unbridged, query: '&unbridged' }, async ({ tab }) => {
+            await tab.setViewportSize(viewport);
+            await tab.locator('[data-kit-notification-preferences-unavailable]').waitFor();
+            assert.equal(await tab.locator('[data-inbox-preferences]').count(), 0, `${viewport.width}px unbridged: no preferences`);
+        });
+    }
+});

@@ -16,6 +16,7 @@ use Tey\Concierge\Concierge;
 use Tey\Kit\Features\Core\Contributes;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Resolved;
+use Tey\Kit\Features\Shell\NotificationCentre;
 use Tey\Kit\Features\SessionUi\Dashboard\ActivityWidget;
 use Tey\Kit\Features\SessionUi\Dashboard\PeopleWidget;
 use Tey\Kit\Features\SessionUi\Dashboard\SetupWidget;
@@ -62,6 +63,10 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
             // The danger zone, last in each list. Delete workspace is listed to those who manage members; only the owner may open it (an admin gets 403).
             ->settingsSection('workspace', 'delete', 'Delete workspace', 'Delete this workspace and everything in it, for everyone.', 'members.manage', 'Danger zone', 1000, keywords: ['remove', 'close', 'destroy', 'erase'])
             ->settingsSection('personal', 'delete', 'Delete account', 'Delete your account and leave every workspace.', null, 'Danger zone', 1000, keywords: ['remove', 'close', 'erase', 'gdpr']);
+        // The notification centre's preferences (`kit.notification_centre.preferences`, docs/notification-centre.md): what reaches you, and how, in your own settings.
+        if (NotificationCentre::preferences()) {
+            $registry->settingsSection('personal', 'notifications', 'Notification preferences', 'Which notifications reach you, where, and how often.', null, 'Account', -5, 'bell', link: 'notifications/preferences', keywords: ['alerts', 'email', 'digest', 'push', 'devices', 'preferences', 'inbox']);
+        }
         // The kit's generic widgets, each optional: `kit.dashboard.widgets` lists the ones the app keeps (all four by default). The setup banner is for everyone
         // who reads the dashboard, since it counts their own steps; SetupBanner adds the workspace's steps only for those who manage its settings.
         $kept = config('kit.dashboard.widgets', ['you', 'activity', 'people', 'setup']);

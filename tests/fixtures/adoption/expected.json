@@ -1066,6 +1066,15 @@
       },
       "row": "hand-rolled",
       "why": "A Notifications page of the app's own, listing its notifications behind auth, is a hand-rolled notifications page."
+    },
+    {
+      "app": "notification-preferences-hand-rolled",
+      "surface": "feedback.notification-preferences",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "A PushNotificationToggle component of the app's own, asking the browser for permission itself, is a hand-rolled push control."
     }
   ]
 }

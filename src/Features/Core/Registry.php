@@ -470,7 +470,8 @@ final class Registry
      * with a breadcrumb under the landing page's. `icon` is a lucide icon name (kebab case, e.g. `sliders-horizontal`) shown on the landing
      * card and in the sidebar, one of ICONS (a name outside them warns at boot in local and testing and draws a generic icon). Group names never repeat a lone item's label.
      * A `link` (a path under the workspace, such as `billing`) lists a page that lives elsewhere, in its own layout, among the workspace's settings: the
-     * landing, the sidebar and search open it there, and no settings route is registered for it. `keywords` are extra words search finds the section by
+     * landing, the sidebar and search open it there, and no settings route is registered for it. A `personal` section's `link` is a path under `/me` in the
+ * same way (`notifications/preferences` for `/me/notifications/preferences`). `keywords` are extra words search finds the section by
      * ("mcp" for Agent Integration), beyond its label, description and group; they are lower-cased and de-duplicated, and never shown.
      *
      * @param  list<string>  $keywords
@@ -488,8 +489,8 @@ final class Registry
                 throw new RuntimeException('Settings section registered twice: '.$scope.'/'.$key);
             }
         }
-        if ($link !== null && ($scope !== 'workspace' || $placeholder || ! preg_match('#\A[a-z0-9]+(?:[-/][a-z0-9]+)*\z#', $link))) {
-            throw new RuntimeException('A settings link is a workspace section\'s path under the workspace, and never a placeholder: '.$scope.'/'.$key);
+        if ($link !== null && ($placeholder || ! preg_match('#\A[a-z0-9]+(?:[-/][a-z0-9]+)*\z#', $link))) {
+            throw new RuntimeException('A settings link is a path under the workspace (or /me for a personal section), and never a placeholder: '.$scope.'/'.$key);
         }
         $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder, 'link' => $link, 'keywords' => self::keywords($keywords)];
         // A planned section is a placeholder page at the section's own address, in the settings layout (which supplies the width).

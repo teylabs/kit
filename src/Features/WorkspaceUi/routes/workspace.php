@@ -15,6 +15,7 @@ use Tey\Kit\Features\SessionUi\Http\InvitationController;
 use Tey\Kit\Features\SessionUi\Http\MemberController;
 use Tey\Kit\Features\SessionUi\Http\Middleware\ProtectInvitationResponse;
 use Tey\Kit\Features\SessionUi\Http\NoWorkspaceController;
+use Tey\Kit\Features\SessionUi\Http\NotificationPreferencesController;
 use Tey\Kit\Features\SessionUi\Http\OwnershipController;
 use Tey\Kit\Features\SessionUi\Http\PasswordController;
 use Tey\Kit\Features\SessionUi\Http\PeopleController;
@@ -35,6 +36,7 @@ use Tey\Kit\Features\SessionUi\Http\WorkspaceSectionsController;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
 use Tey\Kit\Features\SessionUi\SecurityRoutes;
 use Tey\Kit\Features\SessionUi\SettingsHome;
+use Tey\Kit\Features\Shell\NotificationCentre;
 use Tey\Kit\Features\SessionUi\SessionUiRoutes;
 use Tey\Kit\Features\Workspaces\Slugs;
 use Tey\Kit\Features\Workspaces\WorkspaceRoutes;
@@ -131,6 +133,16 @@ Route::middleware(['auth:web', 'concierge.active'])->group(function (): void {
         WorkspaceRoutes::personalPage(Route::get('', 'show')->name('me.delete'), 'Delete account', ['session-ui', 'me.index']);
         Route::delete('', 'destroy')->middleware('throttle:5,1');
     });
+    // Notification preferences (/me/notifications/preferences, under the shell's notifications page): inertiaui/notifications' preferences and the push device control, only with `kit.notification_centre.preferences` on. The page reads and saves
+    // through the package's own endpoints, so it has no write route of its own.
+    if (NotificationCentre::preferences()) {
+        Route::controller(NotificationPreferencesController::class)->prefix(NotificationCentre::PREFERENCES)->group(function (): void {
+            // Its trail runs through the notifications page when that is on (home, Account, Notifications, Preferences), else straight to Account. The shell's
+            // notification routes take no `kit.routes.shell.name` prefix, so the parent is named with none ('').
+            $nested = NotificationCentre::hasPage();
+            WorkspaceRoutes::personalPage(Route::get('', 'show')->name(NotificationCentre::PREFERENCES_ROUTE), $nested ? 'Preferences' : 'Notification preferences', $nested ? ['', NotificationCentre::PAGE_ROUTE] : ['session-ui', 'me.index']);
+        });
+    }
     // Security: two-factor authentication, recovery codes, the signed-in devices and passkeys (SecurityRoutes, which session-ui loads itself on an auth-only host).
     SecurityRoutes::define(['session-ui', 'me.index']);
 });
