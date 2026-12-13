@@ -15,14 +15,22 @@ How an assistant gets its connection is in [MCP consent](mcp-consent.md): the co
 
 ## The server's name and instructions
 
-Assistants see the workspace server as "Workspace operations", with the kit's instructions. To name it for your app, set:
+An assistant picks a server by its name and instructions, so they say what the app is for. Unset, the workspace server is named for the app (`app.name`), and its instructions name the app and the areas its enabled tools cover:
+
+```text
+Tools for Acme Rota, covering its schedule, time off and settings. Use them for any question about Acme Rota. Writes require the current version and a stable intent key.
+```
+
+A tool's area is its `#[Capability]`, else the capability its `ABILITY` is gated by, as the capability's last segment in words (`workspace.time_off` is "time off"). Tools with neither, such as `workspaces_list`, add none. The list follows the tools the app serves: a tool turned off in `kit.mcp.tools` takes its area out. With no `app.name` either, the server is "Workspace operations".
+
+The default is better than a generic one, but only you can say what the app is for. Set your own:
 
 ```php
 // config/kit.php
-'mcp' => ['server' => ['name' => 'Acme workspace', 'instructions' => 'Manage Acme decks and their slides. Writes need the current version.']],
+'mcp' => ['server' => ['name' => 'Acme Rota', 'instructions' => 'Shifts, schedules and time off for Acme staff. Use it for who is working when. Writes need the current version.']],
 ```
 
-`KIT_MCP_SERVER_NAME` also sets the name. A null or blank value keeps the default.
+`KIT_MCP_SERVER_NAME` also sets the name. A null or blank value keeps the default. While the instructions are unset, `php artisan kit:preflight` prints an advisory with the default it is serving; it never fails the run.
 
 `kit.mcp.server.page_size` (default 50) is how many tools, resources or prompts one list answer carries. Some assistants read the first `tools/list` answer only and never follow `nextCursor`, so laravel/mcp's default of 15 would hide every tool past the fifteenth from them; 50 is laravel/mcp's maximum, and a larger value is clamped to it.
 

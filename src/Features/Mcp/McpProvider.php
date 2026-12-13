@@ -113,6 +113,8 @@ final class McpProvider extends ServiceProvider implements Contributes
         // One listener instance per request, so the access tokens a refresh revokes are seen by the token it issues next, and never by a later request.
         $this->app->scoped(RebindConnection::class);
         $this->app->when(KitAuthorizationController::class)->needs(StatefulGuard::class)->give(fn () => Auth::guard(config('passport.guard', null)));
+        // kit:preflight's advisory: the instructions assistants get while the app words none of its own, or null once it does.
+        $this->app->instance('kit.mcp-default-instructions', fn (): ?string => WorkspaceServer::hasOwnInstructions() ? null : WorkspaceServer::defaultInstructions());
     }
 
     public function boot(): void

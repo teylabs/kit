@@ -18,6 +18,7 @@ use Laravel\Fortify\FortifyServiceProvider;
 use Laravel\Mcp\Facades\Mcp;
 use Laravel\Mcp\Server\McpServiceProvider;
 use Tey\Kit\Blueprint;
+use Tey\Kit\Brand;
 use Tey\Kit\Features\Access\AccessProvider;
 use Tey\Kit\Features\CacheCommand;
 use Tey\Kit\Features\Core\CoreProvider;
@@ -178,6 +179,25 @@ try {
     // With the brand filled in, session-ui applies it to mail.
     $filled = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand' => ['logomark' => '/mark.svg', 'accent' => '#0f766e', 'hello_email' => 'hi@acme.test', 'support_email' => 'help@acme.test', 'privacy_email' => 'privacy@acme.test', 'mail_from_address' => 'mail@acme.test', 'legal_name' => 'Acme Ltd', 'postal_address' => '2 Real Road', 'terms_url' => '/legal/terms', 'privacy_url' => '/legal/privacy']], [], 'Acme');
     check($filled['config']->get('mail.from.name') !== 'Host Own Name' && $filled['config']->get('mail.reply_to') !== null, 'full adoption with a filled brand: the brand is applied to mail');
+    // Terms and Privacy set to null on purpose (an app with no such pages) are a choice, not placeholders: mail is branded, its footer carries the postal
+    // address, and an opted-in /up stays green. Left out of config/brand.php, the kit's '/terms' and '/privacy' still are placeholders.
+    $real = ['logomark' => '/mark.svg', 'accent' => '#0f766e', 'hello_email' => 'hi@acme.test', 'support_email' => 'help@acme.test', 'privacy_email' => 'privacy@acme.test', 'mail_from_address' => 'mail@acme.test', 'legal_name' => 'Acme Ltd', 'postal_address' => '2 Real Road'];
+    $hidden = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand' => [...$real, 'terms_url' => null, 'privacy_url' => null]], [], 'Acme');
+    check(Brand::placeholders() === [] && $hidden['config']->get('mail.from.name') === 'Acme' && $hidden['config']->get('mail.brand.address') === '2 Real Road' && str_contains((string) $hidden['config']->get('mail.brand.sender'), '2 Real Road'), 'terms_url and privacy_url set to null: no placeholders, mail is branded and its footer carries the postal address');
+    check(array_column(Brand::webFooter()['links'], 'label') === ['Privacy requests'], 'terms_url and privacy_url set to null: the web footer leaves both links out');
+    $optIn = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand_mail' => true, 'brand' => [...$real, 'terms_url' => null, 'privacy_url' => null, 'privacy_email' => null]], [], 'Acme');
+    $message = health($optIn);
+    check($message === null || ! str_contains($message, 'brand'), 'brand_mail => true with the legal links and privacy address set to null: /up does not fail on brand placeholders');
+    $unset = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand' => $real], [], 'Acme');
+    check(Brand::placeholders() === ['brand.terms_url', 'brand.privacy_url'] && $unset['config']->get('mail.from.name') === 'Host Own Name', 'terms_url and privacy_url left out of config/brand.php stay placeholders, and mail stays the host\'s');
+    $nulls = host(['core'], ['brand' => ['logomark' => null, 'accent' => null, 'mail_from_address' => null] + $real], [], 'Acme');
+    check(Brand::placeholders() === ['brand.logomark', 'brand.accent', 'brand.mail_from_address', 'brand.terms_url', 'brand.privacy_url'], 'a null logomark, accent or sender address is still a placeholder: only the parts the footers and mail leave out may be null on purpose');
+    // The mcp feature gives kit:preflight its advisory: the default instructions while the app words none, nothing once it does.
+    $mcp = host(['core', 'workspaces', 'access', 'settings', 'mcp'], [], [Laravel\Passport\PassportServiceProvider::class, McpServiceProvider::class], 'Acme');
+    $advice = fn (Application $app): ?string => ($app->make('kit.mcp-default-instructions'))();
+    check(str_starts_with((string) $advice($mcp), 'Tools for Acme, covering its settings.') && ! $full->bound('kit.mcp-default-instructions'), 'with mcp adopted, kit:preflight is given the default instructions to advise on ('.$advice($mcp).'); without mcp, nothing');
+    $mcp['config']->set('kit.mcp.server.instructions', 'Acme decks and slides.');
+    check($advice($mcp) === null, 'with the app\'s own MCP instructions, kit:preflight has nothing to advise');
     check(listening($full, NoPendingMigrations::class, CatalogSync::class), 'full adoption: CatalogSync is registered');
     // A migrate on a cold cache (the workspace columns not cached, so Cache::forget answers false): the cache listener must not stop the event,
     // or CatalogSync never runs and a deploy silently skips new roles and permissions.

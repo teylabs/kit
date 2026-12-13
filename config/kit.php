@@ -149,7 +149,9 @@ return [
         'copyright' => true,
         'credit_for' => null,
         // A private app (an internal tool, a client's own workspace) has no public legal entity to name: with this on, the legal name, postal address, Terms and
-        // Privacy are left out of both footers and `Brand::placeholders()` does not ask for them. Anything left empty is omitted either way.
+        // Privacy are left out of both footers and `Brand::placeholders()` does not ask for them. Anything left empty is omitted either way. Outside private mode,
+        // null in config/brand.php hides one part on purpose, and is no placeholder: terms_url, privacy_url, privacy_email, legal_name, postal_address,
+        // support_email, hello_email. Left out of config/brand.php, each keeps the example value below, which is.
         'private' => false,
         'terms_url' => '/terms',
         'privacy_url' => '/privacy',
@@ -435,7 +437,8 @@ return [
         'tools' => [],
         // Mixed-case brand words a CapabilityTool's default title keeps whole, beyond the kit's own (CapabilityTool::TITLE_WORDS): `['Xero', 'ShipStation']`.
         'title_words' => [],
-        // The workspace MCP server's name and instructions as assistants see them; null keeps the kit's ("Workspace operations").
+        // The workspace MCP server's name and instructions as assistants see them. Null: the name is app.name, and the instructions name the app and the areas
+        // of its enabled tools (docs/mcp-tools.md); kit:preflight advises while the instructions are unset.
         // `page_size`: how many tools, resources or prompts one list answer carries (some assistants never follow nextCursor); clamped to laravel/mcp's maximum (50).
         'server' => ['name' => env('KIT_MCP_SERVER_NAME'), 'instructions' => null, 'page_size' => 50],
         // Dynamic client registration (RFC 7591): assistants such as Claude register themselves as public OAuth clients at POST /oauth/register. Off by default (the route

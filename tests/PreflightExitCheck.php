@@ -86,6 +86,14 @@ try {
     [$code] = $run();
     preflightCheck($code === 0, 'with no RLS problem the run is clean again');
 
+    // The MCP server with no instructions of the app's own: an advisory naming what assistants read instead, never a failure; none once the app words its own.
+    $app->instance('kit.mcp-default-instructions', fn (): ?string => 'Tools for Acme Rota, covering its schedule.');
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && str_contains($out, 'kit.mcp.server.instructions is not set') && str_contains($out, 'Tools for Acme Rota, covering its schedule.'), 'unset MCP instructions are an advisory naming the default, and the run still exits 0');
+    $app->instance('kit.mcp-default-instructions', fn (): ?string => null);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'kit.mcp.server.instructions'), 'an app with its own MCP instructions gets no advisory');
+
     echo "Preflight exit checks passed.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
