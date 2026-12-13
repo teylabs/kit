@@ -106,6 +106,13 @@ class HostLedgerOffline
         throw new RuntimeException('ledger dsn secret-hunter2');
     }
 }
+class HostLedgerClosed
+{
+    public function handle(Illuminate\Http\Request $request, Closure $next): mixed
+    {
+        throw new RuntimeException('ledger_closed');
+    }
+}
 class HostMissingWorkspace
 {
     public function handle(Illuminate\Http\Request $request, Closure $next): mixed
@@ -314,6 +321,11 @@ try {
         Mcp::web('/open', HostMcpServer::class);
     });
     $own['router']->get('/reports', fn () => 'reports')->middleware('auth');
+    // An adopted error page (as workspace-ui gives one) and a registered error code: the kit's own renderables run before the JSON rule, so they must honour it too.
+    $own->make(Registry::class)->errorPages(fn (string $code, int $status) => response('<html>branded '.$code.'</html>', $status, ['Content-Type' => 'text/html']));
+    $own->make(Registry::class)->errors(['ledger_closed' => 503]);
+    $own['router']->post('/ai/closed', fn () => throw new RuntimeException('ledger_closed'));
+    Mcp::web('/ai/shut', HostMcpServer::class)->middleware(HostLedgerClosed::class);
     $own['router']->get('/ledger', fn () => throw new RuntimeException('ledger dsn secret-hunter2'));
     $own['router']->get('/api/ledger', fn () => throw new RuntimeException('ledger dsn secret-hunter2'));
     $own['router']->getRoutes()->refreshNameLookups();
@@ -348,6 +360,12 @@ try {
     check($tool->getStatusCode() === 200 && ($result['id'] ?? null) === 2 && ($result['result']['isError'] ?? null) === true && ! str_contains((string) $tool->getContent(), 'hunter2'), 'own MCP server: a tool that throws gets laravel/mcp\'s own isError tool result, with no detail ('.$tool->getStatusCode().' '.substr((string) $tool->getContent(), 0, 120).')');
     $html = $handle('GET', '/ledger', ['Accept' => '*/*']);
     check($html->getStatusCode() === 500 && $json($html) === null && str_contains((string) $html->headers->get('Content-Type'), 'text/html') && ! str_contains((string) $html->getContent(), 'hunter2'), 'own MCP server: the same failure on a page with Accept: */* still renders the app\'s HTML error page ('.$html->headers->get('Content-Type').')');
+    $shut = $handle('POST', '/ai/shut', $rpc, $call);
+    check($shut->getStatusCode() === 503 && $json($shut) === ['error' => 'ledger_closed'], 'own MCP server: a registered error code on its MCP route is JSON, not the adopted error page ('.$shut->getStatusCode().' '.$shut->headers->get('Content-Type').')');
+    $closed = $handle('POST', '/ai/closed', $rpc, $call);
+    check($closed->getStatusCode() === 503 && str_contains((string) $closed->getContent(), 'branded ledger_closed'), 'own MCP server: the same code on a plain POST route still renders the adopted error page');
+    $nowhere = $handle('GET', '/nowhere', ['Accept' => '*/*']);
+    check($nowhere->getStatusCode() === 404 && str_contains((string) $nowhere->getContent(), 'branded http_404'), 'own MCP server: a 404 on a page still renders the adopted error page');
     $api = $handle('GET', '/api/ledger', ['Accept' => '*/*']);
     check($api->getStatusCode() === 500 && $json($api) === ['message' => 'Server Error'], 'own MCP server: the host\'s own JSON rule still decides its other routes (/api/* is JSON under */*)');
     $own['config']->set('app.debug', true);

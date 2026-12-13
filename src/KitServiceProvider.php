@@ -14,10 +14,10 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Inertia;
 use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use Tey\Kit\Features\Core\Clock;
+use Tey\Kit\Features\Core\Http\McpRoute;
 use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\Core\KitShares;
 use Tey\Kit\Features\Core\Toast;
-use Tey\Kit\Features\Mcp\Http\Middleware\AdvertiseScope;
 use Tey\Kit\Support\MiddleTruncate;
 use Tey\Kit\Testing\ToastAssertions;
 use Throwable;
@@ -86,7 +86,7 @@ final class KitServiceProvider extends ServiceProvider
             }
             // The app's own rule, set in bootstrap/app.php before the kit boots; the handler has no getter for it.
             $own = (fn (): mixed => $this->shouldRenderJsonWhenCallback)->call($handler);
-            $handler->shouldRenderJsonWhen(fn (Request $request, Throwable $e): bool => AdvertiseScope::serves($request) || (is_callable($own) ? (bool) $own($request, $e) : $request->expectsJson()));
+            $handler->shouldRenderJsonWhen(fn (Request $request, Throwable $e): bool => McpRoute::matches($request) || (is_callable($own) ? (bool) $own($request, $e) : $request->expectsJson()));
         });
     }
 
