@@ -15,6 +15,7 @@ import {
     alertActionIsLink,
 } from '@/components/Kit/Feedback/alertVariants';
 import { insideFormSubmit } from './formSubmit';
+import { barFocus, controlFocus, inverseFocus } from './focusRing';
 
 // What a link's visit may send: the kit's own type (it imports none from @inertiajs/core), shaped like Inertia's form data.
 export type VisitValue =
@@ -133,19 +134,22 @@ const hostSize = computed(() =>
     alert.value ? 'sm' : props.size === 'xl' ? 'lg' : props.size,
 );
 const xlClass = 'h-24 min-w-24 rounded-xl px-8 text-lg [&_svg]:size-6';
+// Focus is one solid 2px outline outside the button (focusRing), in the bar's foreground on the bar and the control's own colour on an inverse surface; an
+// Alert's action takes the alert's (alertActionClass).
 const blend = computed(() =>
     alert.value
-        ? alertActionClass(alert.value, props.variant)
+        ? [controlFocus, alertActionClass(alert.value, props.variant)]
         : [
+              controlFocus,
               props.size === 'xl' && xlClass,
-              props.variant === 'bar' && barClass,
+              props.variant === 'bar' && [barClass, barFocus],
               props.variant === 'success' && successClass,
               props.variant === 'destructive' && destructiveClass,
               surface.value.shape === 'pill' && pillControl,
-              surface.value.tone === 'inverse' &&
-                  (props.variant === 'primary'
-                      ? inverseFilled
-                      : inverseControl),
+              surface.value.tone === 'inverse' && [
+                  props.variant === 'primary' ? inverseFilled : inverseControl,
+                  inverseFocus,
+              ],
           ],
 );
 </script>

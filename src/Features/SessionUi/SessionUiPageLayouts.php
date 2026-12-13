@@ -11,6 +11,7 @@ use Tey\Kit\Features\Core\Data\NavigationHeader;
 use Tey\Kit\Features\Core\Data\NavItem;
 use Tey\Kit\Features\Core\Data\PageLayout;
 use Tey\Kit\Features\Core\Data\PageWidth;
+use Tey\Kit\Features\Core\ErrorPage;
 use Tey\Kit\Features\Core\ViewModels\PageLayouts;
 
 /**
@@ -86,11 +87,11 @@ final class SessionUiPageLayouts implements PageLayouts
         return [new NavGroup($module['label'], $items($module['items']), variant: $module['variant'] ?? null), ...(isset($module['child']) ? [new NavGroup($module['child']['label'], $items($module['child']['items']), true)] : [])];
     }
 
-    /** @return list<Breadcrumb> */
+    /** @return list<Breadcrumb> an error page's is empty: its route's models may never have bound (ErrorPage) */
     private function breadcrumbs(): array
     {
         $route = $this->request->route();
-        if ($route === null || $route->getName() === null || ! Route::hasMacro('breadcrumbs')) {
+        if ($route === null || ErrorPage::is($this->request) || $route->getName() === null || ! Route::hasMacro('breadcrumbs')) {
             return [];
         }
 

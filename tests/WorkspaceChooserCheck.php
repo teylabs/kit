@@ -224,7 +224,7 @@ try {
 
     // One Inertia GET through the router (or, `$json`, a plain JSON one), with a session the array handler keeps (cookie `s`): [status, the decoded page or body].
     $handler = $app['session']->driver()->getHandler();
-    $send = function (?object $user, string $path, array $session = [], bool $json = false) use ($app, $handler): array {
+    $send = function (?object $user, string $path, array $session = [], bool $json = false, array $headers = []) use ($app, $handler): array {
         Auth::guard('web')->logout();
         if ($user !== null) {
             Auth::guard('web')->setUser($user);
@@ -232,7 +232,7 @@ try {
         $app['session']->driver()->flush();
         $id = bin2hex(random_bytes(20));
         $handler->write($id, serialize(['_token' => 'token', ...$session]));
-        $request = Request::create('https://kit.test'.$path, 'GET', [], ['s' => $id], server: $json ? ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        $request = Request::create('https://kit.test'.$path, 'GET', [], ['s' => $id], server: $headers + ($json ? ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']));
         $request->setUserResolver(fn () => Auth::guard('web')->user());
         $app->instance('request', $request);
         RequestMemo::instance()->flush();
@@ -380,6 +380,16 @@ try {
     httpCheck($one === $five, 'the shell\'s page costs the same queries with one workspace and with five ('.$one.' and '.$five.')');
     [$status, $opened] = $landings($sam);
     httpCheck($status === 200 && $opened === ['Switch Home' => '/@switch-home/people', 'Switch Admin' => '/@switch-admin/people', 'Switch Member' => '/@switch-member', 'Switch Unplanned' => '/@switch-unplanned/settings', 'Switch Off' => null], 'the switcher, opened: each workspace lands on the first page she may open there, decided by its own role, grant, plan and overrides, and none in Switch Off ('.json_encode($opened).')');
+    // The kit's switcher asks for the same links as an Inertia partial reload of the page it is on (`kitSwitcherLandings`, an optional prop: pure Inertia,
+    // no JSON endpoint), and the page's own response never carries them.
+    [, $page] = $send($sam, '/@switch-home');
+    httpCheck(isset($page['props']['shell']) && ! array_key_exists('kitSwitcherLandings', $page['props']), 'the page itself sends no switcher links (an optional prop)');
+    [$status, $reload] = $send($sam, '/@switch-home', [], false, ['HTTP_X_INERTIA_PARTIAL_DATA' => 'kitSwitcherLandings', 'HTTP_X_INERTIA_PARTIAL_COMPONENT' => (string) ($page['component'] ?? '')]);
+    $names = Workspace::query()->pluck('name', 'id');
+    $reloaded = collect($reload['props']['kitSwitcherLandings'] ?? [])->mapWithKeys(fn (array $landing): array => [$names[$landing['id']] => $landing['url']])->all();
+    httpCheck($status === 200 && $reloaded === $opened && ! isset($reload['props']['shell']), 'a partial reload of the page for kitSwitcherLandings answers the same links, and nothing else of the shell ('.json_encode($reload['props'] ?? null).')');
+    [$status, $page] = $send(null, '/login', [], false, ['HTTP_X_INERTIA_PARTIAL_DATA' => 'kitSwitcherLandings', 'HTTP_X_INERTIA_PARTIAL_COMPONENT' => 'Auth/Login/Page']);
+    httpCheck(($page['props']['kitSwitcherLandings'] ?? null) === [], 'a guest\'s reload gets no links');
     [$status] = $send(null, '/me/switcher', [], true);
     httpCheck($status === 401, 'a guest loads no switcher links ('.$status.')');
 

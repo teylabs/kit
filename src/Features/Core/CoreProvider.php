@@ -139,8 +139,12 @@ final class CoreProvider extends ServiceProvider implements Contributes
                 return back()->withErrors([$code => $registry->message($code) ?? $code], (string) ($request->header('X-Inertia-Error-Bag') ?: 'default'));
             }
             $page = $registry->errorPage();
+            if ($page === null) {
+                return response($e->getMessage(), $status);
+            }
+            ErrorPage::mark($request);
 
-            return $page === null ? response($e->getMessage(), $status) : $page($e->getMessage(), $status, $registry->message($e->getMessage()), $request);
+            return $page($e->getMessage(), $status, $registry->message($e->getMessage()), $request);
         });
         // Any other HTTP error on a page request (a 400, a 404, a 405, an expired session) is the adopted error page, not the framework's bare default.
         $handler->renderable(function (HttpExceptionInterface $e, Request $request) {
@@ -150,6 +154,7 @@ final class CoreProvider extends ServiceProvider implements Contributes
                 return null;
             }
             $render = function (Request $request) use ($page, $e) {
+                ErrorPage::mark($request);
                 $response = $page('http_'.$e->getStatusCode(), $e->getStatusCode(), self::shownDenial($e), $request);
 
                 return method_exists($response, 'toResponse') ? tap($response->toResponse($request), fn ($rendered) => $rendered->setStatusCode($e->getStatusCode())) : $response;

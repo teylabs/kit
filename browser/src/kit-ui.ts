@@ -40,8 +40,13 @@ export { default as PasskeyOffer } from '@/components/Kit/Feedback/PasskeyOffer.
 export { default as Dialog } from '@/components/Kit/Overlay/Dialog.vue';
 export { default as SearchBox } from '@/components/Kit/Search/SearchBox.vue';
 export { opensSearch } from '@/components/Kit/Search/search';
-export { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-export { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { DropdownMenuContent as HostDropdownMenuContent } from '@/components/ui/dropdown-menu';
+import { SheetContent as HostSheetContent } from '@/components/ui/sheet';
+import { stillWhenReduced } from '@/components/Kit/Overlay/reducedMotion';
+export { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+export { Sheet, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+export const DropdownMenuContent = stillWhenReduced(HostDropdownMenuContent);
+export const SheetContent = stillWhenReduced(HostSheetContent);
 // The workspace list's (workspaces.html).
 export { default as Badge } from '@/components/Kit/Feedback/Badge.vue';
 export { default as CopyButton } from '@/components/Kit/Action/CopyButton.vue';

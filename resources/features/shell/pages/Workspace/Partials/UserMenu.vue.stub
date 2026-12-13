@@ -9,7 +9,7 @@ defineProps<{ user: NonNullable<Tey.Kit.Features.Shell.Data.ShellData['user']>; 
 </script>
 <template>
     <DropdownMenu :modal="false">
-        <DropdownMenuTrigger class="flex min-h-11 min-w-11 items-center justify-center rounded-full text-shell-bar-foreground hover:bg-shell-bar-foreground/10 focus-visible:ring-2 focus-visible:ring-shell-bar-foreground/40 focus-visible:outline-none" data-shell-user-menu>
+        <DropdownMenuTrigger class="flex min-h-11 min-w-11 items-center justify-center rounded-full text-shell-bar-foreground hover:bg-shell-bar-foreground/10 focus-visible:ring-2 focus-visible:ring-shell-bar-foreground focus-visible:outline-none" data-shell-user-menu>
             <UserAvatar :initials="user.initials" :src="user.avatar_url" :src2x="user.avatar_url_2x" :color="user.avatar_color" />
             <span class="sr-only">Account menu for {{ user.name }}</span>
         </DropdownMenuTrigger>

@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features;
 
+use Closure;
 use Glhd\Gretel\Support\GretelServiceProvider;
 use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Events\NoPendingMigrations;
@@ -10,6 +11,7 @@ use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Events\DiagnosingHealth;
+use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
@@ -17,6 +19,7 @@ use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
+use Inertia\Inertia;
 use RuntimeException;
 use Tey\Kit\Brand;
 use Tey\Kit\BrandConfig;
@@ -28,6 +31,7 @@ use Tey\Kit\Features\Core\CoreProvider;
 use Tey\Kit\Features\Core\Deploy\CatalogSync;
 use Tey\Kit\Features\Core\Deploy\HealthChecks;
 use Tey\Kit\Features\Core\Deploy\PreflightCommand;
+use Tey\Kit\Features\Core\ErrorPage;
 use Tey\Kit\Features\Core\QueryReportCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
@@ -212,6 +216,14 @@ final class FeaturesServiceProvider extends ServiceProvider
         }
         // Every page route declares a breadcrumb, so gretel's route macro must exist whether or not the host's package discovery found it.
         $this->app->register(GretelServiceProvider::class);
+        // gretel shares the route's trail as the `breadcrumbs` prop. An error page has none (ErrorPage): its route's models may never have bound, so a typed
+        // crumb closure would throw and turn a 404 into a 500.
+        $this->app->booted(function (): void {
+            $trail = class_exists(Inertia::class) ? Inertia::getShared('breadcrumbs') : null;
+            if ($trail instanceof Closure) {
+                Inertia::share('breadcrumbs', fn (Request $request): mixed => ErrorPage::is($request) ? [] : $this->app->call($trail, ['request' => $request]));
+            }
+        });
         $features = $this->features();
         if ($features === []) {
             return;

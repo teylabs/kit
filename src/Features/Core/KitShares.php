@@ -20,10 +20,10 @@ use Inertia\Inertia;
  */
 final class KitShares
 {
-    /** @param  array<string, Closure>  $props */
+    /** @param  array<string, Closure|object>  $props */
     private function __construct(private array $props = []) {}
 
-    /** @param  array<string, Closure>  $props */
+    /** @param  array<string, Closure|object>  $props  a closure, or one of Inertia's prop types (`Inertia::optional()`), evaluated only when asked */
     public static function provide(array $props): void
     {
         $shares = self::instance();
@@ -48,7 +48,7 @@ final class KitShares
         return $app->make(self::class);
     }
 
-    /** @param  array<string, Closure>  $props */
+    /** @param  array<string, Closure|object>  $props */
     private static function shareMissing(array $props): void
     {
         if (! class_exists(Inertia::class)) {

@@ -140,7 +140,12 @@ export function useSortable(options: UseSortableOptions) {
     const draggable = useDraggable(container, shadow, {
         handle: handleSelector,
         draggable: itemSelector,
-        animation: 150,
+        // The rows slide aside as one is dragged past them, except under prefers-reduced-motion, where they move at once.
+        animation:
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                ? 0
+                : 150,
         ghostClass: 'opacity-40',
         disabled: !!toValue(options.disabled),
         onUpdate: (event) => {

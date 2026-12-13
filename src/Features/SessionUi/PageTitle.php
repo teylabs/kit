@@ -5,6 +5,7 @@ namespace Tey\Kit\Features\SessionUi;
 use Illuminate\Http\Request;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Kit\Features\Core\EnvironmentIndicator;
+use Tey\Kit\Features\Core\ErrorPage;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Workspaces\MemberWorkspaces;
 use Tey\Kit\Features\Workspaces\Workspaces;
@@ -41,7 +42,7 @@ final class PageTitle
         if (is_string($named) && $named !== '') {
             return [$named];
         }
-        $crumbs = $request->route() !== null && $request->route()->getName() !== null ? $request->route()->breadcrumbs()->jsonSerialize() : [];
+        $crumbs = $request->route() !== null && $request->route()->getName() !== null && ! ErrorPage::is($request) ? $request->route()->breadcrumbs()->jsonSerialize() : [];
         // The root crumb is the home icon, named by the workspace or the product: not a page label.
         $pages = array_values(array_map(fn (array $crumb): string => (string) $crumb['title'], array_slice($crumbs, 1)));
         if ($pages === [] && $request->route()?->getName() === 'login') {

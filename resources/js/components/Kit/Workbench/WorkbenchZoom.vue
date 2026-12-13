@@ -2,6 +2,7 @@
 import { Maximize, Minus, MoveHorizontal, Plus } from '@lucide/vue';
 import { computed } from 'vue';
 import { Button as BaseButton } from '@/components/ui/button';
+import { controlFocus } from '@/components/Kit/Form/focusRing';
 import { zoomLabel } from './workbench';
 import { useWorkbench } from './useWorkbench';
 
@@ -12,7 +13,7 @@ import { useWorkbench } from './useWorkbench';
 const props = defineProps<{ workbenchKey: string }>();
 const wb = useWorkbench(props.workbenchKey);
 const percent = computed(() => zoomLabel(wb.scale));
-const button = 'size-8 p-0';
+const button = ['size-8 p-0', controlFocus];
 </script>
 <template>
     <div
@@ -56,7 +57,7 @@ const button = 'size-8 p-0';
         <BaseButton
             type="button"
             variant="ghost"
-            class="h-8 min-w-14 px-2 text-xs tabular-nums"
+            :class="['h-8 min-w-14 px-2 text-xs tabular-nums', controlFocus]"
             title="Reset to 100% (⌘0)"
             :aria-label="`Zoom ${percent}, reset to 100%`"
             data-zoom="reset"

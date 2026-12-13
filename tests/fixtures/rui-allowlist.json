@@ -2,18 +2,6 @@
   "description": "Known exceptions to tests/RuiCheck.php. path is relative to the repository ('*' for every file), rule one of palette, px, destructive, empty, destructive-text, focus-ring, match a substring of the flagged text, reason one line.",
   "allow": [
     {
-      "path": "resources/features/workspace-ui/pages/Workspace/Settings/People/Page.vue.stub",
-      "rule": "px",
-      "match": "ring-[3px]",
-      "reason": "The Invite button copies the host's shadcn-vue Button ring; changing the stub re-pins workspace-ui, left for its own release."
-    },
-    {
-      "path": "resources/features/workspace-ui/pages/Workspace/Settings/People/Page.vue.stub",
-      "rule": "focus-ring",
-      "match": "focus-visible:ring-",
-      "reason": "The Invite button copies the host's shadcn-vue Button ring; changing the stub re-pins workspace-ui, left for its own release."
-    },
-    {
       "path": "resources/js/components/Kit/Data/MiddleTruncate.vue",
       "rule": "px",
       "match": "text-[0px]",

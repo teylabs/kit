@@ -321,6 +321,7 @@ export interface SectionProps {
 }
 
 // The menu and sheet primitives are the shadcn-vue ones (`DropdownMenu*`, `Sheet*`): Reka UI-shaped, with their usual props and slots.
+// The kit's `DropdownMenuContent`, `DropdownMenuSubContent` and `SheetContent` add no slide or zoom under prefers-reduced-motion (Overlay/reducedMotion.ts).
 
 /** A password input with a show/hide toggle; the other attributes pass to the input. */
 export interface PasswordInputProps {
