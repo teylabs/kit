@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.145.3
+
+Features affected: core (`CoreProvider`'s error-page renderables), and `KitServiceProvider` for every app with laravel/mcp; MCP route detection moves from mcp's `AdvertiseScope::serves` to core's `McpRoute::matches`, so core's error pages read it without the mcp feature; no resource pins change. Config: none. No ViewModel changes shape.
+
+v0.145.1 gave a guest on any `Mcp::web(...)` route the JSON 401, but any other exception there still rendered the app's HTML error page for a client with `Accept: */*`. An MCP client then read a 500 or a 404 as an unparseable page, so apps kept their own `shouldRenderJsonWhen` rule for the MCP path.
+
+### Fixed
+
+- **Every exception on an MCP route renders as JSON.** The kit now sets the exception handler's JSON rule: a request on an MCP route (found by laravel/mcp's `AddWwwAuthenticateHeader`, as before, so the kit's route or the app's own at any path) always gets JSON, and every other request goes to the app's own `shouldRenderJsonWhen` rule, else Laravel's `expectsJson()`. The body is Laravel's own: `{"message": "Server Error"}` for a 500 while `app.debug` is off, with the detail only while it is on. A request with a method no MCP route answers (a `PUT`) counts too, so its 405 is JSON with `Allow`. laravel/mcp's own answers are untouched: a tool that throws is still its `isError` tool result, and a protocol failure its JSON-RPC error. The kit's own renderables honour it too: on an MCP route a registered error code is its JSON (`{"error": "<code>"}`) and an HTTP error skips the adopted error page, which before matched only a literal `mcp/*` path. The 401 challenge comes through the same rule, so the separate `AuthenticationException` renderer is gone. An app can drop the MCP part of its own `shouldRenderJsonWhen` rule.
+  Features affected: core
+
+Checked by `composer test:host-boot`, through the HTTP kernel, on a host that adopted only core, with an adopted error page and a registered `ledger_closed` code (503), serves its own `Mcp::web` routes under `/ai` and has its own `shouldRenderJsonWhen` rule for `api/*`, all with `Accept: */*`: the app's middleware throwing on `POST /ai/ledger` gets a JSON 500 that says only "Server Error" (on v0.145.2, the HTML error page); a model not found on `POST /ai/workspaces/7/assistant` gets a JSON 404; `PUT /ai/assistant` gets a JSON 405 with `Allow: POST`; with `app.debug` on, the 500 is JSON with the exception, not the HTML debug page; `ledger_closed` thrown on `POST /ai/shut` is a JSON 503, not the error page. Without the `CoreProvider` change the 404 is the branded HTML page. A tool that throws gets laravel/mcp's `isError` result with no detail. The same failure on a page still renders the app's HTML error page, `ledger_closed` on a plain POST route and a 404 on a page still render the adopted error page, and the app's rule still makes `/api/ledger` JSON. The v0.145.1 checks (the 401 challenge, the login redirect on other pages) pass unchanged. Missing coverage: a consumer app and a real MCP client; no browser or database.
+
 ## v0.145.2
 
 Features affected: mcp (`WorkspaceServer`, `McpProvider`; no resource pins change), core (`kit:preflight`, `Brand`). Config: comments only. No ViewModel changes shape.

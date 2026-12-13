@@ -2,7 +2,6 @@
 
 namespace Tey\Kit;
 
-use Illuminate\Auth\AuthenticationException;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
@@ -15,12 +14,13 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Inertia;
 use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use Tey\Kit\Features\Core\Clock;
+use Tey\Kit\Features\Core\Http\McpRoute;
 use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\Core\KitShares;
 use Tey\Kit\Features\Core\Toast;
-use Tey\Kit\Features\Mcp\Http\Middleware\AdvertiseScope;
 use Tey\Kit\Support\MiddleTruncate;
 use Tey\Kit\Testing\ToastAssertions;
+use Throwable;
 
 final class KitServiceProvider extends ServiceProvider
 {
@@ -57,7 +57,7 @@ final class KitServiceProvider extends ServiceProvider
                 $kernel->prependMiddleware(Http\MissingBuildAsset::class);
             }
         });
-        $this->registerMcpChallenge();
+        $this->registerMcpJsonErrors();
         $this->registerImageDriver();
         // assertToast() / assertNoToasts() for an app's tests, after every provider has booted, so they take precedence over inertiaui/notifications' own (docs/toasts.md#testing).
         if (class_exists(TestResponse::class)) {
@@ -69,19 +69,24 @@ final class KitServiceProvider extends ServiceProvider
     }
 
     /**
-     * A guest on an MCP route gets the 401 that carries the challenge, whatever it accepts: Laravel would send a request not asking for JSON (one that accepts
-     * anything, or sends no Accept, as Slack does) to the login page, and the assistant would never see the challenge. An MCP route is any route laravel/mcp's challenge middleware runs
-     * on (every `Mcp::web()` POST route, the kit's or the app's own, at any path), so it needs no mcp feature and no config. Other routes keep the app's handling.
+     * Every exception on an MCP route renders as JSON, whatever the request accepts: Laravel would answer one not asking for JSON (one that accepts anything,
+     * or sends no Accept, as Slack does) with the login redirect or an HTML error page, and the assistant would never see the challenge or the error. So a guest
+     * gets the 401 that carries the challenge, and a 404, 405 or 500 gets Laravel's own JSON body, the one a client asking for JSON already gets (only "Server
+     * Error" for a 500 while app.debug is off). An MCP route is any route laravel/mcp's challenge middleware runs on (every `Mcp::web()` POST route, the kit's or
+     * the app's own, at any path), so it needs no mcp feature and no config. Every other route keeps the app's own rule (`shouldRenderJsonWhen`), else Laravel's.
      */
-    private function registerMcpChallenge(): void
+    private function registerMcpJsonErrors(): void
     {
         if (! class_exists(AddWwwAuthenticateHeader::class)) {
             return;
         }
         $this->callAfterResolving(ExceptionHandler::class, function (mixed $handler): void {
-            if ($handler instanceof Handler) {
-                $handler->renderable(fn (AuthenticationException $exception, Request $request) => AdvertiseScope::serves($request) ? response()->json(['message' => $exception->getMessage()], 401) : null);
+            if (! $handler instanceof Handler) {
+                return;
             }
+            // The app's own rule, set in bootstrap/app.php before the kit boots; the handler has no getter for it.
+            $own = (fn (): mixed => $this->shouldRenderJsonWhenCallback)->call($handler);
+            $handler->shouldRenderJsonWhen(fn (Request $request, Throwable $e): bool => McpRoute::matches($request) || (is_callable($own) ? (bool) $own($request, $e) : $request->expectsJson()));
         });
     }
 
