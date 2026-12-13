@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.149.0
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Action/HeaderActions.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+The owner ruled that top toasts sit under the plain nav for every app: "Plain nav all the time, I don't think I've ever seen this kind of behaviour on other platforms." Since v0.141.2 and v0.144.2 a top toast moved down below any header control row near the top. On an app's dashboard at 1440×900 (PageTabs and header actions), its new-version toast sat at 250px, below the nav, trail, tabs and actions, over the first card, while on its settings page it sat at 81px (Fleet #8769, #8772).
+
+### Changed
+
+- **Top toasts start 16px under the nav header, always.** That is the shell's pinned top without the breadcrumb bar, plus ShellNotice strips (v0.145.0) and a stuck `useStickyBars('top')` bar (v0.139.0). A `<Page>` header's actions, `HeaderActions`, `PageTabs`, `PaneTabs`, `SegmentLinks`, `IndexToolbar`, SettingsFrame's controls, other toolbars and the breadcrumbs never move them down. This reverses v0.141.2's and v0.144.2's control-row clearance, under both drivers and at every top position. docs/toasts.md states the rule under [Header controls](docs/toasts.md#header-controls).
+- **Behaviour change: top toasts can cover header buttons and tabs again while they show.** A persistent warning or error stays over them until it's dismissed. An app that needs its header's buttons clear sets `KIT_TOASTS_POSITION`, for example `bottom-right`.
+- **`data-header-controls` is a no-op.** The attribute is harmless and can stay or go. `HeaderActions` no longer adds it to its ActionBar path.
+
+### Removed
+
+- `controlsClearance()` and `CONTROL_ROW_GAP` (internal to the Toaster), its measurement of control rows, the ShellNotice height it took, and the Toaster's scroll re-measure, which only it used.
+
+What apps do: nothing, unless they want toasts clear of their header's controls; then set `KIT_TOASTS_POSITION=bottom-right` (or `bottom-center`).
+
+Checked by the browser job on the real Workspace Layout (`shell.html?module=1&toasts`). v0.141.2's and v0.144.2's five tests are turned around: with a persistent warning at 1280×800 and 390×844, the toast list's top must equal the nav header's bottom + 16, and the toast must sit there, on a Page header with four actions with and without module tabs (PageTabs), a hand-built editor bar marked `data-header-controls`, and a deck editor's header actions over a Workbench's PaneTabs with and without module tabs. The header and editor pages also run with a sticky toolbar in the flow (nav + 16), stuck after a scroll (toolbar + 16) and scrolled back (nav + 16). Under two ShellNotices, the toast must sit 16px under the last notice over a Page header's actions (1280 and a 390×667 phone) and over the Workbench rows, light and dark, with axe and contrast. A new test matches the dashboard: PageTabs and header actions at 1440×900, a persistent new-version toast, expected at 81px; on v0.148.0 it starts at 248px, and the four non-notice tests fail too (178px instead of 81 on the first). `composer test:js` drops the `controlsClearance` cases. The browser floor goes from 686 to 687. Not covered: inertiaui/notifications' real Toaster in a browser (its top offset comes from the same value), an app's own pages, and Safari and Firefox.
 ## v0.148.1
 
 Features affected: shell (re-pinned `sha256:bdf91f17…28096c` → `sha256:60d59430…232f00`: `Workspace/Layout.vue`, `Partials/PrimaryNav.vue`). Config: none. No ViewModel changes shape.
