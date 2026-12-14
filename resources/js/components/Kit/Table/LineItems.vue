@@ -21,11 +21,13 @@ import { isNumeric, numericParts } from '@/components/Kit/Text/text';
  * keeps its text. The cell slot gets `href` too.
  * `stack` gives it a phone layout: while its own box is under 32rem the table gives way to one block per line, its naming cell first (the row header, else
  * the first column) and every other column as a label and value pair, numbers end-aligned, then the totals as pairs, so no money column scrolls out of view.
+ * A line's pair whose value is '' or null is left out (an unpriced line shows no empty "Qty" and "Rate"); the table keeps every cell.
  * The rows keep their order (a sort made on a wider box included) and the cell and total slots render there too.
  * Sections: a row `{ section: 'Labour', rows: [...] }` is a heading over a group of lines (an invoice's labour and parts): its own <tbody> whose first row
  * is a <th scope="rowgroup"> spanning the table; stacked, a labelled list under the heading. A sort orders the lines within each section.
  * A column's `hideBelow` (sm, md, lg: the box under 24, 28 or 32rem, a container query) drops it on a narrow box, a unit price on a phone, so the amount
  * stays in view; never the first column or the totals' column. Each totals row keeps one empty cell per hideable column, so the values stay under theirs.
+ * RowActions in a `#cell-<key>` slot sits where the column aligns (centred under `center`), not at the cell's end, with no wrapper.
  */
 export type LineItemsColumn = {
     key: string;
@@ -100,9 +102,16 @@ const ALIGN = {
     end: 'text-end',
     center: 'text-center',
 } as const;
+// The same alignment for RowActions (a justify-end flex row) placed in the cell, as whole class strings.
+const JUSTIFY = {
+    start: '*:data-row-actions:justify-start',
+    end: '*:data-row-actions:justify-end',
+    center: '*:data-row-actions:justify-center',
+} as const;
 const cellClass = (column: LineItemsColumn, index: number) => [
     'border-b border-border px-3 py-2 align-top',
     ALIGN[alignOf(column)],
+    JUSTIFY[alignOf(column)],
     NUMERIC_KINDS.includes(column.kind ?? '') || column.kind === 'date'
         ? 'tabular-nums whitespace-nowrap'
         : index === 0
@@ -152,6 +161,11 @@ const nameColumn = computed(
 const pairColumns = computed(() =>
     props.columns.filter((column) => column !== nameColumn.value),
 );
+// A line's pairs: an empty value ('' or null) has nothing to label.
+const pairsOf = (row: Record<string, unknown>) =>
+    pairColumns.value.filter(
+        (column) => row[column.key] !== '' && row[column.key] !== null,
+    );
 const display = (value: unknown) =>
     value === null || value === undefined ? '' : String(value);
 const isNone = (value: unknown) => value === null || value === undefined;
@@ -544,7 +558,7 @@ const shownGroups = computed(() => {
                                 class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5"
                             >
                                 <template
-                                    v-for="column in pairColumns"
+                                    v-for="column in pairsOf(row)"
                                     :key="column.key"
                                 >
                                     <dt

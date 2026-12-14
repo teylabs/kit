@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { Check, TriangleAlert } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, inject, ref, useId, watch } from 'vue';
 import Collapsible from '@/components/Kit/Layout/Collapsible.vue';
+import FormError from '@/components/Kit/Form/FormError.vue';
 import Input from '@/components/Kit/Form/Input.vue';
+import { FIELD_ARIA, useFieldAria } from '@/components/Kit/Form/fieldAria';
 import {
     contrastRatio,
     markColour,
@@ -18,6 +20,8 @@ import {
  * white, whichever contrasts with the swatch. A colour under `minContrast` against `background` shows a hint. With `name`, a hidden input posts
  * the value; a typed value that is not a colour is posted as typed, so the save is refused with the field's error rather than silently keeping
  * the last pick. The `preview` slot gets the colour shown (the pick, or `defaultValue`).
+ * Errors as Field's controls take them: inside a Field the radiogroup is described by the Field's description and error and is aria-invalid while the Field
+ * shows one; standalone, `error` renders the kit FormError line under the picker and describes the radiogroup by it.
  */
 const props = withDefaults(
     defineProps<{
@@ -35,6 +39,7 @@ const props = withDefaults(
         // The hex field's heading level; one below the heading this picker sits under.
         hexLevel?: 2 | 3 | 4 | 5 | 6;
         id?: string;
+        error?: string | null;
     }>(),
     {
         suggested: () => [],
@@ -49,6 +54,7 @@ const props = withDefaults(
         hexLabel: 'Enter a hex code',
         hexLevel: 3,
         id: undefined,
+        error: undefined,
     },
 );
 const model = defineModel<string>({ default: '' });
@@ -111,6 +117,17 @@ const hexOpen = computed(
         !swatches.value.some((swatch) => swatch.hex === picked.value),
 );
 const inputId = computed(() => (props.id ? `${props.id}-hex` : undefined));
+// Inside a Field the Field draws the error; standalone, `error` is this picker's own FormError line.
+const inField = inject(FIELD_ARIA, null) !== null;
+const ownError = computed(() => (inField ? null : props.error || null));
+const errorId = `${useId()}-error`;
+const fieldAria = useFieldAria({}, () => Boolean(ownError.value));
+const describedBy = computed(
+    () =>
+        [fieldAria.value['aria-describedby'], ownError.value && errorId]
+            .filter(Boolean)
+            .join(' ') || undefined,
+);
 
 function choose(index: number): void {
     const swatch = swatches.value[index];
@@ -146,7 +163,13 @@ function type(raw: string): void {
 <template>
     <div :id="id" class="grid gap-4" data-swatch-picker>
         <input v-if="name" type="hidden" :name="name" :value="posted" />
-        <div role="radiogroup" :aria-label="label" class="grid gap-3">
+        <div
+            role="radiogroup"
+            :aria-label="label"
+            :aria-describedby="describedBy"
+            :aria-invalid="fieldAria['aria-invalid']"
+            class="grid gap-3"
+        >
             <div
                 v-for="group in groups"
                 :key="group.key"
@@ -241,5 +264,6 @@ function type(raw: string): void {
                 </p>
             </div>
         </Collapsible>
+        <FormError :id="errorId" :message="ownError" />
     </div>
 </template>

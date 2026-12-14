@@ -35,7 +35,7 @@
 | `empty` | The text of the one row shown when `rows` is empty. Default "Nothing here." |
 | `stack` | A phone layout: while its box is under 32rem, one block per line instead of the table (below). Off by default. |
 
-Slots: `#cell-<key>="{ row, value, href }"` for any column (`href` is the cell's link, if any), `#empty` in place of the `empty` text, and `#footer`, a full-width row at the end of the `<tfoot>`.
+Slots: `#cell-<key>="{ row, value, href }"` for any column (`href` is the cell's link, if any), `#empty` in place of the `empty` text, and `#footer`, a full-width row at the end of the `<tfoot>`. RowActions in a cell slot follows the column's `align` (centred under `center`), with no wrapper.
 
 ## Link the row's name: a column's `href`
 
@@ -57,13 +57,13 @@ Browser checks: `browser/run.mjs` (`?line-items`), including a LineItems in a Pa
 
 ### Stacked on a phone: `stack`
 
-With `stack`, a LineItems whose own box is under 32rem (a container query, so a narrow aside on a wide screen stacks too) shows each line as a block instead of the table: the line's name first (the `rowHeader` column, else the first column), then every other column as its label and value, the values end-aligned with tabular figures, then the totals as label and value pairs. Nothing scrolls sideways, so an invoice's amounts stay on screen at 390px. The region (a group in a PageSection titled as the caption) keeps the caption as its name; the cell and `total-value` slots render there too, and the lines keep the order of the last sort. Use it for a document a client reads on a phone (an invoice, a statement); leave it off for a wide report a reader compares across columns.
+With `stack`, a LineItems whose own box is under 32rem (a container query, so a narrow aside on a wide screen stacks too) shows each line as a block instead of the table: the line's name first (the `rowHeader` column, else the first column), then every other column as its label and value (a pair whose value is `''` or `null` is left out, so an unpriced line shows no empty "Qty" and "Rate"; the table keeps every cell), the values end-aligned with tabular figures, then the totals as label and value pairs. Nothing scrolls sideways, so an invoice's amounts stay on screen at 390px. The region (a group in a PageSection titled as the caption) keeps the caption as its name; the cell and `total-value` slots render there too, and the lines keep the order of the last sort. Use it for a document a client reads on a phone (an invoice, a statement); leave it off for a wide report a reader compares across columns.
 
 ```vue
 <LineItems caption="Invoice 1042 lines" :columns="columns" :rows="invoice.lines" :totals="totals" row-header="item" stack />
 ```
 
-Browser checks: `browser/run.mjs` (`?line-items`; `&stack` at 1280 and 390px).
+Browser checks: `browser/run.mjs` (`?line-items`; `&stack` at 1280 and 390px; `?line-items-cells` for empty pairs and RowActions alignment, light and dark).
 
 ## Sections
 
