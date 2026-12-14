@@ -8,13 +8,15 @@ import type { CalendarOpen } from '@/components/Kit/Calendar/calendar';
 // ResourceTimeline (?resource-timeline, &dark under .dark, &read-only, &hide-title, &toolbar for a page's own controls): two floors of rooms over Thu Dec 10, 2026, 8 am to 6 pm in America/Toronto, the
 // host's FullCalendar passed in. Studio's booking blocks the Board room, which is part of it. beforeMove refuses any move into the Board room and warns for a
 // move past 5 pm. &long-day runs it 7 am to 11 pm (16 hours) with a 90-minute booking whose holder has a long name; &modal puts it in an 80rem box with a
-// modal's padding (Modal size="full"), &slideover in a 40rem one; &fit, &compact (with a 9rem room column, read-only) pass those props; &long-names adds two rooms whose names differ only at the end. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. &overlaps adds two bookings over Studio's team sync (three at 9:45), one over the Loft's workshop at 2:30 pm, and a desk shift in the Nook, the last row, that runs past day-ends. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
+// modal's padding (Modal size="full"), &slideover in a 40rem one; &fit, &compact (with a 9rem room column, read-only) pass those props; &long-names adds two rooms whose names differ only at the end; &single shows one floor with one room, Studio. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. &overlaps adds two bookings over Studio's team sync (three at 9:45), one over the Loft's workshop at 2:30 pm, and a desk shift in the Nook, the last row, that runs past day-ends. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 type Logged = { move: TimelineMove } | { create: TimelineSlot } | { open: { id: string; button: number; ctrl: boolean } };
 const log: Logged[] = [];
 (window as unknown as { kitTimelineLog: Logged[] }).kitTimelineLog = log;
-const groups: TimelineGroup[] = [
+const groups: TimelineGroup[] = query.has('single') ? [
+    { id: 'f1', title: 'Main floor', resources: [{ id: 'studio', title: 'Studio', detail: '20 people · combined' }] },
+] : [
     { id: 'f1', title: 'Main floor', resources: [
         { id: 'studio', title: 'Studio', detail: '20 people · combined' },
         { id: 'board', title: 'Board room', detail: '10 people' },

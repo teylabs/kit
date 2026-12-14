@@ -237,7 +237,8 @@ const clashes = (resourceId: string, start: number, end: number) =>
     takenIn(resourceId).some(([s, e]) => s < end && e > start);
 
 const tick = useMinuteTicker();
-const now = computed(() => {
+// The minute it is now in the location, while that is in the shown day; else null and no now-line.
+const nowMinutes = computed(() => {
     if (!props.timeZone) {
         return null;
     }
@@ -247,9 +248,18 @@ const now = computed(() => {
     return current.date === props.date &&
         current.minutes >= from.value &&
         current.minutes <= to.value
-        ? `${((current.minutes - from.value) / span.value) * 100}%`
+        ? current.minutes
         : null;
 });
+/** The now-line's place across the hours, 0 to 1. */
+const now = computed(() =>
+    nowMinutes.value === null
+        ? null
+        : (nowMinutes.value - from.value) / span.value,
+);
+const nowLabel = computed(() =>
+    nowMinutes.value === null ? null : label(nowMinutes.value),
+);
 
 // The hour axis's width in px, read on mount and on every resize (0 while unknown or hidden): it spaces the hour labels and finds the bars too narrow
 // for their text. Read in the next frame, never inside the observer's callback, so a bar's new layout is no "ResizeObserver loop".
@@ -291,14 +301,40 @@ onBeforeUnmount(() => {
     observer?.disconnect();
     cancelAnimationFrame(measuring);
 });
-/** Every hour keeps its grid line; an hour under 4rem labels every second hour, under 2.75rem every third. */
+/**
+ * Every hour keeps its grid line; an hour under 4rem labels every second hour, under 2.75rem every third. The hour label the now pill would cover is
+ * left out (the pill is its text, 500 weight, with px-1.5; a label its text with px-1).
+ */
 const labels = computed(() => {
     const hour = axisWidth.value / hours.value.length / rem.value;
     const every = !axisWidth.value || hour >= 4 ? 1 : hour >= 2.75 ? 2 : 3;
+    const pill =
+        now.value !== null && nowLabel.value !== null && axisWidth.value
+            ? {
+                  at: now.value * axisWidth.value,
+                  half: (textWidth(nowLabel.value, 500) + 12) / 2 + 2,
+              }
+            : null;
 
     return hours.value
         .map((m, i) => ({ m, i }))
-        .filter(({ i }) => i % every === 0);
+        .filter(({ m, i }) => {
+            if (i % every !== 0) {
+                return false;
+            }
+
+            if (!pill) {
+                return true;
+            }
+
+            const left = ((i * 60) / span.value) * axisWidth.value;
+            const right =
+                left +
+                textWidth(clockLabel(m, clock.value, locale, true), 400) +
+                8;
+
+            return right <= pill.at - pill.half || left >= pill.at + pill.half;
+        });
 });
 /** A hidden span in the header, in the bar's type, that measures a text's width; widths are kept until the next resize or web font load. */
 const ruler = ref<HTMLElement | null>(null);
@@ -876,6 +912,9 @@ const barClass = (bar: Bar) => [
                 '--timeline-width': `calc(${resourceWidth} + ${hours.length} * ${fit ? 2.5 : 4.5}rem)`,
             }"
         >
+            <span v-if="nowLabel !== null" class="sr-only"
+                >Now, {{ nowLabel }}</span
+            >
             <div
                 ref="head"
                 class="bg-card border-border sticky top-(--shell-top,0px) z-20 overflow-hidden rounded-t-xl border-b"
@@ -905,6 +944,13 @@ const barClass = (bar: Bar) => [
                             :style="{ '--at': `${(i * 60 * 100) / span}%` }"
                             >{{ clockLabel(m, clock, locale, true) }}</span
                         >
+                        <span
+                            v-if="now !== null"
+                            class="bg-destructive text-destructive-foreground before:bg-destructive absolute top-1.5 left-(--at) -translate-x-1/2 rounded-full px-1.5 py-0.5 text-xs leading-none font-medium whitespace-nowrap tabular-nums before:absolute before:top-full before:left-1/2 before:-ml-px before:h-4 before:w-0.5"
+                            :style="{ '--at': `${now * 100}%` }"
+                            data-timeline-now-label
+                            >{{ nowLabel }}</span
+                        >
                     </div>
                 </div>
             </div>
@@ -914,7 +960,17 @@ const barClass = (bar: Bar) => [
                 data-timeline-body
                 @scroll="scrolled = ($event.target as HTMLElement).scrollLeft"
             >
-                <div class="min-w-(--timeline-width)">
+                <div class="relative min-h-24 min-w-(--timeline-width)">
+                    <!-- One now-line for the whole grid, through the floors' headings; first, so the bars paint over it and keep their labels. -->
+                    <span
+                        v-if="now !== null"
+                        class="bg-destructive ring-destructive/20 pointer-events-none absolute inset-y-0 left-(--at) -ml-px w-0.5 ring-2"
+                        :style="{
+                            '--at': `calc(var(--resource-width) + (100% - var(--resource-width)) * ${now})`,
+                        }"
+                        aria-hidden="true"
+                        data-timeline-now
+                    />
                     <section
                         v-for="group in groups"
                         :key="group.id"
@@ -1205,13 +1261,6 @@ const barClass = (bar: Bar) => [
                                         data-timeline-drop
                                         >{{ range(drag.start, drag.end) }}</span
                                     >
-                                    <span
-                                        v-if="now !== null"
-                                        class="bg-destructive pointer-events-none absolute inset-y-0 left-(--at) z-0 w-0.5"
-                                        :style="{ '--at': now }"
-                                        aria-hidden="true"
-                                        data-timeline-now
-                                    />
                                 </div>
                             </li>
                         </ul>

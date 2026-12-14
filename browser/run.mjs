@@ -4705,8 +4705,9 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
             assert.equal(await tab.locator('[data-timeline-event="b3"]').evaluate((e) => getComputedStyle(e).backgroundImage.includes('repeating-linear-gradient')), true, 'held is hatched');
             assert.equal(await tab.locator('[data-timeline-event="b4"]').evaluate((e) => getComputedStyle(e).textDecorationLine), 'line-through', 'a no-show is struck through');
             assert.equal(plain(await tab.locator('[data-timeline-row="board"] [data-timeline-blocked]').textContent()), 'Blocked by Studio, 9:00 AM – 10:00 AM', 'a blocked span is read');
-            assert.equal(await tab.locator('[data-timeline-now]').count(), 5, 'a now-line in every row');
-            assert.deepEqual((await share('studio', '[data-timeline-now]'))[0], 65, 'at 2:30 pm in the location, whatever the browser zone');
+            assert.equal(await tab.locator('[data-timeline-now]').count(), 1, 'one now-line for the grid');
+            const nowLine = await tab.locator('[data-timeline-now]').boundingBox(), studio = await lane('studio').boundingBox();
+            assert.equal(Math.round(((nowLine.x + nowLine.width / 2 - studio.x) / studio.width) * 1000) / 10, 65, 'at 2:30 pm in the location, whatever the browser zone');
             assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
             if (scheme === 'light') {
                 const toggle = tab.getByRole('button', { name: /Second floor/ });
@@ -5003,7 +5004,7 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
                     const axis = await tab.locator('[data-timeline-head] .relative').boundingBox();
                     const hour = axis.width / 16;
                     assert.equal(hour < 64 && hour >= 40, true, `${scheme}: an hour is between 2.5rem and 4rem (${hour}px)`);
-                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span:not(.opacity-0)', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
+                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span:not(.opacity-0):not([data-timeline-now-label])', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
                     assert.equal(await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').evaluate((l) => getComputedStyle(l).backgroundImage.includes('repeating-linear-gradient') && getComputedStyle(l.closest('section')).getPropertyValue('--hours').trim()), '16', 'a grid line on every hour');
                     const pi = tab.locator('[data-timeline-event="b9"]');
                     assert.equal(await pi.getAttribute('data-timeline-narrow'), 'true', 'a 90-minute bar is too narrow for its text');
@@ -5129,7 +5130,7 @@ test('ResourceTimeline overlaps: overlapping bars in their own lanes, the now-li
                     const under = await tab.evaluate(() => [...document.querySelectorAll('[data-timeline-now]')].flatMap((line) => {
                         line.style.pointerEvents = 'auto';
                         const x = line.getBoundingClientRect();
-                        const crossed = [...line.closest('[data-timeline-lane]').querySelectorAll('[data-timeline-event]')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < x.left && r.right > x.right; });
+                        const crossed = [...document.querySelectorAll('[data-timeline-event]')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < x.left && r.right > x.right; });
                         const hits = crossed.map((b) => { const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(x.left + x.width / 2, r.top + r.height / 2); return `${b.dataset.timelineEvent}: ${b.contains(hit) ? 'bar' : hit?.hasAttribute('data-timeline-now') ? 'now-line' : hit?.tagName}`; });
                         line.style.pointerEvents = '';
                         return hits;
@@ -5153,6 +5154,72 @@ test('ResourceTimeline overlaps: overlapping bars in their own lanes, the now-li
             }
         } finally {
             await context.close();
+        }
+    }
+});
+
+// ResourceTimeline now-line (?resource-timeline, &single for one floor with one room): one line for the whole grid at the location's time (2:30 pm in
+// Toronto on a fixed clock), top to bottom through the floors' headings, painted over each heading, and at least 6rem tall on a one-room day. The hour axis
+// marks it with a destructive pill reading the time, centred on the line, and leaves out the hour label it would cover; the grid's name reads "Now, 2:30 PM"
+// to a screen reader. At 390px the list shows instead. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves each scheme and width.
+test('ResourceTimeline now-line: one line through every row and floor heading, at least 6rem on a one-room day, a time pill on the hour axis', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const query of ['resource-timeline', 'resource-timeline&single']) {
+            const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+            await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+            const tab = await context.newPage();
+            const name = `${scheme} ${query.includes('single') ? 'one room' : 'two floors'}`;
+            try {
+                await tab.goto(`${url}?${query}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+                for (const width of [1280, 390]) {
+                    await tab.setViewportSize({ width, height: 900 });
+                    await tab.waitForTimeout(300);
+                    if (width === 1280) {
+                        const read = await tab.evaluate(() => {
+                            const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, x: r.left + r.width / 2, height: r.height }; };
+                            const lines = [...document.querySelectorAll('[data-timeline-now]')];
+                            const line = lines[0];
+                            const pill = document.querySelector('[data-timeline-now-label]');
+                            const head = document.querySelector('[data-timeline-head]');
+                            const bands = [...document.querySelectorAll('[data-timeline-group] > :first-child, [data-timeline-row]')].map((b) => ({ heading: !b.matches('[data-timeline-row]'), what: b.matches('[data-timeline-row]') ? b.dataset.timelineRow : b.textContent.replace(/\s+/g, ' ').trim(), ...box(b) }));
+                            // The line ignores the pointer; let it take one here, so a hit test shows what paints on top at its x in each floor's heading.
+                            if (line) line.style.pointerEvents = 'auto';
+                            const headings = line ? [...document.querySelectorAll('[data-timeline-group] > :first-child')].map((h) => { const r = h.getBoundingClientRect(); return document.elementFromPoint(box(line).x, r.top + r.height / 2)?.hasAttribute('data-timeline-now') ?? false; }) : [];
+                            if (line) line.style.pointerEvents = '';
+                            const labels = pill ? [...head.querySelectorAll('.relative > span:not(.opacity-0):not([data-timeline-now-label])')].filter((s) => { const a = s.getBoundingClientRect(), b = pill.getBoundingClientRect(); return a.left < b.right && a.right > b.left; }).map((s) => s.textContent.trim()) : null;
+                            return {
+                                count: lines.length,
+                                line: line ? box(line) : null,
+                                lane: box(document.querySelector('[data-timeline-row="studio"] [data-timeline-lane]')),
+                                head: box(head),
+                                bands,
+                                headings,
+                                pill: pill ? { ...box(pill), text: pill.textContent.trim(), bg: getComputedStyle(pill).backgroundColor, lineBg: line && getComputedStyle(line).backgroundColor } : null,
+                                labels,
+                                spoken: [...document.querySelectorAll('[data-timeline-body]')].map((b) => b.closest('section').querySelector(':scope > .sr-only')?.textContent.replace(/\s+/g, ' ').trim()),
+                            };
+                        });
+                        assert.equal(read.count, 1, `${name}: one now-line for the whole grid, not one a row`);
+                        assert.equal(Math.round(((read.line.x - read.lane.left) / (read.lane.right - read.lane.left)) * 1000) / 10, 65, `${name}: at 2:30 pm on an 8 am to 6 pm day`);
+                        assert.equal(read.line.height >= 96, true, `${name}: at least 6rem tall under the head (${read.line.height}px)`);
+                        for (const band of read.bands) assert.equal(read.line.top <= band.top + 0.5 && read.line.bottom >= band.bottom - 0.5, true, `${name}: unbroken past ${band.what} (${JSON.stringify([read.line, band])})`);
+                        assert.deepEqual(read.headings, read.bands.filter((b) => b.heading).map(() => true), `${name}: drawn over each floor's heading`);
+                        assert.equal(read.pill?.text, '2:30 PM', `${name}: the hour axis marks the time`);
+                        assert.equal(Math.abs(read.pill.x - read.line.x) <= 1.5, true, `${name}: centred on the line (${read.pill.x} against ${read.line.x})`);
+                        assert.equal(read.pill.bg, read.pill.lineBg, `${name}: in the line's colour`);
+                        assert.equal(read.pill.top >= read.head.top && read.pill.bottom <= read.head.bottom, true, `${name}: inside the head`);
+                        assert.deepEqual(read.labels, [], `${name}: no hour label under the pill`);
+                        assert.deepEqual(read.spoken, ['Now, 2:30 PM'], `${name}: the grid reads the time`);
+                    } else {
+                        assert.equal(await tab.locator('[data-timeline-picker]').isVisible(), true, `${name} 390px: the list`);
+                    }
+                    assert.deepEqual(await axeWithContrast(tab), [], `${name} ${width}px: axe with contrast`);
+                    if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-now-${query.includes('single') ? 'single' : 'floors'}-${scheme}-${width}.png`, fullPage: true });
+                }
+            } finally {
+                await context.close();
+            }
         }
     }
 });

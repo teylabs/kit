@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.154.0
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+ResourceTimeline's now-line was hard to see. It was drawn once per row, so it broke at every row border and floor heading and was a short tick when one room showed. It was 2px under the bars, so it disappeared behind them, and the hour axis didn't mark it.
+
+### Changed
+
+- **One now-line for the whole grid.** It runs from the hour axis to the bottom of the grid, through the floor headings, and is at least 6rem tall when one room shows. It still sits under the bars, as in v0.152.1, so a bar's label stays readable, and a faint destructive halo keeps it visible beside a bar.
+- **The hour axis shows the time.** A red pill on the axis, centred on the line, reads the current time ("2:30 PM", in the viewer's clock). The hour label it would cover is left out. The head stays hidden from screen readers; instead the grid reads "Now, 2:30 PM" after its caption.
+
+### Added
+
+- `data-timeline-now-label` on the pill. `data-timeline-now` is now one element for the grid, not one per row.
+
+What apps do: nothing. A test that counted one `data-timeline-now` per row now finds one.
+
+Checked by the browser job's new `ResourceTimeline now-line` test (`?resource-timeline` and `&single`, one floor with one room) in light and dark at 1280 and 390px. It checks that one line sits at 2:30 pm on a fixed clock, is at least 96px tall, spans every row and floor heading without a break and paints over each heading. It checks that the pill reads 2:30 PM, is centred on the line within 1.5px, matches the line's colour and sits inside the head, with no hour label under it. It checks that the grid reads "Now, 2:30 PM" and that axe passes with contrast. On v0.152.2 the test fails: it finds five lines in two floors, and the one-room line is a single row tall. The v0.152.1 overlaps test passes unchanged, including its hit test where the line crosses a bar. The browser floor goes from 711 to 712. Not covered: a consumer app's own pages, Safari and Firefox.
+
 ## v0.153.2
 
 Features affected: core (`CoreProvider`'s error rendering), shell (re-pinned `sha256:60d59430…232f00` → `sha256:ac2d61e1…be3474`: `Workspace/Partials/PublicShell.vue` provides `kit.public.top`) and session-ui (re-pinned `sha256:29407029…515770` → `sha256:aa60e5d9…8fc7ff`: `Workspace/Error/Page.vue` takes it). Config: none. No ViewModel changes shape.
