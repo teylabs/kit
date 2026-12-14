@@ -23,7 +23,7 @@ const form = useSubmitForm({ title: '', body: '' }, async (data) => {
 </template>
 ```
 
-Given a `useSubmitForm()` result, with no Inertia `<Form>` around it, `FormCard` renders the `<form novalidate>` itself. Enter and Save call `form.submit()`, a failure moves focus to the first invalid field, and the form's `_form` message shows on the bar's form error line ([docs/form-fields.md › The form error line](form-fields.md#the-form-error-line)). `submit` stays the server's action descriptor (its label, and `disabled` with a `reason`). A `useForm()` is never treated this way: the card tells the two apart by a brand on the result (`isSubmitForm()`), never by whether the form has a `submit()` method.
+Given a `useSubmitForm()` result, with no Inertia `<Form>` around it, `FormCard` renders the `<form novalidate>` itself. Enter and Save call `form.submit()`, a failure moves focus to the first invalid field, and the form's `_form` message shows on the bar's form error line ([docs/form-fields.md › The form error line](form-fields.md#the-form-error-line)). `submit` stays the server's action descriptor (its label, and `disabled` with a `reason`). A `useForm()` is never submitted this way: the card tells the two apart by a brand on the result (`isSubmitForm()`), never by whether the form has a `submit()` method. A `useForm()` makes the card a `<form>` only with a `@submit` handler, which makes the visit ([docs/form-fields.md › Which form](form-fields.md#which-form-form-useform-or-usesubmitform)).
 
 ## The result
 

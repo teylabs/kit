@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { useOptionalFormContext } from '@/components/Kit/Form/formContext';
+import {
+    cardErrorsKey,
+    useOptionalFormContext,
+} from '@/components/Kit/Form/formContext';
 import { computed, inject, provide } from 'vue';
 import { FIELD_ARIA } from './fieldAria';
 import {
@@ -10,8 +13,8 @@ import {
 } from './repeaterState';
 import { Label } from '@/components/ui/label';
 
-// A labelled field: the label, the control in the default slot, an optional description, and the error as an alert. Inside Inertia's <Form> the error is
-// the form's `errors[name]`, with `name` a bracket path (`items[0][name]`, `items[0].name`) or a dot path (`items.0.name`); inside a Repeater row, a name
+// A labelled field: the label, the control in the default slot, an optional description, and the error as an alert. Inside Inertia's <Form> (or a FormCard
+// given a `form`, outside one) the error is the form's `errors[name]`, with `name` a bracket path (`items[0][name]`, `items[0].name`) or a dot path (`items.0.name`); inside a Repeater row, a name
 // under that row reads the row's errors instead (the form's, re-keyed to the row's current place, so an error stays with its row when the rows move). `error` passes one explicitly. `span` is how many of a FormCard's six columns it takes (a whole row by default, from the card; the wider
 // widths apply from `sm` up); outside a card there is no grid and no span. `labelHidden` hides the label visually (it stays the control's name): `true`, or from the viewport's `lg` or a container's `@lg` up. The control takes `id`; every Kit/Form control then reads this field (fieldAria) for `aria-describedby`, naming only the description and error actually rendered, and `aria-invalid` while there is an error. The label is `<id>-label`, for a group control (RadioCardGroup) to name itself by.
 // The root carries `data-field-name` (the `name`), so FormActions knows which errors a field on the form shows and which it must show itself.
@@ -35,6 +38,7 @@ const props = withDefaults(
 );
 const context = useOptionalFormContext() as
     { errors?: Record<string, string> } | undefined;
+const cardErrors = inject(cardErrorsKey, undefined);
 const rowErrors = inject(rowErrorsKey, undefined);
 const rowPath = inject(rowPathKey, undefined);
 const inRow = (name: string) =>
@@ -45,7 +49,9 @@ const message = computed(
         props.error ??
         (props.name
             ? fieldError(
-                  inRow(props.name) ? rowErrors?.value : context?.errors,
+                  inRow(props.name)
+                      ? rowErrors?.value
+                      : (context?.errors ?? cardErrors?.()),
                   props.name,
               )
             : undefined),
