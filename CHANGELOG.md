@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.156.1
+
+Features affected: none (TableQuery is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+TableQuery sorted by one column, so on PostgreSQL rows tied on it came back in any order. In an app, two orders sharing a pickup window swapped places after one was updated, and a tied row could repeat or go missing across pages.
+
+### Fixed
+
+- **Rows tied on the sort column keep a stable order.** After the requested or default sort, TableQuery orders by the model's key in the same direction (ascending with no sort at all), so reversing the sort reverses the rows exactly. A sort already on the key adds nothing. Pagination stays offset-based; it now splits tied rows the same way on every page (docs/data-table.md › Ties).
+
+What apps do: nothing. A test that expected tied rows in insertion order on a descending sort now sees them by key, descending.
+
+Checked by `composer test:tables`: on a synthetic orders table with three rows sharing a pickup time and inserted out of key order, the default and descending sorts return the tied rows by key and emit `ORDER BY "pickup", "orders"."id"` in the sort's direction; an update to a tied row keeps the order; two pages cover the rows with none repeated or skipped; a sort on the key adds no tie-break; no sort orders by the key. On v0.156.0 it fails at the first check. Not covered: PostgreSQL itself (the gate runs on SQLite memory, which returns ties in key order anyway, so the check reads the emitted ORDER BY), and a host's own query that already orders by something before TableQuery's sort.
+
 ## v0.156.0
 
 Features affected: settings (re-pinned `sha256:3c1e24b1…43faf7` → `sha256:c975e82c…c14c0e`: General, Email sending and Setup), workspace-ui (re-pinned `sha256:c8d266ae…09edfa` → `sha256:82812752…66a9d3`: Security and People), mcp (re-pinned `sha256:f94e9057…80e048` → `sha256:d2141697…42708a`: Agent Integration). Config: none. No ViewModel changes shape. Form payload: unchanged (every form posts the same fields to the same routes).

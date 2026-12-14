@@ -226,4 +226,46 @@ $linked = TableQuery::for(TablePerson::query()->where('name', 'Ana'), Request::c
     ->build(fn (TablePerson $person) => ['id' => $person->id, 'name' => $person->name, 'url' => '/people/'.$person->id]);
 tableCheck($linked->columns[0]->href === 'url' && $linked->columns[1]->href === null && $linked->rows[0]['url'] === '/people/'.$linked->rows[0]['id'], 'a column href names the row key holding its link; a column without one sends null');
 
+// A stable order: rows tied on the sort column are ordered by the model's key, in the sort's direction (ascending with no sort), so an update never swaps
+// them and a page never repeats or skips a tied row. SQLite returns ties in key order anyway, so the emitted ORDER BY is checked too; a descending sort is
+// where the tie-break shows in the rows (key descending, where SQLite alone gives key ascending).
+class TableOrder extends Model
+{
+    protected $table = 'orders';
+
+    public $timestamps = false;
+
+    protected $guarded = [];
+}
+Capsule::schema()->create('orders', function ($table): void {
+    $table->id();
+    $table->string('pickup');
+    $table->string('note');
+});
+foreach ([[3, '10:00'], [1, '10:00'], [4, '09:00'], [2, '10:00']] as [$id, $pickup]) {
+    TableOrder::create(['id' => $id, 'pickup' => $pickup, 'note' => 'new']);
+}
+$connection = Capsule::connection();
+$connection->enableQueryLog();
+$orders = function (string $query, bool $default = true) use ($app, $connection): array {
+    parse_str($query, $parameters);
+    $request = Request::create('/orders', 'GET', $parameters);
+    $app->instance('request', $request);
+    $connection->flushQueryLog();
+    $table = TableQuery::for(TableOrder::query(), $request)->column('id', 'Number', 'id')->column('pickup', 'Pickup', 'pickup');
+    $built = ($default ? $table->defaultSort('pickup') : $table)->build(fn (TableOrder $order) => ['id' => $order->id]);
+    $select = array_values(array_filter(array_column($connection->getQueryLog(), 'query'), fn (string $sql) => str_contains($sql, 'order by')))[0] ?? '';
+
+    return [array_column($built->rows, 'id'), substr($select, strpos($select, 'order by'))];
+};
+[$rows, $orderBy] = $orders('');
+tableCheck($rows === [4, 1, 2, 3] && str_contains($orderBy, 'order by "pickup" asc, "orders"."id" asc'), 'rows tied on the default sort come back in key order: the ORDER BY ends with the key');
+[$rows, $orderBy] = $orders('sort=-pickup');
+tableCheck($rows === [3, 2, 1, 4] && str_contains($orderBy, 'order by "pickup" desc, "orders"."id" desc'), 'a descending sort breaks its ties by the key descending, so reversing the sort reverses the rows');
+TableOrder::query()->whereKey(1)->update(['note' => 'changed']);
+tableCheck($orders('')[0] === [4, 1, 2, 3] && $orders('sort=-pickup')[0] === [3, 2, 1, 4], 'an update to a tied row keeps it in place');
+tableCheck([...$orders('per_page=2&page=1')[0], ...$orders('per_page=2&page=2')[0]] === [4, 1, 2, 3], 'pages split the tied rows without repeating or skipping one');
+tableCheck($orders('sort=-id')[1] === 'order by "id" desc limit 25 offset 0', 'a sort on the key adds no tie-break');
+tableCheck(str_starts_with($orders('', default: false)[1], 'order by "orders"."id" asc'), 'with no sort at all the rows come in key order');
+
 echo "TableQuery checks on SQLite memory; the HTTP and People behaviour are the starter's tests.\n";
