@@ -269,6 +269,27 @@ export function resolveTrigger<T extends TriggerLike>(
     return visible ? chosen : null;
 }
 
+// Where the anchored bubble's bottom centre sits: `gap` above its trigger, centred on it, but clamped so the whole bubble stays `gap` inside the screen's
+// left and right edges (a trigger at a drawer's or the screen's edge). Null when it can't fit beside the trigger: wider than the screen, no room above
+// it, or clamped so far that it no longer sits over the trigger's centre. The toast then shows in its list instead.
+export function bubblePlace(
+    trigger: { top: number; left: number; width: number },
+    bubble: { width: number; height: number },
+    viewportWidth: number,
+    gap = 8,
+): { top: number; left: number } | null {
+    const half = bubble.width / 2;
+    const centre = trigger.left + trigger.width / 2;
+    const left = Math.min(
+        Math.max(centre, half + gap),
+        viewportWidth - half - gap,
+    );
+    const top = trigger.top - gap;
+    if (half + gap > viewportWidth - half - gap) return null;
+    if (Math.abs(left - centre) > half || top - bubble.height < 0) return null;
+    return { top, left };
+}
+
 export type ToastPlan = {
     shell: boolean;
     flight: boolean;

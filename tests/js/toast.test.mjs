@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const kit = new URL('../../resources/js/components/Kit/', import.meta.url);
 const dir = mkdtempSync(join(tmpdir(), 'kit-toast-'));
 copyFileSync(new URL('Feedback/toastPlacement.ts', kit), join(dir, 'toastPlacement.ts'));
-const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, flashedToast, resolveTrigger, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI, toastPoliteness } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
+const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearance, flashedToast, resolveTrigger, bubblePlace, toastPlan, toastTiming, isAway, whenBack, toastGate, fromInertiaUI, toInertiaUI, toastPoliteness } = await import(pathToFileURL(join(dir, 'toastPlacement.ts')).href);
 
 const shell = (over = {}) => ({ bars: { count: 0, height: 0 }, small: false, headerActions: false, ...over });
 const bar = { count: 1, height: 56 };
@@ -101,6 +101,16 @@ test('durations: timed as sent, null persistent, a missing duration the default'
     assert.deepEqual(toastTiming(null, false), { duration: Infinity, deferred: null });
     assert.deepEqual(toastTiming(null, true), { duration: Infinity, deferred: null }, 'a persistent toast is unaffected by the away rule');
     assert.deepEqual(toastTiming(undefined, false), { duration: 4000, deferred: null });
+});
+test('anchored bubble: centred over its trigger, held 8px inside the screen at either edge, and no place when it cannot sit over the trigger', () => {
+    const bubble = { width: 80, height: 24 };
+    assert.deepEqual(bubblePlace({ top: 300, left: 600, width: 80 }, bubble, 1280), { top: 292, left: 640 }, 'room either side: centred, 8px above');
+    assert.deepEqual(bubblePlace({ top: 300, left: 0, width: 36 }, bubble, 390), { top: 292, left: 48 }, 'left edge: its left side at 8px, not -22px');
+    assert.deepEqual(bubblePlace({ top: 300, left: 354, width: 36 }, bubble, 390), { top: 292, left: 342 }, 'right edge: its right side at 382px');
+    assert.equal(bubblePlace({ top: 300, left: 0, width: 36 }, { width: 380, height: 24 }, 390), null, 'wider than the screen less both gaps');
+    assert.deepEqual(bubblePlace({ top: 300, left: 0, width: 36 }, { width: 374, height: 24 }, 390), { top: 292, left: 195 }, 'exactly the screen less both gaps still fits');
+    assert.equal(bubblePlace({ top: 20, left: 600, width: 80 }, bubble, 1280), null, 'no room above the trigger');
+    assert.equal(bubblePlace({ top: 300, left: -100, width: 106 }, bubble, 390), null, 'clamped clear of a trigger whose centre is off screen');
 });
 test('away: hidden at show is paused, and the duration starts only when visible and focused again', () => {
     const doc = Object.assign(new EventTarget(), { hidden: true, focused: false, hasFocus() { return this.focused; } });

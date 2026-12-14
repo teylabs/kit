@@ -20,6 +20,7 @@ import { inertiaUIToasts } from './inertiaui';
 import { installNewVersion } from './newVersion';
 import { fly, pulse } from './toastMotion';
 import {
+    bubblePlace,
     flashedToast,
     fromInertiaUI,
     isAway,
@@ -44,7 +45,7 @@ import {
  * useStickyBars while stuck, a bottom stack above the registered bottom bars and the safe-area inset; below `sm` each stack is centred. Nothing on the
  * page moves a top stack down: it may cover a header's actions, tabs and toolbars while it shows. `data-header-controls` is a no-op. An action is one link or request.
  * A toast `from` an action key meets its trigger (the rendered descriptor's `data-action`): fly-out animates from the trigger into the resolved position, anchored
- * shows a short "✓ message" bubble on the trigger instead of a shell toast, pulse rings the trigger beside a shell toast. No trigger found: a plain toast.
+ * shows a short "✓ message" bubble on the trigger instead of a shell toast (held inside the screen's edges, bubblePlace; a plain toast when it can't fit there), pulse rings the trigger beside a shell toast. No trigger found: a plain toast.
  * Reduced motion never flies: a fly-out is a toast and a pulse, and the bubble appears without animating.
  * How long it stays is the server's (`duration`, from kit.toasts.durations; null until dismissed). Shown while the viewer is away (tab hidden, window unfocused), a timed
  * toast waits: its duration starts when they are back.
@@ -97,7 +98,9 @@ const bubble = ref<{
     top: number;
     left: number;
     animate: boolean;
+    placed: boolean;
 } | null>(null);
+const bubbleEl = ref<HTMLElement | null>(null);
 let bubbleTimer: ReturnType<typeof setTimeout> | undefined;
 const spoken = ref<{ polite: string; assertive: string }>({
     polite: '',
@@ -201,9 +204,26 @@ async function show(value: unknown, added = false): Promise<void> {
             top: box.top - 8,
             left: box.left + box.width / 2,
             animate: plan.animate,
+            placed: false,
         };
-        bubbleTimer = setTimeout(() => (bubble.value = null), 2500);
-        return;
+        // Rendered unseen first, to read its size (offsetWidth ignores the zoom-in's scale), then held inside the screen's edges.
+        await nextTick();
+        const spot = bubbleEl.value
+            ? bubblePlace(
+                  box,
+                  {
+                      width: bubbleEl.value.offsetWidth,
+                      height: bubbleEl.value.offsetHeight,
+                  },
+                  document.documentElement.clientWidth,
+              )
+            : null;
+        if (spot) {
+            bubble.value = { ...bubble.value, ...spot, placed: true };
+            bubbleTimer = setTimeout(() => (bubble.value = null), 2500);
+            return;
+        }
+        bubble.value = null;
     }
     const position = toastPosition(
         flashed.position,
@@ -400,9 +420,11 @@ const layer = useTopLayer();
         />
         <div
             v-if="bubble"
+            ref="bubbleEl"
             aria-hidden="true"
             :class="[
-                'bg-foreground text-background pointer-events-none fixed top-(--kit-toast-top) left-(--kit-toast-left) z-50 inline-flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium shadow-(--kit-elevation-4)',
+                'bg-foreground text-background pointer-events-none fixed top-(--kit-toast-top) left-(--kit-toast-left) z-50 inline-flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap shadow-(--kit-elevation-4)',
+                !bubble.placed && 'invisible',
                 bubble.animate &&
                     'motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95',
             ]"
