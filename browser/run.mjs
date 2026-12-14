@@ -18801,6 +18801,84 @@ test('LineItems stack: at 390px every money value is in view, one block per line
     }
 });
 
+// ── SwatchPicker's errors (?swatch-error, docs/swatch-picker.md): in a Field the radiogroup is described by the Field's description and error and aria-invalid;
+// standalone, `error` renders the kit FormError line under the picker and describes the radiogroup; without one it stays valid. Light and dark, 1280 and
+// 390px, axe with contrast. KIT_SWATCH_ERROR_SCREENSHOT=<prefix>.
+test('SwatchPicker: a Field\'s error and a standalone `error` (the FormError line under it) describe the radiogroup and make it aria-invalid', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'swatch-error&dark' : 'swatch-error', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const group = (key) => tab.locator(`[data-case="${key}"] [role="radiogroup"]`);
+                const described = (key) => group(key).evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent.trim() ?? `missing #${id}`));
+                assert.equal(await group('field').getAttribute('aria-invalid'), 'true', `${where}: invalid inside a Field with an error`);
+                assert.deepEqual(await described('field'), ['Buttons and links use it.', 'Pick a darker accent colour.'], `${where}: described by the Field's description and error`);
+                assert.equal(await tab.locator('[data-case="field"] [data-form-error]').count(), 0, `${where}: the Field draws its own error, the picker none`);
+                assert.equal(await group('standalone').getAttribute('aria-invalid'), 'true', `${where}: invalid with \`error\``);
+                assert.deepEqual(await described('standalone'), ['The badge colour is required.'], `${where}: described by its FormError line`);
+                const line = tab.locator('[data-case="standalone"] [data-form-error]');
+                assert.equal(await line.getAttribute('role'), 'alert');
+                assert.equal(await line.evaluate((el) => el.parentElement.matches('[data-swatch-picker]') && el === el.parentElement.lastElementChild), true, `${where}: the error line is the picker's last line`);
+                assert.equal(await tab.locator('[data-case="standalone"] [data-swatch-picker]').getAttribute('error'), null, `${where}: \`error\` is a prop, not an attribute`);
+                assert.equal(await group('valid').getAttribute('aria-invalid'), null, `${where}: valid without an error`);
+                assert.equal(await group('valid').getAttribute('aria-describedby'), null, `${where}: described by nothing without an error`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_SWATCH_ERROR_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_SWATCH_ERROR_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+// ── LineItems cells (?line-items-cells, docs/line-items.md): stacked, a line's pair whose value is '' or null is left out, while the table keeps every cell;
+// RowActions in a cell follows the column's alignment (centred under `center`, at the end under `end`), and outside a table stays at its box's end. Light
+// and dark, 1280 and 390px, axe with contrast. KIT_LINE_ITEMS_CELLS_SCREENSHOT=<prefix>.
+test('LineItems stack: a line\'s pair whose value is \'\' or null is left out; the table keeps every cell', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'line-items-cells&dark' : 'line-items-cells', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const quote = tab.locator('[data-case="stacked"]');
+                if (width === 390) {
+                    const lines = await quote.locator('[data-line-items-line]').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('dt')].map((dt) => dt.textContent.trim())));
+                    assert.deepEqual(lines, [['Qty', 'Rate', 'Amount'], ['Amount'], ['Qty', 'Rate', 'Amount']], `${where}: the unpriced line shows no empty Qty or Rate`);
+                    assert.deepEqual(await quote.locator('[data-line-items-line]').nth(1).locator('dd').allInnerTexts(), ['To be quoted']);
+                } else {
+                    assert.equal(await quote.locator('table').isVisible(), true, `${where}: the table`);
+                    assert.deepEqual(await quote.locator('tbody tr').nth(1).locator('th, td').evaluateAll((els) => els.map((el) => el.dataset.column)), ['item', 'quantity', 'rate', 'amount'], `${where}: the table keeps every cell`);
+                }
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_LINE_ITEMS_CELLS_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_LINE_ITEMS_CELLS_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+test('RowActions in a LineItems cell follows the column\'s alignment (centred under center, at the end under end), and outside a table sits at its box\'s end', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'line-items-cells&dark' : 'line-items-cells', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const placed = await tab.locator('[data-case="actions"] td').evaluateAll((cells) => cells.filter((cell) => cell.querySelector('[data-row-actions]')).map((cell) => {
+                    const style = getComputedStyle(cell);
+                    const box = cell.getBoundingClientRect();
+                    const inner = { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) };
+                    const control = cell.querySelector('[data-row-actions] :is(a, button)').getBoundingClientRect();
+                    return { column: cell.dataset.column, start: Math.round(control.left - inner.left), end: Math.round(inner.right - control.right) };
+                }));
+                assert.equal(placed.length, 4, `${where}: two rows of two RowActions`);
+                for (const p of placed.filter((p) => p.column === 'edit')) assert.ok(Math.abs(p.start - p.end) <= 1 && p.start > 0, `${where}: centred in its center column ${JSON.stringify(p)}`);
+                for (const p of placed.filter((p) => p.column === 'more')) assert.ok(Math.abs(p.end) <= 1, `${where}: at the end of its end column ${JSON.stringify(p)}`);
+                const plain = await tab.locator('[data-case="plain"]').evaluate((box) => Math.round(box.getBoundingClientRect().right - box.querySelector('[data-row-actions] :is(a, button)').getBoundingClientRect().right));
+                assert.ok(Math.abs(plain) <= 1, `${where}: outside a table RowActions stays at its box's end (${plain})`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+            }, { width, height: 900 });
+        }
+    }
+});
+
 // ── InputSelect's chevron button (?select-query): named by the field's label, not reka-ui's \"Show popup\". ─────────────────────────────────────────────────
 test('InputSelect: the chevron button takes the field\'s label as its name, not "Show popup"', async () => {
     await onPage('select-query', async (tab) => {

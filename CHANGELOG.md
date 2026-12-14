@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.150.3
+
+Features affected: none (library components `Kit/Form/SwatchPicker.vue` and `Kit/Table/LineItems.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Three small gaps from Ops's UI sweep (Fleet #8842).
+
+### Fixed
+
+- **SwatchPicker takes errors as Field's controls do.** Inside a Field its radiogroup is described by the Field's description and error and is `aria-invalid` while the Field shows one. Standalone, the new `error` prop renders the kit FormError line under the picker and describes the radiogroup by it. docs/swatch-picker.md says so.
+- **A stacked LineItems line leaves out empty pairs.** With `stack`, a pair whose value is `''` or `null` is no longer drawn, so an unpriced line shows no empty "Qty" and "Rate". The table layout is unchanged and keeps every cell.
+- **RowActions follows its LineItems cell's alignment.** A LineItems cell justifies a RowActions placed in it (through `#cell-<key>`) by the column's `align`, so in a `center` column it sits centred. RowActions itself is unchanged and stays at its box's end everywhere else.
+
+What apps do: drop any wrapper added to centre RowActions in a LineItems cell, and pass a standalone SwatchPicker's error as `error`.
+
+Checked by the browser job: `?swatch-error` (a picker in a Field with an error, one standalone with `error`, one without) and `?line-items-cells` (a stacked quote with an unpriced line, RowActions in a `center` and an `end` column, and one outside a table), each in light and dark at 1280 and 390px with axe and contrast. On v0.150.2 all three new tests fail. The browser floor goes from 690 to 693. Not covered: Safari and Firefox, and a consumer app's own pages.
+
 ## v0.150.2
 
 Features affected: none (library component `Kit/Layout/StatPair.vue`; no resource pins change). Config: none. No ViewModel changes shape.
