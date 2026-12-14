@@ -2,12 +2,14 @@
 
 namespace Tey\Kit\Features\SessionUi;
 
+use Illuminate\Foundation\Vite;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\SessionUi\ViewModels\ErrorViewModel;
+use Throwable;
 
 /**
  * The kit's error page (`Workspace/Error/Page`), registered by session-ui as core's default renderer (Registry::defaultErrorPages()), with or without
@@ -18,6 +20,39 @@ use Tey\Kit\Features\SessionUi\ViewModels\ErrorViewModel;
  */
 final class ErrorPages
 {
+    /** The page's source, as the app's Vite manifest keys it. */
+    public const PAGE = 'resources/js/pages/Workspace/Error/Page.vue';
+
+    /**
+     * Whether the app's build has the page. An app that took 0.152 without scaffolding it would answer every error with a page its root view can't load (the
+     * Vite manifest refuses it, and the error becomes a 500), so core gets no error page and Laravel answers with the real status. True while Vite runs hot or
+     * no manifest is built or found (tests, local work), where the kit can't tell; false once a manifest exists that doesn't list the page.
+     */
+    public static function built(): bool
+    {
+        try {
+            $vite = app(Vite::class);
+            if ($vite->isRunningHot() || $vite->manifestHash() === null) {
+                return true;
+            }
+        } catch (Throwable) {
+            return true;
+        }
+        try {
+            $vite->asset(self::PAGE);
+
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /** kit:preflight's probe: the page was never scaffolded (`kit:scaffold session-ui`), or the built assets lack it. */
+    public static function missing(): bool
+    {
+        return ! is_file(base_path(self::PAGE)) || ! self::built();
+    }
+
     public static function render(string $code, int $status, ?string $message, Request $request): Response
     {
         // The error names its page once: the heading and the document title are the same label.

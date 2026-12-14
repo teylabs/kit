@@ -99,6 +99,9 @@ final class Registry
     /** @var ?callable(string, int, ?string, Request): mixed */
     private $defaultErrorPage = null;
 
+    /** @var ?callable(): bool */
+    private $defaultErrorPageReady = null;
+
     /** @var ?callable(Request): ?string */
     private $workspaceOpener = null;
 
@@ -946,13 +949,19 @@ final class Registry
         return $this;
     }
 
-    /** The kit's own error page (session-ui's), used while no renderer is registered with errorPages(): a host's own wins. One default only. */
-    public function defaultErrorPages(callable $render): self
+    /**
+     * The kit's own error page (session-ui's), used while no renderer is registered with errorPages() and `$ready()` holds: a host's own wins. Not ready (its
+     * page missing from the app's build) means no error page at all, so an error keeps its status as Laravel's own response. One default only.
+     *
+     * @param  ?callable(): bool  $ready
+     */
+    public function defaultErrorPages(callable $render, ?callable $ready = null): self
     {
         if ($this->defaultErrorPage !== null) {
             throw new RuntimeException('A default error page renderer is already registered.');
         }
         $this->defaultErrorPage = $render;
+        $this->defaultErrorPageReady = $ready;
 
         return $this;
     }
@@ -1281,9 +1290,19 @@ final class Registry
         return $this->noteComposers;
     }
 
+    /** Whether the host registered its own renderer with errorPages(). */
+    public function hasOwnErrorPage(): bool
+    {
+        return $this->errorPage !== null;
+    }
+
     public function errorPage(): ?callable
     {
-        return $this->errorPage ?? $this->defaultErrorPage;
+        if ($this->errorPage !== null || $this->defaultErrorPage === null) {
+            return $this->errorPage;
+        }
+
+        return $this->defaultErrorPageReady === null || ($this->defaultErrorPageReady)() === true ? $this->defaultErrorPage : null;
     }
 
     public function loadRoutes(): void

@@ -94,6 +94,17 @@ try {
     [$code, $out] = $run();
     preflightCheck($code === 0 && ! str_contains($out, 'kit.mcp.server.instructions'), 'an app with its own MCP instructions gets no advisory');
 
+    // The kit's error page missing from the app or its build (session-ui's probe): an advisory naming the scaffold command, never a failure, as errors keep their status.
+    $app->instance('kit.error-page-missing', fn (): bool => true);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && str_contains($out, 'Workspace/Error/Page.vue) is missing') && str_contains($out, 'kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue'), 'a missing error page is an advisory naming the scaffold command, and the run still exits 0');
+    $app->instance('kit.error-page-missing', fn (): bool => throw new RuntimeException('boom'));
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'Workspace/Error'), 'an error page probe that throws stays quiet: it is advice, not a gate');
+    $app->instance('kit.error-page-missing', fn (): bool => false);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'Workspace/Error'), 'an app with the page built gets no advisory');
+
     echo "Preflight exit checks passed.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

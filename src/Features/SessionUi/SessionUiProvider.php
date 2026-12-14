@@ -72,8 +72,9 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
         $registry->focusRoutes('account.switch', 'verification.*', 'focus.*');
         // The kit's error page, with or without workspace-ui (ErrorPages): a host's own errorPages() renderer wins. A bad kit.errors.home_url stops the boot here.
+        // Only while the app's build has the page: without it, errors keep their status as Laravel's own response rather than becoming a 500.
         ErrorPages::homeUrl();
-        $registry->defaultErrorPages(ErrorPages::render(...));
+        $registry->defaultErrorPages(ErrorPages::render(...), ErrorPages::built(...));
         // A person's own 12- or 24-hour clock, for core's Clock (the `kitClock` share core makes on every page, and server-built times).
         $registry->userClockUsing(fn (int $userId): ?string => ClientClock::own($userId));
     }
@@ -97,6 +98,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         $this->app->bindIf(ConfirmPasswordCancelUrl::class, ConfirmPasswordCancel::class);
         // The welcome steps' person and workspace are the request's: Octane and the queue worker forget scoped instances between requests and jobs.
         $this->app->scoped(Onboarding::class);
+        // kit:preflight's advisory: the kit's error page is the app's (no errorPages() renderer of its own) but was never scaffolded, or isn't in the build.
+        $this->app->instance('kit.error-page-missing', fn (): bool => ! app(Registry::class)->hasOwnErrorPage() && ErrorPages::missing());
     }
 
     /** @return ?array{url: string, email: string} Concierge's local sign-in offer, as the login page takes it; null when Concierge is not booted or offers none. */
