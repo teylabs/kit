@@ -64,7 +64,7 @@ A row of a widget's list, two lines at most.
 The aside's small cards hold one figure set each.
 
 - `StatusBar` (`segments`: `{ key, label, count, tone?, url? }[]`): a stacked bar and a linked legend, the counts in ink. Every item counts in exactly one segment; put "All" last.
-- `StatPair` (`stats`: `{ key, label, value, compare? }[]`): up to two figures, each with a comparison line ("3 by now last week").
+- `StatPair` (`stats`: `{ key, label, value, compare? }[]`): up to two figures, each with a comparison line ("3 by now last week"). Pass a formatted amount as is ("$2,450.00 CAD") and never size it: a value stays on one line, StatPair steps it down from text-2xl by its own width (text-xl below 24rem, text-lg below 20rem), and when the two values can't sit side by side it stacks them into one column.
 
 ## SegmentLinks
 

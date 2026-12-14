@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.150.2
+
+Features affected: none (library component `Kit/Layout/StatPair.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+StatPair's value was text-2xl in a fixed two-column grid, so in a dashboard aside a formatted amount wrapped its unit onto a second line ("$2,450.00" over "CAD"). In a main-aside PageGrid each value had 172px at 1280 and 156px at 390 (Fleet #8791).
+
+### Fixed
+
+- **A StatPair value stays on one line.** StatPair is a size container: the value is text-2xl from 24rem of its own width, text-xl from 20rem and text-lg below, in tabular figures. When the two values can't sit side by side at that size, the pair stacks into one column. The label and comparison line still wrap and don't widen a stat, and each value keeps its `dt`/`dd` pair. An app passes a formatted amount as is and never sizes it. docs/widgets.md says so under [Summary cards](docs/widgets.md#summary-cards).
+
+StatusBar's legend counts and WidgetRow's value were already `whitespace-nowrap`. Widget's header meta is a line of prose that may wrap. None of them change.
+
+What apps do: nothing; drop any size classes or shortened amounts added to work around the wrap.
+
+Checked by the browser job (`?stat-pair`): a main-aside PageGrid with "$2,450.00 CAD" and "$1,250.00 CAD" in the main column and the aside, a value too long to sit beside "$1,250.00 CAD", and counts with comparison lines, in light and dark at 1280 and 390px. Each value must be on one line at the size its pair's width calls for (text-2xl in the main column at 1280, text-xl in the aside), in tabular figures, inside its card and after its `dt`; the amounts and counts sit side by side; the long value stacks the pair; StatusBar's legend and WidgetRow's value stay on one line; axe passes with contrast. On v0.150.0 the aside's amounts stay at 24px and wrap. The browser floor goes from 689 to 690. Not covered: an app's own font (the kit sets none, so the step where a pair stacks moves with it), and Safari and Firefox.
+
 ## v0.150.1
 
 Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.

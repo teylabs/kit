@@ -18656,6 +18656,59 @@ test('WidgetRow, StatusBar and StatPair: two-line rows with capped badges, a zer
     }
 });
 
+// ── StatPair's fit (?stat-pair, docs/widgets.md): formatted amounts in a main-aside PageGrid's aside stay on one line, sized from StatPair's own width
+// (text-2xl from 24rem, text-xl from 20rem, text-lg below) in tabular figures; a value too long to sit beside the other stacks the pair into one column; the
+// main column keeps text-2xl; StatusBar's legend and WidgetRow's value stay on one line too. Light and dark, 1280 and 390px, axe with contrast.
+// KIT_STAT_PAIR_SCREENSHOT=<prefix>.
+test('StatPair: each value on one line, stepped down from text-2xl by its own width, and stacked when the pair cannot sit side by side', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'stat-pair&dark' : 'stat-pair', async (tab) => {
+                const cases = await tab.$$eval('[data-case]', (widgets) => widgets.map((widget) => {
+                    const lines = (el) => { const range = document.createRange(); range.selectNodeContents(el); return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size; };
+                    const pair = widget.querySelector('[data-stat-pair]');
+                    const box = widget.getBoundingClientRect();
+                    return {
+                        key: widget.dataset.case,
+                        pairWidth: pair?.getBoundingClientRect().width ?? null,
+                        stats: [...widget.querySelectorAll('[data-stat]')].map((stat) => {
+                            const value = stat.querySelector('dd');
+                            const rect = stat.getBoundingClientRect();
+                            return { term: stat.firstElementChild.tagName, value: value.textContent.trim(), lines: lines(value), size: getComputedStyle(value).fontSize, tabular: getComputedStyle(value).fontVariantNumeric, top: Math.round(rect.top), bottom: Math.round(rect.bottom), left: Math.round(rect.left), inside: value.getBoundingClientRect().right <= box.right && value.scrollWidth <= value.clientWidth };
+                        }),
+                        others: [...widget.querySelectorAll('[data-status-bar-legend], [data-widget-row-value]')].map((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))),
+                    };
+                }));
+                const at = (key) => cases.find((c) => c.key === key);
+                const where = `${scheme} ${width}`;
+                for (const c of cases.filter((c) => c.stats.length)) {
+                    const size = c.pairWidth >= 384 ? '24px' : c.pairWidth >= 320 ? '20px' : '18px';
+                    for (const s of c.stats) {
+                        assert.equal(s.lines, 1, `${where} ${c.key}: ${s.value} on one line`);
+                        assert.equal(s.size, size, `${where} ${c.key}: ${s.value} sized from the pair's ${c.pairWidth}px`);
+                        assert.equal(s.tabular, 'tabular-nums', `${where} ${c.key}: tabular figures`);
+                        assert.equal(s.inside, true, `${where} ${c.key}: ${s.value} stays inside its card`);
+                        assert.equal(s.term, 'DT', `${where} ${c.key}: each value follows its dt`);
+                    }
+                }
+                assert.equal(at('wide').stats[0].size, width === 1280 ? '24px' : '20px', `${where}: the main column keeps text-2xl at 1280`);
+                assert.equal(at('amounts').stats[0].size, '20px', `${where}: the aside steps down to text-xl`);
+                for (const key of ['wide', 'amounts', 'pace']) {
+                    const [a, b] = at(key).stats;
+                    assert.equal(a.top, b.top, `${where} ${key}: the pair sits side by side`);
+                }
+                const [billed, owing] = at('long').stats;
+                assert.ok(owing.top >= billed.bottom && owing.left === billed.left, `${where}: a value too long to sit beside the other stacks the pair (${JSON.stringify(at('long').stats)})`);
+                assert.deepEqual(at('others').others, [1, 1, 1, 1], `${where}: StatusBar's legend and WidgetRow's value stay on one line`);
+                assert.deepEqual(await tab.locator('[data-case="amounts"] [data-stat-pair] dd').allInnerTexts(), ['$2,450.00 CAD', '$1,250.00 CAD'], 'the values read as passed');
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_STAT_PAIR_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_STAT_PAIR_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
 // ── WidgetRow's end value and meta slot, and a queue with no see-all (?widget-parts, docs/widgets.md): the value sits at the row's end in ink and tabular
 // figures, after the text and before the actions; the meta slot holds a DateTime; the queue card has no see-all. At 1280 and 390px. KIT_WIDGET_VALUE_SCREENSHOT=<prefix>.
 test('WidgetRow: an end-aligned value (prop and slot) and a #meta slot with a DateTime; a queue with no index has no see-all', async () => {
