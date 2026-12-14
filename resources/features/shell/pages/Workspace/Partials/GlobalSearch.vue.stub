@@ -7,7 +7,8 @@ import { Button, SearchBox, Sheet, SheetContent, SheetDescription, SheetTitle, S
 /*
  * The header's global search, shown only when the server sends `shell.search` (the viewer may search this workspace). From `lg` up it is a field in the
  * bar; below, a button that opens it in a sheet. ⌘K (Ctrl+K), or `/` when not typing, focuses it from anywhere unless a dialog or menu is open. Any
- * navigation clears it.
+ * navigation clears it. The ⌘K hint shows from `xl` while the field is at least 15rem wide, and the field's text then stops short of it; narrower (a long
+ * workspace name takes the bar's room), it hides rather than cover the placeholder.
  */
 const props = defineProps<{ search: { url: string; label: string; placeholder: string } }>();
 const wide = window.matchMedia('(min-width: 1024px)');
@@ -47,9 +48,9 @@ onBeforeUnmount(() => {
 </script>
 <template>
     <div class="min-w-0" data-global-search>
-        <div v-if="isWide" class="relative w-56 xl:w-72">
+        <div v-if="isWide" class="@container relative w-56 xl:w-72 xl:@min-[15rem]:[&_input]:pr-11">
             <SearchBox ref="bar" :url="props.search.url" :label="props.search.label" :placeholder="props.search.placeholder" />
-            <kbd aria-hidden="true" class="pointer-events-none absolute top-2 right-8 hidden rounded border border-border bg-muted px-1 text-xs text-muted-foreground xl:block">⌘K</kbd>
+            <kbd aria-hidden="true" class="pointer-events-none absolute top-2 right-3 hidden rounded border border-border bg-muted px-1 text-xs text-muted-foreground xl:@min-[15rem]:block">⌘K</kbd>
         </div>
         <Sheet v-else v-model:open="sheet">
             <SheetTrigger as-child>

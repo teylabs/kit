@@ -11038,6 +11038,49 @@ for (const scheme of ['light', 'dark'])
         }
     });
 
+// ── The ⌘K hint never sits over search's placeholder (shell.html?name=…): at 1280 a long workspace name leaves the field about 198px, and the hint (from xl)
+// covered the end of "Search <name>" with a clipped letter showing past it. While the hint shows, the field's text stops short of it; where the field is
+// too narrow for both (under 15rem), the hint hides. Read at 1280 and 1440 with a long and a short name, with and without the bell, light and dark: the
+// placeholder's text box (its run, clipped to the field's content box) and the field's content box both end left of a shown hint; a 288px and a 276px
+// field show it, and a field at its 160px floor does not. ──
+test('global search\'s ⌘K hint does not overlap the placeholder with a long workspace name at 1280, light and dark', async () => {
+    for (const scheme of ['light', 'dark']) {
+        const long = '10C Shared Space Long Workspace Name';
+        const unread = { items: [], nextCursor: null, counts: { unread: 2, unseen: 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+        // [width, query, name, whether the hint shows]: four pages leave the field 288px at 1280 (276px with the bell), the default pages its 160px floor.
+        for (const [width, query, name, shows] of [[1280, 'pages=four', long, true], [1280, 'pages=four&notifications', long, true], [1280, '', long, false], [1280, 'notifications', long, false], [1440, 'pages=four', long, true], [1440, 'pages=four', 'Acme', true], [1280, '', 'Acme', false]]) {
+            const context = await browser.newContext({ viewport: { width, height: 700 }, colorScheme: scheme });
+            try {
+                const tab = await context.newPage();
+                await tab.route(/\/_inertia-notifications(\/|\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
+                await tab.goto(`${authUrl}shell.html?${query}&name=${encodeURIComponent(name)}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-global-search] [data-search-input]');
+                await tab.evaluate(() => document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+                const seen = await tab.evaluate(() => {
+                    const input = document.querySelector('[data-global-search] [data-search-input]');
+                    const kbd = document.querySelector('[data-global-search] kbd');
+                    const style = getComputedStyle(input);
+                    const box = input.getBoundingClientRect();
+                    const ctx = document.createElement('canvas').getContext('2d');
+                    ctx.font = style.font;
+                    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+                    const contentRight = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+                    const hint = kbd && kbd.getClientRects().length ? kbd.getBoundingClientRect() : null;
+                    return { field: Math.round(box.width), placeholder: input.placeholder, text: { left, right: Math.min(left + ctx.measureText(input.placeholder).width, contentRight) }, contentRight, hint: hint && { left: hint.left, right: hint.right } };
+                });
+                const where = `${width} ?${query}, "${name}", field ${seen.field}px`;
+                assert.equal(seen.hint !== null, shows, `${where}: the hint ${shows ? 'shows' : 'hides'}`);
+                if (seen.hint) {
+                    assert.ok(seen.text.right <= seen.hint.left || seen.text.left >= seen.hint.right, `${where}: the placeholder's text (${seen.text.left.toFixed(1)}–${seen.text.right.toFixed(1)}) does not overlap the hint (${seen.hint.left.toFixed(1)}–${seen.hint.right.toFixed(1)})`);
+                    assert.ok(seen.contentRight <= seen.hint.left, `${where}: the field's text stops (${seen.contentRight.toFixed(1)}) before the hint (${seen.hint.left.toFixed(1)})`);
+                }
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+
 // ── The switcher's name has priority from lg (shell.html?name=…, Fleet #8764): v0.148.0's bell took the row and cut a 24-character name to "Ra…" at 1280. Search
 // gives way first (to its floor), then the pages (into More, down to the current page and More), and the name last. At 1024, 1280 and 1440, with and
 // without the bell, search and module tabs, light and dark: the name shows in full with its title, every page is in the bar or under More, nothing
@@ -11627,7 +11670,8 @@ test('the shell bar\'s ⌘K hint and the rest of the bar pass axe contrast under
     for (const [name, css] of Object.entries(presets)) {
         for (const dark of [false, true]) {
             const scheme = `${name} ${dark ? 'dark' : 'light'}`;
-            const { context, tab, errors } = await openShell('', 1280, dark);
+            // Four pages leave the field wide enough for the hint (288px); with the default pages it sits at its 160px floor and hides the hint.
+            const { context, tab, errors } = await openShell('pages=four', 1280, dark);
             try {
                 if (css) await tab.addStyleTag({ content: css });
                 const kbd = tab.locator('[data-global-search] kbd');

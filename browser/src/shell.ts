@@ -104,7 +104,8 @@ const shell = {
     links: { home: '/', switcher: '/workspaces', sign_in: '/login', sign_out: '/logout' },
     footer: { identity: 'Example Product', credit: '', links: [] },
     subNavigation: module !== null && !record ? { label: sectionLabel, items, ...(child ? { child } : {}) } : null,
-    search: { url: '/@acme/search', label: 'Search', placeholder: 'Search…' } as { url: string; label: string; placeholder: string } | null,
+    // The placeholder session-ui sends (PageShell): "Search " and the workspace's name.
+    search: { url: '/@acme/search', label: 'Search', placeholder: `Search ${workspaceName}` } as { url: string; label: string; placeholder: string } | null,
 };
 const title = breakout || sidebar ? 'Invoices' : twoLevel === 'pills' ? 'Café menu' : record ? 'Harbour refit' : twoLevel === 'nested' ? 'Invoices' : twoLevel === 'mixed' ? 'Check-in' : moduleLabels[modulePage];
 // `&home-trail` (with `module=N`): a trail that is only the home crumb, as on a module's home page; the shell then draws no trail bar.
