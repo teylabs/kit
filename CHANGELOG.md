@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.150.1
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+- **ResourceTimeline cuts long room names in the middle.** The room column uses MiddleTruncate in place of an end ellipsis, so rooms whose names differ only at the end ("Part-time Coworking Desk 3", "… Desk 4") stay distinguishable in a narrow column. The full name stays in the element's title and its text, so screen readers read all of it. The name is truncated as `kind="file"`, so a slash isn't read as a path.
+
+Checked by the browser job: the compact long-day timeline (`&long-names`) shows two rooms that differ only at the end, each cut in the middle with its last character kept, and the title and text hold the whole name. Not covered: a consumer app's own timeline.
+
 ## v0.150.0
 
 Features affected: none (new library component `Kit/Form/ImageChoice.vue`, exported from the barrel with its `ImageChoiceImage` type; new adoption surface `form.image-choice`; no resource pins change). Config: none. No ViewModel changes shape.

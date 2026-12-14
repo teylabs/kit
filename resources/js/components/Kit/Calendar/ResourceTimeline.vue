@@ -10,6 +10,7 @@ import {
     watch,
 } from 'vue';
 import { DropdownMenuLabel } from '@/components/ui/dropdown-menu';
+import MiddleTruncate from '@/components/Kit/Data/MiddleTruncate.vue';
 import {
     useClock,
     useMinuteTicker,
@@ -920,9 +921,12 @@ const barClass = (bar: Bar) => [
                                         compact ? 'px-3 py-1' : 'px-4 py-1.5',
                                     ]"
                                 >
-                                    <span class="truncate font-medium">{{
-                                        resource.title
-                                    }}</span>
+                                    <MiddleTruncate
+                                        :value="resource.title"
+                                        kind="file"
+                                        class="font-medium"
+                                        data-timeline-resource-title
+                                    />
                                     <span
                                         v-if="resource.detail && !compact"
                                         class="text-muted-foreground truncate text-xs"
