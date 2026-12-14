@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import ModalPanel from '@/components/Kit/Overlay/ModalPanel.vue';
+import Input from '@/components/Kit/Form/Input.vue';
 
 // ?modal-focus=<ms>[&nofield]: a stand-in for @inertiaui/modal's non-native ModalContent. The panel mounts at once; the enter animation lasts <ms>; then the
 // wrapper is marked data-inertiaui-modal-entered="true" and, one frame later, its focus trap focuses the wrapper's first focusable, as createFocusTrap does.
@@ -12,6 +13,8 @@ const withField = !query.has('nofield');
 const preEntered = query.has('entered');
 // &late=<ms>: the field mounts <ms> after the panel (an async component or a slot filled later). &noclose: no Close button, so with &nofield nothing is tabbable.
 // &leave: closing keeps the panel on the page for 500ms, as the package's leave animation does; &closeontrap: Close is clicked in the trap's own frame.
+// &kit-input: the fields are the kit's Input (focus-visible:ring-2), for the check that the first one's ring isn't clipped by the body's scroll box.
+const kitInput = query.has('kit-input');
 const late = Number(query.get('late') || 0);
 const lateReady = ref(!late);
 const open = ref(false);
@@ -76,7 +79,11 @@ function show() {
                 :checks="new Set()"
                 @close="close"
             >
-                <template v-if="withField && lateReady">
+                <template v-if="withField && lateReady && kitInput">
+                    <Input aria-label="Name" data-first-field />
+                    <Input aria-label="Note" data-second-field />
+                </template>
+                <template v-else-if="withField && lateReady">
                     <input aria-label="Name" data-first-field class="h-9 rounded-md border px-3" />
                     <input aria-label="Note" data-second-field class="h-9 rounded-md border px-3" />
                 </template>

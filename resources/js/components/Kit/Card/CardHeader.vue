@@ -9,7 +9,8 @@ import { CARD_GUTTER, CARD_TONES, type CardTone } from './cardTone';
  * the host's classes rule, with every slot still working. `align` places `#leading`, `#avatar` and the title column against each other: `center` (default)
  * centres them across the title and meta, `start` puts them at the top, and `baseline` lines up text in `#leading` or `#avatar` (an index such as "5.")
  * with the title's first line. `actionsAlign` places `#status` and `#actions` against the title column: `center` (default) or `start` (pinned to the top). A long title truncates and leaves `#status` and `#actions` on its row. `stackActions` puts them on
- * their own line under the title below `sm` (a phone), whatever their width.
+ * their own line under the title below `sm` (a phone), whatever their width. `#dismiss` (a close X) sits in the header's top-right corner, outside `#actions`,
+ * at the same spot whatever the title and actions, and the header keeps room for it at its end.
  */
 const props = withDefaults(
     defineProps<{
@@ -41,7 +42,14 @@ const aligns = {
 </script>
 <template>
     <header
-        :class="[!unstyled && [CARD_GUTTER, 'py-4'], tone && CARD_TONES[tone]]"
+        :class="[
+            !unstyled && [CARD_GUTTER, 'py-4'],
+            tone && CARD_TONES[tone],
+            $slots.dismiss && [
+                'relative',
+                !unstyled && 'max-sm:pe-16 sm:pe-14',
+            ],
+        ]"
         data-card-header
         :data-tone="tone ?? undefined"
     >
@@ -91,6 +99,13 @@ const aligns = {
                 <slot name="status" />
                 <slot name="actions" />
             </div>
+        </div>
+        <div
+            v-if="$slots.dismiss"
+            class="absolute end-2 top-2"
+            data-card-dismiss
+        >
+            <slot name="dismiss" />
         </div>
     </header>
 </template>
