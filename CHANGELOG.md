@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.153.1
+
+Features affected: none (library components `Kit/Calendar/ResourceTimeline.vue`, `Kit/Form/PeriodPicker.vue`, `Kit/Layout/CollectionSection.vue` and `Kit/Media/ItemStack.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+The browser job's axe-core goes from 4.11.0 to 4.14.1, whose `label-content-name-mismatch` (WCAG 2.5.3) now reads a name word by word, drops bracketed text and joins neighbouring elements' text with no space. Four components gave a control a name that did not contain the words it shows, so speech input ("click New 4") could miss it.
+
+### Fixed
+
+- **A ResourceTimeline bar's name starts with what it shows.** It reads title, time, room, then state ("Pending workshop, 1:00 PM – 3:00 PM, Loft, Held"); the room came between the title and the time. The tooltip is the same text.
+- **A month in InputMonth's grid is named as it is shown.** "Jan 2026", not "January 2026", in the popover and in the phone's bottom sheet.
+- **A CollectionSection segment tab is named by its text.** A tab with a count is "New 4", what it shows; its `aria-label` "New (4)" is gone.
+- **An ItemStack fanout row is named by its content.** "Open Shot 1: One" and its meta, where "Shot 1" is hidden text; the `aria-label` "Open Shot 1 (One)" is gone. Move and Remove keep their names: they show an icon only.
+
+What apps do: nothing. A test or script that finds a bar, a month, a segment tab or a fanout row by its old name looks for the new one. A CollectionSection header action's `ariaLabel` should start with its visible label ("New case in Open cases"), as docs/collection-section.md now says.
+
+Checked by the browser job on axe-core 4.14.1, light and dark at 1280 and 390px: its axe runs on the ResourceTimeline pages, the date pickers' phone sheets, CollectionSection and CollectionCard, Small pieces and the ItemStack fanout drop zone pass. On v0.153.0 13 tests fail on 4.14.1. The harness's Small pieces page now paints `bg-background`, so its dark ActionBars are read on the dark surface, not the browser's white, and its header action fixture's `ariaLabel` starts with its label. The browser floor stays at 707. Not covered: a consumer app's own pages, screen readers, Safari and Firefox.
+
 ## v0.153.0
 
 Features affected: none (library components `Kit/Card/ActionCard.vue`, `Kit/Card/CardHeader.vue`, `Kit/Form/Composer.vue` and `Kit/Overlay/ModalPanel.vue`; no resource pins change). Config: none. No ViewModel changes shape.

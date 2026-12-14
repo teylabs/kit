@@ -431,9 +431,13 @@ const itemLabel = (item: StackItem, at: number) =>
                             <button
                                 type="button"
                                 class="focus-visible:outline-ring flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-2"
-                                :aria-label="`Open ${itemLabel(item, at)}`"
                                 @click="emit('open', item.id, $event)"
                             >
+                                <!-- Named by its content, so the name holds the visible title and meta (WCAG 2.5.3): "Open Shot 1: One". -->
+                                <span class="sr-only"
+                                    >Open {{ noun[0][0].toUpperCase()
+                                    }}{{ noun[0].slice(1) }} {{ at + 1 }}:
+                                </span>
                                 <slot name="thumb" :item="item" :index="at">
                                     <img
                                         v-if="item.thumb ?? item.preview"
