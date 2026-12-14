@@ -57,6 +57,9 @@
 // with focus on the field, then Saved, and pass axe with contrast. A Workbench with :form (?workbench-form=submit|inertia, the latter a stand-in useForm with
 // `save`) must save on Ctrl+S but not from a contenteditable that binds it or while pending, focus a 422's field in its collapsed inspector, show a 409's
 // conflict with the edits kept, hold a dirty leave with one guard, ignore Enter in the filter, and pass axe with contrast.
+// A FormCard over useForm with a @submit handler (formcard.html, on the real Inertia, light and dark at 1280 and 390px) must be the <form>: a dropped file
+// posts as multipart, a write-only secret is cleared after a refused save and stays cleared on a re-render, a refused field shows its error and takes focus,
+// a dirty leave is held, and axe passes with contrast.
 // Page grounds (?tinted, light and dark, at 1280px): on the sample tinted ground a DataTable, FormCard, EmptyState and PageSection each sit on one card with a
 // --border edge and a background other than the ground, none nested, the chrome on the ground, and axe passes; on the white ground (?tinted=white) no card is added.
 // The settings forms (forms.html) and the MCP consent page's Approve, filled and submitted as a person would: the toast or landing page, the posted values, the
@@ -6014,6 +6017,119 @@ test('Cancel on a kit form closes it untouched and changed, through the form\'s 
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
+    }
+});
+
+// ── FormCard over useForm (formcard.html, on the real Inertia), 0.151.0: given a useForm() as `form` and a `@submit` handler the card is the <form>, and the
+// handler makes the visit with its own options. On 0.150.6 the card is a <section>, so Enter and Upload or Save post nothing ─────────────────────────────────
+const formCardRuns = [false, true].flatMap(dark => [1280, 390].map(width => ({ dark, width, name: `${dark ? 'dark' : 'light'}-${width}` })));
+// A fresh context on formcard.html; every save waits in `held` until the test calls release() with the errors to answer (none for a success).
+async function formCardPage({ dark, width }, run) {
+    const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 800 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        const requests = [];
+        const held = [];
+        await tab.route(/\/(documents|secret|elsewhere)$/, (route) => {
+            const request = route.request();
+            if (!request.headers()['x-inertia']) return route.continue();
+            if (request.url().endsWith('/elsewhere')) return route.fulfill(inertiaPage('FormCard/UseForm', '/elsewhere'));
+            requests.push({ method: request.method(), path: new URL(request.url()).pathname, type: request.headers()['content-type'] ?? '', body: request.postDataBuffer()?.toString('latin1') ?? '' });
+            return new Promise(resolve => held.push(errors => resolve(route.fulfill(inertiaPage('FormCard/UseForm', '/settings', { errors })))));
+        });
+        await tab.goto(`${authUrl}formcard.html${dark ? '?dark' : ''}`);
+        await tab.waitForSelector('[data-page="formcard"]');
+        const release = async (card, errors = {}) => {
+            for (let i = 0; !held.length && i < 100; i++) await tab.waitForTimeout(50);
+            assert.equal(held.length, 1, 'one save is waiting');
+            assert.equal(await tab.getAttribute(`${card} [data-form-submit]`, 'aria-busy'), 'true', 'Save shows processing while the visit is in flight');
+            assert.equal(await tab.locator(`${card} [data-form-submit]`).isDisabled(), true, 'Save is disabled while the visit is in flight');
+            held.shift()(errors);
+            await tab.waitForFunction((selector) => !document.querySelector(`${selector} [data-form-submit][aria-busy]`), card);
+            await tab.waitForTimeout(150);
+        };
+        const fits = () => tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+        await run({ tab, requests, release, fits });
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+
+test('a FormCard over useForm with @submit is the <form> and posts a dropped file as multipart; a refused upload shows the field\'s error, focuses it and passes axe, light and dark at 1280 and 390px', async () => {
+    for (const scheme of formCardRuns) {
+        await formCardPage(scheme, async ({ tab, requests, release, fits }) => {
+            const card = 'form[data-form-card][data-upload]';
+            assert.equal(await tab.locator(`${card}[novalidate]`).count(), 1, 'the card is the <form> itself, novalidate');
+            // A file dropped on FileInput's dropzone, as a person drops it: it lands in the native input.
+            await tab.evaluate(() => {
+                const zone = document.querySelector('[data-upload] [data-dropzone]');
+                const transfer = new DataTransfer();
+                transfer.items.add(new File(['hello handbook'], 'handbook.txt', { type: 'text/plain' }));
+                for (const type of ['dragenter', 'dragover', 'drop']) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+            });
+            assert.equal(await tab.evaluate(() => document.querySelector('[data-upload] input[type="file"]').files[0]?.name), 'handbook.txt', 'the dropzone sets the native input\'s files');
+            await tab.click(`${card} [data-form-submit]`);
+            await release(card, { title: 'Give the document a title.' });
+            assert.equal(requests.length, 1);
+            assert.equal(requests[0].method, 'POST');
+            assert.equal(requests[0].path, '/documents');
+            assert.match(requests[0].type, /^multipart\/form-data/, 'a form holding a File posts multipart');
+            assert.match(requests[0].body, /name="document"; filename="handbook\.txt"\r\nContent-Type: text\/plain\r\n\r\nhello handbook/, 'the file\'s bytes are posted');
+            assert.equal(await tab.textContent(`${card} [data-field-name="title"] [role="alert"]`), 'Give the document a title.', 'the Field shows the form\'s error with no `error` prop');
+            assert.equal(await tab.getAttribute(`${card} input[name="title"]`, 'aria-invalid'), 'true');
+            assert.equal(await focusedName(tab), 'title', 'focus moves to the first invalid field');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'errors', 'FormActions shows the errors status');
+            assert.equal(await fits(), true, 'no sideways scroll');
+            assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast (${scheme.name})`);
+            if (process.env.KIT_FORMCARD_USEFORM_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FORMCARD_USEFORM_SCREENSHOT}-upload-${scheme.name}.png`, fullPage: true });
+            // Enter in a field submits the card; the second upload carries the title and the same file, then the card resets and says Saved.
+            await tab.fill(`${card} input[name="title"]`, 'Handbook');
+            await tab.press(`${card} input[name="title"]`, 'Enter');
+            await release(card);
+            assert.equal(requests.length, 2, 'Enter submits the card');
+            assert.match(requests[1].body, /name="title"\r\n\r\nHandbook\r\n/);
+            assert.match(requests[1].body, /filename="handbook\.txt"/);
+            assert.equal(await tab.inputValue(`${card} input[name="title"]`), '', 'onSuccess reset the form');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'saved');
+        });
+    }
+});
+
+test('a FormCard over useForm with @submit clears a write-only secret after a refused save, keeps it cleared on a re-render, guards a dirty leave and passes axe, light and dark at 1280 and 390px', async () => {
+    for (const scheme of formCardRuns) {
+        await formCardPage(scheme, async ({ tab, requests, release, fits }) => {
+            const card = 'form[data-form-card][data-secret]';
+            const secret = `${card} input[name="secret"]`;
+            assert.equal(await tab.locator(`${card}[novalidate]`).count(), 1, 'the card is the <form> itself, novalidate');
+            await tab.fill(secret, 'sk_live_typed');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'dirty', 'a typed secret is an unsaved change');
+            // The leave guard holds a visit away from the dirty card; Stay keeps the page and the typed value.
+            await tab.click('[data-away]');
+            await tab.getByRole('alertdialog', { name: 'Leave this page?' }).waitFor();
+            await tab.getByRole('button', { name: 'Stay' }).click();
+            await tab.waitForTimeout(200);
+            assert.equal(await tab.inputValue(secret), 'sk_live_typed', 'Stay keeps the page');
+            await tab.press(secret, 'Enter');
+            await release(card, { secret: 'That secret was refused.' });
+            assert.deepEqual(requests.map(request => [request.method, request.path, request.body]), [['PUT', '/secret', '{"secret":"sk_live_typed"}']]);
+            assert.equal(await tab.inputValue(secret), '', 'the secret is cleared after the refused save');
+            assert.equal(await tab.textContent(`${card} [data-field-name="secret"] [role="alert"]`), 'That secret was refused.');
+            assert.equal(await tab.getAttribute(secret, 'aria-invalid'), 'true');
+            assert.equal(await focusedName(tab), 'secret', 'focus moves to the invalid secret');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'errors');
+            // Show value re-renders the input as text: the typed secret must not come back.
+            await tab.click(`${card} [data-password-toggle]`);
+            await tab.waitForTimeout(100);
+            assert.equal(await tab.getAttribute(secret, 'type'), 'text');
+            assert.equal(await tab.inputValue(secret), '', 'a re-render never writes the typed secret back');
+            await tab.click(`${card} [data-password-toggle]`);
+            assert.equal(await fits(), true, 'no sideways scroll');
+            assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast (${scheme.name})`);
+            if (process.env.KIT_FORMCARD_USEFORM_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FORMCARD_USEFORM_SCREENSHOT}-secret-${scheme.name}.png`, fullPage: true });
+        });
     }
 });
 

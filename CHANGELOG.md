@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.151.0
+
+Features affected: none (library components `Kit/Form/FormCard.vue` and `Kit/Form/Field.vue`, `Kit/Form/formContext.ts` and the `FormCardProps` contract; no resource pins change). Config: none. No ViewModel changes shape.
+
+A page that needed Inertia `useForm()` state had no FormCard path: FormCard was the `<form>` only for a useSubmitForm, so the page wrapped it in a hand-written `<form @submit.prevent>`, which standards' `form.frame` reads as hand-rolled (Fleet #8967).
+
+### Added
+
+- **FormCard owns a `useForm()` given a `@submit` handler.** `<FormCard :form="form" @submit="form.put(url, options)">` renders the `<form novalidate>` itself. Enter and Save call the handler with the submit event (default prevented), and the handler makes the visit, so `onFinish`, `onSuccess` and the other visit options stay in the page. Save shows processing, FormActions shows the errors, a refused save moves focus to the first invalid field, and the leave guard and dirty state work as in `<Form>`.
+- **A Field reads its error from the card's form.** Inside a FormCard that owns its form (a useForm with `@submit`, or a useSubmitForm), a Field with a `name` shows `form.errors[name]` with no `error` prop, as it does inside `<Form>`. An explicit `error` still wins.
+- **The form docs name one pattern per case** ([docs/form-fields.md › Which form](docs/form-fields.md#which-form-form-useform-or-usesubmitform)): `<Form>` around FormCard when the page needs none of the values in script, `useForm` with `@submit` when it does (a file upload, a write-only secret reset in `onFinish`), and `useSubmitForm` for an allowed non-Inertia target. Never a hand-written `<form>` around a FormCard.
+
+The handler is the opt-in: a FormCard given a `useForm()` and no `@submit` stays a `<section>`, so a page that still wraps one in its own `<form>` is unchanged. A handler fits better than `action` and `method` props: a useSubmitForm carries its own save, and a useForm's save is the visit plus its options, which those props couldn't carry without an options prop beside them.
+
+FileInput is unchanged. Its dropzone already puts a dropped or pasted file in the native input (a DataTransfer assignment), so an Inertia `<Form>` posts it as multipart; and a `PasswordInput` listed in `<Form>`'s `reset-on-error` is empty after a refused save, also after Show value. Both were checked on v0.150.6 in Chromium.
+
+What apps do: a page with a hand-written `<form @submit.prevent="save">` around a FormCard drops the wrapper and passes `@submit="save"` to the card.
+
+Checked by the browser job (`formcard.html`, on the real Inertia), in light and dark at 1280 and 390px. A useForm FormCard with a FileInput dropzone must be the `<form>`; a dropped file posts as multipart with its bytes; Save is busy and disabled while the visit is held; a refused title shows on its Field with no `error` prop, is `aria-invalid` and takes focus; Enter submits again with the file, then the card resets and says Saved. A useForm FormCard with a write-only secret must hold a dirty leave (Stay keeps the value), post the typed secret on Enter, and after the refusal show the input empty, invalid, focused and with its error, still empty after Show value. Each run has no sideways scroll and passes axe with contrast. Both tests fail on v0.150.6, where the card is a `<section>` and nothing posts. The browser floor goes from 697 to 699. Not covered: a consumer app's own pages, an upload's progress bar, Safari and Firefox.
+
 ## v0.150.6
 
 Features affected: deliver (library components `Kit/Deliver/DeliveryPreview.vue` and `Kit/Deliver/DeliverPanel.vue`; no resource pins change). Config: none. No ViewModel changes shape.

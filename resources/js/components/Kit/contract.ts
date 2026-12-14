@@ -396,10 +396,14 @@ export interface FormErrorProps {
     message?: string | null;
 }
 
-/** A card for a form: a title, a six-column field grid, fieldsets, and the FormActions bar in its footer (same props, but its own density). Given a useSubmitForm() as `form`, it is the <form> itself. Emits `cancel` as FormActions does. */
+/**
+ * A card for a form: a title, a six-column field grid, fieldsets, and the FormActions bar in its footer (same props, but its own density). Given a useSubmitForm() as `form`, it is the <form> itself.
+ * Given a useForm() as `form` and a `@submit` handler (`onSubmit`), it is the <form> too, and Enter and Save call the handler, which makes the visit. Either way a Field with a `name` shows the form's error. Emits `cancel` as FormActions does.
+ */
 export interface FormCardProps extends Omit<FormActionsProps, 'density'> {
     title?: string;
     description?: string;
+    onSubmit?: (event: SubmitEvent) => unknown;
 }
 
 /**

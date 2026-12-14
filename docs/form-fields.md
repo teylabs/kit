@@ -1,8 +1,66 @@
 # Field errors and the FormActions bar
 
+## Which form: `<Form>`, `useForm` or `useSubmitForm`
+
+A FormCard is always the frame. Never wrap one in a hand-written `<form @submit.prevent>`: standards' `form.frame` reads that as hand-rolled. Pick the form by what the page needs:
+
+| The page | Write | The `<form>` is |
+| --- | --- | --- |
+| Posts its fields as typed and needs none of their values in script | `<Form action method>` around `<FormCard>` | Inertia's `<Form>` |
+| Needs the form's state in script: a value it reads or sets, a field it clears in `onFinish`, a `transform` | `<FormCard :form="form" @submit="form.post(url, options)">` over `useForm()` | the FormCard |
+| Saves to an allowed non-Inertia target ([docs/submit-form.md](submit-form.md)) | `<FormCard :form="form">` over `useSubmitForm()` | the FormCard |
+
+Each way, the FormCard handles Enter and Save, shows processing on Save, puts errors in FormActions and in each Field with a `name`, moves focus to the first invalid field after a refused save, and guards a dirty leave.
+
+### `<Form>`
+
+```vue
+<Form action="/settings/document" method="post" :reset-on-error="['secret']">
+    <FormCard title="Document">
+        <Field id="document" name="document" label="Document"><FileInput id="document" name="document" dropzone accept="text/plain" label="Document" /></Field>
+        <Field id="secret" name="secret" label="Signing secret"><PasswordInput id="secret" name="secret" secret /></Field>
+    </FormCard>
+</Form>
+```
+
+A FileInput posts its file as multipart, picked or dropped: the dropzone puts a dropped or pasted file in the native input. A PasswordInput listed in `reset-on-error` is empty after a refused save.
+
+### `useForm` with `@submit`
+
+Given a `useForm()` as `form` and a `@submit` handler, with no `<Form>` around it, FormCard renders the `<form novalidate>` itself. Enter and Save call the handler with the submit event (its default already prevented). The handler makes the visit, so its options stay in the page:
+
+```vue
+<script setup lang="ts">
+import { useForm } from '@inertiajs/vue3';
+import { Field, FileInput, FormCard, Input, PasswordInput } from '@kit/ui';
+
+const upload = useForm<{ title: string; document: File | null }>({ title: '', document: null });
+const signing = useForm({ secret: '' });
+</script>
+
+<template>
+    <FormCard :form="upload" title="Document" submit-label="Upload" busy-label="Uploading…" @submit="upload.post('/documents', { onSuccess: () => upload.reset() })">
+        <Field id="title" name="title" label="Title"><Input id="title" v-model="upload.title" name="title" /></Field>
+        <Field id="document" name="document" label="Document"><FileInput id="document" v-model="upload.document" name="document" dropzone accept="text/plain" label="Document" /></Field>
+    </FormCard>
+    <!-- Write-only: cleared after every attempt, saved or refused. -->
+    <FormCard :form="signing" title="Signing secret" @submit="signing.put('/settings/secret', { onFinish: () => signing.reset('secret') })">
+        <Field id="secret" name="secret" label="Secret"><PasswordInput id="secret" v-model="signing.secret" name="secret" secret /></Field>
+    </FormCard>
+</template>
+```
+
+useForm sends a form holding a `File` as multipart. The Fields need no `error`: inside a FormCard that owns its form, a Field with a `name` reads `form.errors[name]`, as it does inside `<Form>`. The handler is the opt-in: a FormCard given a `useForm()` and no `@submit` stays a `<section>`, as before.
+
+Why a handler and not `action` and `method` props: a useSubmitForm carries its own save, and a useForm's save is the visit plus its options (`onFinish`, `onSuccess`, `forceFormData`, `preserveScroll`). An `action` and `method` pair would need an options prop beside it, so the card would wrap Inertia's visit API.
+
+### `useSubmitForm`
+
+`<FormCard :form="form">` with no handler: Enter and Save call `form.submit()`. See [docs/submit-form.md](submit-form.md).
+
 ## A Field's error, by name
 
-`<Field name="…">` shows the error for `name` from the enclosing Inertia `<Form>` (`errors[name]`); `error` passes one explicitly and wins. Laravel keys a nested field's error with dots (`items.0.name`), while a native control posts a bracket path (`items[0][name]`). A Field finds the error whichever way either is written:
+`<Field name="…">` shows the error for `name` from the enclosing Inertia `<Form>` (`errors[name]`), or from the `form` of a FormCard that owns it (a `useForm()` with `@submit`, or a `useSubmitForm()`); `error` passes one explicitly and wins. Laravel keys a nested field's error with dots (`items.0.name`), while a native control posts a bracket path (`items[0][name]`). A Field finds the error whichever way either is written:
 
 | `name` | Finds |
 | --- | --- |
