@@ -20,6 +20,8 @@
 // After a deploy (leave.html, with the Toaster): vite:preloadError reloads a clean page and shows one "A new version is available." notice on a dirty one,
 // and Inertia's version change on a background request keeps the page and shows it.
 // A SwatchPicker (?swatch, light and dark) must pick by keyboard, post an empty value for its default swatch and pass axe.
+// An ImageChoice (?image-choice, light and dark, at 1280 and 390px) must be a radiogroup its Field names and describes, choose by the arrow keys with one
+// tab stop, choose null from its "none" tile, take alt text from each label, and pass axe with contrast.
 // A SegmentedToggle and a PaneTabs (?segmented, light and dark) must move the selection by keyboard, keep a neutral selected surface and pass axe with contrast.
 // Every kit date and time input (?date-targets, light and dark, at 1280 and 390px) must pass axe target-size: each typed segment at least 24×24, the fields h-9.
 // A FormCard showing 'Saved' and the pale Alerts (?form-saved, light and dark) must pass axe with contrast, checked on the status text and the alerts' text.
@@ -5151,6 +5153,78 @@ test('SlotField: the hint is one line at 390px and describes the block', async (
         assert.match(await tab.getByRole('slider', { name: 'When' }).getAttribute('aria-describedby'), new RegExp(`\\b${await hint.getAttribute('id')}\\b`), `${where}: it describes the block`);
         assert.match(slotText(await hint.textContent()), /^Drag .*←.*→.*Shift/, `${where}: it names the drag and the keys`);
     });
+});
+
+// ImageChoice (?image-choice): one of the page's images from a wrap of thumbnails (docs/image-choice.md). A radiogroup named and described by its Field, one
+// tab stop on the chosen tile, the arrows choose and wrap, Home and End; a "No cover" tile is null and posts ''; each image's label is its alt and its name.
+const imageTiles = (tab, group) => tab.evaluate((g) => [...document.querySelectorAll(`#${g} [role="radio"]`)].map((el) => `${el.dataset.value || 'none'}:${el.getAttribute('aria-checked')}:${el.tabIndex}`).join(' '), group);
+test('ImageChoice: a radiogroup named and described by its Field; one tab stop, the arrows choose and wrap, Home and End; a "none" tile; alt from the label, lazy', async () => {
+    await onPage('image-choice', async (tab) => {
+        const cover = tab.getByRole('radiogroup', { name: 'Cover image' });
+        assert.equal(await cover.getAttribute('aria-describedby'), 'cover-description', 'described by the Field description');
+        assert.equal(await cover.getAttribute('aria-invalid'), null);
+        const poster = tab.getByRole('radiogroup', { name: 'Poster image' });
+        assert.equal(await poster.getAttribute('aria-describedby'), 'poster-error', 'the poster is described by its Field error');
+        assert.equal(await poster.getAttribute('aria-invalid'), 'true');
+        assert.equal(await imageTiles(tab, 'cover'), 'none:true:0 asset-1:false:-1 asset-2:false:-1 asset-3:false:-1 asset-4:false:-1', 'null chooses the none tile');
+        assert.equal(await imageTiles(tab, 'poster'), 'asset-1:false:-1 asset-2:true:0 asset-3:false:-1 asset-4:false:-1', 'the tab stop is the chosen image');
+        assert.ok(await tab.getByRole('radio', { name: 'No cover', checked: true }).isVisible());
+        assert.equal(await tab.getByRole('radio', { name: 'Use image 3 as the cover' }).count(), 1, 'an image tile is named by its label');
+        assert.deepEqual(await tab.locator('#cover img').evaluateAll((imgs) => imgs.map((img) => [img.alt, img.loading, img.getAttribute('width')])), [1, 2, 3, 4].map((n) => [`Use image ${n} as the cover`, 'lazy', '56']), 'alt from the label, lazy, sized');
+        assert.equal(await tab.locator('#poster img').first().getAttribute('width'), '64');
+        assert.deepEqual(await tab.locator('[data-image-choice-check]').evaluateAll((marks) => marks.map((m) => m.closest('[role="radio"]').getAttribute('aria-checked'))), ['true', 'true'], 'a check mark on each chosen tile, and only there');
+
+        await tab.locator('h1').click();
+        await tab.keyboard.press('Tab');
+        assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), '', 'Tab lands on the chosen (none) tile');
+        await tab.keyboard.press('ArrowRight');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-1', 'ArrowRight chooses the next');
+        assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), 'asset-1', 'and focuses it');
+        assert.equal(await tab.inputValue('input[type="hidden"][name="cover"]'), 'asset-1', 'the hidden input posts it');
+        const ring = await tab.evaluate(() => { const s = getComputedStyle(document.activeElement); return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.borderTopWidth]; });
+        assert.deepEqual(ring, ['solid', '2px', '2px', '2px'], 'the kit focus ring (controlFocus), 2px outside the chosen tile\'s 2px border, which focus keeps');
+        await tab.keyboard.press('ArrowDown');
+        await tab.keyboard.press('ArrowDown');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-3');
+        await tab.keyboard.press('End');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-4', 'End');
+        await tab.keyboard.press('ArrowRight');
+        assert.equal(await tab.textContent('[data-chosen]'), 'none', 'ArrowRight from the last wraps to the none tile');
+        assert.equal(await tab.inputValue('input[type="hidden"][name="cover"]'), '', 'none posts an empty value');
+        await tab.keyboard.press('ArrowLeft');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-4', 'ArrowLeft from the first wraps to the last');
+        await tab.keyboard.press('Home');
+        await tab.keyboard.press('ArrowUp');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-4');
+        assert.equal(await imageTiles(tab, 'cover'), 'none:false:-1 asset-1:false:-1 asset-2:false:-1 asset-3:false:-1 asset-4:true:0', 'the tab stop follows the choice');
+        await tab.keyboard.press('Tab');
+        assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), 'asset-2', 'one tab stop: Tab goes to the next group, on its chosen tile');
+        await tab.keyboard.press('ArrowLeft');
+        assert.equal(await imageTiles(tab, 'poster'), 'asset-1:true:0 asset-2:false:-1 asset-3:false:-1 asset-4:false:-1', 'each group keeps its own choice');
+        await tab.getByRole('radio', { name: 'Use image 2 as the cover' }).click();
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-2', 'a click chooses');
+    });
+});
+
+// At 1280 and 390px, light and dark: 56 and 64px tiles in a wrap that fits the page, a focus ring outside the chosen ring, and axe with contrast.
+// KIT_IMAGE_CHOICE_SCREENSHOT=<path prefix> saves each with a tile focused.
+test('ImageChoice: 56 and 64px tiles that fit 390px, light and dark, with no axe violations (contrast included)', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'image-choice&dark' : 'image-choice', async (tab) => {
+                const where = `${scheme} ${width}`;
+                assert.deepEqual(await tab.locator('#cover [role="radio"]').first().evaluate((el) => [el.offsetWidth, el.offsetHeight]), [56, 56], `${where}: small is 56px`);
+                assert.deepEqual(await tab.locator('#poster [role="radio"]').first().evaluate((el) => [el.offsetWidth, el.offsetHeight]), [64, 64], `${where}: medium is 64px`);
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: no sideways scroll`);
+                await tab.locator('h1').click();
+                await tab.keyboard.press('Tab');
+                await tab.keyboard.press('Tab');
+                assert.equal(await tab.evaluate(() => document.activeElement.closest('[role="radiogroup"]').id), 'poster', `${where}: focus on the poster's chosen tile`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_IMAGE_CHOICE_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_IMAGE_CHOICE_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 700 });
+        }
+    }
 });
 
 // The no-JavaScript Blade components (docs/blade.md; tests/BladeComponentsCheck.php writes the snapshots in blade/ and fails when they fall behind the

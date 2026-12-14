@@ -264,6 +264,9 @@ export type { TagRejection, TagRules, TagsMessages } from './Form/tags';
 export { default as Textarea } from './Form/Textarea.vue';
 export { default as RadioCardGroup } from './Form/RadioCardGroup.vue';
 export { default as CheckboxCardGroup } from './Form/CheckboxCardGroup.vue';
+// One image the page already has, from a wrap of 56 or 64px thumbnails: a radiogroup with an optional "none" tile (docs/image-choice.md).
+export { default as ImageChoice } from './Form/ImageChoice.vue';
+export type { ImageChoiceImage } from './Form/ImageChoice.vue';
 export { default as InputRichText } from './Form/InputRichText.vue';
 export {
     emptyDocument,

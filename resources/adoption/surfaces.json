@@ -3976,6 +3976,49 @@
       }
     },
     {
+      "id": "form.image-choice",
+      "layer": "ui",
+      "group": "form",
+      "label": "One image the page already has, chosen from a wrap of thumbnails, with an optional none",
+      "feature": "core",
+      "applies": "has-file-uploads",
+      "uses": {
+        "imports": [
+          "@/components/Kit:ImageChoice"
+        ],
+        "components": [
+          "ImageChoice"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*ImagePicker*.vue",
+            "resources/js/**/*ImageChooser*.vue",
+            "resources/js/**/*ThumbnailPicker*.vue",
+            "app/Modules/*/resources/js/**/*ImagePicker*.vue",
+            "app/Modules/*/resources/js/**/*ImageChooser*.vue",
+            "app/Modules/*/resources/js/**/*ThumbnailPicker*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/image-choice.md",
+      "status": "new",
+      "since": "0.150.0",
+      "replaces": {
+        "components": [
+          "*ImagePicker*",
+          "*ImageChooser*",
+          "*ThumbnailPicker*"
+        ]
+      }
+    },
+    {
       "id": "calendar.timeline",
       "layer": "ui",
       "group": "data",

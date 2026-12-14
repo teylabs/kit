@@ -1,0 +1,6 @@
+{
+    "name": "fixture/image-choice-hand-rolled",
+    "require": {
+        "tey/kit": "^0.149"
+    }
+}
