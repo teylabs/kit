@@ -18,6 +18,7 @@ use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use ReflectionClass;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Workspaces\Workspaces;
@@ -43,7 +44,7 @@ final class ConsentGate
 
     /** Codes passed through to the assistant as they are, with the host's `Registry::mcpRefusalCodes()`; anything else becomes `operation_failed`. */
     public const CODES = ['unknown_arguments', 'validation_failed', 'not_found', 'operation_failed', 'connection_denied', 'confirmation_invalid', 'confirmation_declined', 'stale_settings', 'intent_conflict', 'permission_denied',
-        'workspace_not_found', 'account_inactive', 'verification_required', 'admission_required', 'workspace_deleting', 'capability_unavailable', 'entitlement_unavailable', 'entitlement_required', 'limit_reached', 'scope_required'];
+        'workspace_not_found', 'account_inactive', 'verification_required', 'admission_required', 'workspace_deleting', 'capability_unavailable', 'entitlement_unavailable', 'entitlement_required', 'limit_reached', 'scope_required', 'confirmation_required'];
 
     /** @return array{0: Principal, 1: int} */
     public function admit(string $ability): array
@@ -273,7 +274,8 @@ final class ConsentGate
         if ($error instanceof ValidationException) {
             return ['error' => 'validation_failed', 'errors' => $error->errors()];
         }
-        if ($error instanceof ModelNotFoundException) {
+        // A missing record, as Eloquent throws it or as an action's abort(404) does (another workspace's record).
+        if ($error instanceof ModelNotFoundException || ($error instanceof HttpExceptionInterface && $error->getStatusCode() === 404)) {
             return ['error' => $notFound];
         }
         report($error);

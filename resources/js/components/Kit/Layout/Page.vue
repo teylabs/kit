@@ -35,7 +35,8 @@ import SettingsFrame from './SettingsFrame.vue';
  * the width is a boolean prop (`<Page sm>`: `xs`, `sm`, `md`, `lg`, `xl`, or `full`); `full` or no prop is the whole shell, for lists, tables and grids. A page whose content does not
  * grow with data (a form, a settings section, a detail or confirmation page, an empty state, an account or guest page) declares a focused width.
  * The title is the page's `layout.title` (the same decision as the breadcrumb and the document title) unless `title` is passed; guest pages outside the shell
- * show none. `state` swaps the content for the `loading`, `empty` or `error` slot (each has a plain default).
+ * show none. The `meta` slot is one line in the head right under the heading (a record's customer, phone, address), part of the header, not the content.
+ * `state` swaps the content for the `loading`, `empty` or `error` slot (each has a plain default).
  * Rhythm: the page owns the vertical spacing between its visible direct children (the head, then each block of content) with one gap (`gap-6`), so no child
  * carries an outer margin (`mt-*`, `mb-*`, `space-y-*`). Out-of-flow children (absolute, fixed, a dialog or a portal, hidden) take no gap. `flush` turns the
  * gap off, for a page whose content is one full-bleed child (a workbench, a split pane) that lays itself out. Columns are a PageGrid; a titled region a PageSection.
@@ -215,6 +216,11 @@ const headingText = computed(() =>
         ? (props.title ?? page.props.layout?.title ?? page.props.title ?? '')
         : '',
 );
+// The shell already shows this title below md (SettingsFrame's phone title): the heading is read but not shown, and below sm, with no meta line, its block
+// drops out of the wrapping header (display: contents), so it takes no empty row and no row gap above the actions.
+const headingHidden = computed(
+    () => phoneTitle?.value != null && phoneTitle.value === headingText.value,
+);
 // One width at most: more than one is a mistake, warned about in development. The first focused width given wins; `full`, or none, is the whole shell.
 if (
     import.meta.env?.DEV &&
@@ -294,6 +300,7 @@ const size = computed(() =>
                 v-if="
                     drawsTrail ||
                     headingText ||
+                    $slots.meta ||
                     (!actionsOnTabs &&
                         ($slots.actions ||
                             $slots.status ||
@@ -311,24 +318,39 @@ const size = computed(() =>
                             ($slots.actions ||
                                 $slots.status ||
                                 status ||
-                                actions.length))
+                                actions.length)) ||
+                        $slots.meta
                     "
                     class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 sm:flex-nowrap"
                     data-slot="page-header"
                 >
-                    <h1
-                        v-if="headingText"
-                        data-slot="page-heading"
-                        :title="headingText"
+                    <div
+                        v-if="headingText || $slots.meta"
                         :class="[
-                            'font-display line-clamp-1 min-w-0 text-2xl font-(weight:--font-display-weight) tracking-tight break-words sm:flex-1 sm:text-3xl',
-                            phoneTitle != null &&
-                                phoneTitle === headingText &&
-                                'max-md:sr-only',
+                            'flex min-w-0 flex-col gap-1 sm:flex-1',
+                            headingHidden && !$slots.meta && 'max-sm:contents',
                         ]"
+                        data-slot="page-title-block"
                     >
-                        {{ headingText }}
-                    </h1>
+                        <h1
+                            v-if="headingText"
+                            data-slot="page-heading"
+                            :title="headingText"
+                            :class="[
+                                'font-display line-clamp-1 min-w-0 text-2xl font-(weight:--font-display-weight) tracking-tight break-words sm:text-3xl',
+                                headingHidden && 'max-md:sr-only',
+                            ]"
+                        >
+                            {{ headingText }}
+                        </h1>
+                        <div
+                            v-if="$slots.meta"
+                            class="text-muted-foreground text-sm"
+                            data-slot="page-meta"
+                        >
+                            <slot name="meta" />
+                        </div>
+                    </div>
                     <div
                         v-if="
                             $slots.actions ||
@@ -336,7 +358,7 @@ const size = computed(() =>
                             status ||
                             actions.length
                         "
-                        class="flex items-center gap-2 max-sm:w-full sm:shrink-0"
+                        class="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap sm:shrink-0"
                         data-slot="page-header-actions"
                     >
                         <HeaderStatus v-if="$slots.status"

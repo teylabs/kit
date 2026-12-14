@@ -14,6 +14,8 @@ export type WidgetFrame = {
     span: { md: number; lg: number };
     /** True: the card draws without its title bar (You, or a widget that opens with a Composer); its title stays the accessible name. Absent in older payloads. */
     headless?: boolean;
+    /** True on a main-column card: on a phone the main column comes before the aside. Absent in older payloads. */
+    lead?: boolean;
     /** The body's minimum height while ready (a CSS length such as `18rem`), so the card holds its place while deferred content loads. Null or absent: natural height. */
     loadingHeight?: string | null;
     state: 'ready' | 'empty' | 'error';

@@ -234,6 +234,12 @@ try {
     $router->middleware('web')->post('/kit-stale', fn () => throw $stale);
     $router->middleware('web')->post('/kit-stale-settings', fn () => throw new RuntimeException('stale_settings'));
     $router->middleware('web')->post('/kit-mismatch', fn () => throw new RuntimeException('workspace_mismatch'));
+    // A record page with a typed crumb, as an app writes one. Outside any workspace (or for another workspace's row) the binding finds nothing: a 404 whose
+    // route keeps `{ticket}` a string, so the crumb closure must never run on the error page.
+    $router->middleware('web')->get('/kit-tickets', fn () => 'tickets')->name('kit.tickets')->breadcrumb('Tickets');
+    $router->middleware(['web', Illuminate\Routing\Middleware\SubstituteBindings::class])->get('/kit-tickets/{ticket}', fn (Ticket $ticket) => $ticket->title)->name('kit.tickets.show')->breadcrumb(fn (Ticket $ticket): string => $ticket->title, 'kit.tickets');
+    $router->middleware(['web', Illuminate\Routing\Middleware\SubstituteBindings::class])->get('/kit-tickets/{ticket}/bench', fn (Ticket $ticket) => $ticket->title)->name('kit.tickets.bench')->defaults('kit.breakout', true)->breadcrumb('Bench', 'kit.tickets.show');
+    $router->middleware('web')->get('/kit-expired', fn () => abort(419));
     $router->getRoutes()->refreshNameLookups();
     // Already configured in memory: the kernel must not bootstrap again (that would reload config from the empty base path).
     $app->bootstrapWith([]);
@@ -264,6 +270,30 @@ try {
         $page = json_decode((string) $response->getContent(), true);
         check($response->getStatusCode() === $status && $response->headers->get('X-Inertia') === 'true' && ($page['component'] ?? null) === 'Workspace/Error/Page', 'on an Inertia request '.$uri.' is still the error page ('.$status.'), not JSON');
     }
+    // A 404 for a row that didn't bind is the error page with no trail and no breakout strip, not a 500 from the typed crumb closure (a TypeError on a string),
+    // for the record and for its breakout bench.
+    $get = function (string $uri, array $headers) use ($kernel) {
+        $request = Request::create('https://kit.test'.$uri, 'GET', [], [], [], array_combine(array_map(fn ($name) => 'HTTP_'.strtoupper(str_replace('-', '_', $name)), array_keys($headers)), array_values($headers)));
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+
+        return $response;
+    };
+    foreach (['/kit-tickets/'.$mine->id, '/kit-tickets/'.$theirs->id, '/kit-tickets/'.$mine->id.'/bench'] as $uri) {
+        $response = $get($uri, $inertia);
+        $page = json_decode((string) $response->getContent(), true);
+        check($response->getStatusCode() === 404 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($page['props']['breadcrumbs'] ?? null) === [] && ($page['props']['layout']['breadcrumbs'] ?? null) === [] && ($page['props']['layout']['navigationHeader'] ?? null) === null && ($page['props']['layout']['documentTitle'] ?? null) === 'Page not found · Kit', 'an Inertia visit to '.$uri.', whose {ticket} never bound, is the 404 error page with no trail (the shared `breadcrumbs` prop and the layout trail) or strip, titled "Page not found" (got '.$response->getStatusCode().', '.json_encode($page['props']['layout'] ?? null).')');
+    }
+    // An expired page (419) says so and offers its reload, in place of the generic copy and "your workspaces".
+    $expired = json_decode((string) $get('/kit-expired', $inertia)->getContent(), true)['props'] ?? [];
+    check(($expired['status'] ?? null) === 419 && ($expired['title'] ?? null) === 'Page expired' && ($expired['message'] ?? null) === 'This page was open too long, so it expired. Reload it and try again.' && ($expired['recovery_label'] ?? null) === 'Reload the page' && ($expired['recovery_url'] ?? null) === '/', 'a 419 is the "Page expired" error page, saying the page was open too long, with Reload the page (got '.json_encode(array_intersect_key($expired, array_flip(['status', 'title', 'message', 'recovery_url', 'recovery_label']))).')');
+
+    // With workspace-ui the page is the one it always was (session-ui renders it since 0.152.0): "Return to your workspaces", now never indexed.
+    $missing = $get('/kit-no-such-route', $inertia);
+    $props = json_decode((string) $missing->getContent(), true)['props'] ?? [];
+    check($missing->getStatusCode() === 404 && ($props['title'] ?? null) === 'Page not found' && ($props['message'] ?? null) === 'This request is unavailable. Your access or the resource may have changed.' && ($props['recovery_url'] ?? null) === '/me/workspaces' && ($props['recovery_label'] ?? null) === 'Return to your workspaces' && $missing->headers->get('X-Robots-Tag') === 'noindex, nofollow',
+        'with workspace-ui a 404 keeps its title, message and "Return to your workspaces" (/me/workspaces), and is sent with X-Robots-Tag: noindex, nofollow (got '.json_encode(array_intersect_key($props, array_flip(['recovery_url', 'recovery_label']))).' '.json_encode($missing->headers->get('X-Robots-Tag')).')');
+    check($get('/kit-expired', $inertia)->headers->get('X-Robots-Tag') === 'noindex, nofollow', 'and so is the 419');
 
     // Route binding: outside any workspace there is nothing to bind (a 404), not workspace_required (a 500); inside one, another workspace's row is a 404 through
     // the scope. Every other query outside a workspace still fails closed.

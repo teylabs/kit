@@ -2,7 +2,7 @@
 
 Divided rows, in place of a hand-bordered `<ul class="rounded-md border">`. Inside a kit card (Card, SettingsSection, ConnectionCard, DetailSection, FormCard, a widget) a List draws only its dividers; straight on the page ground it draws its own card (`bg-card rounded-xl border`). Never a card inside a card.
 
-ListRow: `title` and `description` (or the default slot), a `#meta` slot (a Badge, a date) and descriptor `actions` at the end. `label` names the List.
+ListRow: `title` and `description` (or the default slot), a `#meta` slot (a Badge, a date) and descriptor `actions` at the end. `label` names the List. `url` links the title to its record: an Inertia Link in the ink tone, underlined on hover, as WidgetRow's title is.
 
 A setting row takes a switch. `v-model:on` draws an InputSwitch between the text and the actions, with its visible On/Off beside it and named by the row's `title` (`aria-labelledby`, so give the row a `title` rather than the default slot); `switch-disabled` leaves it unchangeable. The `#control` slot puts any other control in that place instead. `menu` takes the row's server actions as RowActions, a ⋮ menu drawn last ("Actions for <title>", a destructive one confirmed there, `noun` naming the record in the confirmation). Leave `on` unset (null) and the row is as before. Below `sm` the text takes the line and meta, switch and menu sit on a line under it, at the end; a plain row is unchanged.
 

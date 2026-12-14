@@ -79,7 +79,7 @@ counts what it would delete. The app's scheduler must run (`schedule:run`). Remo
   | `invalid_token`, `hostname_mismatch` | Refuses it like a bot: the same thanks, nothing kept |
   | `rate_limited` | Shows "Too many requests just now. Try again in a minute." on the form, keeps nothing |
   | `unknown_hostname` | Keeps it with `verified=false` and logs a warning that the hostname isn't in teylabs.com's notify forms |
-  | `unavailable`, no answer, a body without `ok` | Keeps it with `verified=false` |
+  | `unavailable`, no answer, a body without `ok`, a blank token (`missing`, nothing sent) | Keeps it with `verified=false` |
 
   A 422 with no `ok` key is Laravel validation JSON, which means a bug in the kit's request: it is reported with `report()` and the request is kept unverified.
 - **Stored:** `name`, `email`, `answers` (json, non-empty answers only), `wants_updates`, `source` (the page's path, which the form posts and the server accepts only as a path on this site) and `verified`.

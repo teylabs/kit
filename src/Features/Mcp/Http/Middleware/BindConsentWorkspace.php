@@ -9,12 +9,15 @@ use Illuminate\Support\Facades\DB;
 use League\OAuth2\Server\RequestTypes\AuthorizationRequest;
 use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Mcp\Http\AuthorizationView;
+use Tey\Kit\Features\Mcp\Http\OAuthMetadata;
 use Tey\Kit\Features\Mcp\McpProvider;
+use Tey\Kit\Features\Mcp\OAuthErrorPage;
 use Tey\Kit\Features\Mcp\Operations\WorkspaceConnection;
 
 /**
  * Runs around Passport's approve. Each chosen workspace (`workspaces[]`, or the one `workspace` an older page posts) must be one the person is an active member of and may open a connection in; anything else is refused with 403
- * before Passport issues a code. When Passport answers with a code, a pending connection is made in that workspace for this person and client, with no token yet: the
+ * before Passport issues a code. Requested narrow scopes the person may not hold there, or whose tools are all off, are dropped from the grant and the code; when none
+ * can be granted, the person gets the kit's page (403) instead of a code. When Passport answers with a code, a pending connection is made in that workspace for this person and client, with no token yet: the
  * first access token the client gets for the person (the code exchange) takes it (`RebindConnection`). An unused pending connection lapses with the code.
  */
 class BindConsentWorkspace
@@ -58,21 +61,22 @@ class BindConsentWorkspace
         // An explicit scope in the OAuth request is not a grant: it is dropped here and comes back only as a ticked box below.
         $explicit = app(\Tey\Kit\Features\Core\Registry::class)->explicitScopes();
         $narrow = array_values(array_diff($requested, ['mcp:use', WorkspaceConnection::ACTS_AS_ME, ...array_keys($explicit)]));
-        $scopes = $narrow === [] ? [WorkspaceConnection::ACTS_AS_ME] : $narrow;
-        sort($scopes);
-        // A narrow request must include the connection ability, as an approval on the AI assistants page must; each narrow scope is checked like the base one.
-        abort_if($narrow !== [] && (! in_array(WorkspaceConnection::baseAbility(), $narrow, true) || array_diff($narrow, WorkspaceConnection::grantableScopes())), 403);
-        foreach ($narrow as $scope) {
-            foreach ($chosen as $id) {
-                abort_unless(AuthorizationView::allows($userId, $id, $scope), 403);
-            }
+        // OAuth lets the server grant fewer scopes than asked for (RFC 6749 §3.3): a narrow scope is granted when it can be (grantable, with a tool served) and the
+        // person may hold it in every approved workspace; the rest are dropped. A narrow grant must keep the connection ability, as one on the AI assistants page must.
+        $offered = array_intersect(WorkspaceConnection::grantableScopes(), OAuthMetadata::scopes());
+        $kept = array_values(array_filter($narrow, fn (string $scope): bool => in_array($scope, $offered, true) && array_filter($chosen, fn (int $id): bool => ! AuthorizationView::allows($userId, $id, $scope)) === []));
+        if ($narrow !== [] && ! in_array(WorkspaceConnection::baseAbility(), $kept, true)) {
+            return OAuthErrorPage::render($request, 'access_denied', 'Your role in the workspaces you chose allows none of the access this app asked for.', 403);
         }
+        $scopes = $narrow === [] ? [WorkspaceConnection::ACTS_AS_ME] : $kept;
+        sort($scopes);
         // Explicit grants come only from the ticked boxes, never from the OAuth scope parameter: each must be an explicit scope the person may hold in the chosen workspace.
         $granted = $request->input('grants', []);
         abort_unless(is_array($granted) && array_is_list($granted), 403);
-        // Each grant goes to every approved workspace where the person may hold it, and must be one they may hold in the default.
+        // Each grant goes to every approved workspace where the person may hold it, and must be one they may hold in the default, with its tool on (the page offers no other).
+        $unserved = OAuthMetadata::unserved();
         foreach ($granted as $scope) {
-            abort_unless(is_string($scope) && isset($explicit[$scope]) && AuthorizationView::allows($userId, $workspace, $scope), 403);
+            abort_unless(is_string($scope) && isset($explicit[$scope]) && ! in_array($scope, $unserved, true) && AuthorizationView::allows($userId, $workspace, $scope), 403);
         }
         $base = array_values(array_diff($scopes, array_keys($explicit)));
         $each = [];
@@ -82,6 +86,9 @@ class BindConsentWorkspace
             $each[$id] = $held;
         }
         $scopes = $each[$workspace];
+        // The code, and so the token, carries only what was granted: mcp:use, the default workspace's scopes and the ticked grants, of those asked for.
+        $authRequest->setScopes(array_values(array_filter($authRequest->getScopes(), fn ($scope): bool => in_array($scope->getIdentifier(), ['mcp:use', ...$scopes, ...$granted], true))));
+        $request->session()->put('authRequest', serialize($authRequest));
 
         $response = $next($request);
         $location = $response instanceof RedirectResponse || $response->isRedirect() ? (string) $response->headers->get('Location') : '';

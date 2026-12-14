@@ -3,6 +3,9 @@
 namespace Tey\Kit\Features\Mcp\Http;
 
 use RuntimeException;
+use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Mcp\Capability;
+use Tey\Kit\Features\Mcp\Operations\WorkspaceConnection;
 
 /**
  * What the OAuth discovery documents share. The issuer is `mcp.authorization_server` when a host sets it, else this app's URL; either way it must be this app
@@ -23,5 +26,32 @@ final class OAuthMetadata
         }
 
         return rtrim($issuer, '/');
+    }
+
+    /**
+     * The scopes advertised (`scopes_supported`) and offered at consent: every registered token scope but those in unserved(). Passport still knows every scope,
+     * so a client asking for one of those is not refused; consent drops it.
+     *
+     * @return list<string>
+     */
+    public static function scopes(): array
+    {
+        return array_values(array_diff(array_keys(app(Registry::class)->tokenScopes()), self::unserved()));
+    }
+
+    /**
+     * The scopes whose tools are all turned off (`kit.mcp.tools`, or a ServedBeside tool not served): a registered tool is admitted under each, and no served
+     * tool is. A scope no tool names (mcp:use, mcp:act) is never one, nor is the connection ability, which every narrow grant needs.
+     *
+     * @return list<string>
+     */
+    public static function unserved(): array
+    {
+        $registry = app(Registry::class);
+        $scope = fn (string $tool): string => (string) (Capability::of($tool)?->scope ?? (defined($tool.'::ABILITY') ? $tool::ABILITY : ''));
+        $named = array_map($scope, $registry->registeredTools());
+        $served = array_map($scope, $registry->mcpTools());
+
+        return array_values(array_unique(array_diff($named, $served, ['', WorkspaceConnection::baseAbility()])));
     }
 }

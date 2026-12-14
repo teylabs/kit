@@ -5,12 +5,14 @@ namespace Tey\Kit\Features\Settings\Integrations\Mcp;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Mcp\ConsentGate;
 use Tey\Kit\Features\Mcp\GatedByCapability;
 use Tey\Kit\Features\Settings\Setup\Setup;
 use Throwable;
 
 /** Parity with Settings → Setup: each setup row, its state, what is wrong and its fix. */
+#[IsReadOnly]
 final class ReadSetup extends Tool
 {
     use GatedByCapability;

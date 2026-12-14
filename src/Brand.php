@@ -31,6 +31,9 @@ final class Brand
         'privacy_url' => ['/privacy'],
     ];
 
+    /** The placeholder keys the footers and mail leave out when empty, so an app may set them to null on purpose (placeholders() then does not ask for them). */
+    private const OPTIONAL = ['hello_email', 'support_email', 'privacy_email', 'legal_name', 'postal_address', 'terms_url', 'privacy_url'];
+
     /** @var array<string, mixed>|null the brand mailFor() is building, read before config while it runs (never config itself) */
     private static ?array $scope = null;
 
@@ -238,7 +241,7 @@ final class Brand
 
     /**
      * The CSS variables for a set of tokens (empty for the neutral default, which leaves the theme alone). The roles: the primary button is the accent or
-     * `ink` (light) and the accent or the theme's own (dark); the header is the theme's or `ink`; the ring is the strong accent and the active marker the strong accent or the
+     * `ink` (light) and the accent or the theme's own (dark); the header is the theme's or `ink`; the ring is the accent where it holds 3:1 (ring()) and the active marker the strong accent or the
      * accent itself. Then, only when set: the surfaces (`--background`, `--card`, `--border`, `--muted`), a control's edge (`--input`), `--brand-link` and a rule under the header.
      */
     public static function css(array $t): string
@@ -251,7 +254,7 @@ final class Brand
             // A dark button that is the theme's own (mono's default) must not inherit the light one: :root and .dark are equally specific and this prints
             // later, so the light pair is scoped to light mode.
             $lightOnly = $t['button_dark'] === 'theme' ? $primary : '';
-            $light = ($lightOnly === '' ? $primary.';' : '').'--ring:'.$t['accent_strong'].';--brand-marker:'.($t['marker'] === 'strong' ? $t['accent_strong'] : $t['accent']);
+            $light = ($lightOnly === '' ? $primary.';' : '').'--ring:'.self::ring($t).';--brand-marker:'.($t['marker'] === 'strong' ? $t['accent_strong'] : $t['accent']);
             // The neutral accent (#52525b) is a light-mode ring; in dark, where no dark accent was chosen, the theme's own ring and marker stay.
             $darkAccent = $t['accent_dark'] === self::NEUTRAL_ACCENT ? '' : '--ring:'.$t['accent_dark'].';--brand-marker:'.$t['accent_dark'];
             $dark = trim(($t['button_dark'] === 'accent' ? '--primary:'.$t['accent_dark'].';--primary-foreground:'.$t['accent_dark_foreground'].';' : '').$darkAccent, ';');
@@ -293,6 +296,22 @@ final class Brand
     private static function rolesAreDefault(array $t): bool
     {
         return $t['accent'] === self::NEUTRAL_ACCENT && $t['style'] === 'fill' && $t['button'] === 'accent' && $t['button_dark'] === 'accent' && $t['header'] === 'theme' && $t['marker'] === 'strong';
+    }
+
+    /**
+     * The light focus ring: the accent, the primary buttons' own colour, when it holds 3:1 (WCAG 1.4.11, a graphic) on the page and on the card, else
+     * accent_strong. A ring in the buttons' hue reads as part of the brand where a second accent (a plum beside blue buttons) clashed with it; an accent too
+     * pale to show on the page falls back to the strong one, which contrastProblems() holds to 4.5:1.
+     */
+    public static function ring(array $t): string
+    {
+        foreach (array_filter([$t['background'] ?? '#ffffff', $t['card'] ?? null]) as $surface) {
+            if (self::contrast($t['accent'], $surface) < 3.0) {
+                return $t['accent_strong'];
+            }
+        }
+
+        return $t['accent'];
     }
 
     /** The WCAG 2 contrast ratio of two #rrggbb colours (1 to 21). */
@@ -587,6 +606,10 @@ final class Brand
                 continue;
             }
             $value = $key === 'name' ? self::name() : self::get($key);
+            // An optional part set to null (or blank) in config/brand.php is hidden on purpose, a choice rather than a placeholder; left out, it keeps the kit's placeholder.
+            if (($value === null || $value === '') && in_array($key, self::OPTIONAL, true) && (BrandConfig::sources()[$key] ?? null) === BrandConfig::SOURCE_CONFIG) {
+                continue;
+            }
             if ($value === null || $value === '' || in_array($value, $values, true)) {
                 $left[] = 'brand.'.$key;
             }

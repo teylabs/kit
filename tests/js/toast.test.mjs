@@ -13,24 +13,32 @@ const { resolvePosition, toastPosition, toastOffsets, toastPlacement, topClearan
 const shell = (over = {}) => ({ bars: { count: 0, height: 0 }, small: false, headerActions: false, ...over });
 const bar = { count: 1, height: 56 };
 
-test('auto: under sm bottom-center, above the sticky bars', () => {
-    assert.deepEqual(toastPlacement('auto', shell({ small: true, bars: bar, headerActions: true })), { position: 'bottom-center', offset: 16 + 56 + 8 });
-    assert.equal(resolvePosition('top-right', shell({ small: true })), 'bottom-center', 'an explicit position still yields to phones');
+test('auto is top-center, on desktop and on phones, with or without sticky bars', () => {
+    for (const state of [{}, { headerActions: true }, { bars: bar }, { small: true }, { small: true, bars: bar }]) assert.equal(resolvePosition('auto', shell(state)), 'top-center', JSON.stringify(state));
+    assert.equal(resolvePosition(undefined, shell()), 'top-center', 'no position shared');
+    assert.equal(resolvePosition('top-left', shell()), 'top-center', 'an unknown position is auto');
+    assert.deepEqual(toastPlacement('auto', shell({ bars: bar })), { position: 'top-center', offset: 16 }, 'bottom bars never move a top toast');
 });
-test('auto: on desktop bottom-right, above the sticky bars, never over the page\'s top', () => {
-    for (const state of [{}, { headerActions: true }]) assert.deepEqual(toastPlacement('auto', shell(state)), { position: 'bottom-right', offset: 16 });
-    for (const state of [{ bars: bar }, { bars: bar, headerActions: true }]) assert.deepEqual(toastPlacement('auto', shell(state)), { position: 'bottom-right', offset: 16 + 56 + 8 });
-});
-test('an explicit position is kept; an unknown one is auto', () => {
+test('an app\'s own position is kept on desktop; on phones it keeps its edge and centres', () => {
     for (const position of ['top-center', 'top-right', 'bottom-right', 'bottom-center']) assert.equal(resolvePosition(position, shell({ bars: bar, headerActions: true })), position);
-    assert.equal(resolvePosition('top-left', shell()), 'bottom-right');
-    assert.deepEqual(toastPlacement('bottom-right', shell({ bars: bar })), { position: 'bottom-right', offset: 80 });
+    for (const [position, phone] of [['top-center', 'top-center'], ['top-right', 'top-center'], ['bottom-right', 'bottom-center'], ['bottom-center', 'bottom-center']]) assert.equal(resolvePosition(position, shell({ small: true })), phone, position);
 });
-test('a toast\'s own position wins over the app\'s on desktop, never on phones; an unknown one is the app\'s', () => {
+test('every top position sits below the registered top bars; every bottom one above the registered bottom bars', () => {
+    const both = { count: 1, height: 56, top: 48 };
+    for (const position of ['top-center', 'top-right']) {
+        assert.deepEqual(toastPlacement(position, shell({ bars: both })), { position, offset: 16 + 48 }, position);
+        assert.deepEqual(toastPlacement(position, shell()), { position, offset: 16 }, `${position} without bars`);
+    }
+    for (const position of ['bottom-right', 'bottom-center']) assert.deepEqual(toastPlacement(position, shell({ bars: both })), { position, offset: 16 + 56 + 8 }, position);
+    assert.deepEqual(toastPlacement('bottom-right', shell({ small: true, bars: both })), { position: 'bottom-center', offset: 16 + 56 + 8 }, 'a phone\'s bottom stack');
+});
+test('a toast\'s own position wins over the app\'s; on phones it centres on its edge; an unknown one is the app\'s', () => {
     assert.equal(toastPosition('bottom-right', 'top-center', shell()), 'bottom-right');
     assert.equal(toastPosition(undefined, 'top-right', shell()), 'top-right');
     assert.equal(toastPosition('top-left', 'top-right', shell()), 'top-right');
-    assert.equal(toastPosition('top-right', 'auto', shell({ small: true })), 'bottom-center');
+    assert.equal(toastPosition(undefined, 'auto', shell()), 'top-center');
+    assert.equal(toastPosition('top-right', 'auto', shell({ small: true })), 'top-center');
+    assert.equal(toastPosition('bottom-right', 'auto', shell({ small: true })), 'bottom-center');
 });
 test('offsets: the bottom edge clears the taller of the sticky bars and a modal footer at the foot', () => {
     assert.deepEqual(toastOffsets(shell()), { top: 16, bottom: 16 });
@@ -38,12 +46,15 @@ test('offsets: the bottom edge clears the taller of the sticky bars and a modal 
     assert.deepEqual(toastOffsets(shell({ bars: bar }), 72), { top: 16, bottom: 16 + 72 + 8 });
     assert.deepEqual(toastOffsets(shell(), 40), { top: 16, bottom: 16 + 40 + 8 });
 });
-test('top toasts clear what sits at the top of the screen: the bar and the title row, never a tall hero', () => {
+test('top toasts clear only the bars pinned at the screen\'s top and the registered top bars, never the title row, a card header or a hero', () => {
     assert.equal(topClearance([], 900), 0);
-    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: 96, bottom: 136 }], 900), 136, 'the title row under a public header bar');
-    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: -80, bottom: -20 }], 900), 64, 'a title scrolled away is ignored');
+    assert.equal(topClearance([{ top: 0, bottom: 64 }], 900), 64, 'a public header bar');
+    assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: 96, bottom: 136 }], 900), 64, 'the title row under the bar is not a bar');
+    assert.equal(topClearance([{ top: -40, bottom: 24 }], 900), 0, 'a card header scrolled half off the top is not a bar');
     assert.equal(topClearance([{ top: 0, bottom: 64 }, { top: 0, bottom: 600 }], 900), 64, 'a box reaching past the top third is ignored');
-    assert.equal(topClearance([{ top: 400, bottom: 440 }], 900), 0, 'a title lower down is ignored');
+    assert.equal(topClearance([{ top: 400, bottom: 440 }], 900), 0, 'a header lower down is ignored');
+    assert.equal(topClearance([{ top: 0, bottom: 106 }], 900, 154), 154, 'a registered top bar under the shell');
+    assert.equal(topClearance([{ top: 0, bottom: 106 }], 900, 0), 106, 'no registered top bar');
 });
 test('a flashed position is kept when known and dropped when not', () => {
     assert.equal(flashedToast({ type: 'success', message: 'Saved', position: 'bottom-right' }).position, 'bottom-right');

@@ -114,7 +114,7 @@ try {
         Illuminate\Validation\ValidationServiceProvider::class, Illuminate\Encryption\EncryptionServiceProvider::class, Illuminate\Cookie\CookieServiceProvider::class,
         Illuminate\Bus\BusServiceProvider::class, Illuminate\Hashing\HashServiceProvider::class, Illuminate\Pipeline\PipelineServiceProvider::class, Illuminate\Queue\QueueServiceProvider::class,
         Tey\Mod\ModServiceProvider::class, Spatie\Permission\PermissionServiceProvider::class, Spatie\Multitenancy\MultitenancyServiceProvider::class, Spatie\LaravelSettings\LaravelSettingsServiceProvider::class, Spatie\LaravelData\LaravelDataServiceProvider::class,
-        Laravel\Pennant\PennantServiceProvider::class, Tey\Kit\Features\FeaturesServiceProvider::class, Tey\Concierge\ConciergeServiceProvider::class, Laravel\Passport\PassportServiceProvider::class, Inertia\ServiceProvider::class,
+        Laravel\Pennant\PennantServiceProvider::class, Tey\Kit\KitServiceProvider::class, Tey\Kit\Features\FeaturesServiceProvider::class, Tey\Concierge\ConciergeServiceProvider::class, Laravel\Passport\PassportServiceProvider::class, Inertia\ServiceProvider::class,
     ] as $provider) {
         $app->register($provider);
     }
@@ -268,6 +268,39 @@ try {
     $plainRequest = Request::create('https://kit.test/.well-known/oauth-authorization-server', 'GET');
     $plainRequest->setRouteResolver(fn () => $app['router']->getRoutes()->match($plainRequest));
     httpCheck((new Tey\Kit\Features\Mcp\Http\Middleware\AdvertiseScope)->handle($plainRequest, fn () => response('', 401))->headers->get('WWW-Authenticate') === null, 'a 401 off the MCP routes gets no challenge from the kit');
+    // A guest whatever it accepts (Slack's tool fetch sends */*): the 401 and its challenge, never the login redirect, on /mcp and on an MCP route at another path.
+    // A non-MCP route behind the same guard keeps Laravel's redirect.
+    $config->set('auth.guards.api', ['driver' => 'passport', 'provider' => 'users']);
+    $app['router']->get('/login', fn () => 'sign in')->name('login');
+    // The app is already set up by hand: marked bootstrapped, so the kernel does not load .env and config files over it.
+    $app->bootstrapWith([]);
+    // What a host's bootstrap/app.php sets by default (redirectGuestsTo): guests who do not ask for JSON go to the login page.
+    Illuminate\Auth\Middleware\Authenticate::redirectUsing(fn () => route('login'));
+    $app['router']->prefix('agents')->group(fn () => Laravel\Mcp\Facades\Mcp::web('/mcp', Tey\Kit\Features\Mcp\WorkspaceServer::class)->middleware(['auth:api']));
+    $app['router']->post('/reports', fn () => 'ok')->middleware('auth:api');
+    $app['router']->getRoutes()->refreshNameLookups();
+    $guest = function (string $uri, ?string $accept) use ($app): Symfony\Component\HttpFoundation\Response {
+        $request = Request::create('https://kit.test'.$uri, 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+        $accept === null ? $request->headers->remove('Accept') : $request->headers->set('Accept', $accept);
+        $app->instance('request', $request);
+
+        // Through the HTTP kernel, as a real request: its global middleware (the kit prepends AdvertiseScope), the router and the exception handler.
+        return $app->make(Illuminate\Contracts\Http\Kernel::class)->handle($request);
+    };
+    foreach ([['/mcp', '*/*'], ['/mcp', null], ['/mcp', 'text/html'], ['/agents/mcp', '*/*']] as [$uri, $accept]) {
+        $refused = $guest($uri, $accept);
+        httpCheck($refused->getStatusCode() === 401 && str_contains((string) $refused->headers->get('WWW-Authenticate'), 'resource_metadata="https://kit.test/.well-known/oauth-protected-resource'.$uri.'", scope="mcp:use"'), 'a guest POST '.$uri.' with '.($accept === null ? 'no Accept header' : 'Accept: '.$accept).' gets 401 with the challenge and its scope, not the login redirect ('.$refused->getStatusCode().')');
+    }
+    $other = $guest('/reports', '*/*');
+    httpCheck($other->isRedirect() && str_ends_with((string) $other->headers->get('Location'), '/login') && $other->headers->get('WWW-Authenticate') === null, 'a guest on a non-MCP route behind auth:api still gets the app\'s login redirect');
+    Illuminate\Auth\Middleware\Authenticate::redirectUsing(fn () => null);
+    // Scopes whose tools are all turned off (kit.mcp.tools) are not advertised: an assistant that falls back to scopes_supported does not ask for them.
+    $config->set('kit.mcp.tools', ['workspace_settings_update' => false, 'workspace_setup_read' => false]);
+    $off = $json($send(null, 'GET', '/.well-known/oauth-authorization-server'))['scopes_supported'];
+    httpCheck($off === array_values(array_diff($scopes, ['settings.write'])) && in_array('settings.read', $off, true) && $json($send(null, 'GET', '/.well-known/oauth-protected-resource/mcp'))['scopes_supported'] === $off, 'with every settings.write tool off, neither metadata document advertises settings.write; settings.read, mcp:use and mcp:act stay');
+    $config->set('kit.mcp.tools', ['workspace_settings_update' => false]);
+    httpCheck($json($send(null, 'GET', '/.well-known/oauth-authorization-server'))['scopes_supported'] === $scopes, 'a scope with one tool still on is still advertised');
+    $config->set('kit.mcp.tools', []);
 
     // Registration (RFC 7591): a public client, the row Passport's consent and token paths read, no secret and no management credentials in the answer.
     $before = Client::query()->count();

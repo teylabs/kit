@@ -20,6 +20,8 @@
 // After a deploy (leave.html, with the Toaster): vite:preloadError reloads a clean page and shows one "A new version is available." notice on a dirty one,
 // and Inertia's version change on a background request keeps the page and shows it.
 // A SwatchPicker (?swatch, light and dark) must pick by keyboard, post an empty value for its default swatch and pass axe.
+// An ImageChoice (?image-choice, light and dark, at 1280 and 390px) must be a radiogroup its Field names and describes, choose by the arrow keys with one
+// tab stop, choose null from its "none" tile, take alt text from each label, and pass axe with contrast.
 // A SegmentedToggle and a PaneTabs (?segmented, light and dark) must move the selection by keyboard, keep a neutral selected surface and pass axe with contrast.
 // Every kit date and time input (?date-targets, light and dark, at 1280 and 390px) must pass axe target-size: each typed segment at least 24×24, the fields h-9.
 // A FormCard showing 'Saved' and the pale Alerts (?form-saved, light and dark) must pass axe with contrast, checked on the status text and the alerts' text.
@@ -33,7 +35,8 @@
 // when it closes (never per tick) keeping other params, apply a select at once, reset, keep its pin and floor headings in view while it scrolls, work by
 // keyboard (Escape applies the draft), pass axe in light and dark and fit 390px.
 // LineItems (?line-items) must pass axe, carry a caption and col/row header scopes, end-align money in tabular figures, put totals under the amount
-// column, render its cell slot, and scroll inside its own box at 390px with the first column in view and no page overflow.
+// column, render its cell slot, and scroll inside its own box at 390px with the first column in view and no page overflow. In a PageSection titled as its
+// caption, its scroll box is a focusable, named group (not a second region with that name, axe landmark-unique).
 // Money and percent inputs and amounts (?money) must pass axe, name their unit in the label, keep the symbol out of the accessible text, submit percentage
 // points as typed, and read accounting negatives as "negative".
 // An AddressFieldset (?address) must pass axe, be a group named by its title, carry autocomplete tokens, relabel region and postal code with the country, and
@@ -54,6 +57,9 @@
 // with focus on the field, then Saved, and pass axe with contrast. A Workbench with :form (?workbench-form=submit|inertia, the latter a stand-in useForm with
 // `save`) must save on Ctrl+S but not from a contenteditable that binds it or while pending, focus a 422's field in its collapsed inspector, show a 409's
 // conflict with the edits kept, hold a dirty leave with one guard, ignore Enter in the filter, and pass axe with contrast.
+// A FormCard over useForm with a @submit handler (formcard.html, on the real Inertia, light and dark at 1280 and 390px) must be the <form>: a dropped file
+// posts as multipart, a write-only secret is cleared after a refused save and stays cleared on a re-render, a refused field shows its error and takes focus,
+// a dirty leave is held, and axe passes with contrast.
 // Page grounds (?tinted, light and dark, at 1280px): on the sample tinted ground a DataTable, FormCard, EmptyState and PageSection each sit on one card with a
 // --border edge and a background other than the ground, none nested, the chrome on the ground, and axe passes; on the white ground (?tinted=white) no card is added.
 // The settings forms (forms.html) and the MCP consent page's Approve, filled and submitted as a person would: the toast or landing page, the posted values, the
@@ -88,8 +94,7 @@ cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Dashb
 cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Sections'), path.join(kit, 'Pages/Workspace/Sections'), { recursive: true });
 // The workspace list (workspaces.html).
 cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Index'), path.join(kit, 'Pages/Workspace/Index'), { recursive: true });
-// The error page in each shell (error.html).
-cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Error'), path.join(kit, 'Pages/Workspace/Error'), { recursive: true });
+// The error page in each shell (error.html) is session-ui's since 0.152.0: copied with its pages above.
 // The Account pages (auth.html?auth=Workspace/Account/Security).
 cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Account'), path.join(kit, 'Pages/Workspace/Account'), { recursive: true });
 // settings' General and Email sending pages (forms.html).
@@ -1031,6 +1036,64 @@ test('LineItems has a caption, column and row headers, a filled cell slot, and n
     }
 });
 
+// A report page (Fleet #8420): a PageSection titled as its LineItems' caption made two region landmarks with one name, which axe reports as landmark-unique.
+test('LineItems in a PageSection titled as its caption: one landmark with that name, and the scroll box stays a focusable, named, keyboard-scrollable group', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?line-items`);
+        await tab.waitForSelector('[data-test-same-section] table');
+        await tab.addScriptTag({ path: axeSource });
+        const violations = await tab.evaluate(async () => (await window.axe.run(document, { runOnly: ['landmark-unique', 'scrollable-region-focusable', 'aria-allowed-role', 'aria-prohibited-attr'] })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+        assert.deepEqual(violations, []);
+        assert.equal(await tab.getByRole('region', { name: 'Revenue by month', exact: true }).count(), 1, 'the section is the one region with that name');
+        const box = tab.locator('[data-test-same-section] [data-slot="line-items"]');
+        assert.equal(await box.getAttribute('role'), 'group');
+        assert.equal(await tab.getByRole('group', { name: 'Revenue by month', exact: true }).count(), 1, 'the scroll box is still named by the caption');
+        assert.equal(await box.getAttribute('tabindex'), '0');
+        assert.ok(await box.evaluate(el => el.scrollWidth > el.clientWidth), 'the table overflows its box at 390px');
+        await box.focus();
+        await tab.keyboard.press('ArrowRight');
+        await tab.waitForFunction(el => el.scrollLeft > 0, await box.elementHandle());
+        // The control: a section titled otherwise leaves the table its own region, as outside any PageSection.
+        assert.equal(await tab.getByRole('region', { name: 'Occupancy', exact: true }).count(), 1);
+        assert.equal(await tab.getByRole('region', { name: 'Occupancy by room', exact: true }).count(), 1, 'a differently named table keeps its region');
+        assert.equal(await tab.getByRole('region', { name: 'Revenue by room', exact: true }).count(), 1, 'a table outside any section keeps its region');
+    } finally {
+        await context.close();
+    }
+});
+
+// A LineItems column's `href` (?line-items), as DataTable's: a real <a> (an Inertia Link) in the ink tone, from a row key or a function of the row; a row
+// with no URL and an empty cell keep their text; the cell slot gets `href`. KIT_LINE_ITEMS_LINK_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('LineItems: a column href links the cell from a row key or a function, in the ink tone; a row with no URL keeps its text', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'line-items=dark' : 'line-items', async (tab) => {
+            const table = '[data-test-linked] tbody';
+            assert.deepEqual(await tab.$$eval(`${table} a[data-row-link]`, (as) => as.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href'), cell: a.closest('td, th').dataset.column, inertia: a.hasAttribute('data-stub-link') || a.tagName === 'A' }))), [
+                { text: 'Harbour', href: '/rooms/harbour', cell: 'room', inertia: true },
+                { text: 'Busy', href: '/notes/harbour', cell: 'note', inertia: true },
+                { text: 'Garden', href: '/rooms/garden', cell: 'room', inertia: true },
+                { text: 'Loft', href: '/rooms/loft', cell: 'room', inertia: true },
+                { text: 'Closed', href: '/notes/annex', cell: 'note', inertia: true },
+            ], `${scheme}: a row key and a function link each cell; Annex (no URL), Loft's note (the function says none) and Garden's empty note stay text`);
+            assert.deepEqual(await tab.$$eval(`${table} tr`, (rows) => rows.map((row) => row.querySelector('[data-column="room"]').textContent.trim())), ['Harbour', 'Garden', 'Loft', 'Annex'], 'every row still names itself');
+            assert.equal(await tab.locator(`${table} tr`).nth(1).locator('[data-column="note"] [data-line-items-none]').count(), 1, 'an empty cell keeps its em dash, unlinked');
+            assert.equal(await tab.locator(`${table} [data-column="nights"] a`).count(), 0, 'the slotted column renders no link of its own');
+            assert.deepEqual(await tab.$$eval('[data-test-linked] [data-test-slot-href]', (els) => els.map((el) => el.dataset.href)), ['/rooms/harbour', '/rooms/garden', '/rooms/loft', ''], 'a cell slot gets href, and replaces the link');
+            assert.deepEqual(await tab.$eval(`${table} a[data-row-link]`, (a) => ({ ink: getComputedStyle(a).color === getComputedStyle(a.closest('td, th')).color, underline: getComputedStyle(a).textDecorationLine, primary: a.classList.contains('text-primary') })), { ink: true, underline: 'underline', primary: false }, `${scheme}: the ink tone with an underline (ui.quiet-links)`);
+            await tab.focus(`${table} a[data-row-link]`);
+            assert.equal(await tab.evaluate(() => document.activeElement.textContent.trim()), 'Harbour', 'the link takes focus');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_LINE_ITEMS_LINK_SCREENSHOT) await tab.locator('[data-test-linked]').screenshot({ path: `${process.env.KIT_LINE_ITEMS_LINK_SCREENSHOT}-${scheme}-${width}.png` });
+            }
+        });
+    }
+});
+
 test('LineItems end-aligns money in tabular figures, and puts each total under the amount column', async () => {
     const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     try {
@@ -1077,6 +1140,68 @@ test('LineItems at 390px scrolls inside its own box, keeps the first column in v
         }
     } finally {
         await tab.close();
+    }
+});
+
+// ── LineItems sections and hideBelow (?line-item-sections, `=dark`): a section row is a <tbody> headed by a <th scope="rowgroup">, a sort orders lines
+// within their section, a `hideBelow: 'sm'` Unit price drops on a narrow box (a phone, or a 22rem aside at 1280px) with each total still under Amount, and
+// stacked, each section names its list. Light and dark at 1280 and 390px with axe and contrast; KIT_LINE_ITEM_SECTIONS_SCREENSHOT=<path prefix> saves each.
+test('LineItems sections: rowgroup headings over their lines, sorted within each section, and a hideBelow column that drops on a narrow box', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            const tab = await browser.newPage({ viewport: { width, height: 900 } });
+            const label = `${scheme} ${width}px`;
+            try {
+                await tab.goto(`${url}?line-item-sections${scheme === 'dark' ? '=dark' : ''}`);
+                const table = tab.locator('[data-test-estimate] table');
+                const groups = () => table.locator('tbody').evaluateAll((bodies) => bodies.map((body) => ({
+                    heading: body.querySelector('th[scope="rowgroup"]')?.textContent.trim() ?? null,
+                    colspan: body.querySelector('th[scope="rowgroup"]')?.getAttribute('colspan') ?? null,
+                    lines: [...body.querySelectorAll('tr:not([data-line-items-section]) [data-column="item"]')].map((cell) => cell.textContent.trim()),
+                })));
+                assert.deepEqual(await groups(), [
+                    { heading: null, colspan: null, lines: ['Site visit'] },
+                    { heading: 'Labour', colspan: '5', lines: ['Demolition', 'Install'] },
+                    { heading: 'Parts', colspan: '5', lines: ['Cabinets', 'Hinges'] },
+                ], `${label}: a plain line, then each section its own <tbody> headed by a rowgroup <th>`);
+                const narrow = width === 390;
+                const shown = (selector) => tab.locator(selector).evaluateAll((els) => els.map((el) => getComputedStyle(el).display !== 'none'));
+                assert.deepEqual([...new Set(await shown('[data-test-estimate] [data-column="price"]'))], [!narrow], `${label}: Unit price ${narrow ? 'drops' : 'shows'}`);
+                assert.deepEqual([...new Set(await shown('[data-test-aside] [data-column="price"]'))], [false], `${label}: in a 22rem aside it drops at any window width`);
+                for (const box of ['[data-test-estimate]', '[data-test-aside]']) {
+                    const amount = await tab.locator(`${box} thead [data-column="amount"]`).evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });
+                    const values = await tab.locator(`${box} [data-total-value]`).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }));
+                    assert.deepEqual(values, Array(3).fill(amount), `${label} ${box}: every total sits under Amount`);
+                    const region = await tab.locator(box === '[data-test-aside]' ? `${box} [data-slot="line-items"]` : box).evaluate((el) => Math.round(el.getBoundingClientRect().right));
+                    assert.ok(amount[1] <= region, `${label} ${box}: Amount (right ${amount[1]}) is in view without scrolling (box right ${region})`);
+                }
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: no sideways scroll`);
+                // Stacked (a box under 32rem: the phone): each section's heading names its list, and the hidden column's pairs drop too.
+                const stacked = tab.locator('[data-test-estimate-stacked]');
+                if (narrow) {
+                    assert.deepEqual(await stacked.getByRole('list').evaluateAll((lists) => lists.map((list) => [list.getAttribute('aria-labelledby') ? document.getElementById(list.getAttribute('aria-labelledby')).textContent.trim() : null, list.querySelectorAll('li').length])), [[null, 1], ['Labour', 2], ['Parts', 2]], 'stacked: a list per group, a section names its own');
+                    assert.equal(await stacked.getByRole('list', { name: 'Parts' }).count(), 1);
+                    assert.deepEqual([...new Set(await shown('[data-test-estimate-stacked] [data-stacked-column="price"]'))], [false], 'stacked: Unit price drops');
+                    assert.deepEqual([...new Set(await shown('[data-test-estimate-stacked] [data-stacked-column="amount"]'))], [true], 'stacked: Amount shows');
+                } else {
+                    assert.equal(await stacked.locator('table').isVisible(), true, 'a wide box keeps the table');
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+                const shots = process.env.KIT_LINE_ITEM_SECTIONS_SCREENSHOT;
+                if (shots) {
+                    await tab.locator('[data-test-estimate]').screenshot({ path: `${shots}-table-${scheme}-${width}.png` });
+                    await stacked.screenshot({ path: `${shots}-stacked-${scheme}-${width}.png` });
+                }
+                if (!narrow) {
+                    // Sorting by Amount orders the lines within each section; the sections and the plain line keep their places.
+                    await table.locator('thead [data-column="amount"] button').click();
+                    await table.locator('thead [data-column="amount"] button').click();
+                    assert.deepEqual((await groups()).map((group) => [group.heading, group.lines]), [[null, ['Site visit']], ['Labour', ['Install', 'Demolition']], ['Parts', ['Cabinets', 'Hinges']]], 'descending by amount, within each section');
+                }
+            } finally {
+                await tab.close();
+            }
+        }
     }
 });
 
@@ -1698,6 +1823,22 @@ const fieldErrors = '[data-guest-card] [id$="-error"]';
 const modal = 'dialog, iframe';
 const credentials = (page) => invalid(page, { email: 'These credentials do not match our records.' });
 
+// The documented layout callback (docs/public-shell.md, docs/public-site.md) puts the auth pages in the GuestShell. Inertia v3 hands the layout the page's props,
+// the view model's title among them, so a bare GuestShell drew an h1 above the page's own; the callback clears the shell's title (auth.html?layout uses it).
+test('an auth page in the documented GuestShell layout has one h1, its own', async () => {
+    const documented = "name.startsWith('Auth/') ? [GuestShell, { title: undefined, description: undefined }]";
+    for (const file of ['../docs/public-shell.md', '../docs/public-site.md', 'src/auth.ts']) {
+        assert.ok(readFileSync(path.join(here, file), 'utf8').includes(documented), `${file} routes the auth pages to the GuestShell with its title cleared`);
+    }
+    for (const name of ['Login', 'TwoFactor', 'ForgotPassword', 'ResetPassword', 'ConfirmPassword', 'VerifyEmail', 'Register']) {
+        await authPage(name, async ({ count, text }) => {
+            assert.equal(await count('[data-guest-shell]'), 1, `${name} is in the GuestShell`);
+            assert.equal(await count('h1'), 1, `${name} has one h1`);
+            assert.notEqual(await text('h1'), name, `${name}: the h1 is the page's, not the view model's title`);
+        }, '&layout');
+    }
+});
+
 test('Login: email focused on load; each failed sign-in shows the alert and clears the password; the 6th, Laravel\'s 429 HTML, shows Too many requests in the card, no field errors, no modal', async () => {
     await authPage('Login', async ({ tab, submit, count, text }) => {
         assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('name')), 'email', 'the email field has focus on first render');
@@ -2261,23 +2402,90 @@ test('Select: describedby, aria-invalid, aria-required and data-* land on the ro
     });
 });
 
-test('An invalid field\'s error ring is stronger in dark mode (destructive at 40%, as Textarea), on Select and InputNumber', async () => {
-    await formAttrs(async (tab) => {
-        // The ring colour is `color-mix(… destructive N%, transparent)`; read N light, then with .dark on <html>.
-        const ring = (selector) =>
-            tab.evaluate((s) => {
-                const el = document.querySelector(s);
-                el.focus();
-                const box = el.matches('input') ? el.closest('.rounded-md') : el;
-                return getComputedStyle(box).getPropertyValue('--tw-ring-color').trim();
-            }, selector);
-        const alpha = (colour) => Number(colour.match(/\s([\d.]+)%,\s*transparent\)/)?.[1] ?? 100) / 100;
-        const light = { plan: alpha(await ring('#plan')), qty: alpha(await ring('#qty')) };
-        await tab.evaluate(() => document.documentElement.classList.add('dark'));
-        const dark = { plan: alpha(await ring('#plan')), qty: alpha(await ring('#qty')) };
-        assert.ok(Math.abs(light.plan - 0.2) < 0.01 && Math.abs(light.qty - 0.2) < 0.01, `light ring at 20% (${JSON.stringify(light)})`);
-        assert.ok(Math.abs(dark.plan - 0.4) < 0.01 && Math.abs(dark.qty - 0.4) < 0.01, `dark ring at 40% (${JSON.stringify(dark)})`);
-    });
+// The kit's field focus (?focus-ring, over the stand-in Input's shadcn-vue focus classes): one solid 2px ring in --ring outside the field's resting edge, the edge itself unchanged, red (--destructive) on an
+// invalid field, and at least 3:1 against the surface around it (WCAG 1.4.11). Read off the computed box-shadow, light and dark, on the kit's default tokens and
+// a blue brand with a plum strong accent (&brand), on a card and in a dialog (&dialog).
+async function focusRing(tab, selector) {
+    return tab.evaluate(async (s) => {
+        const el = document.querySelector(s);
+        const box = el.closest('[class*="focus-within:ring"]') ?? el;
+        // The fields transition box-shadow (150ms): read each state once its transition has run.
+        const settle = () => Promise.all(box.getAnimations().map((a) => a.finished.catch(() => null)));
+        const rgb = (value) => {
+            const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: `color:${value}` }));
+            const out = getComputedStyle(probe).color;
+            probe.remove();
+            return out;
+        };
+        const lum = (colour) => {
+            const [r, g, b] = colour.match(/[\d.]+/g).slice(0, 3).map((c) => Number(c) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+        // The surface the ring sits on: the nearest ancestor that paints a fill (InputSelect's `display: contents` popover wrapper reports the UA's canvas but paints none).
+        const paints = (n) => getComputedStyle(n).display !== 'contents' && !['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(n).backgroundColor);
+        let surface = box.parentElement;
+        while (surface && !paints(surface)) surface = surface.parentElement;
+        const ground = surface ? getComputedStyle(surface).backgroundColor : 'rgb(255, 255, 255)';
+        document.activeElement?.blur();
+        await settle();
+        const resting = getComputedStyle(box).borderTopColor;
+        el.focus();
+        await settle();
+        const style = getComputedStyle(box);
+        // Each solid ring: a shadow with no offset and no blur, and a spread.
+        const rings = style.boxShadow
+            .split(/,(?![^(]*\))/)
+            .map((part) => part.trim().match(/^(rgba?\([^)]*\)|oklab\([^)]*\)|color\([^)]*\)) 0px 0px 0px ([\d.]+)px$/))
+            .filter((m) => m && Number(m[2]) > 0)
+            .map((m) => ({ colour: m[1], width: Number(m[2]) }));
+        return { rings, resting, focused: style.borderTopColor, outline: style.outlineStyle, ring: rgb('var(--ring)'), destructive: rgb('var(--destructive)'), contrast: rings[0] ? ratio(rings[0].colour, ground) : 0, ground };
+    }, selector);
+}
+
+const fieldFocus = (scheme, brand) => async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${url}?focus-ring${scheme === 'dark' ? '&dark' : ''}${brand ? '&brand' : ''}`);
+        await tab.waitForSelector('#qty-bad');
+        const fields = { name: false, 'name-bad': true, plan: false, 'plan-bad': true, room: false, notes: false, 'notes-bad': true, qty: false, 'qty-bad': true };
+        for (const [id, invalid] of Object.entries(fields)) {
+            const f = await focusRing(tab, `#${id}`);
+            assert.equal(f.rings.length, 1, `#${id}: one ring (${JSON.stringify(f.rings)})`);
+            assert.equal(f.rings[0].width, 2, `#${id}: 2px wide`);
+            assert.equal(f.rings[0].colour, invalid ? f.destructive : f.ring, `#${id}: ${invalid ? '--destructive' : '--ring'} at full strength`);
+            assert.equal(f.focused, f.resting, `#${id}: the edge keeps its resting colour on focus`);
+            assert.notEqual(f.outline, 'solid', `#${id}: no outline on top of the ring`);
+            assert.ok(f.contrast >= 3, `#${id}: the ring is ${f.contrast.toFixed(2)}:1 on ${f.ground}, under 3:1`);
+        }
+        if (brand) assert.equal((await focusRing(tab, '#name')).ring, scheme === 'dark' ? 'rgb(111, 176, 232)' : 'rgb(20, 107, 173)', 'the brand ring is the button blue, not the plum');
+    } finally {
+        await context.close();
+    }
+};
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (light)', fieldFocus('light', false));
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (dark)', fieldFocus('dark', false));
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (light, brand)', fieldFocus('light', true));
+test('Fields focus with one solid 2px ring in --ring, the edge unchanged, red when invalid, 3:1 on the surface (dark, brand)', fieldFocus('dark', true));
+
+test('A field in a dialog focuses with the same ring (light and dark, brand)', async () => {
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?focus-ring&dialog&brand${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[role=dialog] #room');
+            for (const id of ['room', 'plan', 'name']) {
+                const f = await focusRing(tab, `#${id}`);
+                assert.deepEqual(f.rings.map((r) => [r.colour, r.width]), [[f.ring, 2]], `${scheme} #${id}: one 2px --ring`);
+                assert.equal(f.focused, f.resting, `${scheme} #${id}: the edge keeps its colour`);
+                assert.ok(f.contrast >= 3, `${scheme} #${id}: ${f.contrast.toFixed(2)}:1 on the dialog`);
+            }
+        } finally {
+            await context.close();
+        }
+    }
 });
 
 test('FileInput: describedby, aria-invalid, required and data-* land on the <input type=file>', async () => {
@@ -2386,14 +2594,14 @@ test('in a filling Workbench, a toast does not cover the actions bar, and Save i
     }
 });
 
-test('per-toast position: a toast that names its position shows there beside one at the app\'s position (two stacks); on a phone both are one bottom-center stack', async () => {
-    for (const [viewport, expected] of [[{ width: 1280, height: 800 }, { a: 'bottom-right', b: 'top-center' }], [{ width: 390, height: 700 }, { a: 'bottom-center', b: 'bottom-center' }]]) {
+test('per-toast position: a toast that names its position shows there beside one at the app\'s position (two stacks); on a phone each centres on its edge', async () => {
+    for (const [viewport, expected] of [[{ width: 1280, height: 800 }, { a: 'bottom-right', b: 'top-center' }], [{ width: 390, height: 700 }, { a: 'bottom-center', b: 'top-center' }]]) {
         const context = await browser.newContext({ viewport });
         try {
             const tab = await context.newPage();
             const errors = [];
             tab.on('pageerror', error => errors.push(error.message));
-            await tab.goto(`${url}?sticky-toast&position=auto`);
+            await tab.goto(`${url}?sticky-toast&position=bottom-right`);
             await tab.locator('[data-workbench-actions]').waitFor();
             await tab.evaluate(() => {
                 const show = (detail) => window.dispatchEvent(new CustomEvent('kit:toast:show', { detail }));
@@ -2404,7 +2612,7 @@ test('per-toast position: a toast that names its position shows there beside one
             const where = await tab.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-sonner-toast]')].map((el) => [el.textContent.includes('Up in') ? 'b' : 'a', `${el.dataset.yPosition}-${el.dataset.xPosition}`])));
             assert.deepEqual(where, expected, `${viewport.width}px: where each toast shows`);
             const lists = await tab.evaluate(() => document.querySelectorAll('[data-sonner-toaster]').length);
-            assert.equal(lists, viewport.width > 600 ? 2 : 1, `${viewport.width}px: stacks`);
+            assert.equal(lists, 2, `${viewport.width}px: stacks`);
             assert.deepEqual(errors, []);
         } finally {
             await context.close();
@@ -2412,7 +2620,7 @@ test('per-toast position: a toast that names its position shows there beside one
     }
 });
 
-test('a top toast clears a layout\'s own header bar (no --shell-top, as on a public layout) and the page\'s title row', async () => {
+test('a top toast sits just under a layout\'s own header bar (no --shell-top, as on a public layout), not down below the page\'s title row', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
         const tab = await context.newPage();
@@ -2429,13 +2637,13 @@ test('a top toast clears a layout\'s own header bar (no --shell-top, as on a pub
             title.style.cssText = 'position:fixed;top:88px;left:0;right:0;height:40px;font-size:30px';
             document.body.append(bar, title);
             window.dispatchEvent(new CustomEvent('kit:toast:show', { detail: { id: 'clear', type: 'info', message: 'Saved', duration: null } }));
-            return title.getBoundingClientRect().bottom;
+            return bar.getBoundingClientRect().bottom;
         });
         await tab.waitForFunction(() => document.querySelector('[data-sonner-toast][data-mounted="true"]'));
         // The list, not the toast: the toast is mid-way through its enter animation.
         const top = await tab.evaluate(() => document.querySelector('[data-sonner-toaster]').getBoundingClientRect().top);
-        assert.ok(top >= clear, `the toast starts at ${top}px, below the title row's bottom at ${clear}px`);
-        assert.ok(top <= clear + 40, `the toast stays near the top (${top}px)`);
+        assert.ok(top >= clear, `the toast starts at ${top}px, below the header bar's bottom at ${clear}px`);
+        assert.ok(top <= clear + 24, `the toast sits just under the bar, not below the title row (${top}px)`);
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -2451,12 +2659,16 @@ test('at 390px the pinned bar keeps "Unsaved changes" on one line, on its own ro
         await tab.locator('[data-form-actions]').evaluate(el => el.closest('form').querySelector('input:not([type=hidden])').focus());
         await tab.keyboard.type('x');
         await tab.waitForSelector('[data-form-status][data-state="dirty"]');
+        // The bar fades its ground in as it pins: read it once that ends.
+        await tab.$eval('[data-form-actions]', (bar) => Promise.all(bar.getAnimations().map((animation) => animation.finished)));
         const box = await tab.$eval('[data-form-actions]', bar => {
             const r = el => bar.querySelector(el).getBoundingClientRect();
             const status = r('[data-form-status]');
-            return { lines: Math.round(status.height / parseFloat(getComputedStyle(bar.querySelector('[data-form-status]')).lineHeight)), above: status.bottom <= r('[data-form-submit]').top + 1 };
+            // An opaque ground: a translucent one lets the page's text show through the pinned bar.
+            const ground = getComputedStyle(bar).backgroundColor;
+            return { lines: Math.round(status.height / parseFloat(getComputedStyle(bar.querySelector('[data-form-status]')).lineHeight)), above: status.bottom <= r('[data-form-submit]').top + 1, opaque: !/(\/\s*0?\.\d|,\s*0?\.\d+\)$)/.test(ground) && ground !== 'transparent' };
         });
-        assert.deepEqual(box, { lines: 1, above: true });
+        assert.deepEqual(box, { lines: 1, above: true, opaque: true });
     } finally {
         await context.close();
     }
@@ -2795,6 +3007,64 @@ async function deliverPanel(width, scheme) {
 test('a deliver panel sends, schedules, previews safely and shows its history (390px, light)', () => deliverPanel(390, 'light'));
 test('a deliver panel sends, schedules, previews safely and shows its history (1440px, dark)', () => deliverPanel(1440, 'dark'));
 
+// ── DeliveryPreview's frame (?delivery-preview, docs/deliver.md): a filled preview is a themed card, its Subject and Document rows above a rule and the email
+// in a sandboxed frame below, the frame light on a dark page as real mail is; an empty html, no preview and a loading one show an EmptyState in the card, with
+// no frame. Light and dark, 1280 and 390px, axe with contrast. KIT_DELIVERY_PREVIEW_SCREENSHOT=<prefix>.
+test('DeliveryPreview: a themed card with header rows around a light, sandboxed email; an EmptyState when there is no html, and its own loading state', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'delivery-preview&dark' : 'delivery-preview', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const cases = await tab.$$eval('[data-case]', (wrappers) => wrappers.map((wrapper) => {
+                    const card = wrapper.querySelector('[data-deliver-preview]');
+                    const frame = wrapper.querySelector('iframe');
+                    const rows = wrapper.querySelector('dl');
+                    const empty = wrapper.querySelector('[data-empty-state]');
+                    const box = card?.getBoundingClientRect();
+                    return {
+                        key: wrapper.dataset.case,
+                        card: card ? { isCard: card.matches('[data-card]'), background: getComputedStyle(card).backgroundColor, state: card.getAttribute('data-deliver-preview'), busy: card.getAttribute('aria-busy') } : null,
+                        rows: rows ? [...rows.querySelectorAll('dt')].map((dt) => dt.textContent.trim()) : [],
+                        frame: frame ? { sandbox: frame.getAttribute('sandbox'), referrer: frame.getAttribute('referrerpolicy'), background: getComputedStyle(frame).backgroundColor, below: frame.getBoundingClientRect().top >= rows.getBoundingClientRect().bottom, ruled: getComputedStyle(frame.parentElement).borderTopWidth !== '0px', inside: frame.getBoundingClientRect().left >= box.left && frame.getBoundingClientRect().right <= box.right && frame.getBoundingClientRect().bottom <= box.bottom } : null,
+                        empty: empty ? { title: empty.querySelector('h1, h2, h3, h4, h5, h6')?.textContent.trim(), body: empty.querySelector('[data-empty-state-body]')?.textContent.trim() ?? null, spinner: !!empty.querySelector('[data-busy-indicator]'), inside: card?.contains(empty) ?? false } : null,
+                    };
+                }));
+                const at = (key) => cases.find((c) => c.key === key);
+                const dark = (rgb) => rgb.match(/\d+/g).slice(0, 3).reduce((sum, n) => sum + Number(n), 0) < 200;
+                const themed = (key) => {
+                    const { card } = at(key);
+                    assert.equal(card?.isCard, true, `${where} ${key}: the preview is a kit Card`);
+                    assert.equal(dark(card.background), scheme === 'dark', `${where} ${key}: the card follows the theme (${card.background})`);
+                };
+                ['filled', 'empty'].forEach(themed);
+                const filled = at('filled');
+                assert.equal(filled.card.state, 'filled', `${where}: a preview with html is filled`);
+                assert.deepEqual(filled.rows, ['Subject', 'Document'], `${where}: the header rows`);
+                assert.deepEqual(filled.frame && [filled.frame.sandbox, filled.frame.referrer], ['', 'no-referrer'], `${where}: the frame stays fully sandboxed`);
+                assert.equal(filled.frame.background, 'rgb(255, 255, 255)', `${where}: the email body stays light, as real mail is`);
+                assert.equal(filled.frame.below && filled.frame.ruled && filled.frame.inside, true, `${where}: the frame sits inside the card, under a rule below the rows (${JSON.stringify(filled.frame)})`);
+                assert.equal(filled.empty, null, `${where}: a filled preview shows no empty state`);
+                assert.equal(await tab.textContent('[data-case="filled"] [data-deliver-preview-subject]').then((t) => t.trim()), 'Your report: Main St');
+                assert.match(await tab.textContent('[data-case="filled"] [data-deliver-preview-attachment]'), /report-7\.pdf.*20 KB.*attached/s);
+                const empty = at('empty');
+                assert.equal(empty.frame, null, `${where}: an empty html draws no frame`);
+                assert.deepEqual([empty.card.state, empty.rows, empty.empty?.title, empty.empty?.inside], ['empty', ['Subject'], 'Nothing to preview', true], `${where}: an empty html keeps its Subject row and shows an EmptyState in the card`);
+                assert.match(empty.empty.body, /no body/, `${where}: and says why`);
+                assert.deepEqual(await tab.evaluate(() => window.kitErrors), [], `${where}: no case throws`);
+                ['none', 'loading'].forEach(themed);
+                const none = at('none');
+                assert.deepEqual([none.frame, none.card.state, none.rows, none.empty?.title], [null, 'empty', [], 'No preview yet'], `${where}: no preview yet is an EmptyState`);
+                assert.match(none.empty.body, /once a preview is made/, `${where}: and says when it fills`);
+                const loading = at('loading');
+                assert.deepEqual([loading.frame, loading.card.state, loading.card.busy, loading.empty?.title, loading.empty?.spinner], [null, 'loading', 'true', 'Making the preview', true], `${where}: loading has its own state`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_DELIVERY_PREVIEW_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_DELIVERY_PREVIEW_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
 // ── SegmentedToggle and PaneTabs (?segmented): a neutral view switch, a radiogroup driven by the arrows, Home and End; axe with contrast, light and dark ──────
 
 const checked = (tab) => tab.evaluate(() => [...document.querySelectorAll('[data-segmented-toggle] [role="radio"]')].map(el => `${el.dataset.value}:${el.getAttribute('aria-checked')}:${el.tabIndex}`).join(' '));
@@ -2962,6 +3232,29 @@ test('Textarea: defaultValue starts an uncontrolled one, hasFocus focuses it, au
         const plain = await height('[data-plain]');
         await tab.fill('[data-plain]', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight');
         assert.equal(await height('[data-plain]'), plain, 'without autosize the height is fixed');
+    } finally {
+        await context.close();
+    }
+});
+
+test('Textarea bound one way (:model-value saved on @change) keeps the person\'s text when it re-renders with the old model; a null one shows empty, not defaultValue', async () => {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?textarea`);
+        await tab.waitForSelector('[data-one-way-null]');
+        assert.equal(await tab.inputValue('[data-one-way]'), 'Saved on the server');
+        assert.equal(await tab.inputValue('[data-one-way-null]'), '', 'defaultValue does not fill a null model');
+        await tab.fill('[data-one-way]', 'Typed one way');
+        await tab.locator('[data-one-way]').blur();
+        await tab.waitForSelector('[data-one-way][aria-invalid="true"]');
+        assert.equal(await tab.textContent('[data-changes]'), 'Typed one way', 'change fired once with the typed text');
+        assert.equal(await tab.inputValue('[data-one-way]'), 'Typed one way', 'the re-render keeps the typed text');
+        await tab.fill('[data-one-way-null]', 'Typed over null');
+        await tab.locator('[data-one-way-null]').blur();
+        await tab.waitForFunction(() => document.querySelector('[data-changes]')?.textContent === 'Typed one way|Typed over null');
+        assert.equal(await tab.inputValue('[data-one-way-null]'), 'Typed over null', 'a one-way null keeps the typed text too');
+        assert.equal(await tab.inputValue('[data-one-way]'), 'Typed one way');
     } finally {
         await context.close();
     }
@@ -3176,7 +3469,8 @@ test('an InputSwitch is a role="switch" that toggles on a click and on its label
 test('an InputSwitch toggles on Space and shows a focus ring when reached by Tab', async () => {
     const { context, tab } = await switchPage();
     try {
-        const ring = () => tab.$eval('#alerts', el => getComputedStyle(el).boxShadow);
+        // The ring transitions in (transition-all): read it once the transition has run.
+        const ring = () => tab.$eval('#alerts', async (el) => (await Promise.all(el.getAnimations().map((a) => a.finished)), getComputedStyle(el).boxShadow));
         const before = await ring();
         await tab.click('h1');
         await tab.keyboard.press('Tab');
@@ -3707,6 +4001,42 @@ test('Row actions (People): Make owner asks in a neutral Dialog, Remove in a dan
     }
 });
 
+const observerLoop = async (page) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
+    try {
+        const tab = await context.newPage();
+        // A fake ResizeObserver keeps each callback; a layout read (getBoundingClientRect, scrollWidth, clientWidth) while one runs is counted.
+        await tab.addInitScript(() => {
+            const kit = (window.kitRo = { observers: [], inside: 0, reads: 0 });
+            window.ResizeObserver = class { constructor(cb) { this.cb = cb; this.targets = []; kit.observers.push(this); } observe(t) { this.targets.push(t); } unobserve() {} disconnect() { this.targets = []; } };
+            const count = (proto, name) => { const d = Object.getOwnPropertyDescriptor(proto, name); if (d.get) Object.defineProperty(proto, name, { ...d, get() { if (kit.inside) kit.reads++; return d.get.call(this); } }); else proto[name] = function (...a) { if (kit.inside) kit.reads++; return d.value.apply(this, a); }; };
+            count(Element.prototype, 'getBoundingClientRect'); count(Element.prototype, 'scrollWidth'); count(Element.prototype, 'clientWidth');
+            kit.frames = 0;
+            const raf = window.requestAnimationFrame.bind(window);
+            window.requestAnimationFrame = (cb) => { if (kit.inside) kit.frames++; return raf(cb); };
+        });
+        await tab.goto(`${url}?${page}`);
+        await tab.waitForFunction(() => window.kitRo.observers.some((o) => o.targets.length), null, { timeout: 5000 });
+        const result = await tab.evaluate(async () => {
+            const kit = window.kitRo;
+            const live = kit.observers.filter((o) => o.targets.length);
+            for (let round = 0; round < 3; round++) for (const o of live) { const entries = o.targets.map((target) => ({ target, borderBoxSize: [{ blockSize: 40, inlineSize: 300 }], contentRect: target.getBoundingClientRect() })); kit.inside++; try { o.cb(entries, o); } finally { kit.inside--; } }
+            const reads = kit.reads;
+            const frames = kit.frames;
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return { observers: live.length, reads, frames };
+        });
+        assert.ok(result.observers > 0, 'the page has kit ResizeObservers');
+        assert.equal(result.reads, 0, 'no layout read inside a ResizeObserver callback');
+        assert.ok(result.frames <= result.observers, `three rounds of notifications schedule at most one frame per observer (${result.frames} for ${result.observers})`);
+    } finally {
+        await context.close();
+    }
+};
+test('kit ResizeObservers on ?datatable=phone read no layout inside their ResizeObserver callback and coalesce repeated notifications into one next-frame measure each (no "ResizeObserver loop" error)', () => observerLoop('datatable=phone'));
+test('kit ResizeObservers on ?text read no layout inside their ResizeObserver callback and coalesce repeated notifications into one next-frame measure each (no "ResizeObserver loop" error)', () => observerLoop('text'));
+test('kit ResizeObservers on ?middle-truncate read no layout inside their ResizeObserver callback and coalesce repeated notifications into one next-frame measure each (no "ResizeObserver loop" error)', () => observerLoop('middle-truncate'));
+test('kit ResizeObservers on ?workbench read no layout inside their ResizeObserver callback and coalesce repeated notifications into one next-frame measure each (no "ResizeObserver loop" error)', () => observerLoop('workbench'));
 test('DataTable (?datatable=phone): at phone width the row actions\' visually hidden reasons and menu labels add no scroll past the footer', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 700 } });
     try {
@@ -3949,6 +4279,1241 @@ test('a FormCard over useSubmitForm has no axe violations, color-contrast includ
         await tab.waitForSelector('#title-error');
         assert.deepEqual(await axeWithContrast(tab), []);
     });
+});
+
+// The form error line (?form-error): FormActions shows the first `formErrorKeys` error, else the first error no Field on the form claims, on one
+// role="alert" line; a `form-error` slot replaces it. KIT_FORM_ERROR_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+const formErrorLine = (tab, form) => tab.$$eval(`[data-test-form="${form}"] [data-form-error]`, (lines) => lines.map((line) => ({ text: line.textContent.trim(), key: line.dataset.formErrorKey, role: line.getAttribute('role') })));
+// The bar's visible red messages: the form error line and the status, with their text (the screen-reader copy of the status aside).
+const redMessages = (tab, form) => tab.$$eval(`[data-test-form="${form}"] [data-form-actions] :is([data-form-error], [data-form-status])`, (els) => els.map((el) => el.textContent.trim()).filter(Boolean));
+const setFormErrors = (tab, form, errors) => tab.evaluate(([which, next]) => window.kitFormError.set(which, next), [form, errors]);
+
+test('FormActions shows a lock_version, _form or unclaimed error on one alert line, never a field\'s own, and a form-error slot replaces it', async () => {
+    await onPage('form-error', async (tab) => {
+        assert.deepEqual(await tab.$$eval('[data-test-form="card"] [data-field-name]', (fields) => fields.map((field) => field.dataset.fieldName)), ['title', 'items[0][name]'], 'each named Field carries data-field-name');
+        assert.deepEqual(await formErrorLine(tab, 'card'), [], 'no errors, no line');
+        await setFormErrors(tab, 'card', { title: 'That title is taken.', 'items.0.name': 'Name the first item.', lock_version: 'Someone else saved this event. Reload to see their changes.' });
+        await tab.waitForSelector('#title-error');
+        assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'Someone else saved this event. Reload to see their changes.', key: 'lock_version', role: 'alert' }], 'lock_version shows on one line');
+        assert.deepEqual(await redMessages(tab, 'card'), ['Someone else saved this event. Reload to see their changes.'], 'a stale save leaves one red message in the bar: no errors status beside the line');
+        assert.equal(await tab.$eval('[data-test-form="card"] [data-form-actions] .sr-only[role="status"]', (el) => el.textContent.trim()), '', 'nor a status for screen readers: the line is the alert');
+        assert.equal(await tab.textContent('#item-name-error'), 'Name the first item.', 'the bracket-named Field shows its dot-keyed error');
+        await setFormErrors(tab, 'card', { version: 'Out of date.', _form: 'This could not be saved. Try again.' });
+        assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'This could not be saved. Try again.', key: '_form', role: 'alert' }], '_form comes before version: the keys in order');
+        await setFormErrors(tab, 'card', { title: 'That title is taken.', 'items.0.name': 'Name the first item.' });
+        await tab.waitForTimeout(50);
+        assert.deepEqual(await formErrorLine(tab, 'card'), [], 'errors a Field claims (a dot key for a bracket name too) are not repeated');
+        assert.deepEqual(await redMessages(tab, 'card'), ['There are errors in your submission.'], 'field errors alone keep the errors status');
+        await setFormErrors(tab, 'card', { title: 'That title is taken.', venue_id: 'Pick a venue that is still open.' });
+        assert.deepEqual(await formErrorLine(tab, 'card'), [{ text: 'Pick a venue that is still open.', key: 'venue_id', role: 'alert' }], 'an error no field claims shows');
+        assert.equal(await tab.locator('[data-form-card] [role="alert"]:has-text("Pick a venue")').count(), 1, 'the card shows it once');
+        await setFormErrors(tab, 'bare', { note: 'Too long.', _form: 'Generic.', stale: 'Someone else changed this note.' });
+        await tab.waitForSelector('[data-custom-error]');
+        assert.deepEqual(await formErrorLine(tab, 'bare'), [], 'the slot replaces the line');
+        assert.deepEqual(await tab.$eval('[data-custom-error]', (line) => [line.textContent.trim(), line.dataset.key]), ['Not saved: Someone else changed this note.', 'stale'], 'the slot gets { message, key } for the first formErrorKeys error');
+        await setFormErrors(tab, 'bare', { note: 'Too long.', _form: 'Generic.' });
+        assert.deepEqual(await tab.$eval('[data-custom-error]', (line) => [line.textContent.trim(), line.dataset.key]), ['Not saved: Generic.', '_form'], '_form outside formErrorKeys is unclaimed, so it still shows');
+    });
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'form-error&dark' : 'form-error', async (tab) => {
+            await setFormErrors(tab, 'card', { lock_version: 'Someone else saved this event. Reload to see their changes.', title: 'That title is taken.' });
+            await setFormErrors(tab, 'bare', { stale: 'Someone else changed this note.' });
+            await tab.waitForSelector('[data-custom-error]');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                const line = await tab.$eval('[data-test-form="card"] [data-form-error]', (el) => { const r = el.getBoundingClientRect(); const save = el.parentElement.querySelector('[data-form-submit]').getBoundingClientRect(); return { above: r.bottom <= save.top + 1, inside: r.left >= el.parentElement.getBoundingClientRect().left && r.right <= el.parentElement.getBoundingClientRect().right + 1 }; });
+                assert.deepEqual(line, { above: true, inside: true }, `${scheme} ${width}px: the line sits above the buttons, inside the bar`);
+                if (process.env.KIT_FORM_ERROR_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FORM_ERROR_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
+// FormError on its own (?form-error, the standalone section): an error that belongs to no input, on one role="alert" line in the same style as FormActions'
+// form error line, which is a FormError too. Nothing renders for an empty message; a message set later appears as an alert. KIT_FORM_ERROR_SCREENSHOT saves it.
+test('FormError: one role="alert" line for an error that belongs to no input, nothing when empty, styled exactly as FormActions\' form error line, axe with contrast light and dark at 1280 and 390px', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'form-error&dark' : 'form-error', async (tab) => {
+            const standalone = '[data-test-form="standalone"]';
+            assert.deepEqual(await tab.$$eval(`${standalone} [data-form-error]`, (lines) => lines.map((line) => [line.getAttribute('role'), line.textContent.trim()])), [['alert', "Couldn't archive Beta Bot: it has open bookings."]], `${scheme}: the slot's line shows; a null or unset message renders nothing`);
+            await tab.evaluate(() => window.kitFormError.refund('The refund didn\'t go through: the card was closed.'));
+            await tab.waitForSelector('[data-refund-error]');
+            assert.deepEqual(await tab.$eval('[data-refund-error]', (line) => [line.tagName, line.getAttribute('role'), line.hasAttribute('data-form-error'), line.textContent.trim()]), ['P', 'alert', true, 'The refund didn\'t go through: the card was closed.'], `${scheme}: a message set later appears as an alert`);
+            await setFormErrors(tab, 'card', { lock_version: 'Someone else saved this event. Reload to see their changes.' });
+            await tab.waitForSelector('[data-test-form="card"] [data-form-error]');
+            const style = (selector) => tab.$eval(selector, (el) => { const s = getComputedStyle(el); return { color: s.color, fontSize: s.fontSize, fontWeight: s.fontWeight, lineHeight: s.lineHeight }; });
+            const token = await tab.evaluate(() => { const probe = document.body.appendChild(Object.assign(document.createElement('span'), { style: 'color: var(--destructive-text)' })); const colour = getComputedStyle(probe).color; probe.remove(); return colour; });
+            const line = await style('[data-refund-error]');
+            assert.deepEqual(line, await style('[data-test-form="card"] [data-form-actions] [data-form-error]'), `${scheme}: the standalone line and FormActions' line are one style`);
+            assert.equal(line.color, token, `${scheme}: in the destructive text tone`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                const lines = await tab.$eval('[data-refund-error]', (el) => ({ lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)), overflow: el.scrollWidth > el.clientWidth }));
+                // A line of text, not a box: one line where it fits, wrapping on a phone rather than cut off.
+                assert.deepEqual(lines, { lines: width === 1280 ? 1 : lines.lines, overflow: false }, `${scheme} ${width}px: one line at 1280, never cut off`);
+                if (process.env.KIT_FORM_ERROR_SCREENSHOT) await tab.locator(standalone).screenshot({ path: `${process.env.KIT_FORM_ERROR_SCREENSHOT}-standalone-${scheme}-${width}.png` });
+            }
+            await tab.evaluate(() => window.kitFormError.refund(null));
+            await tab.waitForSelector('[data-refund-error]', { state: 'detached' });
+        });
+    }
+});
+
+// A column's `href` links the row's name (?row-link): a real <a> (an Inertia Link) in that cell only, from a row key the server sends or a function of the
+// row; a row without a URL keeps its text, the row itself is not a link, and a cell slot gets `href`. KIT_ROW_LINK_SCREENSHOT=<path prefix> saves each scheme
+// at 1280 and 390px.
+test('DataTable: a column href links the row name with a real <a> in that cell only, from a row key or a function, and a cell slot gets href', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'row-link&dark' : 'row-link', async (tab) => {
+            const links = (table) => tab.$$eval(`[data-test-table="${table}"] tbody a[data-row-link]`, (as) => as.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href'), cell: a.closest('td').dataset.cell, inertia: a.hasAttribute('data-stub-link') })));
+            assert.deepEqual(await links('clients'), [
+                { text: 'Ana Lopez', href: '/clients/1', cell: 'name', inertia: true },
+                { text: 'Northwind Farms Cooperative of the Upper Valley', href: '/clients/2', cell: 'name', inertia: true },
+            ], `${scheme}: the server's href key links each name; Birch Lane has no URL`);
+            assert.deepEqual(await tab.$eval('[data-test-table="clients"] tbody tr:nth-child(3) td[data-cell="name"]', (td) => [td.querySelectorAll('a').length, td.textContent.endsWith('Birch Lane')]), [0, true], 'a row with no URL keeps its name as text');
+            assert.deepEqual(await tab.$$eval('[data-test-table="clients"] [data-owner-link]', (as) => as.map((a) => a.getAttribute('href'))), ['/people/7', '/people/8'], 'the cell slot gets the column href');
+            assert.equal(await tab.locator('[data-test-table="clients"] td[data-cell="owner"] a[data-row-link]').count(), 0, 'a slot replaces the default link');
+            assert.equal(await tab.locator('[data-test-table="clients"] td[data-cell="since"] a').count(), 0, 'a column without href links nothing');
+            assert.deepEqual(await tab.$$eval('[data-test-table="clients"] tbody tr', (rows) => rows.map((row) => [row.getAttribute('role'), row.getAttribute('tabindex'), row.onclick])), [[null, null, null], [null, null, null], [null, null, null]], 'the row itself is not a link');
+            assert.deepEqual(await links('invoices'), [
+                { text: 'INV-41', href: '/invoices/41', cell: 'number', inertia: true },
+                { text: 'INV-42', href: '/invoices/42', cell: 'number', inertia: true },
+            ], `${scheme}: a local table's href function links each number`);
+            // The ink tone (ui.quiet-links): the link is the text's own colour, told apart by its underline, never text-primary.
+            assert.deepEqual(await tab.$eval('[data-test-table="clients"] a[data-row-link]', (a) => ({ ink: getComputedStyle(a).color === getComputedStyle(a.closest('main')).color, underline: getComputedStyle(a).textDecorationLine, primary: a.classList.contains('text-primary') })), { ink: true, underline: 'underline', primary: false }, `${scheme}: the link takes the ink tone with an underline`);
+            await tab.focus('[data-test-table="clients"] a[data-row-link]');
+            assert.equal(await tab.evaluate(() => document.activeElement.textContent.trim()), 'Ana Lopez', 'the link takes focus');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_ROW_LINK_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_ROW_LINK_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
+// The kit's bot trap (?honeypot): the trap and the signed start time post by name with the form, and the trap stays out of sight, the tab order, autofill
+// and the accessibility tree. KIT_HONEYPOT_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('Honeypot: the trap and its start time post by name, out of sight, the tab order, autofill and the accessibility tree; v-model binds the trap', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'honeypot&dark' : 'honeypot', async (tab) => {
+            const trap = '[data-test-form] input[name="website"]';
+            assert.deepEqual(await tab.$eval(trap, (input) => ({ type: input.type, tabindex: input.getAttribute('tabindex'), autocomplete: input.getAttribute('autocomplete'), hidden: input.closest('[aria-hidden="true"]') !== null, label: input.labels?.[0]?.textContent, width: input.closest('[data-honeypot]').getBoundingClientRect().width, onePassword: input.hasAttribute('data-1p-ignore') })), { type: 'text', tabindex: '-1', autocomplete: 'off', hidden: true, label: 'Leave this field empty', width: 1, onePassword: true }, `${scheme}: the trap is a labelled text field, visually hidden, aria-hidden, out of the tab order, with autofill off`);
+            await tab.fill('#name', 'Ana Lopez');
+            await tab.keyboard.press('Tab');
+            assert.equal(await tab.evaluate(() => document.activeElement?.hasAttribute('data-send')), true, 'Tab goes from Name straight to Send, past the trap');
+            await tab.click('[data-send]');
+            assert.deepEqual(await tab.evaluate(() => window.kitPosted), { name: 'Ana Lopez', website: '', form_started: 'eyJpdiI6InNpZ25lZCJ9' }, 'the form posts the empty trap and the start time by name');
+            await tab.$eval(trap, (input) => { input.value = 'https://spam.example'; input.dispatchEvent(new Event('input')); });
+            await tab.click('[data-send]');
+            assert.equal(await tab.evaluate(() => window.kitPosted.website), 'https://spam.example', 'a bot that fills it posts what it filled');
+            await tab.$eval('[data-test-bound] input[name="company"]', (input) => { input.value = 'Acme'; input.dispatchEvent(new Event('input')); });
+            assert.equal(await tab.evaluate(() => window.kitTrap()), 'Acme', 'v-model reads the trap, as a useForm() binds it');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 700 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_HONEYPOT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_HONEYPOT_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
+// ProgressBar (?progress): a task that finishes, read as role=progressbar named by its label; indeterminate (value null) has no aria-valuenow and says
+// "Starting…"; the percentage rounds down and the bar's width follows it; at max it is done and no longer busy. KIT_PROGRESS_SCREENSHOT=<path prefix> saves
+// each scheme at 1280 and 390px.
+test('ProgressBar: role=progressbar named by its label, indeterminate while starting, a rounded-down percentage the bar follows, and done at max', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'progress&dark' : 'progress', async (tab) => {
+            const read = (name) => tab.$eval(`[data-test="${name}"]`, (bar) => ({
+                role: bar.getAttribute('role'),
+                name: document.getElementById(bar.getAttribute('aria-labelledby'))?.textContent,
+                now: bar.getAttribute('aria-valuenow'),
+                max: bar.getAttribute('aria-valuemax'),
+                text: bar.getAttribute('aria-valuetext'),
+                shown: bar.querySelector('[data-progress-value]').textContent,
+                busy: bar.getAttribute('aria-busy'),
+                state: bar.dataset.state,
+                fill: Math.round((bar.querySelector('[data-progress-fill]').getBoundingClientRect().width / bar.querySelector('[data-progress-fill]').parentElement.getBoundingClientRect().width) * 100),
+            }));
+            assert.deepEqual(await read('upload'), { role: 'progressbar', name: 'Uploading 3 photos', now: null, max: '2048', text: 'Starting…', shown: 'Starting…', busy: 'true', state: 'indeterminate', fill: 100 }, `${scheme}: indeterminate while starting: no aria-valuenow, the whole track, "Starting…"`);
+            await tab.evaluate(() => window.kitProgress(2047));
+            await tab.waitForTimeout(400);
+            assert.deepEqual(await read('upload'), { role: 'progressbar', name: 'Uploading 3 photos', now: '2047', max: '2048', text: '99%', shown: '99%', busy: 'true', state: 'running', fill: 100 }, 'one byte short reads 99%, never 100%');
+            await tab.evaluate(() => window.kitProgress(512));
+            await tab.waitForTimeout(400);
+            assert.deepEqual(await read('upload'), { role: 'progressbar', name: 'Uploading 3 photos', now: '512', max: '2048', text: '25%', shown: '25%', busy: 'true', state: 'running', fill: 25 }, 'a quarter fills a quarter of the track');
+            assert.deepEqual(await read('import'), { role: 'progressbar', name: 'Importing members', now: '2', max: '3', text: '2 of 3 files', shown: '2 of 3 files', busy: 'true', state: 'running', fill: 67 }, 'value-text words the amount, shown and read');
+            assert.deepEqual(await read('done'), { role: 'progressbar', name: 'Export ready', now: '10', max: '10', text: '100%', shown: '100%', busy: null, state: 'done', fill: 100 }, 'at max it is done and no longer busy');
+            assert.deepEqual(await read('starting'), { role: 'progressbar', name: 'Preparing invoices', now: null, max: '100', text: 'Starting…', shown: 'Starting…', busy: 'true', state: 'indeterminate', fill: 100 }, 'an indeterminate bar beside the others');
+            assert.equal(await tab.locator('[data-meter]').getAttribute('role'), 'meter', 'Meter stays a meter');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 600 });
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_PROGRESS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PROGRESS_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+});
+
+// mcp's AI assistants page (auth.html?auth=Workspace/Settings/Connections): the Amp card sits beside the others with its command and a Copy command button that
+// copies it. KIT_MCP_CARDS_SCREENSHOT=<path prefix> saves it at 1280 and 390px.
+test('AI assistants page: the Amp card sits after Claude Code with its amp mcp remote command, copied by its button, and the page passes axe', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections`);
+        await tab.waitForSelector('[data-assistant="amp"]');
+        assert.deepEqual(await tab.$$eval('[data-assistant]', (cards) => cards.map((card) => card.dataset.assistant)), ['claude-ai', 'chatgpt', 'claude-code', 'amp', 'cursor', 'vscode']);
+        assert.deepEqual(await tab.$eval('[data-assistant="amp"]', (card) => ({ title: card.querySelector('h3').textContent, command: card.querySelector('code').textContent, install: card.querySelectorAll('[data-install]').length, steps: card.querySelectorAll('ol li').length })), { title: 'Amp', command: 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', install: 0, steps: 3 }, 'the Amp card is a command to copy and three steps');
+        await tab.click('[data-copy="amp"]');
+        await tab.waitForFunction(() => document.querySelector('[data-copy="amp"]').textContent.trim() === 'Copied');
+        assert.equal(await tab.evaluate(() => navigator.clipboard.readText()), 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', 'Copy command copies the command');
+        // The page's h1 is the shell's, which this harness leaves out.
+        assert.deepEqual((await axeWithContrast(tab)).filter((violation) => violation.id !== 'page-has-heading-one'), []);
+        for (const width of [1280, 390]) {
+            await tab.setViewportSize({ width, height: 900 });
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+            if (process.env.KIT_MCP_CARDS_SCREENSHOT) await tab.locator('[data-assistant="amp"]').scrollIntoViewIfNeeded().then(() => tab.screenshot({ path: `${process.env.KIT_MCP_CARDS_SCREENSHOT}-${width}.png`, fullPage: true }));
+        }
+    } finally {
+        await context.close();
+    }
+});
+
+// Calendar (?calendar): the host's FullCalendar under the kit's toolbar and Tailwind classes (docs/calendar.md). The toolbar visits the server's nav URLs;
+// events take their tone; every line in the grid is the border token, never the text colour; no theme stylesheet loads; a slot click emits select, an
+// event click emits open, and a drag emits change with the event already put back. At 390px a week is a list. KIT_CALENDAR_SCREENSHOT=<path prefix> saves
+// each scheme at 1280 and 390px.
+test('Calendar: kit toolbar over nav URLs, tone colours, border-token lines, select, open, and a drag handed back already reverted; a list on a phone', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'calendar&dark' : 'calendar', async (tab) => {
+            await tab.waitForSelector('[data-calendar-grid] :text("Board meeting")');
+            const log = async () => { await tab.waitForTimeout(300); return tab.evaluate(() => window.kitCalendarLog.splice(0)); };
+            assert.equal(await tab.locator('[data-calendar-title]').evaluate((h) => `${h.tagName} ${h.textContent}`), 'H2 Dec 7 – 13, 2026', 'the server names the period');
+            assert.deepEqual(await tab.$$eval('[data-calendar-nav]', (links) => links.map((a) => [a.dataset.calendarNav, a.tagName, a.getAttribute('href'), a.getAttribute('aria-current')])), [
+                ['previous', 'A', '?calendar&date=2026-11-30', null], ['next', 'A', '?calendar&date=2026-12-14', null], ['today', 'A', '?calendar&date=2026-12-10', null],
+                ['day', 'A', '?calendar&view=day', null], ['week', 'A', '?calendar&view=week', 'page'], ['month', 'A', '?calendar&view=month', null],
+            ], 'each control is a link to the server\'s URL, the current view marked');
+            assert.equal(await tab.evaluate(() => [...document.styleSheets].some((sheet) => [...sheet.cssRules].some((rule) => /fc-(classic|breezy|forma|monarch|pulse)/.test(rule.cssText)))), false, 'no FullCalendar theme stylesheet');
+            const colours = await tab.evaluate(() => {
+                const probe = (value) => { const el = document.createElement('i'); el.style.color = value; document.body.append(el); const c = getComputedStyle(el).color; el.remove(); return c; };
+                const grid = document.querySelector('[data-calendar-grid]');
+                const lines = new Set([grid, ...grid.querySelectorAll('*')].filter((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0 && !el.closest('[style*="--fc-event-color"]')).map((el) => getComputedStyle(el).borderTopColor));
+                const filled = (text) => { let el = [...grid.querySelectorAll('*')].find((e) => e.childNodes.length === 1 && e.textContent === text); while (el && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)') el = el.parentElement; return el && getComputedStyle(el).backgroundColor; };
+                return { lines: [...lines], border: probe('var(--border)'), major: probe('color-mix(in oklab, var(--foreground) 20%, transparent)'), now: probe('var(--destructive)'), text: probe('var(--foreground)'), info: [filled('Board meeting'), probe('var(--kit-tone-info-bg)')], primary: [filled('Locked hold'), probe('var(--primary)')] };
+            });
+            assert.ok(colours.lines.length > 0 && colours.lines.every((c) => [colours.border, colours.major, colours.now, 'rgba(0, 0, 0, 0)'].includes(c)), `${scheme}: every grid line is the border token (or the now-line's), never the text colour ${colours.text}: ${colours.lines.join(', ')}`);
+            assert.equal(colours.info[0], colours.info[1], `${scheme}: an info event takes the info tone's background`);
+            assert.equal(colours.primary[0], colours.primary[1], `${scheme}: an event with no tone is the primary colour`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                await tab.getByText('Board meeting').click();
+                assert.deepEqual(await log(), [{ open: { id: 'b1', extendedProps: { room: 'Boardroom' }, ctrl: false, meta: false, button: 0 } }], 'an event click opens it, with its props');
+                const monday = await tab.getByText('Mon 7').boundingBox();
+                const eight = await tab.getByText('8am', { exact: true }).boundingBox();
+                await tab.mouse.click(monday.x + monday.width / 2, eight.y + eight.height / 2 + 2, { delay: 50 });
+                assert.deepEqual(await log(), [{ select: { start: '2026-12-07T08:00:00', allDay: false } }], 'an empty slot click selects its wall-clock start');
+                const yoga = await tab.getByText('Yoga').boundingBox();
+                const slot = (await tab.getByText('9am', { exact: true }).boundingBox()).y - eight.y;
+                await tab.mouse.move(yoga.x + 20, yoga.y + 4);
+                await tab.mouse.down();
+                for (let step = 1; step <= 10; step++) { await tab.mouse.move(yoga.x + 20, yoga.y + 4 + (slot * step) / 10); await tab.waitForTimeout(30); }
+                await tab.mouse.up();
+                await tab.waitForTimeout(300);
+                assert.deepEqual(await log(), [{ change: { id: 'b2', start: '2026-12-09T13:00:00', end: '2026-12-09T14:00:00', allDay: false, extendedProps: { room: 'Studio' } } }], 'a drag an hour later is handed back as the new times');
+                assert.equal(Math.round((await tab.getByText('Yoga').boundingBox()).y), Math.round(yoga.y), 'and the event is back where it was until the server redraws it');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(400);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) {
+                    assert.equal(await tab.getByText('8am', { exact: true }).count(), 0, `${scheme} 390px: no time grid`);
+                    assert.equal(await tab.getByText('Board meeting').isVisible(), true, `${scheme} 390px: the week is a list of its events`);
+                    assert.equal(await tab.locator('[data-calendar-title]').evaluate((h) => h.scrollWidth <= h.clientWidth), true, `${scheme} 390px: the period's name is whole`);
+                    // v0.134: a list row's time range wraps rather than being cut off ("9:00AM – 1…").
+                    const times = await tab.$$eval('[data-calendar-grid] .max-w-50', (cells) => cells.filter((c) => c.offsetParent).map((c) => ({ text: c.textContent.trim(), wraps: getComputedStyle(c).whiteSpace !== 'nowrap', whole: c.scrollWidth <= c.clientWidth })));
+                    assert.ok(times.length > 0, `${scheme} 390px: the list has time cells`);
+                    assert.deepEqual(times.filter((t) => !t.wraps || !t.whole), [], `${scheme} 390px: every time range may wrap and is never cut off`);
+                }
+                if (process.env.KIT_CALENDAR_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_CALENDAR_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 900 });
+    }
+});
+
+// ResourceBoard (?resource-board): resources down, days across, on the host's FullCalendar (docs/calendar.md). FullCalendar names the period; every cell is
+// labelled; a move by "Move to…" (the keyboard path) or by drag asks beforeMove first: go emits move, refuse shows the reason and emits nothing, warn asks in
+// a Dialog (Move anyway emits, Cancel doesn't). Nothing saves, so cards stay put. &read-only has no drag and no menu. At 390px the week is a day-by-day list.
+// v0.131: a Today badge, opaque raised cards, #toolbar beside the title, the colour edge only with several resources (&one has none), empty days on one line.
+// KIT_RESOURCE_BOARD_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go, refuse, warn), emits move only, read-only, and a list on a phone', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'resource-board&dark' : 'resource-board', async (tab) => {
+            await tab.waitForSelector('[data-board-event]');
+            const log = async () => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitBoardLog.splice(0)); };
+            const where = () => tab.$$eval('[data-board-event]', (cards) => cards.filter((c) => c.offsetParent).map((c) => `${c.dataset.boardEvent}@${c.closest('[data-board-cell]').dataset.boardCell}`).sort());
+            const home = ['j1@north|2026-12-07', 'j2@south|2026-12-08', 'j3@east|2026-12-10', 'j4@none|2026-12-09'];
+            assert.equal(await tab.getByRole('heading', { level: 2 }).textContent(), 'Dec 7 – 12, 2026', 'FullCalendar names the period');
+            assert.equal(await tab.locator('[data-resource-board] table caption').textContent(), 'Crews by day, Dec 7 to 12');
+            assert.equal(await tab.locator('[data-board-cell="north|2026-12-07"]').getAttribute('aria-label'), 'North crew, Mon Dec 7', 'every cell is labelled');
+            const today = tab.locator('th[aria-current="date"]');
+            assert.equal(await today.locator('[data-board-today]').textContent().then((t) => t.trim()), 'Today', 'today wears a Today badge');
+            assert.equal(await today.textContent().then((t) => t.includes('·')), false, 'and no " · Today" suffix');
+            assert.equal(await today.locator('span', { hasText: /^Thu$/ }).evaluate((e) => getComputedStyle(e).fontWeight), '600', "today's weekday is semibold");
+            assert.equal(await tab.locator('thead th').first().evaluate((e) => getComputedStyle(e).verticalAlign), 'top', 'the resource heading sits at the top');
+            const cards = await tab.$$eval('[data-board-cell] [data-board-event]', (cs) => cs.map((c) => { const s = getComputedStyle(c); return { edge: s.borderLeftWidth, bg: s.backgroundColor, shadow: s.boxShadow }; }));
+            assert.deepEqual([...new Set(cards.map((c) => c.edge))], ['4px'], `${scheme}: with several resources every card has its colour edge`);
+            assert.equal(cards.every((c) => !/rgba\(.*, 0(\.\d+)?\)$/.test(c.bg) && c.shadow !== 'none'), true, `${scheme}: cards are opaque and raised`);
+            const title = await tab.getByRole('heading', { level: 2 }).boundingBox();
+            const prev = await tab.getByRole('button', { name: 'Previous week' }).boundingBox();
+            assert.equal(Math.abs((title.y + title.height / 2) - (prev.y + prev.height / 2)) < 8 && prev.x > title.x, true, '#toolbar sits beside the title');
+            assert.equal(await tab.locator('[data-board-day-off]').textContent(), "Day off: Saturday isn't one of your work days.", 'a day off reads its reason');
+            assert.equal(await tab.locator('[data-board-slot-badge]').count(), 4, 'slotBadge notes every Wednesday cell');
+            assert.deepEqual(await where(), home);
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                const moveTo = async (card, item) => {
+                    await tab.locator(`[data-board-event="${card}"] [data-board-move]`).focus();
+                    await tab.keyboard.press('Enter');
+                    await tab.getByRole('menuitem', { name: item }).waitFor();
+                    await tab.getByRole('menuitem', { name: item }).focus();
+                    await tab.keyboard.press('Enter');
+                };
+                await moveTo('j1', 'Tue Dec 8');
+                assert.deepEqual(await log(), [{ eventId: 'j1', from: { resourceId: 'north', date: '2026-12-07' }, to: { resourceId: 'north', date: '2026-12-08' } }], '"Move to…" by keyboard asks, then emits the move');
+                assert.deepEqual(await where(), home, 'the board never moves a card itself');
+                await moveTo('j1', 'Wed Dec 9 · Rain');
+                assert.equal((await log()).length, 1, 'the menu shows the slot badge beside the day');
+                await moveTo('j3', 'Sat Dec 12');
+                assert.deepEqual(await log(), [], 'a refused move emits nothing');
+                assert.equal(await tab.locator('[data-resource-board-refusal]').textContent().then((t) => t.trim()), 'Saturday is a day off.', 'and says why, as an alert');
+                assert.equal(await tab.locator('[data-resource-board-refusal]').getAttribute('role'), 'alert');
+                await moveTo('j3', 'South crew');
+                const dialog = tab.getByRole('alertdialog').or(tab.getByRole('dialog'));
+                await dialog.waitFor();
+                assert.match(await dialog.innerText(), /Move it anyway\?[\s\S]*South crew is already full that day\./, 'a warning asks in a Dialog');
+                await tab.getByRole('button', { name: 'Cancel' }).click();
+                assert.deepEqual(await log(), [], 'Cancel emits nothing');
+                await moveTo('j3', 'South crew');
+                await tab.getByRole('button', { name: 'Move anyway' }).click();
+                assert.deepEqual(await log(), [{ eventId: 'j3', from: { resourceId: 'east', date: '2026-12-10' }, to: { resourceId: 'south', date: '2026-12-10' } }], 'Move anyway emits the move');
+                await tab.dragAndDrop('[data-board-event="j2"]', '[data-board-cell="none|2026-12-11"]');
+                assert.deepEqual(await log(), [{ eventId: 'j2', from: { resourceId: 'south', date: '2026-12-08' }, to: { resourceId: 'none', date: '2026-12-11' } }], 'a drag onto the quiet row emits the move');
+                await tab.dragAndDrop('[data-board-event="j4"]', '[data-board-cell="north|2026-12-12"]');
+                assert.deepEqual(await log(), [], 'a refused drop emits nothing');
+                assert.deepEqual(await where(), home, 'and every card is still where the server put it');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) {
+                    assert.equal(await tab.locator('[data-resource-board] table').isVisible(), false, `${scheme} 390px: no grid`);
+                    const days = await tab.$$eval('[data-board-day]', (ds) => ds.map((d) => { const s = getComputedStyle(d); return { head: d.querySelector('h3').innerText.replace(/\s+/g, ' ').trim(), current: d.querySelector('h3').getAttribute('aria-current'), rule: s.borderBottomWidth, pad: s.paddingTop }; }));
+                    assert.deepEqual(days.map((d) => d.head), ['Mon, Dec 7', 'Tue, Dec 8', 'Wed, Dec 9', 'Thu, Dec 10 Today', 'Fri, Dec 11 Nothing booked', 'Sat, Dec 12 Day off'], `${scheme} 390px: a day-by-day list, an empty day on one line, no full stop`);
+                    assert.deepEqual(days.map((d) => d.current), [null, null, null, 'date', null, null], 'today is aria-current on the phone too');
+                    assert.deepEqual(days.map((d) => d.rule), ['1px', '1px', '1px', '1px', '1px', '0px'], 'a rule between days, none after the last');
+                    assert.deepEqual(days.map((d) => d.pad), ['12px', '12px', '12px', '12px', '8px', '8px'], 'an empty day is tighter');
+                    assert.equal(await tab.locator('[data-board-day] [data-board-today]').isVisible(), true, 'the Today badge on the phone');
+                    assert.deepEqual(await tab.$$eval('[data-board-day] li', (cs) => [...new Set(cs.map((c) => getComputedStyle(c).borderLeftWidth))]), ['4px'], 'phone cards keep the edge');
+                    assert.deepEqual(await axeWithContrast(tab), [], `${scheme} 390px: axe with contrast`);
+                }
+                if (process.env.KIT_RESOURCE_BOARD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_BOARD_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 900 });
+    }
+    await onPage('resource-board&read-only', async (tab) => {
+        await tab.waitForSelector('[data-board-event]');
+        assert.deepEqual(await tab.$$eval('[data-board-event]', (cards) => [...new Set(cards.map((c) => c.getAttribute('draggable')))]), ['false'], 'read-only: no card drags');
+        assert.equal(await tab.locator('[data-board-move]').count(), 0, 'read-only: no "Move to…"');
+    }, { width: 1280, height: 900 });
+    await onPage('resource-board&one', async (tab) => {
+        await tab.waitForSelector('[data-board-event]');
+        const edges = () => tab.$$eval('[data-board-event], [data-board-day] li', (cs) => [...new Set(cs.filter((c) => c.offsetParent).map((c) => getComputedStyle(c).borderLeftWidth))]);
+        assert.deepEqual(await edges(), ['1px'], 'one resource: nothing to tell apart, so no colour edge');
+        await tab.setViewportSize({ width: 390, height: 900 });
+        await tab.waitForTimeout(300);
+        assert.deepEqual(await edges(), ['1px'], 'nor on the phone');
+    }, { width: 1280, height: 900 });
+});
+
+// ResourceTimeline (?resource-timeline): one day, rooms down in collapsible floors, hours across, on the host's FullCalendar (docs/calendar.md). Bars sit by
+// start and end; a blocked span is hatched and read; the now-line sits at the location's time (the clock is fixed at 2:30 pm in Toronto). A free stretch
+// shows a ghost and a click asks to book it; a bar opens on a click (ctrl and middle carried). Drag moves (time and room) and the right edge resizes, in
+// steps; the keyboard path is the arrow keys and "Move to…"; every move asks beforeMove (go, refuse, warn) and only emits. Below md, a room picker and that
+// room's day. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and create, open, drag, resize and keys asking beforeMove, floors, sticky column, phone list', async () => {
+    const onTimeline = async (query, run, viewport = { width: 1280, height: 900 }) => {
+        const context = await browser.newContext({ viewport });
+        await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?${query}`);
+            await tab.waitForSelector('[data-timeline-event]');
+            await tab.waitForTimeout(300);
+            await run(tab);
+        } finally {
+            await context.close();
+        }
+    };
+    const plain = (t) => t.replace(/\s+/g, ' ').trim();
+    for (const scheme of ['light', 'dark']) {
+        await onTimeline(scheme === 'dark' ? 'resource-timeline&dark' : 'resource-timeline', async (tab) => {
+            const log = async () => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitTimelineLog.splice(0)); };
+            const lane = (room) => tab.locator(`[data-timeline-row="${room}"] [data-timeline-lane]`);
+            const share = async (room, selector) => {
+                const l = await lane(room).boundingBox();
+                const b = await tab.locator(`[data-timeline-row="${room}"] ${selector}`).first().boundingBox();
+                return [Math.round(((b.x - l.x) / l.width) * 1000) / 10, Math.round((b.width / l.width) * 1000) / 10];
+            };
+            assert.equal(await tab.getByRole('heading', { level: 2 }).textContent(), 'Thursday, Dec 10, 2026', 'FullCalendar names the day');
+            assert.deepEqual(await share('studio', '[data-timeline-event]'), [10, 10], '9 to 10 am on an 8 am to 6 pm day');
+            assert.deepEqual(await share('pod', '[data-timeline-event]'), [30, 15], '11 to 12:30');
+            assert.equal(plain(await tab.locator('[data-timeline-event="b3"] > button').getAttribute('aria-label')), 'Pending workshop, Loft, 1:00 PM – 3:00 PM, Held', 'a bar reads its room, time and state');
+            assert.equal(await tab.locator('[data-timeline-event="b3"]').evaluate((e) => getComputedStyle(e).backgroundImage.includes('repeating-linear-gradient')), true, 'held is hatched');
+            assert.equal(await tab.locator('[data-timeline-event="b4"]').evaluate((e) => getComputedStyle(e).textDecorationLine), 'line-through', 'a no-show is struck through');
+            assert.equal(plain(await tab.locator('[data-timeline-row="board"] [data-timeline-blocked]').textContent()), 'Blocked by Studio, 9:00 AM – 10:00 AM', 'a blocked span is read');
+            assert.equal(await tab.locator('[data-timeline-now]').count(), 5, 'a now-line in every row');
+            assert.deepEqual((await share('studio', '[data-timeline-now]'))[0], 65, 'at 2:30 pm in the location, whatever the browser zone');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                const toggle = tab.getByRole('button', { name: /Second floor/ });
+                await toggle.click();
+                assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+                assert.equal(await tab.locator('[data-timeline-row="loft"]').isVisible(), false, 'a floor collapses');
+                await toggle.click();
+                assert.equal(await tab.locator('[data-timeline-row="loft"]').isVisible(), true, 'and opens again');
+
+                const at = async (room, ratio) => { const l = await lane(room).boundingBox(); return { x: l.x + l.width * ratio, y: l.y + l.height / 2 }; };
+                let p = await at('nook', 0.405);
+                await tab.mouse.move(p.x, p.y);
+                assert.equal(plain(await tab.locator('[data-timeline-ghost]').textContent()), '12:00 PM – 1:00 PM', 'a ghost of the default length, snapped to the step');
+                await tab.mouse.click(p.x, p.y);
+                assert.deepEqual(await log(), [{ create: { resourceId: 'nook', start: '12:00', end: '13:00' } }], 'a click asks to book it');
+                p = await at('pod', 0.255);
+                await tab.mouse.move(p.x, p.y);
+                assert.equal(plain(await tab.locator('[data-timeline-ghost]').textContent()), '10:30 AM – 11:00 AM', 'cut short by the next booking');
+                p = await at('studio', 0.12);
+                await tab.mouse.move(p.x, p.y);
+                assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, 'nothing over taken time');
+                p = await at('board', 0.12);
+                await tab.mouse.click(p.x, p.y);
+                assert.deepEqual(await log(), [], 'and no booking there');
+                const studio = lane('studio');
+                await studio.focus();
+                const ghost = async () => plain(await tab.locator('[data-timeline-ghost]').textContent());
+                assert.equal(await ghost(), '8:00 AM – 9:00 AM', 'a focused lane offers its first free slot');
+                assert.equal(plain(await tab.locator('#studio-timeline-slot').textContent()), '8:00 AM – 9:00 AM. Enter books it; ← and → choose another time.', 'and says so');
+                for (let i = 0; i < 4; i++) await tab.keyboard.press('ArrowRight');
+                assert.equal(await ghost(), '10:00 AM – 11:00 AM', '→ steps on, skipping taken time');
+                await tab.keyboard.press('ArrowLeft');
+                assert.equal(await ghost(), '8:45 AM – 9:00 AM', '← steps back');
+                await tab.keyboard.press('ArrowRight');
+                await tab.keyboard.press('Enter');
+                assert.deepEqual(await log(), [{ create: { resourceId: 'studio', start: '10:00', end: '11:00' } }], 'Enter asks to book it');
+                await tab.locator('h1').click();
+                assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, 'leaving the lane drops the ghost');
+                const shortBar = tab.locator('[data-timeline-event="b4"] > button');
+                assert.equal(plain(await shortBar.getAttribute('title')), 'Missed call, Nook, 10:00 AM – 10:30 AM, No-show', 'a short bar shows its whole title and time on hover');
+                assert.equal(await shortBar.getAttribute('title'), await shortBar.getAttribute('aria-label'), 'as its name');
+
+                await tab.locator('[data-timeline-event="b2"] > button').click();
+                await tab.locator('[data-timeline-event="b2"] > button').click({ modifiers: ['Control'] });
+                await tab.locator('[data-timeline-event="b2"] > button').click({ button: 'middle' });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', button: 0, ctrl: false } }, { open: { id: 'b2', button: 0, ctrl: true } }, { open: { id: 'b2', button: 1, ctrl: false } }], 'a click opens, ctrl and middle carried');
+
+                const dragBy = async (selector, dx, toRoom) => {
+                    const b = await tab.locator(selector).boundingBox();
+                    const x = selector.includes('resize') ? b.x + b.width / 2 : b.x + 6;
+                    const y = b.y + b.height / 2;
+                    const target = toRoom ? (await lane(toRoom).boundingBox()) : null;
+                    await tab.mouse.move(x, y);
+                    await tab.mouse.down();
+                    for (let i = 1; i <= 5; i++) await tab.mouse.move(x + (dx * i) / 5, target ? target.y + target.height / 2 : y);
+                    await tab.mouse.up();
+                };
+                const hour = (await lane('studio').boundingBox()).width / 10;
+                await dragBy('[data-timeline-event="b1"] > button', hour, null);
+                assert.deepEqual(await log(), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'studio', start: '10:00', end: '11:00' } } }], 'a drag moves the time in steps, and does not open');
+                await dragBy('[data-timeline-event="b1"] > button', 0, 'loft');
+                assert.deepEqual(await log(), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'loft', start: '09:00', end: '10:00' } } }], 'across rooms and floors');
+                await dragBy('[data-timeline-event="b2"] [data-timeline-resize]', hour / 2, null);
+                assert.deepEqual(await log(), [{ move: { eventId: 'b2', from: { resourceId: 'pod', start: '11:00', end: '12:30' }, to: { resourceId: 'pod', start: '11:00', end: '13:00' } } }], 'the right edge resizes');
+                await dragBy('[data-timeline-event="b1"] > button', 0, 'board');
+                assert.deepEqual(await log(), [], 'a refused drop emits nothing');
+                assert.equal(await tab.locator('[data-resource-timeline-refusal]').textContent().then((t) => t.trim()), 'The Board room is leased.', 'and says why');
+                assert.equal(await tab.locator('[data-resource-timeline-refusal]').getAttribute('role'), 'alert');
+                await dragBy('[data-timeline-event="b3"] > button', hour * 2.5, null);
+                const dialog = tab.getByRole('alertdialog').or(tab.getByRole('dialog'));
+                await dialog.waitFor();
+                assert.match(await dialog.innerText(), /Move it anyway\?[\s\S]*past the 5 pm close/, 'a warning asks in a Dialog');
+                await tab.getByRole('button', { name: 'Cancel' }).click();
+                assert.deepEqual(await log(), [], 'Cancel emits nothing');
+                await dragBy('[data-timeline-event="b3"] > button', hour * 2.5, null);
+                await tab.getByRole('button', { name: 'Move anyway' }).click();
+                assert.deepEqual(await log(), [{ move: { eventId: 'b3', from: { resourceId: 'loft', start: '13:00', end: '15:00' }, to: { resourceId: 'loft', start: '15:30', end: '17:30' } } }], 'Move anyway emits');
+                assert.deepEqual(await share('studio', '[data-timeline-event]'), [10, 10], 'the bar stays where the server put it');
+
+                await tab.locator('[data-timeline-event="b1"] > button').focus();
+                await tab.keyboard.press('ArrowRight');
+                await tab.keyboard.press('Shift+ArrowRight');
+                await tab.keyboard.press('Shift+ArrowLeft');
+                assert.deepEqual((await log()).map((l) => l.move.to), [{ resourceId: 'studio', start: '09:15', end: '10:15' }, { resourceId: 'studio', start: '09:00', end: '10:15' }, { resourceId: 'studio', start: '09:00', end: '09:45' }], 'arrow keys step the time, Shift the length');
+                await tab.locator('[data-timeline-event="b1"] [data-timeline-move]').focus();
+                const menuBox = await tab.locator('[data-timeline-event="b1"] [data-timeline-move]').boundingBox();
+                const barBox = await tab.locator('[data-timeline-event="b1"]').boundingBox();
+                assert.equal(menuBox.y >= barBox.y && menuBox.y + menuBox.height <= barBox.y + barBox.height + 0.5 && Math.abs((menuBox.y + menuBox.height / 2) - (barBox.y + barBox.height / 2)) < 1.5, true, '"Move to…" sits centred inside its bar');
+                await tab.keyboard.press('Enter');
+                await tab.getByRole('menuitem', { name: 'Board room · taken' }).waitFor();
+                await tab.getByRole('menuitem', { name: 'Nook' }).focus();
+                await tab.keyboard.press('Enter');
+                assert.deepEqual(await log(), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'nook', start: '09:00', end: '10:00' } } }], '"Move to…" another room by keyboard, a taken one marked');
+                assert.equal(await tab.locator('[data-timeline-event="b5"] [data-timeline-resize], [data-timeline-event="b5"] [data-timeline-move]').count(), 0, 'editable: false stays still');
+
+                await tab.setViewportSize({ width: 800, height: 900 });
+                await tab.waitForTimeout(300);
+                const body = tab.locator('[data-timeline-body]');
+                const before = { room: (await tab.locator('[data-timeline-row="studio"] > div').first().boundingBox()).x, label: (await tab.locator('[data-timeline-head]').getByText('Room', { exact: true }).boundingBox()).x, hour: (await tab.locator('[data-timeline-head] span').nth(3).boundingBox()).x };
+                await body.evaluate((b) => { b.scrollLeft = 120; b.dispatchEvent(new Event('scroll')); });
+                await tab.waitForTimeout(200);
+                const after = { room: (await tab.locator('[data-timeline-row="studio"] > div').first().boundingBox()).x, label: (await tab.locator('[data-timeline-head]').getByText('Room', { exact: true }).boundingBox()).x, hour: (await tab.locator('[data-timeline-head] span').nth(3).boundingBox()).x };
+                assert.deepEqual([after.room - before.room, after.label - before.label, Math.round(before.hour - after.hour)], [0, 0, 120], 'the room column stays put, the hour header follows the lanes');
+                assert.equal(await tab.locator('[data-timeline-head]').evaluate((h) => getComputedStyle(h).position), 'sticky', 'the hour header sticks');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) {
+                    assert.equal(await tab.locator('[data-timeline-lane]').first().isVisible(), false, `${scheme} 390px: no grid`);
+                    const items = () => tab.$$eval('[data-timeline-item]', (is) => is.filter((i) => i.offsetParent).map((i) => `${i.dataset.timelineItem}: ${i.innerText.replace(/\s+/g, ' ').trim()}`));
+                    assert.deepEqual(await items(), ['free: 8:00 AM – 9:00 AM Free Book', 'event: 9:00 AM – 10:00 AM Team sync', 'free: 10:00 AM – 6:00 PM Free Book'], `${scheme} 390px: the first room's day`);
+                    assert.deepEqual(await axeWithContrast(tab), [], `${scheme} 390px: axe with contrast`);
+                    if (scheme === 'light') {
+                        await tab.getByRole('button', { name: 'Book Studio at 10:00 AM' }).click();
+                        assert.deepEqual(await log(), [{ create: { resourceId: 'studio', start: '10:00', end: '11:00' } }], 'a tap on a free stretch asks to book it');
+                        await tab.locator('[data-timeline-picker]').click();
+                        await tab.getByRole('option', { name: 'Nook · Second floor' }).click();
+                        await tab.waitForTimeout(200);
+                        assert.deepEqual(await items(), ['free: 8:00 AM – 6:00 PM Free Book', 'event: 10:00 AM – 10:30 AM Missed call'], 'another room by the picker; a no-show leaves the room free');
+                    }
+                }
+                if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+    await onTimeline('resource-timeline&read-only', async (tab) => {
+        assert.equal(await tab.locator('[data-timeline-move], [data-timeline-resize]').count(), 0, 'read-only: no "Move to…" and no resize');
+        assert.equal(await tab.locator('[data-timeline-lane][tabindex]').count(), 0, 'read-only: no lane to book from');
+        await tab.locator('[data-timeline-event="b1"] > button').focus();
+        await tab.keyboard.press('ArrowRight');
+        const l = await tab.locator('[data-timeline-row="nook"] [data-timeline-lane]').boundingBox();
+        await tab.mouse.click(l.x + l.width * 0.405, l.y + l.height / 2);
+        assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0);
+        await tab.waitForTimeout(250);
+        assert.deepEqual(await tab.evaluate(() => window.kitTimelineLog), [], 'read-only: no keys move, no click books');
+    });
+});
+
+// ResourceTimeline v0.135 (?resource-timeline): after a drop on another row (refused, accepted, or a warning cancelled) the next click on a lane books and
+// the next click on a bar opens ([L] Hubcommons: the drag flag outlived the drop and ate them), the first two with the page's clock paused so no timer
+// can let it through. Near the lanes' right edge a drag scrolls them, and near the window's bottom the page. &clipped&toolbar&hide-title, light and dark
+// at 1280 and 390px: no day heading but the caption, the page's toolbar wrapping with no sideways scroll, a primary bar on the primary colour, bars cut at
+// day-starts and day-ends marked by a chevron with their real times in the label, tooltip and phone list, and axe with contrast.
+test('ResourceTimeline: a click after a drop on another row still books or opens, edge auto-scroll, hide-title, a wrapping toolbar, primary tone, clipped bars', async () => {
+    const onTimeline = async (query, run, viewport = { width: 1280, height: 900 }) => {
+        const context = await browser.newContext({ viewport });
+        await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?${query}`);
+            await tab.waitForSelector('[data-timeline-event]');
+            await tab.waitForTimeout(300);
+            await run(tab);
+        } finally {
+            await context.close();
+        }
+    };
+    const plain = (t) => t.replace(/\s+/g, ' ').trim();
+    const lane = (tab, room) => tab.locator(`[data-timeline-row="${room}"] [data-timeline-lane]`);
+    const log = async (tab) => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitTimelineLog.splice(0)); };
+    const at = async (tab, room, ratio) => { const l = await lane(tab, room).boundingBox(); return { x: l.x + l.width * ratio, y: l.y + l.height / 2 }; };
+    const dropOn = async (tab, id, room, dx = 0) => {
+        const b = await tab.locator(`[data-timeline-event="${id}"] > button`).boundingBox();
+        const target = await lane(tab, room).boundingBox();
+        await tab.mouse.move(b.x + 6, b.y + b.height / 2);
+        await tab.mouse.down();
+        for (let i = 1; i <= 5; i++) await tab.mouse.move(b.x + 6 + (dx * i) / 5, target.y + target.height / 2);
+        await tab.mouse.up();
+    };
+    await onTimeline('resource-timeline', async (tab) => {
+        const hour = (await lane(tab, 'studio').boundingBox()).width / 10;
+        const book = async () => { const p = await at(tab, 'nook', 0.405); await tab.mouse.click(p.x, p.y); return log(tab); };
+        const nookNoon = [{ create: { resourceId: 'nook', start: '12:00', end: '13:00' } }];
+        // The page's clock stands still through the refused and the accepted drop, so no timer runs between a release and the next click: a guard cleared by
+        // one (v0.135 to v0.141.1) eats the click every time here, where it did only on a slow runner before.
+        await tab.clock.pauseAt(new Date('2026-12-10T19:31:00Z'));
+        await dropOn(tab, 'b1', 'board');
+        assert.equal(plain(await tab.locator('[data-resource-timeline-refusal]').textContent()), 'The Board room is leased.');
+        assert.deepEqual(await book(), nookNoon, 'after a refused drop on another row, the next click on a lane books');
+        await dropOn(tab, 'b1', 'loft');
+        assert.equal((await log(tab))[0].move.to.resourceId, 'loft');
+        await tab.locator('[data-timeline-event="b5"] > button').click();
+        assert.deepEqual(await log(tab), [{ open: { id: 'b5', button: 0, ctrl: false } }], 'after an accepted drop on another row, the next click on a bar (one that can\'t move) opens');
+        // The warning's Dialog needs the page's timers to open and close; its Cancel is the press that follows the drop.
+        await tab.clock.resume();
+        await dropOn(tab, 'b3', 'nook', hour * 2.5);
+        await tab.getByRole('button', { name: 'Cancel' }).click();
+        assert.deepEqual(await book(), nookNoon, 'after a warning cancelled, the next click on a lane books');
+    });
+    await onTimeline('resource-timeline', async (tab) => {
+        const body = tab.locator('[data-timeline-body]');
+        const b = await tab.locator('[data-timeline-event="b1"] > button').boundingBox();
+        const edge = (await body.boundingBox());
+        await tab.mouse.move(b.x + 6, b.y + b.height / 2);
+        await tab.mouse.down();
+        for (let i = 1; i <= 5; i++) await tab.mouse.move(b.x + 6 + ((edge.x + edge.width - 8 - b.x - 6) * i) / 5, b.y + b.height / 2);
+        await tab.waitForTimeout(800);
+        assert.equal(await body.evaluate((e) => e.scrollLeft > 150), true, 'held near the right edge, the lanes scroll toward later hours');
+        assert.equal(plain(await tab.locator('[data-timeline-drop]').textContent()), '5:00 PM – 6:00 PM', 'and the drop follows to the end of the day, past what was in view');
+        await tab.mouse.up();
+        await tab.getByRole('button', { name: 'Cancel' }).click();
+        await log(tab);
+    }, { width: 800, height: 900 });
+    await onTimeline('resource-timeline', async (tab) => {
+        const b = await tab.locator('[data-timeline-event="b1"] > button').boundingBox();
+        await tab.mouse.move(b.x + 6, b.y + b.height / 2);
+        await tab.mouse.down();
+        for (let i = 1; i <= 5; i++) await tab.mouse.move(b.x + 6, b.y + b.height / 2 + ((412 - b.y - b.height / 2) * i) / 5);
+        await tab.waitForTimeout(800);
+        assert.equal(await tab.evaluate(() => window.scrollY > 0), true, 'held near the window\'s bottom, the page scrolls toward rows below');
+        await tab.mouse.up();
+        const moves = await log(tab);
+        assert.equal(['loft', 'nook'].includes(moves[0]?.move.to.resourceId), true, `and the drop lands in a row that was out of view (${JSON.stringify(moves)})`);
+    }, { width: 1280, height: 420 });
+
+    for (const scheme of ['light', 'dark']) {
+        await onTimeline(`resource-timeline&clipped&toolbar&hide-title${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                assert.equal(await tab.getByRole('heading', { name: 'Thursday, Dec 10, 2026' }).count(), 0, `${scheme} ${width}px: hide-title, no day heading`);
+                assert.equal(await tab.locator('[data-resource-timeline] .fc').count(), 0, 'and no FullCalendar toolbar');
+                assert.equal(await tab.locator(`section[aria-label="Rooms on Thursday, Dec 10"]`).count(), 2, 'the caption still names the grid and the list');
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                const outside = await tab.$$eval('[data-timeline-toolbar] button', (bs) => bs.filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > window.innerWidth; }).length);
+                assert.equal(outside, 0, `${scheme} ${width}px: the toolbar wraps, every control in view`);
+                if (width === 1280) {
+                    const gala = tab.locator('[data-timeline-event="b6"]');
+                    const probe = await tab.evaluate(() => { const p = document.createElement('span'); p.className = 'bg-primary text-primary-foreground'; document.body.append(p); const s = getComputedStyle(p); const c = [s.backgroundColor, s.color]; p.remove(); return c; });
+                    assert.deepEqual(await gala.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]), probe, `${scheme}: tone primary is the primary colour and its foreground`);
+                    assert.equal(plain(await gala.locator('> button').getAttribute('aria-label')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'a bar past day-ends reads its real times');
+                    assert.equal(plain(await gala.locator('> button').getAttribute('title')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'in its tooltip too');
+                    assert.equal(plain(await gala.locator('> button').innerText()), 'Gala', 'its hour in view is too narrow for the time, so its text is the title alone');
+                    assert.deepEqual(await gala.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['end'], 'a chevron marks the clipped end');
+                    assert.equal(await gala.evaluate((e) => getComputedStyle(e).borderTopRightRadius), '0px', 'square on that edge');
+                    const setup = tab.locator('[data-timeline-event="b7"]');
+                    assert.equal(plain(await setup.locator('> button').getAttribute('aria-label')), 'Early setup, Phone pod, 7:00 AM – 8:30 AM', 'a bar before day-starts reads its real times');
+                    assert.deepEqual(await setup.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['start'], 'a chevron marks the clipped start');
+                    assert.equal(await tab.locator('[data-timeline-event="b1"] [data-timeline-continues]').count(), 0, 'a bar inside the day has none');
+                    assert.equal(await gala.locator('[data-timeline-resize]').count(), 0, 'no resize handle on an edge that is past the day');
+                } else {
+                    const items = await tab.$$eval('[data-timeline-item]', (is) => is.filter((i) => i.offsetParent).map((i) => i.innerText.replace(/\s+/g, ' ').trim()));
+                    assert.equal(items.includes('5:00 PM – 9:00 PM Gala'), true, `${scheme} 390px: the phone list gives the real times (${JSON.stringify(items)})`);
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-v135-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+    await onTimeline('resource-timeline&clipped', async (tab) => {
+        await tab.locator('[data-timeline-event="b7"] > button').focus();
+        await tab.keyboard.press('ArrowRight');
+        await tab.keyboard.press('Shift+ArrowLeft');
+        assert.deepEqual((await log(tab)).map((l) => l.move.to), [{ resourceId: 'pod', start: '07:15', end: '08:45' }, { resourceId: 'pod', start: '07:00', end: '08:15' }], 'a step key moves a clipped bar from its real times, keeping its length');
+    });
+});
+
+// ResourceTimeline fit (?resource-timeline&long-day&modal&fit): a 7 am to 11 pm day (16 hours, 84rem at the default 4.5rem an hour) in an 80rem box with a
+// modal's padding, Modal size="full" ([L] Hubcommons' desk). With `fit` the hours share the box down to 2.5rem each, so nothing scrolls sideways at 1280px,
+// and at 390px the list shows. An hour under 4rem labels every second hour, with a grid line on every hour. A bar too narrow for its text shows its holder
+// alone, on up to two lines; its tooltip and name keep the room and time. Drag, the step keys, lane booking and hide-title still work. A 40rem box (a
+// slide-over) shows the list at any viewport, and on a page with the kit shell's padding the list still gives way to the grid at 768px. `resource-width`
+// sets the room column and `compact` the miniature's short rows. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves the fit runs.
+test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, every second hour labelled, narrow bars show the holder, drag and keys, the list by the box\'s width, resource-width, compact', async () => {
+    const onTimeline = async (query, run, viewport = { width: 1280, height: 900 }) => {
+        const context = await browser.newContext({ viewport });
+        await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?${query}`);
+            await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+            await tab.waitForTimeout(300);
+            await run(tab);
+        } finally {
+            await context.close();
+        }
+    };
+    const plain = (t) => t.replace(/\s+/g, ' ').trim();
+    const log = async (tab) => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitTimelineLog.splice(0)); };
+    const sideways = (tab) => tab.evaluate(() => { const b = document.querySelector('[data-timeline-body]'); return { body: b.scrollWidth - b.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth }; });
+    const listShown = (tab) => tab.locator('[data-timeline-picker]').isVisible();
+    for (const scheme of ['light', 'dark']) {
+        await onTimeline(`resource-timeline&long-day&modal&fit${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                const frame = await tab.locator('[data-timeline-frame]').boundingBox();
+                assert.equal(frame.width <= 1280, true, `${scheme} ${width}px: the box is at most 80rem (${frame.width}px)`);
+                assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, `${scheme} ${width}px: a 16-hour day doesn't scroll sideways`);
+                if (width === 1280) {
+                    assert.equal(await listShown(tab), false, `${scheme}: the grid, not the list`);
+                    const axis = await tab.locator('[data-timeline-head] .relative').boundingBox();
+                    const hour = axis.width / 16;
+                    assert.equal(hour < 64 && hour >= 40, true, `${scheme}: an hour is between 2.5rem and 4rem (${hour}px)`);
+                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span:not(.opacity-0)', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
+                    assert.equal(await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').evaluate((l) => getComputedStyle(l).backgroundImage.includes('repeating-linear-gradient') && getComputedStyle(l.closest('section')).getPropertyValue('--hours').trim()), '16', 'a grid line on every hour');
+                    const pi = tab.locator('[data-timeline-event="b9"]');
+                    assert.equal(await pi.getAttribute('data-timeline-narrow'), 'true', 'a 90-minute bar is too narrow for its text');
+                    assert.equal(plain(await pi.locator('> button').innerText()), 'Pi Reyes (Pi-Valencia Studio)', 'it shows the holder alone, no time');
+                    const lines = await pi.locator('> button > span').evaluate((s) => Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)));
+                    assert.equal(lines, 2, 'on two lines');
+                    assert.equal(plain(await pi.locator('> button').getAttribute('title')), 'Pi Reyes (Pi-Valencia Studio), Loft, 10:30 AM – 12:00 PM', 'its tooltip keeps the room and time');
+                    assert.equal(await pi.locator('> button').getAttribute('aria-label'), await pi.locator('> button').getAttribute('title'), 'and so does its name');
+                    const lease = tab.locator('[data-timeline-event="b5"]');
+                    assert.equal(await lease.getAttribute('data-timeline-narrow'), null, 'a 6-hour bar has room');
+                    assert.equal(plain(await lease.locator('> button').innerText()), 'Lease 12:00 PM – 6:00 PM', 'and shows its time');
+                } else {
+                    assert.equal(await listShown(tab), true, `${scheme} 390px: the list`);
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-fit-${scheme}-${width}.png`, fullPage: true });
+            }
+        });
+    }
+    await onTimeline('resource-timeline&long-day&modal&fit&hide-title', async (tab) => {
+        assert.equal(await tab.getByRole('heading', { name: 'Thursday, Dec 10, 2026' }).count(), 0, 'hide-title: no day heading');
+        assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'hide-title: no sideways scroll');
+        const lane = (room) => tab.locator(`[data-timeline-row="${room}"] [data-timeline-lane]`);
+        const hour = (await lane('studio').boundingBox()).width / 16;
+        const b = await tab.locator('[data-timeline-event="b1"] > button').boundingBox();
+        await tab.mouse.move(b.x + 6, b.y + b.height / 2);
+        await tab.mouse.down();
+        for (let i = 1; i <= 5; i++) await tab.mouse.move(b.x + 6 + (hour * i) / 5, b.y + b.height / 2);
+        await tab.mouse.up();
+        assert.deepEqual(await log(tab), [{ move: { eventId: 'b1', from: { resourceId: 'studio', start: '09:00', end: '10:00' }, to: { resourceId: 'studio', start: '10:00', end: '11:00' } } }], 'a drag of an hour moves an hour on the narrower hours');
+        const r = await tab.locator('[data-timeline-event="b9"] [data-timeline-resize]').boundingBox();
+        await tab.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+        await tab.mouse.down();
+        for (let i = 1; i <= 5; i++) await tab.mouse.move(r.x + r.width / 2 + (hour / 2 * i) / 5, r.y + r.height / 2);
+        await tab.mouse.up();
+        assert.deepEqual((await log(tab)).map((l) => l.move.to), [{ resourceId: 'loft', start: '10:30', end: '12:30' }], 'a narrow bar\'s right edge resizes');
+        await tab.locator('[data-timeline-event="b9"] > button').focus();
+        await tab.keyboard.press('ArrowRight');
+        await tab.keyboard.press('Shift+ArrowLeft');
+        assert.deepEqual((await log(tab)).map((l) => l.move.to), [{ resourceId: 'loft', start: '10:45', end: '12:15' }, { resourceId: 'loft', start: '10:30', end: '11:45' }], 'the step keys move a narrow bar');
+        await lane('nook').focus();
+        assert.equal(plain(await tab.locator('[data-timeline-ghost]').textContent()), '7:00 AM – 8:00 AM', 'a focused lane offers its first free slot');
+        await tab.keyboard.press('ArrowRight');
+        await tab.keyboard.press('Enter');
+        assert.deepEqual(await log(tab), [{ create: { resourceId: 'nook', start: '07:15', end: '08:15' } }], 'and Enter books it');
+        await tab.locator('[data-timeline-event="b9"] > button').click();
+        assert.deepEqual(await log(tab), [{ open: { id: 'b9', button: 0, ctrl: false } }], 'a click on a narrow bar opens it');
+    });
+    await onTimeline('resource-timeline&long-day&slideover&fit', async (tab) => {
+        assert.equal((await tab.locator('[data-timeline-frame]').boundingBox()).width <= 640, true, 'a 40rem box');
+        assert.equal(await listShown(tab), true, 'a slide-over shows the list on a wide screen');
+        assert.equal(await tab.locator('[data-timeline-lane]').first().isVisible(), false, 'and no grid');
+        assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'nothing scrolls sideways');
+    });
+    await onTimeline('resource-timeline', async (tab) => {
+        // The kit shell's content padding (px-4, sm:px-6): the box is 45rem at a 768px viewport, md's own switch.
+        await tab.evaluate(() => { const m = document.querySelector('main'); m.style.padding = window.innerWidth >= 640 ? '16px 24px' : '16px'; });
+        const at = async (width) => {
+            await tab.setViewportSize({ width, height: 900 });
+            await tab.evaluate(() => { document.querySelector('main').style.padding = window.innerWidth >= 640 ? '16px 24px' : '16px'; });
+            await tab.waitForTimeout(250);
+            return listShown(tab);
+        };
+        assert.equal(await at(767), true, 'on a full-width page, the list at 767px');
+        assert.equal(await at(768), false, 'and the grid from 768px, as at md');
+    }, { width: 1024, height: 900 });
+    await onTimeline('resource-timeline&long-day&modal&fit&compact&long-names', async (tab) => {
+        // A long room name is cut in the middle, so two that differ only at the end stay apart; the whole name is its title and its text.
+        const name = (room) => tab.locator(`[data-timeline-row="${room}"] [data-timeline-resource-title]`);
+        const shown = (room) => name(room).evaluate((e) => [...e.querySelectorAll(':scope > span')].filter((c) => !c.hasAttribute('data-cut')).map((c) => c.getAttribute('data-ellipsis') ?? c.textContent).join(''));
+        await tab.waitForSelector('[data-timeline-row="pt3"] [data-timeline-resource-title][data-truncated]');
+        assert.deepEqual([(await shown('pt3')).endsWith('3'), (await shown('pt4')).endsWith('4'), (await shown('pt3')).includes('…')], [true, true, true], 'cut in the middle, the end kept');
+        assert.deepEqual([await name('pt4').getAttribute('title'), plain(await name('pt4').textContent())], ['Part-time Coworking Desk 4', 'Part-time Coworking Desk 4'], 'the whole name on hover and in the text');
+        assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] > div').first().boundingBox()).width), 144, 'resource-width 9rem');
+        assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').boundingBox()).height), 32, 'compact rows are 2rem');
+        assert.equal(await tab.locator('[data-timeline-row="studio"]').innerText().then((t) => t.includes('20 people')), false, 'without the room\'s detail');
+        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').innerText()), 'Lease', 'one line a bar, its title');
+        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').getAttribute('title')), 'Lease, Board room, 12:00 PM – 6:00 PM', 'the tooltip keeps the rest');
+        assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'compact: no sideways scroll');
+        assert.deepEqual(await axeWithContrast(tab), [], 'compact: axe with contrast');
+        if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-compact-light-1280.png`, fullPage: true });
+    });
+});
+
+// ResourceTimeline overlaps (?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps): a read-only desk schedule. Bookings that overlap in one row
+// each get their own lane and the row grows to fit them (three at once in Studio), so no bar covers another; a row without overlaps keeps its height. The
+// now-line (2:30 pm) runs under the bars it crosses, a bar's label hit before it. The Nook's desk shift runs past day-ends in the last row: its chevron stays
+// inside the lane, so the body doesn't scroll sideways under fit and no scrollbar covers the bottom border, and the body clips the last row's room cell to
+// the card's rounded corners. At 390px the list holds every booking. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('ResourceTimeline overlaps: overlapping bars in their own lanes, the now-line under the bars, no sideways scroll or corner overdraw on a fit desk schedule', async () => {
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                const sideways = await tab.evaluate(() => { const b = document.querySelector('[data-timeline-body]'); return { body: b.scrollWidth - b.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth }; });
+                assert.deepEqual(sideways, { body: 0, page: 0 }, `${scheme} ${width}px: nothing scrolls sideways, though a bar runs past day-ends`);
+                if (width === 1280) {
+                    const rows = await tab.$$eval('[data-timeline-row]', (rs) => rs.map((r) => {
+                        const lane = r.querySelector('[data-timeline-lane]').getBoundingClientRect();
+                        const bars = [...r.querySelectorAll('[data-timeline-event]')].map((b) => { const x = b.getBoundingClientRect(); return { id: b.dataset.timelineEvent, left: x.left, right: x.right, top: x.top, bottom: x.bottom }; });
+                        return { room: r.dataset.timelineRow, height: lane.height, top: lane.top, bottom: lane.bottom, bars };
+                    }));
+                    for (const row of rows) {
+                        for (const [i, a] of row.bars.entries()) {
+                            assert.equal(a.top >= row.top - 0.5 && a.bottom <= row.bottom + 0.5, true, `${scheme}: ${a.id} sits inside the ${row.room} row (${JSON.stringify([a, row.top, row.bottom])})`);
+                            for (const b of row.bars.slice(i + 1)) {
+                                const area = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+                                assert.equal(area, 0, `${scheme}: ${a.id} and ${b.id} don't cover each other in the ${row.room} row (${JSON.stringify([a, b])})`);
+                            }
+                        }
+                    }
+                    const room = (id) => rows.find((r) => r.room === id);
+                    assert.equal(new Set(room('studio').bars.map((b) => Math.round(b.top))).size, 3, `${scheme}: three bookings at once take three lanes`);
+                    assert.equal(room('studio').height > room('board').height * 2.5, true, `${scheme}: and the row grows to hold them (${room('studio').height} against ${room('board').height})`);
+                    assert.equal(Math.round(room('board').height), 56, `${scheme}: a row without overlaps keeps its height`);
+                    // The now-line ignores the pointer; let it take one here, so a hit test shows what paints on top where it crosses a bar.
+                    const under = await tab.evaluate(() => [...document.querySelectorAll('[data-timeline-now]')].flatMap((line) => {
+                        line.style.pointerEvents = 'auto';
+                        const x = line.getBoundingClientRect();
+                        const crossed = [...line.closest('[data-timeline-lane]').querySelectorAll('[data-timeline-event]')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < x.left && r.right > x.right; });
+                        const hits = crossed.map((b) => { const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(x.left + x.width / 2, r.top + r.height / 2); return `${b.dataset.timelineEvent}: ${b.contains(hit) ? 'bar' : hit?.hasAttribute('data-timeline-now') ? 'now-line' : hit?.tagName}`; });
+                        line.style.pointerEvents = '';
+                        return hits;
+                    }));
+                    assert.deepEqual(under.sort(), ['b3: bar', 'b5: bar', 'o3: bar'], `${scheme}: the now-line runs under every bar it crosses`);
+                    const corners = await tab.evaluate(() => {
+                        const s = document.querySelector('[data-timeline-body]').closest('section').getBoundingClientRect();
+                        return [[s.left + 1.5, s.bottom - 1.5], [s.right - 1.5, s.bottom - 1.5]].map(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-timeline-body]')));
+                    });
+                    assert.deepEqual(corners, [false, false], `${scheme}: nothing in the body paints over the card's rounded bottom corners`);
+                    const shift = tab.locator('[data-timeline-event="o4"]');
+                    assert.deepEqual(await shift.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['end'], 'the desk shift still marks its clipped end');
+                    const [chevron, lane] = await Promise.all([shift.locator('[data-timeline-continues]').boundingBox(), tab.locator('[data-timeline-row="nook"] [data-timeline-lane]').boundingBox()]);
+                    assert.equal(chevron.x + chevron.width <= lane.x + lane.width, true, `${scheme}: inside the lane (${chevron.x + chevron.width} ≤ ${lane.x + lane.width})`);
+                } else {
+                    const items = await tab.$$eval('[data-timeline-item="event"]', (is) => is.filter((i) => i.offsetParent).map((i) => i.innerText.replace(/\s+/g, ' ').trim()));
+                    assert.deepEqual(items, ['9:00 AM – 10:00 AM Team sync', '9:30 AM – 11:00 AM Walk-in', '9:45 AM – 10:15 AM Desk hold'], `${scheme} 390px: the list holds every overlapping booking`);
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-overlaps-${scheme}-${width}.png`, fullPage: true });
+            }
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+// SlotField (?slot-field): a booking's From ('HH:mm') and For (minutes) bound two ways to one control over a 6-hour view of an 8 am to 8 pm day (docs/form-fields.md).
+// ← and → step From, Shift with them steps For; a drag moves it and its right edge resizes it, on the step; typing in From moves it, and the view follows
+// once it leaves. Over taken time it is red, aria-invalid and names the clash. KIT_SLOT_FIELD_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('SlotField: two-way From and For, keys, drag and resize on the step, a view that follows, a named clash, Field label and error', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'slot-field&dark' : 'slot-field', async (tab) => {
+            const block = tab.getByRole('slider', { name: 'When' });
+            const value = () => tab.evaluate(() => window.kitSlot());
+            const text = async () => (await block.getAttribute('aria-valuetext')).replace(/\s+/g, ' ');
+            assert.equal(await text(), '11:00 AM to 12:00 PM', 'the Field labels it; it reads its time');
+            assert.equal(await tab.locator('[data-slot-field-taken]').count(), 2, 'taken and blocked time hatched');
+            const lane = await tab.locator('[data-slot-field-lane]').boundingBox();
+            const box = await block.boundingBox();
+            assert.deepEqual([Math.round(((box.x - lane.x) / lane.width) * 100), Math.round((box.width / lane.width) * 100)], [33, 17], 'two hours before From in a six-hour view');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            if (scheme === 'light') {
+                await block.focus();
+                await tab.keyboard.press('ArrowLeft');
+                assert.deepEqual(await value(), ['10:45', 60], '← steps From back');
+                assert.equal(await block.getAttribute('aria-invalid'), 'true', 'over taken time it is invalid');
+                assert.equal(await tab.locator('[data-slot-field-clash]').count(), 1);
+                assert.equal((await tab.locator('#slot-clash').textContent()).replace(/\s+/g, ' ').trim(), 'Clashes with Team sync, 10:00 AM – 11:00 AM.', 'and names the clash');
+                assert.match(await block.getAttribute('aria-describedby'), /slot-clash/, 'which describes it');
+                assert.equal(await block.evaluate((b) => getComputedStyle(b).borderColor), await tab.evaluate(() => { const p = document.createElement('span'); p.className = 'border border-destructive'; document.body.append(p); const c = getComputedStyle(p).borderColor; p.remove(); return c; }), 'and red');
+                await tab.keyboard.press('ArrowRight');
+                assert.deepEqual(await value(), ['11:00', 60]);
+                assert.equal(await block.getAttribute('aria-invalid'), null, 'clear again');
+                await tab.keyboard.press('Shift+ArrowRight');
+                assert.deepEqual(await value(), ['11:00', 75], 'Shift+→ lengthens For');
+                for (let i = 0; i < 20; i++) await tab.keyboard.press('Shift+ArrowRight');
+                assert.deepEqual(await value(), ['11:00', 240], 'up to max-minutes');
+                for (let i = 0; i < 20; i++) await tab.keyboard.press('Shift+ArrowLeft');
+                assert.deepEqual(await value(), ['11:00', 15], 'down to one step');
+                await tab.locator('#minutes').fill('60');
+                await tab.locator('#from').fill('08:00');
+                await block.focus();
+                await tab.keyboard.press('ArrowLeft');
+                assert.deepEqual(await value(), ['08:00', 60], 'never before the day starts');
+
+                await tab.locator('#from').fill('16:30');
+                await tab.locator('#minutes').fill('90');
+                assert.equal(await text(), '4:30 PM to 6:00 PM', 'typing in From and For moves it');
+                assert.equal(await tab.locator('[data-slot-field] [aria-hidden="true"] span').first().textContent(), '2 PM', 'and the view follows it out of view');
+                await tab.locator('#from').fill('11:00');
+                await tab.locator('#minutes').fill('60');
+                const drag = async (selector, dx) => {
+                    const b = await tab.locator(selector).boundingBox();
+                    const x = selector.includes('resize') ? b.x + b.width - 3 : b.x + 10;
+                    const y = b.y + b.height / 2;
+                    await tab.mouse.move(x, y);
+                    await tab.mouse.down();
+                    for (let i = 1; i <= 5; i++) await tab.mouse.move(x + (dx * i) / 5, y);
+                    await tab.mouse.up();
+                };
+                const hour = (await tab.locator('[data-slot-field-lane]').boundingBox()).width / 6;
+                await drag('[data-slot-field-block]', hour);
+                assert.deepEqual(await value(), ['12:00', 60], 'a drag moves From on the step');
+                await drag('[data-slot-field-resize]', hour / 2);
+                assert.deepEqual(await value(), ['12:00', 90], 'the right edge changes For');
+                await drag('[data-slot-field-block]', hour * 2);
+                assert.deepEqual(await value(), ['14:00', 90], 'onto blocked time');
+                assert.match((await tab.locator('#slot-clash').textContent()).replace(/\s+/g, ' '), /Clashes with Blocked by Studio, 2:00 PM – 3:00 PM\./);
+                await tab.locator('#from').fill('11:00');
+                await tab.locator('#minutes').fill('60');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 700 });
+                await tab.waitForTimeout(300);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (width === 390) assert.deepEqual(await axeWithContrast(tab), [], `${scheme} 390px: axe with contrast`);
+                if (process.env.KIT_SLOT_FIELD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SLOT_FIELD_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 700 });
+    }
+    await onPage('slot-field&error', async (tab) => {
+        const block = tab.getByRole('slider', { name: 'When' });
+        assert.equal(await block.getAttribute('aria-invalid'), 'true', "the Field's error marks it invalid");
+        assert.deepEqual((await block.getAttribute('aria-describedby')).split(' ').sort(), ['slot-clash', 'slot-error'], 'and describes it');
+    }, { width: 1280, height: 700 });
+});
+
+// SlotField's v0.136 fixes, each in light and dark at 1280 and 390px with axe contrast. KIT_SLOT_FIELD_SCREENSHOT=<path prefix> saves each page's runs.
+const slotRuns = async (query, run) => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`${query}${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 700 });
+                await tab.waitForTimeout(300);
+                const where = `${query} ${scheme} ${width}px`;
+                await run(tab, where);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_SLOT_FIELD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SLOT_FIELD_SCREENSHOT}-${query.replace(/\W+/g, '-')}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 700 });
+    }
+};
+const slotText = (s) => s.replace(/\s+/g, ' ').trim();
+
+// (1) `v-model:for` bound to a text input's string (?slot-field&text): '90' reads as 90 minutes and the block writes strings back; 'abc' is no length (the
+// shortest block, never NaN) and stays as typed until the block changes it.
+test('SlotField: For bound as a string reads a numeric string, writes a string back, and treats a non-numeric one as no length', async () => {
+    await slotRuns('slot-field&text', async (tab, where) => {
+        const block = tab.getByRole('slider', { name: 'When' });
+        const value = () => tab.evaluate(() => window.kitSlot());
+        const valueText = async () => slotText(await block.getAttribute('aria-valuetext'));
+        await tab.locator('#from').fill('11:00');
+        await tab.locator('#minutes').fill('90');
+        assert.equal(await valueText(), '11:00 AM to 12:30 PM', `${where}: '90' is 90 minutes`);
+        assert.deepEqual(await value(), ['11:00', '90'], `${where}: and is left as typed`);
+        await block.focus();
+        await tab.keyboard.press('Shift+ArrowRight');
+        assert.deepEqual(await value(), ['11:00', '105'], `${where}: Shift+→ writes a string back to a string model`);
+        await tab.keyboard.press('ArrowRight');
+        assert.deepEqual(await value(), ['11:15', '105'], `${where}: → moves From and leaves For alone`);
+        await tab.locator('#minutes').fill('abc');
+        assert.equal(await valueText(), '11:15 AM to 11:30 AM', `${where}: 'abc' is no length, so the shortest block`);
+        assert.doesNotMatch(await tab.locator('[data-slot-field]').textContent(), /NaN/, `${where}: never NaN`);
+        assert.deepEqual(await value(), ['11:15', 'abc'], `${where}: and the field keeps what was typed`);
+        await block.focus();
+        await tab.keyboard.press('Shift+ArrowRight');
+        assert.deepEqual(await value(), ['11:15', '30'], `${where}: until the block changes it`);
+    });
+});
+
+// (2) A 15-minute block beside the Studio's blocked hour (&from=15:00) and at the view's right end (&from=19:45): its whole time shows under the lane,
+// inside it, under the block and clear of the taken labels, the same time its aria-valuetext reads.
+test("SlotField: a short block's whole time shows under the lane, inside it and clear of the taken labels", async () => {
+    for (const [at, time] of [['15:00', '3:00 PM – 3:15 PM'], ['19:45', '7:45 PM – 8:00 PM']]) {
+        await slotRuns(`slot-field&from=${at}&for=15`, async (tab, where) => {
+            const block = tab.getByRole('slider', { name: 'When' });
+            assert.equal(slotText(await block.getAttribute('aria-valuetext')), time.replace('–', 'to'), `${where}: its accessible value is the whole time`);
+            const label = tab.locator('[data-slot-field-time]');
+            assert.equal(await label.count(), 1, `${where}: its time shows under the lane`);
+            assert.equal(slotText(await label.textContent()), time, `${where}: and so is the label`);
+            const box = await label.boundingBox();
+            const lane = await tab.locator('[data-slot-field-lane]').boundingBox();
+            const b = await block.boundingBox();
+            assert.ok(box.x >= lane.x - 0.5 && box.x + box.width <= lane.x + lane.width + 0.5, `${where}: inside the lane`);
+            assert.ok(box.x <= b.x + b.width / 2 && b.x + b.width / 2 <= box.x + box.width, `${where}: under the block`);
+            for (const taken of await tab.locator('[data-slot-field-taken]').all()) {
+                const t = await taken.boundingBox();
+                assert.ok(box.y >= t.y + t.height || box.x >= t.x + t.width || box.x + box.width <= t.x, `${where}: clear of ${await taken.textContent()}`);
+            }
+        });
+    }
+});
+
+// (3) The hint is one line at 390px and still describes the block.
+test('SlotField: the hint is one line at 390px and describes the block', async () => {
+    await slotRuns('slot-field', async (tab, where) => {
+        const hint = tab.locator('[data-slot-field-hint]');
+        const [height, line] = await hint.evaluate((p) => [p.getBoundingClientRect().height, parseFloat(getComputedStyle(p).lineHeight)]);
+        assert.ok(height <= line + 1, `${where}: one line (${height}px for a ${line}px line)`);
+        assert.match(await tab.getByRole('slider', { name: 'When' }).getAttribute('aria-describedby'), new RegExp(`\\b${await hint.getAttribute('id')}\\b`), `${where}: it describes the block`);
+        assert.match(slotText(await hint.textContent()), /^Drag .*←.*→.*Shift/, `${where}: it names the drag and the keys`);
+    });
+});
+
+// ImageChoice (?image-choice): one of the page's images from a wrap of thumbnails (docs/image-choice.md). A radiogroup named and described by its Field, one
+// tab stop on the chosen tile, the arrows choose and wrap, Home and End; a "No cover" tile is null and posts ''; each image's label is its alt and its name.
+const imageTiles = (tab, group) => tab.evaluate((g) => [...document.querySelectorAll(`#${g} [role="radio"]`)].map((el) => `${el.dataset.value || 'none'}:${el.getAttribute('aria-checked')}:${el.tabIndex}`).join(' '), group);
+test('ImageChoice: a radiogroup named and described by its Field; one tab stop, the arrows choose and wrap, Home and End; a "none" tile; alt from the label, lazy', async () => {
+    await onPage('image-choice', async (tab) => {
+        const cover = tab.getByRole('radiogroup', { name: 'Cover image' });
+        assert.equal(await cover.getAttribute('aria-describedby'), 'cover-description', 'described by the Field description');
+        assert.equal(await cover.getAttribute('aria-invalid'), null);
+        const poster = tab.getByRole('radiogroup', { name: 'Poster image' });
+        assert.equal(await poster.getAttribute('aria-describedby'), 'poster-error', 'the poster is described by its Field error');
+        assert.equal(await poster.getAttribute('aria-invalid'), 'true');
+        assert.equal(await imageTiles(tab, 'cover'), 'none:true:0 asset-1:false:-1 asset-2:false:-1 asset-3:false:-1 asset-4:false:-1', 'null chooses the none tile');
+        assert.equal(await imageTiles(tab, 'poster'), 'asset-1:false:-1 asset-2:true:0 asset-3:false:-1 asset-4:false:-1', 'the tab stop is the chosen image');
+        assert.ok(await tab.getByRole('radio', { name: 'No cover', checked: true }).isVisible());
+        assert.equal(await tab.getByRole('radio', { name: 'Use image 3 as the cover' }).count(), 1, 'an image tile is named by its label');
+        assert.deepEqual(await tab.locator('#cover img').evaluateAll((imgs) => imgs.map((img) => [img.alt, img.loading, img.getAttribute('width')])), [1, 2, 3, 4].map((n) => [`Use image ${n} as the cover`, 'lazy', '56']), 'alt from the label, lazy, sized');
+        assert.equal(await tab.locator('#poster img').first().getAttribute('width'), '64');
+        assert.deepEqual(await tab.locator('[data-image-choice-check]').evaluateAll((marks) => marks.map((m) => m.closest('[role="radio"]').getAttribute('aria-checked'))), ['true', 'true'], 'a check mark on each chosen tile, and only there');
+
+        await tab.locator('h1').click();
+        await tab.keyboard.press('Tab');
+        assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), '', 'Tab lands on the chosen (none) tile');
+        await tab.keyboard.press('ArrowRight');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-1', 'ArrowRight chooses the next');
+        assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), 'asset-1', 'and focuses it');
+        assert.equal(await tab.inputValue('input[type="hidden"][name="cover"]'), 'asset-1', 'the hidden input posts it');
+        const ring = await tab.evaluate(() => { const s = getComputedStyle(document.activeElement); return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.borderTopWidth]; });
+        assert.deepEqual(ring, ['solid', '2px', '2px', '2px'], 'the kit focus ring (controlFocus), 2px outside the chosen tile\'s 2px border, which focus keeps');
+        await tab.keyboard.press('ArrowDown');
+        await tab.keyboard.press('ArrowDown');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-3');
+        await tab.keyboard.press('End');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-4', 'End');
+        await tab.keyboard.press('ArrowRight');
+        assert.equal(await tab.textContent('[data-chosen]'), 'none', 'ArrowRight from the last wraps to the none tile');
+        assert.equal(await tab.inputValue('input[type="hidden"][name="cover"]'), '', 'none posts an empty value');
+        await tab.keyboard.press('ArrowLeft');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-4', 'ArrowLeft from the first wraps to the last');
+        await tab.keyboard.press('Home');
+        await tab.keyboard.press('ArrowUp');
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-4');
+        assert.equal(await imageTiles(tab, 'cover'), 'none:false:-1 asset-1:false:-1 asset-2:false:-1 asset-3:false:-1 asset-4:true:0', 'the tab stop follows the choice');
+        await tab.keyboard.press('Tab');
+        assert.equal(await tab.evaluate(() => document.activeElement.dataset.value), 'asset-2', 'one tab stop: Tab goes to the next group, on its chosen tile');
+        await tab.keyboard.press('ArrowLeft');
+        assert.equal(await imageTiles(tab, 'poster'), 'asset-1:true:0 asset-2:false:-1 asset-3:false:-1 asset-4:false:-1', 'each group keeps its own choice');
+        await tab.getByRole('radio', { name: 'Use image 2 as the cover' }).click();
+        assert.equal(await tab.textContent('[data-chosen]'), 'asset-2', 'a click chooses');
+    });
+});
+
+// At 1280 and 390px, light and dark: 56 and 64px tiles in a wrap that fits the page, a focus ring outside the chosen ring, and axe with contrast.
+// KIT_IMAGE_CHOICE_SCREENSHOT=<path prefix> saves each with a tile focused.
+test('ImageChoice: 56 and 64px tiles that fit 390px, light and dark, with no axe violations (contrast included)', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'image-choice&dark' : 'image-choice', async (tab) => {
+                const where = `${scheme} ${width}`;
+                assert.deepEqual(await tab.locator('#cover [role="radio"]').first().evaluate((el) => [el.offsetWidth, el.offsetHeight]), [56, 56], `${where}: small is 56px`);
+                assert.deepEqual(await tab.locator('#poster [role="radio"]').first().evaluate((el) => [el.offsetWidth, el.offsetHeight]), [64, 64], `${where}: medium is 64px`);
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: no sideways scroll`);
+                await tab.locator('h1').click();
+                await tab.keyboard.press('Tab');
+                await tab.keyboard.press('Tab');
+                assert.equal(await tab.evaluate(() => document.activeElement.closest('[role="radiogroup"]').id), 'poster', `${where}: focus on the poster's chosen tile`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_IMAGE_CHOICE_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_IMAGE_CHOICE_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 700 });
+        }
+    }
+});
+
+// The no-JavaScript Blade components (docs/blade.md; tests/BladeComponentsCheck.php writes the snapshots in blade/ and fails when they fall behind the
+// components), opened in Chromium with JavaScript OFF on a stand-in origin, styled by this build's Tailwind: each form submits as a plain POST with the CSRF
+// token (and `_method=PUT` where spoofed), the label focuses its input, the error is an alert the input names. Then, in a context with scripts, axe with
+// contrast in light and dark at 390 and 1280px. KIT_BLADE_SCREENSHOT=<path prefix> saves each page in each scheme at both widths.
+test('Blade components with JavaScript off: plain forms that post the token and the spoofed method, labelled and described inputs, a one-button Sign out, the lockup and the pager (its page centred on the first, middle and last pages), axe light and dark', async () => {
+    const assets = path.join(here, 'dist/assets');
+    const css = readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => readFileSync(path.join(assets, f), 'utf8')).find((c) => c.includes('text-destructive-text') && c.includes('bg-muted\\/40'));
+    assert.ok(css, 'the build has the Blade snapshots\' classes');
+    const blade = async ({ js, scheme = 'light', width = 1280 }) => {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled: js });
+        const posts = [];
+        await context.route('https://kit.test/**', async (route) => {
+            const request = route.request();
+            if (request.method() !== 'GET') {
+                posts.push({ url: request.url(), method: request.method(), body: Object.fromEntries(new URLSearchParams(request.postData() ?? '')) });
+                return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Done</title><h1>Done</h1>' });
+            }
+            const name = path.basename(new URL(request.url()).pathname);
+            let html = readFileSync(path.join(here, 'blade', name), 'utf8').replace('</head>', `<style>${css}</style></head>`);
+            if (scheme === 'dark') html = html.replace('<html lang="en">', '<html lang="en" class="dark">');
+            return route.fulfill({ contentType: 'text/html', body: html });
+        });
+        return { context, tab: await context.newPage(), posts };
+    };
+    const off = await blade({ js: false });
+    try {
+        const { tab, posts } = off;
+        await tab.goto('https://kit.test/sign-in.html');
+        assert.equal(await tab.getByRole('alert').textContent(), 'Enter an email address like name@example.com.', 'the error is an alert');
+        const email = tab.getByRole('textbox', { name: 'Email' });
+        assert.equal(await email.inputValue(), 'fern@', 'the old input is kept');
+        assert.equal(await email.getAttribute('aria-invalid'), 'true');
+        assert.equal(await email.getAttribute('aria-describedby'), 'email-description email-error', 'described by the description and the error');
+        await tab.getByText('Email', { exact: true }).click();
+        assert.equal(await tab.locator('#email:focus').count(), 1, 'the label focuses the input');
+        await email.fill('fern@example.com');
+        await email.press('Enter');
+        await tab.waitForURL('https://kit.test/sign-in');
+        assert.deepEqual(posts.splice(0), [{ url: 'https://kit.test/sign-in', method: 'POST', body: { _token: 'blade-check-token', email: 'fern@example.com' } }], 'Enter posts the form with its token, no script needed');
+        for (const [page, button, action] of [['sign-in-confirm', 'Sign in', 'https://kit.test/sign-in/abc'], ['proposal', 'Approve', 'https://kit.test/proposals/7']]) {
+            await tab.goto(`https://kit.test/${page}.html`);
+            await tab.getByRole('button', { name: button }).click();
+            await tab.waitForURL(action);
+            assert.deepEqual(posts.splice(0), [{ url: action, method: 'POST', body: { _token: 'blade-check-token', _method: 'PUT' } }], `${page}: ${button} posts the spoofed PUT`);
+        }
+        await tab.goto('https://kit.test/gone.html');
+        assert.equal(await tab.locator('form').count(), 0, 'gone: no form');
+        assert.equal(await tab.getByRole('link', { name: 'Back to Fern Kitchen' }).getAttribute('href'), 'https://kit.test/', 'gone: a link styled as a button');
+        assert.equal(await tab.getByRole('heading', { level: 1 }).textContent(), 'This link no longer works', 'the card is named by its h1');
+        // 0.138: the lockup links home, Sign out is a one-button form beside the heading, Newer and Older are links.
+        await tab.goto('https://kit.test/orders.html');
+        assert.equal(await tab.getByRole('banner').getByRole('link', { name: 'Fern Kitchen' }).getAttribute('href'), 'https://kit.test/', 'orders: the guest header links the name home');
+        const nav = tab.getByRole('navigation', { name: 'Pages' });
+        assert.equal(await nav.getByRole('link', { name: 'Newer' }).getAttribute('href'), 'https://kit.test/orders?page=1', 'orders: Newer is the previous page');
+        assert.equal(await nav.getByRole('link', { name: 'Older' }).getAttribute('href'), 'https://kit.test/orders?page=3', 'orders: Older is the next page');
+        const [heading, signOut] = await Promise.all([tab.getByRole('heading', { level: 1 }).boundingBox(), tab.getByRole('button', { name: 'Sign out' }).boundingBox()]);
+        assert.ok(signOut.y < heading.y + heading.height && signOut.x > heading.x + heading.width, 'orders: at 1280px Sign out sits beside the heading');
+        const colours = await tab.evaluate(() => ({ footer: getComputedStyle(document.querySelector('[data-kit-form-card] > div:last-child a[data-kit-button="outline"]')).color, body: getComputedStyle(document.body).color }));
+        assert.equal(colours.footer, colours.body, 'orders: an outline button in the muted footer keeps the foreground colour');
+        await tab.getByRole('button', { name: 'Sign out' }).click();
+        await tab.waitForURL('https://kit.test/sign-out');
+        assert.deepEqual(posts.splice(0), [{ url: 'https://kit.test/sign-out', method: 'POST', body: { _token: 'blade-check-token' } }], 'orders: Sign out posts the token, no script needed');
+    } finally {
+        await off.context.close();
+    }
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            const on = await blade({ js: true, scheme, width });
+            try {
+                for (const page of ['sign-in', 'sign-in-confirm', 'proposal', 'gone', 'orders', 'pager']) {
+                    await on.tab.goto(`https://kit.test/${page}.html`);
+                    assert.equal(await on.tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${page} ${scheme} ${width}px: no sideways scroll`);
+                    const card = await on.tab.locator('[data-kit-form-card]').evaluate((c) => { const s = getComputedStyle(c); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius }; });
+                    assert.notEqual(card.bg, 'rgba(0, 0, 0, 0)', `${page} ${scheme}: the card is painted (the build has its classes)`);
+                    if (page !== 'gone') for (const button of await on.tab.locator('[data-kit-button]').all()) assert.ok((await button.boundingBox()).height >= 44, `${page}: each button is a 44px target`);
+                    if (page === 'orders') assert.ok(!(await on.tab.locator('[data-kit-action-form]').evaluate((f) => f.scrollWidth > f.clientWidth)), `orders ${width}px: Sign out fits its row`);
+                    // 0.138.2: "Page N of M" sits at the pager's centre whether both links show or only one (Hubcommons saw it pushed aside on the first and last pages).
+                    if (page === 'pager') for (const [name, links] of [['First page', ['Older']], ['Middle page', ['Newer', 'Older']], ['Last page', ['Newer']]]) {
+                        const nav = on.tab.getByRole('navigation', { name });
+                        assert.deepEqual(await nav.getByRole('link').allTextContents(), links, `pager ${name}: ${links.join(' and ')}`);
+                        const [box, label] = await Promise.all([nav.boundingBox(), nav.locator('[data-kit-pager-page]').boundingBox()]);
+                        const off = (label.x + label.width / 2) - (box.x + box.width / 2);
+                        assert.ok(Math.abs(off) <= 1, `pager ${name} ${scheme} ${width}px: the page is centred (${off.toFixed(1)}px off)`);
+                    }
+                    assert.deepEqual(await axeWithContrast(on.tab), [], `${page} ${scheme} ${width}px: axe with contrast`);
+                    if (process.env.KIT_BLADE_SCREENSHOT) await on.tab.screenshot({ path: `${process.env.KIT_BLADE_SCREENSHOT}-${page}-${scheme}-${width}.png`, fullPage: true });
+                }
+            } finally {
+                await on.context.close();
+            }
+        }
+    }
+});
+
+// Calendar's v0.130 options (?calendar): `hide-title` drops the heading but keeps the calendar's name (and drops the toolbar row when nothing is left in it);
+// a `held` event is hatched and a `noShow` one faded and struck through, each read as such; `open` carries the click, so ctrl, cmd and a middle click
+// reach the page. KIT_CALENDAR_VARIANTS_SCREENSHOT=<path prefix> saves the variants in each scheme at 1280 and 390px.
+test('Calendar: hide-title keeps the name, held hatched and no-show faded (and read so), open carries ctrl, cmd and a middle click', async () => {
+    await onPage('calendar&hide-title', async (tab) => {
+        await tab.waitForSelector('[data-calendar-grid] :text("Board meeting")');
+        assert.equal(await tab.locator('[data-calendar-title]').count(), 0, 'no visible heading');
+        assert.equal(await tab.locator('[data-calendar]').getAttribute('aria-label'), 'Dec 7 – 13, 2026', 'the calendar keeps its name');
+        assert.equal(await tab.locator('[data-calendar-nav="next"]').count(), 1, 'the nav stays');
+    }, { width: 1280, height: 900 });
+    await onPage('calendar&hide-title&no-nav', async (tab) => {
+        await tab.waitForSelector('[data-calendar-grid] :text("Board meeting")');
+        assert.equal(await tab.locator('[data-calendar-toolbar]').count(), 0, 'with nothing left in it, no toolbar row');
+    }, { width: 1280, height: 900 });
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'calendar&dark' : 'calendar', async (tab) => {
+            await tab.waitForSelector('[data-calendar-grid] :text("Pending wedding")');
+            const look = (title) => tab.evaluate((title) => {
+                const el = [...document.querySelectorAll('[data-calendar-grid] *')].find((e) => e.childNodes.length === 1 && e.textContent === title);
+                let event = el;
+                while (event && !event.style.getPropertyValue('--fc-event-color')) event = event.parentElement;
+                const styled = [event, ...event.querySelectorAll('*')].map((e) => getComputedStyle(e));
+                return {
+                    variant: event.dataset.calendarVariant ?? null,
+                    hatched: styled.some((c) => c.backgroundImage.includes('repeating-linear-gradient')),
+                    struck: styled.some((c) => c.textDecorationLine.includes('line-through')),
+                    faded: getComputedStyle(event).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(event).borderTopStyle === 'dashed',
+                    dimmed: styled.some((c) => Number(c.opacity) < 1),
+                    read: event.textContent.replace(/\s+/g, ' ').trim(),
+                };
+            }, title);
+            const held = await look('Pending wedding');
+            assert.deepEqual([held.variant, held.hatched, held.struck, held.faded, held.dimmed], ['held', true, false, false, false], `${scheme}: held is hatched, nothing more`);
+            assert.match(held.read, /Pending wedding, Held$/, 'and read as held');
+            const noShow = await look('Missed tour');
+            assert.deepEqual([noShow.variant, noShow.hatched, noShow.struck, noShow.faded, noShow.dimmed], ['noShow', false, true, true, false], `${scheme}: a no-show is a dashed outline, struck through, its text never dimmed`);
+            assert.match(noShow.read, /Missed tour, No-show$/, 'and read as a no-show');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast over both variants`);
+            const plain = await look('Board meeting');
+            assert.deepEqual([plain.variant, plain.hatched, plain.struck, plain.faded, plain.dimmed], [null, false, false, false, false], 'an event with no variant is unchanged');
+            if (scheme === 'light') {
+                const log = async () => { await tab.waitForTimeout(250); return tab.evaluate(() => window.kitCalendarLog.splice(0)); };
+                await tab.getByText('Yoga').click({ modifiers: ['Control'] });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', extendedProps: { room: 'Studio' }, ctrl: true, meta: false, button: 0 } }], 'a ctrl click opens with its ctrl key');
+                await tab.getByText('Yoga').click({ modifiers: ['Meta'] });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', extendedProps: { room: 'Studio' }, ctrl: false, meta: true, button: 0 } }], 'a cmd click opens with its meta key');
+                await tab.getByText('Yoga').click({ button: 'middle' });
+                assert.deepEqual(await log(), [{ open: { id: 'b2', extendedProps: { room: 'Studio' }, ctrl: false, meta: false, button: 1 } }], 'a middle click opens, once, with button 1');
+                await tab.getByText('Yoga').click({ button: 'right' });
+                assert.deepEqual(await log(), [], 'a right click does not');
+            }
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                if (process.env.KIT_CALENDAR_VARIANTS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_CALENDAR_VARIANTS_SCREENSHOT}-${scheme}-${width}.png`, fullPage: true });
+            }
+        }, { width: 1280, height: 900 });
+    }
 });
 
 // Each Workbench :form check runs per transport (a useSubmitForm, and a stand-in useForm with `save`), as top-level tests so count-check counts them.
@@ -4486,6 +6051,154 @@ test("after a deploy: Inertia's location event for a version change on a backgro
         assert.equal(await at(), 'edit');
         assert.equal(await tab.locator('[data-sonner-toast]').count(), 1);
     });
+});
+
+// ── Cancel on a kit form (leave.html?cancel, on the real Inertia <Form>), 0.138.3: Inertia fires `reset` only after a field changed, so Cancel on an
+// untouched form never closed a host's form. Cancel now fires `reset` and emits `cancel` every time, and resets a changed field once ([L] Hubcommons) ──
+test('Cancel on a kit form closes it untouched and changed, through the form\'s reset and FormCard\'s cancel, and resets a changed field once', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${authUrl}leave.html?cancel`);
+        await tab.waitForSelector('[data-page="cancel"]');
+        for (const section of ['data-by-reset', 'data-by-cancel']) {
+            for (const changed of [false, true]) {
+                await tab.click(`[${section}] [data-open]`);
+                await tab.waitForSelector(`[${section}] [data-form-card]`);
+                if (changed) await tab.fill(`[${section}] [data-host]`, 'other.example.test');
+                await tab.click(`[${section}] [data-form-cancel]`);
+                await tab.waitForTimeout(200);
+                assert.equal(await tab.locator(`[${section}] [data-form-card]`).count(), 0, `${section}: Cancel closes the ${changed ? 'changed' : 'untouched'} form`);
+            }
+        }
+        const counted = '[data-counted]';
+        await tab.click(`${counted} [data-form-cancel]`);
+        await tab.waitForTimeout(200);
+        assert.equal(await tab.textContent(`${counted} [data-counts]`), '1 1', 'untouched: one reset and one cancel');
+        await tab.fill(`${counted} [data-host]`, 'other.example.test');
+        await tab.click(`${counted} [data-form-cancel]`);
+        await tab.waitForTimeout(200);
+        assert.equal(await tab.textContent(`${counted} [data-counts]`), '2 2', 'changed: one more reset (Inertia\'s own) and one more cancel');
+        assert.equal(await tab.inputValue(`${counted} [data-host]`), 'db.example.test', 'the changed field is reset');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
+// ── FormCard over useForm (formcard.html, on the real Inertia), 0.151.0: given a useForm() as `form` and a `@submit` handler the card is the <form>, and the
+// handler makes the visit with its own options. On 0.150.6 the card is a <section>, so Enter and Upload or Save post nothing ─────────────────────────────────
+const formCardRuns = [false, true].flatMap(dark => [1280, 390].map(width => ({ dark, width, name: `${dark ? 'dark' : 'light'}-${width}` })));
+// A fresh context on formcard.html; every save waits in `held` until the test calls release() with the errors to answer (none for a success).
+async function formCardPage({ dark, width }, run) {
+    const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 800 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        const requests = [];
+        const held = [];
+        await tab.route(/\/(documents|secret|elsewhere)$/, (route) => {
+            const request = route.request();
+            if (!request.headers()['x-inertia']) return route.continue();
+            if (request.url().endsWith('/elsewhere')) return route.fulfill(inertiaPage('FormCard/UseForm', '/elsewhere'));
+            requests.push({ method: request.method(), path: new URL(request.url()).pathname, type: request.headers()['content-type'] ?? '', body: request.postDataBuffer()?.toString('latin1') ?? '' });
+            return new Promise(resolve => held.push(errors => resolve(route.fulfill(inertiaPage('FormCard/UseForm', '/settings', { errors })))));
+        });
+        await tab.goto(`${authUrl}formcard.html${dark ? '?dark' : ''}`);
+        await tab.waitForSelector('[data-page="formcard"]');
+        const release = async (card, errors = {}) => {
+            for (let i = 0; !held.length && i < 100; i++) await tab.waitForTimeout(50);
+            assert.equal(held.length, 1, 'one save is waiting');
+            assert.equal(await tab.getAttribute(`${card} [data-form-submit]`, 'aria-busy'), 'true', 'Save shows processing while the visit is in flight');
+            assert.equal(await tab.locator(`${card} [data-form-submit]`).isDisabled(), true, 'Save is disabled while the visit is in flight');
+            held.shift()(errors);
+            await tab.waitForFunction((selector) => !document.querySelector(`${selector} [data-form-submit][aria-busy]`), card);
+            await tab.waitForTimeout(150);
+        };
+        const fits = () => tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+        await run({ tab, requests, release, fits });
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+
+test('a FormCard over useForm with @submit is the <form> and posts a dropped file as multipart; a refused upload shows the field\'s error, focuses it and passes axe, light and dark at 1280 and 390px', async () => {
+    for (const scheme of formCardRuns) {
+        await formCardPage(scheme, async ({ tab, requests, release, fits }) => {
+            const card = 'form[data-form-card][data-upload]';
+            assert.equal(await tab.locator(`${card}[novalidate]`).count(), 1, 'the card is the <form> itself, novalidate');
+            // A file dropped on FileInput's dropzone, as a person drops it: it lands in the native input.
+            await tab.evaluate(() => {
+                const zone = document.querySelector('[data-upload] [data-dropzone]');
+                const transfer = new DataTransfer();
+                transfer.items.add(new File(['hello handbook'], 'handbook.txt', { type: 'text/plain' }));
+                for (const type of ['dragenter', 'dragover', 'drop']) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+            });
+            assert.equal(await tab.evaluate(() => document.querySelector('[data-upload] input[type="file"]').files[0]?.name), 'handbook.txt', 'the dropzone sets the native input\'s files');
+            await tab.click(`${card} [data-form-submit]`);
+            await release(card, { title: 'Give the document a title.' });
+            assert.equal(requests.length, 1);
+            assert.equal(requests[0].method, 'POST');
+            assert.equal(requests[0].path, '/documents');
+            assert.match(requests[0].type, /^multipart\/form-data/, 'a form holding a File posts multipart');
+            assert.match(requests[0].body, /name="document"; filename="handbook\.txt"\r\nContent-Type: text\/plain\r\n\r\nhello handbook/, 'the file\'s bytes are posted');
+            assert.equal(await tab.textContent(`${card} [data-field-name="title"] [role="alert"]`), 'Give the document a title.', 'the Field shows the form\'s error with no `error` prop');
+            assert.equal(await tab.getAttribute(`${card} input[name="title"]`, 'aria-invalid'), 'true');
+            assert.equal(await focusedName(tab), 'title', 'focus moves to the first invalid field');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'errors', 'FormActions shows the errors status');
+            assert.equal(await fits(), true, 'no sideways scroll');
+            assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast (${scheme.name})`);
+            if (process.env.KIT_FORMCARD_USEFORM_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FORMCARD_USEFORM_SCREENSHOT}-upload-${scheme.name}.png`, fullPage: true });
+            // Enter in a field submits the card; the second upload carries the title and the same file, then the card resets and says Saved.
+            await tab.fill(`${card} input[name="title"]`, 'Handbook');
+            await tab.press(`${card} input[name="title"]`, 'Enter');
+            await release(card);
+            assert.equal(requests.length, 2, 'Enter submits the card');
+            assert.match(requests[1].body, /name="title"\r\n\r\nHandbook\r\n/);
+            assert.match(requests[1].body, /filename="handbook\.txt"/);
+            assert.equal(await tab.inputValue(`${card} input[name="title"]`), '', 'onSuccess reset the form');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'saved');
+        });
+    }
+});
+
+test('a FormCard over useForm with @submit clears a write-only secret after a refused save, keeps it cleared on a re-render, guards a dirty leave and passes axe, light and dark at 1280 and 390px', async () => {
+    for (const scheme of formCardRuns) {
+        await formCardPage(scheme, async ({ tab, requests, release, fits }) => {
+            const card = 'form[data-form-card][data-secret]';
+            const secret = `${card} input[name="secret"]`;
+            assert.equal(await tab.locator(`${card}[novalidate]`).count(), 1, 'the card is the <form> itself, novalidate');
+            await tab.fill(secret, 'sk_live_typed');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'dirty', 'a typed secret is an unsaved change');
+            // The leave guard holds a visit away from the dirty card; Stay keeps the page and the typed value.
+            await tab.click('[data-away]');
+            await tab.getByRole('alertdialog', { name: 'Leave this page?' }).waitFor();
+            await tab.getByRole('button', { name: 'Stay' }).click();
+            await tab.waitForTimeout(200);
+            assert.equal(await tab.inputValue(secret), 'sk_live_typed', 'Stay keeps the page');
+            await tab.press(secret, 'Enter');
+            await release(card, { secret: 'That secret was refused.' });
+            assert.deepEqual(requests.map(request => [request.method, request.path, request.body]), [['PUT', '/secret', '{"secret":"sk_live_typed"}']]);
+            assert.equal(await tab.inputValue(secret), '', 'the secret is cleared after the refused save');
+            assert.equal(await tab.textContent(`${card} [data-field-name="secret"] [role="alert"]`), 'That secret was refused.');
+            assert.equal(await tab.getAttribute(secret, 'aria-invalid'), 'true');
+            assert.equal(await focusedName(tab), 'secret', 'focus moves to the invalid secret');
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'errors');
+            // Show value re-renders the input as text: the typed secret must not come back.
+            await tab.click(`${card} [data-password-toggle]`);
+            await tab.waitForTimeout(100);
+            assert.equal(await tab.getAttribute(secret, 'type'), 'text');
+            assert.equal(await tab.inputValue(secret), '', 'a re-render never writes the typed secret back');
+            await tab.click(`${card} [data-password-toggle]`);
+            assert.equal(await fits(), true, 'no sideways scroll');
+            assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast (${scheme.name})`);
+            if (process.env.KIT_FORMCARD_USEFORM_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FORMCARD_USEFORM_SCREENSHOT}-secret-${scheme.name}.png`, fullPage: true });
+        });
+    }
 });
 
 // A host that lays the Workbench out itself (`:fill="false"` in its own full-height flex column) puts the bar at the viewport's foot: it counts as pinned.
@@ -5185,11 +6898,19 @@ test('EmojiTray: a toolbar named by its label with one tab stop, arrows move, ea
     });
 });
 
-test('Button with href is one link styled as a button (never a button inside a link); a new-tab link has rel="noopener noreferrer" (a non-GET visit\'s as="button" is Inertia\'s Link, a stand-in here)', async () => {
+test('Button with href is one link styled as a button (never a button inside a link); a new-tab link has rel="noopener noreferrer", and a link to another site is a plain new-tab link (a non-GET visit\'s as="button" is Inertia\'s Link, a stand-in here)', async () => {
     await a11yPage(async tab => {
         assert.equal(await tab.locator('[data-buttons] a button, [data-buttons] button a').count(), 0, 'no nesting');
         assert.equal(await tab.locator('[data-buttons] a[href="/people"]').count(), 1);
         assert.equal(await tab.getAttribute('[data-buttons] a[href="https://example.com"]', 'rel'), 'noopener noreferrer');
+        // A link to another site with no `external` (a setup row's guide): a plain new-tab link, not an Inertia visit that can't leave the origin and did nothing.
+        const offSite = tab.locator('[data-buttons] a[href="https://docs.example.com/deploy.md#queues"]');
+        assert.deepEqual([await offSite.getAttribute('target'), await offSite.getAttribute('rel')], ['_blank', 'noopener noreferrer']);
+        const before = tab.url();
+        const [opened] = await Promise.all([tab.context().waitForEvent('page'), offSite.click()]);
+        await opened.close();
+        assert.equal(tab.url(), before, 'the click opens a new tab and leaves the app where it was');
+        assert.equal(await tab.getAttribute('[data-buttons] a[href="/people"]', 'target'), null, 'a link in the app stays an Inertia visit in the same tab');
     });
 });
 
@@ -5413,6 +7134,8 @@ test('InputRichText: the link popover refuses an unsafe link with a reason', asy
         await tab.keyboard.press('ControlOrMeta+a');
         await tab.getByRole('toolbar', { name: 'Notes formatting' }).getByRole('button', { name: 'Edit link' }).click();
         const form = tab.locator('[data-rich-text-link]');
+        await tab.waitForFunction(() => document.activeElement?.closest('[data-rich-text-link]') && document.activeElement.tagName === 'INPUT', null, { timeout: 2000 }).catch(() => {});
+        assert.equal(await tab.evaluate(() => document.activeElement?.tagName === 'INPUT' && Boolean(document.activeElement.closest('[data-rich-text-link]'))), true, 'the link field takes focus when the popover opens, so it can be typed into by keyboard');
         await form.getByLabel('Link address').fill('javascript:alert(1)');
         await form.locator('button[type="submit"], button:has-text("Apply"), button:has-text("Save")').first().click();
         assert.match(await form.textContent(), /http, https, mailto, tel or relative/);
@@ -5487,6 +7210,29 @@ test('InputRichText fuller notes: a field without the allow values shows the def
         const names = await tab.getByRole('toolbar', { name: 'Plain formatting' }).getByRole('button').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
         assert.deepEqual(names, ['Heading 2', 'Heading 3', 'Bold', 'Italic', 'Strikethrough', 'Inline code', 'Edit link', 'Bullet list', 'Ordered list', 'Blockquote', 'Undo', 'Redo']);
     });
+});
+
+test('PublicShell footer-layout="split": the © line at the start, the links at the end, over a top rule, stacked on a phone; and a full-bleed band never scrolls the page sideways, even one wider than the viewport by a classic scrollbar', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 700 } });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?public&split`);
+            await tab.waitForSelector('[data-public-footer][data-footer-layout="split"]');
+            const footer = tab.locator('[data-public-footer]');
+            const [start, end, rule] = await Promise.all([footer.locator('[data-public-footer-start]').boundingBox(), footer.locator('[data-public-footer-end]').boundingBox(), footer.evaluate((el) => getComputedStyle(el).borderTopWidth)]);
+            assert.match(await footer.locator('[data-public-footer-start]').innerText(), /Northwind Farms Ltd/);
+            assert.deepEqual(await footer.locator('[data-public-footer-end]').getByRole('link').allInnerTexts(), ['Privacy', 'Terms']);
+            assert.equal(rule, '1px', `${width}px: a top rule`);
+            if (width === 1280) assert.ok(start.x < end.x && Math.abs(start.y - end.y) < 2 && end.x + end.width > 1000, `the © line starts the row and the links end it (${JSON.stringify([start, end])})`);
+            else assert.ok(end.y >= start.y + start.height, `on a phone the links stack under the © line (${JSON.stringify([start, end])})`);
+            const sideways = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            assert.equal(sideways, 0, `${width}px: the full-bleed band does not scroll the page sideways`);
+            assert.ok((await tab.locator('[data-full-bleed]').boundingBox()).width > 0);
+        } finally {
+            await context.close();
+        }
+    }
 });
 
 // ── The shell's public pages (?public): landmarks, the skip link, the footer, the Markdown body, no tracking ───────────────────────────────────────────
@@ -5589,6 +7335,66 @@ test('DataTable: a non-destructive bulk action with a confirm asks in a neutral 
         assert.deepEqual(visit.data.ids, [2]);
     } finally {
         await context.close();
+    }
+});
+
+// Dark mode's native controls (?datatable=bulk&dark): kit.css's .dark sets color-scheme: dark, so the select column's native checkboxes paint dark, not as
+// bright white boxes on the dark card. Each box is screenshotted and decoded in the page: its fill (the centre, unchecked) stays under 3:1 against the card,
+// and its edge still reaches 3:1 (WCAG 1.4.11); a checked one fills with the accent. A native radio and select added under .dark follow the scheme too, and
+// a .kit-theme-light subtree stays light. KIT_DARK_CHECKBOX_SCREENSHOT=<path prefix> saves the table at 1280 and 390px.
+test('Dark mode: native controls follow color-scheme dark, so DataTable\'s selection checkboxes are dark boxes, not white ones, at 1280 and 390px, and axe with contrast passes', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?datatable=bulk&dark`);
+            await tab.waitForSelector('table [data-select-row]');
+            const luminance = ([r, g, b]) => [r, g, b].map((c) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+            const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+            const card = await tab.$eval('table', (el) => { let node = el; while (node && getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)') node = node.parentElement; return getComputedStyle(node).backgroundColor.match(/\d+/g).slice(0, 3).map(Number); });
+            const read = async (name, checked) => {
+                const box = tab.getByRole('checkbox', { name });
+                // The page checkbox is in the header, which a phone's stacked rows hide visually; only a box drawn at its size is read for pixels.
+                if ((await box.boundingBox()).width < 10) return;
+                const pixels = await tab.evaluate(async (base64) => {
+                    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+                    const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+                    g.drawImage(bitmap, 0, 0);
+                    const data = g.getImageData(0, 0, bitmap.width, bitmap.height).data;
+                    const at = (x, y) => Array.from(data.slice((y * bitmap.width + x) * 4, (y * bitmap.width + x) * 4 + 3));
+                    const all = [];
+                    for (let y = 0; y < bitmap.height; y++) for (let x = 0; x < bitmap.width; x++) all.push(at(x, y));
+                    return { centre: at(bitmap.width >> 1, bitmap.height >> 1), inset: at(bitmap.width >> 2, bitmap.height >> 2), all };
+                }, (await box.screenshot()).toString('base64'));
+                const edge = Math.max(...pixels.all.map((pixel) => contrast(pixel, card)));
+                assert.ok(edge >= 3, `${width}px ${name}: the box is still visible, at least 3:1 against the card somewhere (${edge.toFixed(2)}:1)`);
+                if (checked) {
+                    // Chromium's dark scheme lightens accent-color a little (#deb100 paints about rgb(255, 208, 23)).
+                    assert.ok(contrast(pixels.inset, [222, 177, 0]) < 1.5, `${width}px ${name}: a checked box fills with the accent (rgb(${pixels.inset}))`);
+                } else {
+                    const fill = contrast(pixels.centre, card);
+                    assert.ok(fill < 3, `${width}px ${name}: the unchecked box's fill is dark, under 3:1 against the card, not a white plate (rgb(${pixels.centre}) at ${fill.toFixed(2)}:1)`);
+                }
+            };
+            for (const name of ['Select the rows on this page', 'Select Acme Assistant', 'Select Beta Bot']) await read(name, false);
+            await tab.getByRole('checkbox', { name: 'Select Beta Bot' }).check();
+            if (process.env.KIT_DARK_CHECKBOX_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DARK_CHECKBOX_SCREENSHOT}-${width}.png` });
+            await read('Select Beta Bot', true);
+            assert.equal(await tab.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark', `${width}px: the dark root declares color-scheme: dark`);
+            assert.deepEqual(await tab.$$eval('table input[type="checkbox"]', (boxes) => boxes.map((box) => getComputedStyle(box).colorScheme)), ['dark', 'dark', 'dark'], `${width}px: every selection checkbox is in the dark scheme`);
+            assert.deepEqual(await tab.evaluate(() => {
+                const radio = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'radio' }));
+                const select = document.body.appendChild(document.createElement('select'));
+                const light = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'kit-theme-light' }));
+                const kept = light.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox' }));
+                const schemes = [radio, select, kept].map((el) => getComputedStyle(el).colorScheme);
+                [radio, select, light].forEach((el) => el.remove());
+                return schemes;
+            }), ['dark', 'dark', 'light'], `${width}px: a native radio and select follow the dark scheme; a .kit-theme-light subtree stays light`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${width}px: axe with contrast`);
+        } finally {
+            await context.close();
+        }
     }
 });
 
@@ -6339,6 +8145,47 @@ for (const scheme of ['light', 'dark'])
 test('ButtonGroup (light): a 1px outline-coloured divider between segments, none after the last, and none in appearance="text"', () => buttonGroupDividers('light'));
 test('ButtonGroup (dark): a 1px outline-coloured divider between segments, none after the last, and none in appearance="text"', () => buttonGroupDividers('dark'));
 
+// ── ButtonGroup hover (0.138.3): a hovered segment took opacity-70, which put a plain segment's label (the outline text colour) under AA, 4.4:1 on white.
+// It now takes the outline wash at full opacity: axe's color-contrast passes on each hovered segment, light and dark, at 1280 and 390px ([L] Hubcommons) ──
+for (const scheme of ['light', 'dark'])
+    for (const width of [1280, 390])
+        test(`ButtonGroup (${scheme}, ${width}px): a hovered segment keeps its label at AA contrast (axe color-contrast)`, async () => {
+            const context = await browser.newContext({ viewport: { width, height: 700 } });
+            try {
+                const tab = await context.newPage();
+                await tab.goto(`${url}?button-group${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-pair] [data-button-group]');
+                await tab.addScriptTag({ path: axeSource });
+                for (const section of ['data-pair', 'data-split', 'data-plain']) {
+                    const segments = tab.locator(`[${section}] [data-button-group] > div:first-child > *`);
+                    for (let index = 0; index < await segments.count(); index++) {
+                        await segments.nth(index).hover();
+                        await tab.waitForTimeout(250);
+                        const seen = await segments.nth(index).evaluate(async (el) => {
+                            // axe 4.11 cannot parse Chromium's oklab() with an exponent (a dark wash is `oklab(1 0 5.96e-8 / 0.2)`) and skips the rule, so
+                            // the hovered segment's colour and its own and its ancestors' fills, read while hovered, are pinned as the same rgba (a canvas pixel).
+                            const rgba = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return `rgba(${d[0]}, ${d[1]}, ${d[2]}, ${(d[3] / 255).toFixed(3)})`; };
+                            // No transition, or the Button's transition-all animates to the pinned colours and axe reads one in between.
+                            const colour = getComputedStyle(el).color, fills = []; for (let e = el; e; e = e.parentElement) fills.push([e, getComputedStyle(e).backgroundColor]);
+                            fills.forEach(([e, fill]) => { e.style.transition = 'none'; e.style.backgroundColor = rgba(fill); });
+                            el.style.color = rgba(colour);
+                            const run = await window.axe.run(el, { runOnly: ['color-contrast'] });
+                            return { opacity: getComputedStyle(el).opacity, violations: run.violations.flatMap(v => v.nodes.map(n => n.failureSummary)), passes: run.passes.flatMap(p => p.nodes).length };
+                        });
+                        assert.equal(seen.opacity, '1', `${section} ${index}: a hovered segment is not dimmed`);
+                        assert.deepEqual(seen.violations, [], `${section} ${index}: color-contrast on hover`);
+                        assert.ok(seen.passes > 0, `${section} ${index}: axe checked the hovered label`);
+                    }
+                }
+                if (width === 1280) {
+                    await tab.locator('[data-pair] [data-button-group] > div:first-child > *').first().hover();
+                    await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/buttongroup-hover${scheme === 'dark' ? '-dark' : ''}.png` });
+                }
+            } finally {
+                await context.close();
+            }
+        });
+
 // ── The notes composer (notes.html, on the real Inertia): kit controls only, labelled and keyboard-operable, axe-clean with contrast, light and dark ──────
 async function notesPage(query, run) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -6519,6 +8366,7 @@ test('NoteCard and CommentItem: the colour label is read with the author and tim
         assert.equal(await first.locator('[data-comment-subject][href="/@acme/projects/7"]').textContent(), 'Project 7');
         assert.deepEqual(await tab.locator('[data-comment-thread] [data-comment="3"] [data-comment-subject]').first().evaluate(el => [el.tagName, el.textContent]), ['SPAN', 'Project 8'], 'a subject without a url is text, not a link');
         assert.deepEqual(await tab.locator('[data-empty-groups]').evaluate(el => [el.querySelectorAll('[data-comment], ol').length, el.querySelector('[data-comment-empty]')?.textContent.trim()]), [0, 'No comments yet.'], 'groups with no comments show the empty line, not the comments or an empty list');
+        assert.deepEqual(await tab.locator('[data-quiet-thread]').evaluate(el => [el.querySelectorAll('[data-comment-empty], [data-comment], ol').length, el.textContent.includes('Team notes')]), [0, true], 'empty: null shows no empty state, only the heading');
         assert.equal(await tab.locator('[data-comment-thread] [data-comment="1"] > ol[aria-label="Replies to Sam Reed"] [data-comment="2"]').count(), 1, 'the reply is nested in a labelled list');
         assert.equal(await tab.locator('[data-comment="3"] [data-comment-menu]').count(), 0, 'no menu without editor, reply or delete');
         const compact = tab.locator('[data-look="compact-item"] > [data-note-card]');
@@ -6805,6 +8653,38 @@ test('WidgetGrid below md stacks the aside first, then the main column; from md 
     }
 });
 
+// ── A lead widget (dashboard.html?setup&lead, [L] Bluecone): a main card with `lead` puts main before the aside below md; an aside card's `lead` changes nothing,
+// and from md main stays on the left. KIT_WIDGET_LEAD_SCREENSHOT=<path prefix> saves each case at 390 and 1280px.
+test('WidgetGrid: a main widget with lead comes before the aside on a phone; without one the aside stays first; desktop is unchanged', async () => {
+    for (const [query, mainFirst] of [['setup&lead', true], ['setup', false], ['setup&lead=aside', false]]) {
+        for (const width of [390, 1280]) {
+            const context = await browser.newContext({ viewport: { width, height: 800 } });
+            try {
+                const tab = await context.newPage();
+                await tab.goto(`${authUrl}dashboard.html?${query}`);
+                await tab.waitForSelector('[data-widget-region="aside"]');
+                const box = await tab.evaluate(() => {
+                    const r = (region) => document.querySelector(`[data-widget-region="${region}"]`).getBoundingClientRect();
+                    const cards = [...document.querySelectorAll('[data-widget-region] > *')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+                    return { aside: r('aside'), main: r('main'), firstIsActivity: cards[0].textContent.includes('Recent activity'), scrolls: document.documentElement.scrollWidth > window.innerWidth };
+                });
+                assert.equal(box.scrolls, false, `${query} ${width}px: no sideways scroll`);
+                if (width === 390 && mainFirst) {
+                    assert.ok(box.main.bottom <= box.aside.top + 1, `${query} 390: the main column (bottom ${box.main.bottom}) is above the aside (top ${box.aside.top})`);
+                    assert.equal(box.firstIsActivity, true, `${query} 390: the lead card is the first card on the page`);
+                } else if (width === 390) {
+                    assert.ok(box.aside.bottom <= box.main.top + 1, `${query} 390: the aside stays first (bottom ${box.aside.bottom}, main top ${box.main.top})`);
+                } else {
+                    assert.ok(box.main.right <= box.aside.left + 1 && Math.abs(box.main.top - box.aside.top) <= 1, `${query} 1280: main left of the aside, side by side as before`);
+                }
+                if (process.env.KIT_WIDGET_LEAD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_WIDGET_LEAD_SCREENSHOT}-${query.replace(/[&=]/g, '-')}-${width}.png`, fullPage: width === 390 });
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+
 // ── The You card's avatar (dashboard.html&avatar=…): one scale step (lg) in every state, and a photo that fails to load shows the initials ───────────
 test('the You card avatar: the lg step with initials, a photo and a broken photo; a broken src shows the initials with no image left', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -6852,17 +8732,25 @@ for (const [mode, query] of [['light', ''], ['dark', '?dark']]) {
 // ── The workspace list (workspaces.html): each workspace a card that is one real link, keyboard-focusable with a visible ring on the card; Current marked;
 // New workspace a header action only when sent; the empty state; axe-clean light and dark at 1280 and 375, nothing overflowing ─────────────────────────────────
 const workspacesShots = process.env.KIT_WORKSPACES_SCREENSHOTS;
-// The switcher's links (GET /me/switcher), answered as the server would: `hold` keeps the answer back until release(). `seen` lists each request's Accept header.
+// The switcher's links, answered as the server would: a partial reload of the page for its optional `kitSwitcherLandings` prop (pure Inertia, no JSON
+// endpoint). `hold` keeps the answer back until release(). `seen` lists each partial reload's `X-Inertia` and `X-Inertia-Partial-Data` headers, and `json`
+// each request to the old JSON address (GET /me/switcher), which the kit's switcher must never make.
 const answerLandings = async (tab, workspaces, { status = 200, hold = false } = {}) => {
     const seen = [];
+    const json = [];
     let release = () => {};
     const held = hold ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
-    await tab.route('**/me/switcher', async route => {
-        seen.push(route.request().headers().accept ?? null);
+    await tab.route('**/me/switcher', route => { json.push(route.request().url()); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ workspaces }) }); });
+    await tab.route('**/*', async route => {
+        const headers = route.request().headers();
+        if (!(headers['x-inertia-partial-data'] ?? '').split(',').includes('kitSwitcherLandings')) return route.fallback();
+        seen.push(`${headers['x-inertia']} ${headers['x-inertia-partial-data']}`);
         await held;
-        await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { workspaces } : { message: 'Server Error' }) });
+        const address = new URL(route.request().url());
+        if (status !== 200) return route.fulfill({ status, contentType: 'text/html', body: '<h1>Server Error</h1>' });
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ component: headers['x-inertia-partial-component'], props: { kitSwitcherLandings: workspaces }, url: address.pathname + address.search, version: null, flash: {}, clearHistory: false, encryptHistory: false }) });
     });
-    return { seen, release: () => release() };
+    return { seen, json, release: () => release() };
 };
 const listLandings = [{ id: 1, url: '/@acme' }, { id: 2, url: '/@northwind' }, { id: 3, url: null }];
 const settle = (tab) => tab.waitForFunction(() => !document.querySelector('[data-workspace-loading], [data-shell-switcher-loading]'));
@@ -6955,7 +8843,7 @@ for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
     });
 }
 
-// ── The switcher's links, loaded on demand: the shell sends only the workspaces' names (`switcher.choices`), and each one's page comes from GET /me/switcher,
+// ── The switcher's links, loaded on demand: the shell sends only the workspaces' names (`switcher.choices`), and each one's page comes from a partial reload,
 // asked once, when the switcher opens or its caret is hovered or focused (the drawer when it opens, the workspace list as it opens). Until the answer a
 // workspace is its name alone (busy, never "unavailable"); a workspace the server sends no page for, or a failed load, is unavailable. ──────────────────────────
 test('the workspace list loads its links once as it opens: names alone while loading, the links once they arrive, unavailable when the load fails', async () => {
@@ -6973,7 +8861,8 @@ test('the workspace list loads its links once as it opens: names alone while loa
         await settle(tab);
         const links = await tab.$$eval('[data-workspace]', els => els.map(el => el.querySelector('a[data-workspace-link]')?.getAttribute('href') ?? (el.textContent.includes('· unavailable') ? 'unavailable' : null)));
         assert.deepEqual(links, ['/@acme', '/@northwind', 'unavailable'], 'once the answer arrives each links to its page, and Globex (no page) is unavailable');
-        assert.deepEqual(landings.seen, ['application/json'], 'one JSON request');
+        assert.deepEqual(landings.seen, ['true kitSwitcherLandings'], 'one Inertia partial reload for kitSwitcherLandings');
+        assert.deepEqual(landings.json, [], 'and no JSON request to /me/switcher');
         const failed = await context.newPage();
         await answerLandings(failed, listLandings, { status: 500 });
         await failed.goto(`${authUrl}workspaces.html`);
@@ -7018,6 +8907,8 @@ test('the switcher asks for its workspaces\' pages only when wanted: nothing on 
         await tab.click('[data-shell-switcher]');
         await tab.waitForSelector('[role="menu"]');
         assert.equal(landings.seen.length, 1, 'reopening asks nothing more');
+        assert.deepEqual(landings.seen, ['true kitSwitcherLandings'], 'an Inertia partial reload for kitSwitcherLandings');
+        assert.deepEqual(landings.json, [], 'and no JSON request to /me/switcher');
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -7058,6 +8949,7 @@ test('the switcher by keyboard and in the drawer: focusing the caret asks, a fai
         const listed = await narrow.$$eval('[data-shell-sheet] nav[aria-label="Workspaces"] > :not(p)', els => els.map(el => el.getAttribute('href') ?? el.textContent.trim()));
         assert.deepEqual(listed, ['/@acme', '/@northwind', 'Globex Labs · unavailable'], 'the open drawer links each workspace\'s page, Globex unavailable');
         assert.equal(drawer.seen.length, 1, 'one request');
+        assert.deepEqual(drawer.json, [], 'a partial reload, not the JSON address');
         if (workspacesShots) await narrow.screenshot({ path: `${workspacesShots}/switcher-drawer.png` });
         assert.deepEqual(errors, []);
     } finally {
@@ -8392,6 +10284,402 @@ test('a sticky top-(--shell-top) row sits flush under the shell after scrolling,
     }
 });
 
+// ── The shell's toasts (shell.html?module=1&toasts): top-center by default, just under the shell's top bar, or under a page toolbar registered with
+// useStickyBars' top edge, at every top position, and never down on the title row or the first card; bottom positions above a sticky bottom bar ───────────
+const shellToast = async (tab, query, viewport, scroll = 0, detail = { id: 'shell-toast', type: 'success', message: 'Booking saved', duration: null }) => {
+    await tab.setViewportSize(viewport);
+    await tab.goto(`${authUrl}shell.html?module=1&toasts${query}`);
+    await tab.waitForSelector('[data-first-card]');
+    await tab.waitForFunction(() => document.documentElement.style.getPropertyValue('--shell-top') !== '');
+    if (scroll) {
+        await tab.evaluate((y) => window.scrollTo(0, y), scroll);
+        await tab.waitForFunction((y) => window.scrollY >= y, scroll);
+        await tab.waitForTimeout(100);
+    }
+    await tab.evaluate((shown) => window.kitToastShow(shown), detail);
+    await tab.waitForSelector('[data-sonner-toast][data-mounted="true"]');
+    // The list, not the toast, for the offset: the toast is mid-way through its enter animation. Its horizontal box is final.
+    await tab.waitForTimeout(500);
+    return tab.evaluate(() => {
+        const box = (selector) => { const el = document.querySelector(selector); return el ? el.getBoundingClientRect() : null; };
+        const toast = document.querySelector('[data-sonner-toast]');
+        const t = toast.getBoundingClientRect();
+        return {
+            where: `${toast.dataset.yPosition}-${toast.dataset.xPosition}`,
+            listTop: box('[data-sonner-toaster]').top,
+            toastTop: t.top, toastBottom: t.bottom, centre: (t.left + t.right) / 2, right: t.right,
+            shellBottom: box('[data-shell-top]').bottom,
+            barBottom: box('[data-shell-bar]').bottom,
+            trailBottom: box('[data-shell-breadcrumbs]')?.bottom ?? null,
+            stickyTop: box('[data-sticky-top]')?.bottom ?? null,
+            stickyBottom: box('[data-sticky-bottom]')?.top ?? null,
+            card: box('[data-first-card]').top,
+            width: window.innerWidth, height: window.innerHeight,
+        };
+    });
+};
+const desktop = { width: 1280, height: 800 };
+const phone = { width: 390, height: 844 };
+test('shell toasts default to top-center, just under the shell\'s top bar and over its breadcrumb bar, on desktop and on a phone, never down on the page\'s first card', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            // No module tabs: the plain page, its header right under the trail.
+            const at = await shellToast(tab, '&no-tabs', viewport);
+            if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/toast-default-${viewport.width}.png` });
+            assert.equal(at.where, 'top-center', `${viewport.width}px: no kit.toasts.position shared is top-center`);
+            assert.ok(Math.abs(at.centre - at.width / 2) <= 2, `${viewport.width}px: centred (${at.centre} of ${at.width})`);
+            // The offset counts the shell's top bar only: the breadcrumb bar under it (inside the pinned stack and its --shell-top) doesn't, so the toast covers it.
+            assert.ok(at.trailBottom > at.barBottom + 30, `${viewport.width}px: the page has a breadcrumb bar under the top bar (${at.barBottom} to ${at.trailBottom})`);
+            assert.ok(at.listTop >= at.barBottom && at.listTop <= at.barBottom + 24, `${viewport.width}px: the toasts start at ${at.listTop}px, just under the shell's top bar (bottom ${at.barBottom}), not under the breadcrumb bar (bottom ${at.trailBottom})`);
+            assert.ok(at.listTop < at.trailBottom, `${viewport.width}px: the toast overlaps the breadcrumb bar`);
+            assert.ok(at.toastTop < at.card, `${viewport.width}px: the toast (top ${at.toastTop}) is above the first card (top ${at.card}), not on it`);
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+// ── ShellNotice (shell.html?module=1&toasts&notices): strips in the pinned stack between the bar and the trail, inside --shell-top, counted by the toasts ──
+// KIT_SHELL_NOTICE_SCREENSHOT=<path prefix> saves the top of the page, toast showing, in each scheme at 1280 and 390px.
+test('ShellNotice: notices from the page and from a separate mount stack under the bar, stay pinned, count toward --shell-top and push top toasts below them', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const viewport of [desktop, phone]) {
+            const context = await browser.newContext({ viewport });
+            try {
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                // No module tabs: the notices' own offset.
+                const at = await shellToast(tab, `&notices&no-tabs${scheme === 'dark' ? '&dark' : ''}`, viewport);
+                const read = () => tab.evaluate(() => {
+                    const box = (el) => el.getBoundingClientRect();
+                    const notices = [...document.querySelectorAll('[data-shell-top] [data-shell-notice]')];
+                    return {
+                        notices: notices.map((el) => ({ text: el.textContent.replace(/\s+/g, ' ').trim(), role: el.getAttribute('role'), tone: el.dataset.tone, top: box(el).top, bottom: box(el).bottom })),
+                        bar: box(document.querySelector('[data-shell-bar]')).bottom,
+                        trail: box(document.querySelector('[data-shell-breadcrumbs]')).top,
+                        stack: Math.round(box(document.querySelector('[data-shell-top]')).height),
+                        shellTop: document.documentElement.style.getPropertyValue('--shell-top'),
+                        listTop: box(document.querySelector('[data-sonner-toaster]')).top,
+                    };
+                });
+                const seen = await read();
+                const label = `${scheme} ${viewport.width}px`;
+                assert.deepEqual(seen.notices.map(({ text, role, tone }) => ({ text, role, tone })), [
+                    { text: "You're signed in as Ada Example to help Harbour Dental. End session", role: 'status', tone: 'info' },
+                    { text: "Test mode: messages only go to your team's own phones and inboxes. Messaging settings", role: 'status', tone: 'warning' },
+                ], `${label}: both notices, in mount order, each a status region`);
+                assert.ok(Math.abs(seen.notices[0].top - seen.bar) <= 1 && Math.abs(seen.notices[1].bottom - seen.trail) <= 1, `${label}: the notices sit between the bar (${seen.bar}) and the trail (${seen.trail})`);
+                assert.equal(seen.shellTop, `${seen.stack}px`, `${label}: --shell-top includes them`);
+                const lastNotice = seen.notices[1].bottom;
+                assert.ok(at.listTop >= lastNotice && at.listTop <= lastNotice + 24, `${label}: the toast starts at ${at.listTop}px, just under the last notice (${lastNotice}), not over it`);
+                assert.ok(at.toastTop < at.card, `${label}: the toast stays above the first card`);
+                assert.equal(await tab.locator('[data-shell-notice] a[data-shell-notice-action]').getAttribute('href'), '/@acme/settings/messaging', 'an action with href is a link');
+                if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, at.toastBottom + 24) } });
+                assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+                await tab.getByRole('button', { name: 'End session' }).click();
+                assert.equal(await tab.evaluate(() => window.kitNoticeActions), 1, 'a button action emits `action`');
+                await tab.evaluate(() => window.scrollTo(0, 600));
+                await tab.waitForFunction(() => window.scrollY >= 600);
+                assert.deepEqual((await read()).notices.map((n) => Math.round(n.top)), seen.notices.map((n) => Math.round(n.top)), `${label}: the notices stay pinned on scroll`);
+                await tab.evaluate(() => window.kitDropNotice());
+                await tab.waitForFunction(() => document.querySelectorAll('[data-shell-notice]').length === 1);
+                await tab.waitForTimeout(200);
+                const after = await read();
+                const height = seen.notices[0].bottom - seen.notices[0].top;
+                assert.equal(after.shellTop, `${seen.stack - Math.round(height)}px`, `${label}: --shell-top shrinks when a notice unmounts`);
+                assert.ok(after.listTop >= after.notices[0].bottom && after.listTop <= after.notices[0].bottom + 24, `${label}: the open toast moves up under the remaining notice (${after.listTop}px, notice ${after.notices[0].bottom})`);
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+// Notices sit in the shell's pinned stack, so top toasts start under them; a Page header's actions below the notices never move the toast lower (v0.149.0).
+test('ShellNotice: with notices pinned, a persistent top toast sits 16px under the last notice, never lower for a Page header\'s actions, at 1280 and 390px, light and dark', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const viewport of [desktop, { width: 390, height: 667 }]) {
+            const context = await browser.newContext({ viewport });
+            try {
+                const tab = await context.newPage();
+                const label = `${scheme} ${viewport.width}px`;
+                await shellToast(tab, `&notices&header-actions&no-tabs${scheme === 'dark' ? '&dark' : ''}`, viewport, 0, { id: 'notice-warning', type: 'warning', message: 'Invoice saved, but the PDF is still being made', description: 'Use Retry PDF if it does not appear.', duration: null });
+                const at = await tab.evaluate(plainNavTop);
+                const lastNotice = await tab.evaluate(() => [...document.querySelectorAll('[data-shell-notice]')].at(-1).getBoundingClientRect().bottom);
+                if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-actions-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, 520) } });
+                assert.ok(at.controls > 0, `${label}: the header's actions are on screen`);
+                assert.ok(Math.abs(at.nav - lastNotice) <= 1, `${label}: the nav header ends at the last notice (${at.nav}, ${lastNotice})`);
+                assertPlainNav(at, label);
+                assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+test('every top toast position starts just under a stuck top bar registered with useStickyBars (and ignores one still in the flow), on desktop and on a phone', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            // Unscrolled, the toolbar is still in the page's flow: it is not a top bar yet, so the toast stays just under the shell's bar, not down by the card.
+            const before = await shellToast(tab, '&sticky-top&no-tabs', viewport);
+            assert.ok(before.stickyTop > before.shellBottom + 40, `${viewport.width}px: the toolbar starts in the flow, well below the bar`);
+            assert.ok(before.listTop >= before.barBottom && before.listTop <= before.barBottom + 24, `${viewport.width}px: an unstuck toolbar leaves the toasts under the top bar (${before.listTop}px, bar ${before.barBottom})`);
+            for (const position of ['auto', 'top-center', 'top-right']) {
+                const at = await shellToast(tab, `&sticky-top&toast-position=${position}`, viewport, 400);
+                if (process.env.SHOTS && position !== 'top-center') await tab.screenshot({ path: `${process.env.SHOTS}/toast-sticky-top-${position}-${viewport.width}.png` });
+                const expected = viewport.width < 640 || position === 'auto' ? 'top-center' : position;
+                assert.equal(at.where, expected, `${viewport.width}px ${position}`);
+                assert.ok(Math.abs(at.stickyTop - at.shellBottom - 48) <= 2, `${viewport.width}px: the toolbar is stuck under the shell's bar (bottom ${at.stickyTop}, bar ${at.shellBottom})`);
+                assert.ok(at.listTop >= at.stickyTop && at.listTop <= at.stickyTop + 24, `${viewport.width}px ${position}: the toasts start at ${at.listTop}px, just under the sticky toolbar (bottom ${at.stickyTop})`);
+                if (expected === 'top-right') assert.ok(at.width - at.right <= 40, `${viewport.width}px: at the right (${at.right} of ${at.width})`);
+            }
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+test('an app\'s bottom toast position stays above a sticky bottom bar, on desktop and on a phone', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            for (const position of ['bottom-center', 'bottom-right']) {
+                const at = await shellToast(tab, `&sticky-top&sticky-bottom&toast-position=${position}`, viewport, 400);
+                if (process.env.SHOTS && position === 'bottom-right') await tab.screenshot({ path: `${process.env.SHOTS}/toast-sticky-bottom-${position}-${viewport.width}.png` });
+                assert.equal(at.where, viewport.width < 640 ? 'bottom-center' : position, `${viewport.width}px ${position}`);
+                assert.ok(at.toastBottom <= at.stickyBottom + 1, `${viewport.width}px ${position}: the toast (bottom ${at.toastBottom}) sits above the sticky bar (top ${at.stickyBottom})`);
+                assert.ok(at.toastBottom >= at.stickyBottom - 40, `${viewport.width}px ${position}: and just above it (bottom ${at.toastBottom})`);
+            }
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
+// ── Top toasts sit 16px under the nav header, always (the owner's ruling, Fleet #8769): the shell's pinned top without its breadcrumb bar, plus ShellNotice
+// strips and a stuck useStickyBars('top') bar. A Page header's actions, PageTabs, a hand-built editor bar (its `data-header-controls`, now a no-op) and a
+// Workbench's PaneTabs never move them down, so a persistent warning may cover those controls while it shows. Checked at 1280 and 390px, with and without a
+// stuck top bar, and on Hubcommons' dashboard shape (PageTabs and header actions at 1440×900), where v0.148.0 put the toast at 250px over the first card.
+// KIT_TOAST_HEADER_SCREENSHOT=<dir> saves each case. ──
+const plainNavTop = () => {
+    const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+    const toast = box('[data-kit-toaster] [data-sonner-toast]');
+    const controls = [...document.querySelectorAll('[data-slot="page-header-actions"] button, [data-slot="page-header-actions"] a[href], [data-header-controls] button, [data-page-tabs] a[href], [data-pane-tabs] button')]
+        .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > 0 && b.top < window.innerHeight; });
+    return {
+        listTop: Math.round(box('[data-sonner-toaster]').top),
+        toastTop: Math.round(toast.top),
+        // The nav header: the shell's pinned stack down to the breadcrumb bar (the bar and any ShellNotice strips).
+        nav: Math.round(box('[data-shell-breadcrumbs]')?.top ?? box('[data-shell-top]').bottom),
+        barBottom: Math.round(box('[data-shell-bar]').bottom),
+        stickyTop: box('[data-sticky-top]') ? Math.round(box('[data-sticky-top]').bottom) : null,
+        card: Math.round(box('[data-first-card]').top),
+        controls: controls.length,
+        paneTabs: document.querySelectorAll('[data-pane-tabs] button').length,
+        pageTabs: document.querySelectorAll('[data-page-tabs] a[href]').length,
+    };
+};
+const assertPlainNav = (at, label, under = at.nav) => {
+    assert.equal(at.listTop, under + 16, `${label}: the toasts start at ${at.listTop}px, 16px under ${under}`);
+    assert.ok(Math.abs(at.toastTop - at.listTop) <= 2, `${label}: the toast (${at.toastTop}) sits at the list's top (${at.listTop})`);
+};
+const warning = { id: 'pdf-warning', type: 'warning', message: 'Invoice TL-0007 issued, but its PDF could not be archived yet', description: 'Use Retry PDF to try again.', duration: null };
+const plainNavToast = async (fixtures, sticky = true) => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const fixture of fixtures)
+            for (const viewport of [desktop, phone]) {
+                const label = `${fixture} ${viewport.width}px`;
+                const shot = async (name) => { if (process.env.KIT_TOAST_HEADER_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_HEADER_SCREENSHOT}/toast-${fixture.slice(1).replaceAll('&', '-')}-${name}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(440, viewport.height) } }); };
+                await shellToast(tab, fixture, viewport, 0, warning);
+                const plain = await tab.evaluate(plainNavTop);
+                await shot('top');
+                assert.ok(plain.controls > 0, `${label}: the page's controls are on screen`);
+                if (fixture.includes('workbench')) assert.equal(plain.paneTabs, viewport.width < 1024 ? 3 : 0, `${label}: PaneTabs ${viewport.width < 1024 ? 'shows' : 'is not drawn'}`);
+                assert.equal(plain.nav, plain.barBottom, `${label}: with no notices the nav header is the shell's bar`);
+                assertPlainNav(plain, label);
+                // A Workbench fills the page, so its toolbar below never sticks: the stuck case runs on the other pages.
+                if (!sticky) continue;
+                // A sticky toolbar still in the flow leaves the toast under the nav; stuck after a scroll, the toast sits 16px under it; scrolled back, under the nav again.
+                await shellToast(tab, `${fixture}&sticky-top`, viewport, 0, warning);
+                assertPlainNav(await tab.evaluate(plainNavTop), `${label}, sticky toolbar in the flow`);
+                await tab.evaluate(() => window.scrollTo(0, 400));
+                await tab.waitForTimeout(400);
+                const stuck = await tab.evaluate(plainNavTop);
+                await shot('stuck');
+                assertPlainNav(stuck, `${label}, toolbar stuck`, stuck.stickyTop);
+                await tab.evaluate(() => window.scrollTo(0, 0));
+                await tab.waitForTimeout(400);
+                assertPlainNav(await tab.evaluate(plainNavTop), `${label}, scrolled back`);
+            }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('a persistent top toast sits 16px under the nav header over a Page header\'s actions, with and without module tabs, at 1280 and 390px, with and without a stuck top bar', () => plainNavToast(['&header-actions&no-tabs', '&header-actions']));
+test('a persistent top toast sits 16px under the nav header over a hand-built editor bar marked data-header-controls (a no-op), at 1280 and 390px, with and without a stuck top bar', () => plainNavToast(['&editor-bar&no-tabs']));
+test('a persistent top toast sits 16px under the nav header over a Page header\'s actions and a Workbench\'s PaneTabs, with and without module tabs, at 1280 and 390px', () => plainNavToast(['&workbench&no-tabs', '&workbench'], false));
+// Hubcommons' dashboard (Fleet #8769): PageTabs and a Page header's actions at 1440×900. v0.148.0 put the new-version toast at 250px, under every control row
+// and over the first card; the plain rule puts it at 81px, 16px under the 65px bar, as on its settings page.
+test('Hubcommons\' dashboard shape (PageTabs and header actions at 1440×900): a persistent top toast starts at 81px, not under the control rows', async () => {
+    const viewport = { width: 1440, height: 900 };
+    const context = await browser.newContext({ viewport });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await shellToast(tab, '&header-actions', viewport, 0, { id: 'kit-new-version', type: 'info', message: 'A new version is available.', duration: null });
+        const at = await tab.evaluate(plainNavTop);
+        if (process.env.KIT_TOAST_HEADER_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_HEADER_SCREENSHOT}/toast-dashboard-1440.png`, clip: { x: 0, y: 0, width: 1440, height: 440 } });
+        assert.ok(at.pageTabs > 0 && at.controls > at.pageTabs, `the page has PageTabs (${at.pageTabs}) and header actions (${at.controls - at.pageTabs})`);
+        assert.equal(at.listTop, 81, `the toasts start at ${at.listTop}px, 16px under the nav header (${at.nav})`);
+        assertPlainNav(at, '1440px');
+        assert.ok(at.toastTop < at.card, `the toast (${at.toastTop}) stays above the first card (${at.card})`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+// ShellNotices with stacked control rows: two notices over a deck editor's header actions and PaneTabs. The toast sits 16px under the last notice, never under the rows.
+test('ShellNotice with stacked control rows: under two notices, a persistent top toast sits 16px under the last notice, over the header\'s actions and PaneTabs, at 1280 and 390px, light and dark', async () => {
+    const deckWarning = { id: 'thumb-warning', type: 'warning', message: 'Slide saved, but its thumbnail could not be made yet', description: 'Use Save slide to try again.', duration: null };
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: desktop });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            for (const fixture of ['&workbench&no-tabs', '&workbench'])
+                for (const viewport of [desktop, phone]) {
+                    const label = `${scheme} ${fixture} ${viewport.width}px`;
+                    await shellToast(tab, `&notices${fixture}${scheme === 'dark' ? '&dark' : ''}`, viewport, 0, deckWarning);
+                    const at = await tab.evaluate(plainNavTop);
+                    const lastNotice = await tab.evaluate(() => Math.round([...document.querySelectorAll('[data-shell-notice]')].at(-1).getBoundingClientRect().bottom));
+                    if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-rows${fixture.includes('no-tabs') ? '' : '-module-tabs'}-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, 440) } });
+                    assert.equal(at.paneTabs, viewport.width < 1024 ? 3 : 0, `${label}: PaneTabs ${viewport.width < 1024 ? 'shows' : 'is not drawn'}`);
+                    assert.ok(Math.abs(at.nav - lastNotice) <= 1, `${label}: the nav header ends at the last notice (${at.nav}, ${lastNotice})`);
+                    assertPlainNav(at, label);
+                }
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+// ── Toast translucency (shell.html?module=1&toasts, the real Workspace Layout with its breadcrumb bar): each kit toast is a mostly opaque surface (kit.css's
+// --kit-toast-opacity, 94%) over a backdrop blur, opaque under prefers-reduced-transparency. Its text, icon, close button and action keep 4.5:1 on the
+// surface composited over pure black and pure white, read from the computed colours. The anchored bubble and an inertiaui/notifications toast (a synthetic
+// `.iui-toast`: the package is not in this build) take the same tokens. KIT_TOAST_SCREENSHOT=<dir> saves a toast over the title row at 1280 and 390px. ──
+const toastLook = () => {
+    const rgba = (value) => {
+        const m = value.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/) ?? value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
+        if (!m) throw new Error(`unread colour ${value}`);
+        const scale = value.startsWith('color(') ? 1 : 255;
+        return { rgb: [m[1], m[2], m[3]].map((v) => Number(v) / scale), a: m[4] === undefined ? 1 : Number(m[4]) };
+    };
+    const lum = (rgb) => rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    // The worst of the surface over black and over white (an opaque part, such as Sonner's action button, is its own surface).
+    const worst = (fg, surface) => Math.min(...[[0, 0, 0], [1, 1, 1]].map((behind) => ratio(fg.rgb, surface.rgb.map((c, i) => c * surface.a + behind[i] * (1 - surface.a)))));
+    const style = (el) => getComputedStyle(el);
+    return [...document.querySelectorAll('[data-kit-toaster] [data-sonner-toast], [data-kit-toast-anchored], .iui-toast')].map((toast) => {
+        const surface = rgba(style(toast).backgroundColor);
+        const parts = { text: toast };
+        if (toast.matches('[data-sonner-toast]')) Object.assign(parts, { title: toast.querySelector('[data-title]'), description: toast.querySelector('[data-description]'), icon: toast.querySelector('[data-icon] svg'), close: toast.querySelector('[data-close-button]') });
+        if (toast.matches('.iui-toast')) Object.assign(parts, { icon: toast.querySelector('[data-iui-icon]') });
+        const contrast = Object.fromEntries(Object.entries(parts).filter(([, el]) => el).map(([name, el]) => {
+            const own = rgba(style(el).backgroundColor);
+            return [name, +worst(rgba(style(el).color), own.a > 0 && el !== toast ? own : surface).toFixed(2)];
+        }));
+        const button = toast.querySelector('[data-button]');
+        if (button) contrast.action = +worst(rgba(style(button).color), rgba(style(button).backgroundColor)).toFixed(2);
+        const kind = toast.matches('[data-kit-toast-anchored]') ? 'anchored' : toast.matches('.iui-toast') ? `iui-${toast.dataset.type}` : toast.dataset.type;
+        return { kind, alpha: surface.a, blur: style(toast).backdropFilter, contrast };
+    });
+};
+const translucentToasts = async (tab) => {
+    await tab.evaluate(() => {
+        window.kitToastShow({ id: 't-error', type: 'error', message: 'Could not send the invoice', description: 'The mail server refused it.', duration: null });
+        window.kitToastShow({ id: 't-warning', type: 'warning', message: 'Two bookings overlap', duration: null });
+        window.kitToastShow({ id: 't-info', type: 'info', message: 'Sync started', action: { label: 'View', href: '/sync' }, duration: null });
+        window.kitToastShow({ id: 't-success', type: 'success', message: 'Booking saved', description: 'Everyone in the workspace sees it now.', duration: null });
+        // A synthetic inertiaui/notifications toast, with a type icon reading the package's own token.
+        const iui = document.createElement('li');
+        iui.className = 'iui-toast';
+        iui.dataset.type = 'warning';
+        // The package's shadcn.css maps its surface onto --popover; its own `bg-iui-toast-surface` utility isn't in this build, so kit.css alone paints it.
+        iui.style.cssText = 'position:fixed;left:16px;bottom:16px;padding:12px;border:1px solid var(--border);color:var(--popover-foreground);--color-iui-toast-surface:var(--popover)';
+        iui.innerHTML = '<span data-iui-icon style="color:var(--color-iui-toast-warning)">!</span> Two bookings overlap';
+        document.body.append(iui);
+        // The anchored bubble needs its trigger: one button carrying the action key.
+        const trigger = document.createElement('button');
+        trigger.dataset.action = 'save';
+        trigger.textContent = 'Save';
+        trigger.style.cssText = 'position:fixed;right:24px;bottom:120px';
+        document.body.append(trigger);
+        window.kitToastShow({ id: 't-anchored', type: 'success', message: 'Saved', from: 'save', style: 'anchored', duration: null });
+    });
+    await tab.waitForFunction(() => document.querySelectorAll('[data-kit-toaster] [data-sonner-toast][data-mounted="true"]').length === 4 && document.querySelector('[data-kit-toast-anchored]'));
+    await tab.waitForTimeout(500);
+    return tab.evaluate(toastLook);
+};
+const translucency = async (scheme) => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone]) {
+            await shellToast(tab, scheme === 'dark' ? '&dark' : '', viewport, 0, { id: 'shot', type: 'success', message: 'Booking saved', description: 'Everyone in the workspace sees the new timeline now.', duration: null });
+            if (process.env.KIT_TOAST_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_SCREENSHOT}/toast-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(320, viewport.height) } });
+        }
+        await tab.setViewportSize(desktop);
+        await tab.goto(`${authUrl}shell.html?module=1&toasts${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-first-card]');
+        const look = await translucentToasts(tab);
+        assert.deepEqual(look.map((t) => t.kind).sort(), ['anchored', 'error', 'info', 'iui-warning', 'success', 'warning'], 'every toast rendered');
+        for (const toast of look) {
+            assert.ok(Math.abs(toast.alpha - 0.94) < 0.01, `${toast.kind}: the surface is 94% opaque (${toast.alpha})`);
+            assert.equal(toast.blur, 'blur(12px)', `${toast.kind}: a backdrop blur`);
+            for (const [part, ratio] of Object.entries(toast.contrast)) assert.ok(ratio >= 4.5, `${scheme} ${toast.kind} ${part}: ${ratio}:1 over black or white (4.5:1)`);
+        }
+        console.log(`# ${scheme} worst contrast:`, JSON.stringify(Object.fromEntries(look.map((t) => [t.kind, t.contrast]))));
+        const cdp = await context.newCDPSession(tab);
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+        await tab.goto(`${authUrl}shell.html?module=1&toasts${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-first-card]');
+        assert.ok(await tab.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches), 'reduced transparency is emulated');
+        for (const toast of await translucentToasts(tab)) {
+            assert.equal(toast.alpha, 1, `${toast.kind}: opaque under prefers-reduced-transparency`);
+            assert.equal(toast.blur, 'none', `${toast.kind}: no blur under prefers-reduced-transparency`);
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (light)', () => translucency('light'));
+test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (dark)', () => translucency('dark'));
+
 // ── DataTable's sticky header (shell.html?module=1&table, #2092): one page scroll; the header sticks under the shell's bar and nothing inside scrolls ──
 for (const scheme of ['light', 'dark'])
     test(`a DataTable's header sticks under the bar as the window scrolls, with no scroll box of its own (${scheme})`, async () => {
@@ -8477,9 +10765,10 @@ test('DataTable toolbar at 390: the search spans the toolbar and its placeholder
     }
 });
 
-// ── A long workspace name (shell.html?name=…, #1177): the switcher gives way before search; the name ellipsizes with its full name in title ──
+// ── A long workspace name (shell.html?name=…, #1177): from lg the name gives way last, so a very long one ellipsizes only at the switcher's cap (max-w-72),
+// its full name in title; below lg it takes what the bar leaves. Search never goes below its floor and nothing overflows ──
 for (const scheme of ['light', 'dark'])
-    test(`the shell bar with a long workspace name (${scheme}): the name ellipsizes first, search keeps its width, no overflow, no axe target-size failure`, async () => {
+    test(`the shell bar with a long workspace name (${scheme}): the name ellipsizes at the switcher's cap, search keeps its floor, no overflow, no axe target-size failure`, async () => {
         const name = '10C Shared Space Long Workspace Name';
         for (const width of [1440, 1024, 390]) {
             const context = await browser.newContext({ viewport: { width, height: 700 }, colorScheme: scheme });
@@ -8490,16 +10779,22 @@ for (const scheme of ['light', 'dark'])
                 const short = await context.newPage();
                 await short.goto(`${authUrl}shell.html?pages=four${scheme === 'dark' ? '&dark' : ''}`);
                 await short.waitForSelector('[data-global-search]');
+                await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 const searchWidth = (t) => t.evaluate(() => Math.round(document.querySelector('[data-global-search]').getBoundingClientRect().width));
                 const box = await tab.evaluate(() => {
                     const span = document.querySelector('[data-shell-workspace]');
                     const row = document.querySelector('[data-shell-bar] > div');
-                    return { truncated: span.scrollWidth > span.clientWidth, title: span.closest('[data-shell-home]').getAttribute('title'), overflow: Math.max(document.documentElement.scrollWidth - innerWidth, row.scrollWidth - row.clientWidth) };
+                    return { truncated: span.scrollWidth > span.clientWidth, switcher: document.querySelector('[data-shell-switcher-group]').getBoundingClientRect().width, title: span.closest('[data-shell-home]').getAttribute('title'), overflow: Math.max(document.documentElement.scrollWidth - innerWidth, row.scrollWidth - row.clientWidth) };
                 });
                 assert.equal(box.truncated, true, `${width}: the name ellipsizes`);
                 assert.equal(box.title, name, `${width}: the full name is in title`);
                 assert.ok(box.overflow <= 0, `${width}: nothing overflows (${box.overflow}px)`);
-                assert.equal(await searchWidth(tab), await searchWidth(short), `${width}: search keeps the width it has with a short name`);
+                if (width >= 1024) {
+                    assert.ok(Math.abs(box.switcher - 288) < 0.6, `${width}: the name ellipsizes only at the switcher's cap (${box.switcher}px of 288)`);
+                    assert.ok(await searchWidth(tab) >= 160, `${width}: search keeps at least its 10rem floor (${await searchWidth(tab)}px)`);
+                } else {
+                    assert.equal(await searchWidth(tab), await searchWidth(short), `${width}: search keeps the width it has with a short name`);
+                }
                 await tab.addScriptTag({ path: axeSource });
                 const violations = await tab.evaluate(async () => (await window.axe.run('[data-shell-bar]', { runOnly: ['target-size'] })).violations.map(v => v.nodes.map(n => n.target.join(' ')).join(', ')));
                 assert.deepEqual(violations, [], `${width}: no target-size failure in the bar`);
@@ -8508,6 +10803,95 @@ for (const scheme of ['light', 'dark'])
             }
         }
     });
+
+// ── The switcher's name has priority from lg (shell.html?name=…, Fleet #8764): v0.148.0's bell took the row and cut a 24-character name to "Ra…" at 1280. Search
+// gives way first (to its floor), then the pages (into More, down to the current page and More), and the name last. At 1024, 1280 and 1440, with and
+// without the bell, search and module tabs, light and dark: the name shows in full with its title, every page is in the bar or under More, nothing
+// overflows, the bar's controls are 44px targets with their names, and axe (WCAG 2.2 AA, contrast included) passes on the bar. Then the last resort: a
+// mark wide enough to leave no room makes the name ellipsize (down to min-w-24), the pages at their floor, still with nothing overflowing.
+// `KIT_SWITCHER_SCREENSHOT=<path prefix>` saves the bar with the bell and search at each width and scheme. ──
+test('the switcher\'s name has priority from lg: a 24-character name is not clipped at 1024, 1280 and 1440 with the bell, search and module tabs on or off, light and dark; it ellipsizes only as the last resort', async () => {
+    const name = "Ray's Handy Services Ltd";
+    assert.equal(name.length, 24);
+    const unread = { items: [], nextCursor: null, counts: { unread: 2, unseen: 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+    const read = (tab) => tab.evaluate(() => {
+        const rect = (el) => el.getBoundingClientRect();
+        const row = document.querySelector('[data-shell-bar] > div');
+        const span = document.querySelector('[data-shell-workspace]');
+        // Every control but the product's mark, which is the mark's height (32px) on main too.
+        const controls = [...row.querySelectorAll('a, button')].filter((el) => el.getClientRects().length && !el.closest('[inert]') && !el.matches('[data-shell-wordmark]'));
+        return {
+            clipped: span.scrollWidth > span.clientWidth,
+            title: span.closest('[data-shell-home]').getAttribute('title'),
+            switcher: rect(document.querySelector('[data-shell-switcher-group]')).width,
+            room: rect(document.querySelector('[data-shell-nav-room]')).width,
+            overflow: Math.max(document.documentElement.scrollWidth - innerWidth, row.scrollWidth - row.clientWidth),
+            shown: document.querySelectorAll('[data-shell-nav] > a').length,
+            more: document.querySelector('[data-shell-nav-more]') !== null,
+            current: document.querySelector('[data-shell-nav] [aria-current="page"]')?.textContent.trim() ?? null,
+            search: document.querySelector('[data-shell-search]') ? rect(document.querySelector('[data-shell-search]')).width : null,
+            bell: document.querySelector('[data-shell-notifications] [data-inbox-bell]') !== null,
+            small: controls.filter((el) => { const r = rect(el); return r.width < 44 || r.height < 44; }).map((el) => el.outerHTML.slice(0, 80)),
+            unnamed: controls.filter((el) => !(el.getAttribute('aria-label') || el.textContent.trim())).map((el) => el.outerHTML.slice(0, 80)),
+        };
+    });
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 700 }, colorScheme: scheme });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.route(/\/_inertia-notifications(\/|\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
+            for (const [variant, query] of [['bell and search', 'notifications'], ['bell, no search', 'notifications&no-search'], ['search, no bell', ''], ['bell, search and module tabs', 'notifications&module=1']]) {
+                await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}${query ? `&${query}` : ''}${scheme === 'dark' ? '&dark' : ''}`);
+                if (query.startsWith('notifications')) await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+                // 1280 first: the width Fleet #8764 reported.
+                for (const width of [1280, 1024, 1440]) {
+                    await tab.setViewportSize({ width, height: 700 });
+                    await tab.waitForSelector('[data-shell-nav] a');
+                    await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                    const label = `${scheme}, ${width}, ${variant}`;
+                    const bar = await read(tab);
+                    assert.equal(bar.bell, query.startsWith('notifications'), `${label}: the bell is ${query.startsWith('notifications') ? 'on' : 'off'}`);
+                    assert.equal(bar.clipped, false, `${label}: the 24-character name shows in full (switcher ${bar.switcher}px)`);
+                    assert.equal(bar.title, name, `${label}: the full name is in title`);
+                    assert.ok(bar.overflow <= 0, `${label}: nothing overflows (${bar.overflow}px)`);
+                    assert.ok(bar.shown === 10 || bar.more, `${label}: every page is in the bar or under More (${bar.shown} shown)`);
+                    assert.ok(bar.current !== null, `${label}: the current page stays in the bar`);
+                    if (query.includes('no-search')) assert.equal(bar.search, null, `${label}: no search`);
+                    else assert.ok(bar.search >= 160 - 0.5, `${label}: search keeps at least its 10rem floor (${bar.search}px)`);
+                    assert.deepEqual(bar.small, [], `${label}: every control in the bar is a 44px target`);
+                    assert.deepEqual(bar.unnamed, [], `${label}: every control in the bar has a name`);
+                    if (!(await tab.evaluate(() => Boolean(window.axe)))) await tab.addScriptTag({ path: axeSource });
+                    const violations = await tab.evaluate(async () => (await window.axe.run('[data-shell-bar]', { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } })).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })));
+                    assert.deepEqual(violations, [], `${label}: axe`);
+                    if (process.env.KIT_SWITCHER_SCREENSHOT && variant === 'bell and search') await tab.screenshot({ path: `${process.env.KIT_SWITCHER_SCREENSHOT}-${scheme}-${width}.png`, clip: { x: 0, y: 0, width, height: 120 } });
+                }
+            }
+            // The last resort: a mark that leaves the row too little room. The pages stop at their floor (the current page and More) and the name ellipsizes, down to
+            // min-w-24 and never past it, with nothing overflowing.
+            await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}&notifications&current=9${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+            await tab.setViewportSize({ width: 1024, height: 700 });
+            await tab.waitForSelector('[data-shell-nav] a');
+            for (const [mark, floored] of [[150, false], [260, true]]) {
+                await tab.evaluate((px) => { document.querySelector('[data-shell-wordmark]').style.marginRight = `${px}px`; }, mark);
+                await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+                const squeezed = await read(tab);
+                const label = `${scheme}, 1024, ${mark}px more mark`;
+                assert.equal(squeezed.clipped, true, `${label}: the name ellipsizes once the pages can give no more`);
+                assert.equal(squeezed.shown, 1, `${label}: the pages are at their floor`);
+                assert.equal(squeezed.current, 'Integrations', `${label}: the current page stays, beside More`);
+                assert.ok(squeezed.more, `${label}: More holds the rest`);
+                assert.equal(Math.abs(squeezed.switcher - 96) < 0.6, floored, `${label}: the switcher ${floored ? 'stops at' : 'stays above'} min-w-24 (${squeezed.switcher}px)`);
+                assert.ok(floored || squeezed.overflow <= 0, `${label}: nothing overflows (${squeezed.overflow}px)`);
+            }
+            assert.deepEqual(errors, [], scheme);
+        } finally {
+            await context.close();
+        }
+    }
+});
 
 // ── The signed-in bar with ten top-level pages (shell.html): the pages that don't fit go into More, so search, the appearance toggle and the avatar stay ──
 test('the shell bar with ten pages at 1440 and 1024: nothing overflows, the avatar can be clicked, the rest are under More, the current page stays, axe-clean', async () => {
@@ -8580,7 +10964,8 @@ test('the shell bar with four pages and search at 1024: pages that fit stay in t
             const tab = await context.newPage();
             const errors = [];
             tab.on('pageerror', error => errors.push(error.message));
-            await tab.goto(`${authUrl}shell.html?pages=four&bar&current=${current}`);
+            // An app with its logomark (&mark): with none, the bar names the product and four pages no longer fit beside search at 1024.
+            await tab.goto(`${authUrl}shell.html?pages=four&bar&mark&current=${current}`);
             await tab.waitForSelector('[data-shell-nav] a');
             const squeeze = (spare) => tab.evaluate(async (spare) => {
                 const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -9272,7 +11657,7 @@ test('a module sidebar draws an item\'s own icon and none without one, never the
 const noShellHeading = { rules: { 'page-has-heading-one': { enabled: false } } };
 // The harness body has no ground of its own: in dark it takes the theme's, as an app's shell gives it.
 const darkGround = () => { document.documentElement.classList.add('dark'); document.body.style.background = 'var(--background)'; document.body.style.color = 'var(--foreground)'; };
-test('the settings home on a phone: the search first and the sidebar behind All sections; no match and nothing opened yet are EmptyStates; recently opened lists what was opened', async () => {
+test('the settings home on a phone: the search first and the sidebar behind All sections; one word finds only its sections, no match and nothing opened yet are EmptyStates; recently opened lists what was opened', async () => {
     for (const dark of [false, true]) {
         for (const width of [390, 1280]) {
             const scheme = `${dark ? 'dark' : 'light'}-${width}`;
@@ -9306,8 +11691,14 @@ test('the settings home on a phone: the search first and the sidebar behind All 
                 assert.match(await tab.textContent('[data-settings-no-match]'), /Nothing matches “zebra”/);
                 if (navShots) await tab.screenshot({ path: `${navShots}-settings-home-${scheme}.png` });
                 await axeClean(tab, scheme, noShellHeading);
+                // One word: every section it appears in (here a group's name), and none of the others, in order.
+                await tab.fill('[data-settings-search]', 'building');
+                assert.deepEqual(await tab.$$eval('[data-settings-results] li', items => items.map(li => li.textContent.trim().split(' ·')[0])), ['Building 1', 'Building 2', 'Building 3', 'Building 4', 'Building 5'], `${scheme}: one word finds only the sections it matches`);
+                assert.equal(await tab.locator('[data-settings-no-match]').count(), 0, `${scheme}: a match shows no no-match state`);
                 await tab.fill('[data-settings-search]', 'bookings 2');
                 assert.deepEqual(await tab.$$eval('[data-settings-results] li', items => items.map(li => li.textContent.trim().split(' ·')[0])), ['Bookings 2']);
+                await tab.fill('[data-settings-search]', '');
+                assert.equal(await tab.locator('[data-settings-results], [data-settings-no-match]').count(), 0, `${scheme}: an empty search shows neither results nor the no-match state`);
                 // Opened on this device (newest first): the home lists the ones it has, and only those.
                 await tab.evaluate(() => localStorage.setItem('kit.settings.recent', JSON.stringify(['/@acme/s21', '/@elsewhere/s00', '/@acme/s03'])));
                 // Inertia set the address to the page's url, so go back to the harness rather than reload.
@@ -9996,6 +12387,8 @@ test('General settings: an empty display name is refused with the error inline o
         assert.equal(posts.length, 1);
         assert.match(await tab.textContent('#display-name-error'), /display name field is required/);
         assert.equal(await tab.getAttribute('#display-name', 'aria-invalid'), 'true');
+        await tab.waitForFunction(() => document.activeElement?.id === 'display-name', null, { timeout: 2000 }).catch(() => {});
+        assert.equal(await tab.evaluate(() => document.activeElement?.id || document.activeElement?.tagName), 'display-name', 'focus moves to the first invalid field, not <body>');
         assert.equal(general.store.display_name, 'Acme Workshop', 'nothing saved');
         assert.equal(await tab.locator('[data-sonner-toast]').count(), 0, 'no success toast');
     });
@@ -10218,6 +12611,11 @@ test('Email sending, guided setup: the DNS host is named with its numbered steps
         assert.equal((await tab.textContent('[data-dns-host]')).trim(), "Your domain's DNS is at Cloudflare");
         assert.equal(await tab.locator('[data-dns-steps] > li').count(), 4);
         assert.equal(await tab.getByRole('link', { name: 'Where do I add DNS records?' }).getAttribute('href'), 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/');
+        const help = tab.locator('[data-dns-help]');
+        assert.equal(await help.getAttribute('target'), '_blank', 'the DNS help opens in a new tab');
+        assert.equal(await help.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await help.locator('[data-new-tab-arrow]').count(), 1, 'with the external-link arrow');
+        assert.match(await help.textContent(), /\(opens in new tab\)/, 'and says so to a screen reader');
         assert.deepEqual(await tab.locator('[data-record-kind]').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim())), ['DKIM TXT', 'MX, priority 10', 'DMARC TXT']);
         assert.deepEqual(await tab.locator('[data-record-name]').evaluateAll((els) => els.map((el) => el.title)), ['resend._domainkey.send.northwind.example', 'send.send.northwind.example', '_dmarc.northwind.example']);
         assert.deepEqual(await tab.locator('[data-record-status]').allTextContents(), ['Waiting for DNS', 'Waiting for DNS', 'Not added']);
@@ -10362,9 +12760,11 @@ async function sentBody(request) {
 // `pages` maps a form name (forms.html?form=<name>) to its component and props; `routes` are the writes: [method, path or RegExp, handle(body, match)].
 // A handle returns { errors, flash, to } (the page the redirect lands on, else the same one), { location } (Inertia::location, or a redirect off Inertia),
 // or { json, status } (a JSON endpoint, as Fortify's passkey registration).
-async function accountPage({ start, pages, routes, seed = 0, query = '' }, run) {
+async function accountPage({ start, pages, routes, seed = 0, query = '', init = null }, run) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
+        // `init`: [function, argument], a script of the test's own that runs before the page's (a synthetic browser API).
+        if (init) await context.addInitScript(...init);
         // Stable intent keys, distinct per test (`seed`), so no two fixtures replay each other's key in the PHP check.
         await context.addInitScript((group) => {
             let next = 0;
@@ -10873,6 +13273,30 @@ test('Settings phone title: at 390px the page title shows once (SettingsFrame dr
         if (formsShots) await tab.screenshot({ path: `${formsShots}/settings-title-390.png` });
         await tab.setViewportSize({ width: 1280, height: 900 });
         assert.deepEqual(await visible(), { h1: true, phone: false, same: true }, 'one visible title at 1280');
+    });
+});
+
+// "Two-factor authentication is on" is a Section with a title and description and nothing in it: the header alone, with no divider and no empty strip under it.
+test('Security with two-factor on, at 1280 and 390px: the "is on" card is its header alone, with no divider or empty strip under it', async () => {
+    const security = securityAccount({ twoFactor: 'on' });
+    const page = () => {
+        const shown = security.pages.Security();
+        const navigation = [{ label: null, items: ['Profile', 'Security'].map((label) => ({ label, url: `/forms.html?form=${label}`, current: label === 'Security', icon: null, badge: null })) }];
+        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, breadcrumbs: [], navigation, navigationHeader: null } } };
+    };
+    await accountPage({ ...security, query: '&shell', pages: { Security: page } }, async ({ tab }) => {
+        for (const width of [1280, 390]) {
+            await tab.setViewportSize({ width, height: 900 });
+            await tab.getByText('Two-factor authentication is on', { exact: true }).waitFor();
+            const read = await tab.evaluate(() => {
+                const section = [...document.querySelectorAll('[data-section-header] h2')].find((h2) => h2.textContent.trim() === 'Two-factor authentication is on').closest('section');
+                const header = section.querySelector('[data-section-header]');
+                return { children: section.children.length, divider: getComputedStyle(header.parentElement).borderBottomWidth, below: section.getBoundingClientRect().bottom - header.getBoundingClientRect().bottom };
+            });
+            assert.deepEqual([read.children, read.divider], [1, '0px'], `at ${width}px the card holds its header alone, with no divider: ${JSON.stringify(read)}`);
+            assert.ok(read.below <= 18, `at ${width}px only the header's own padding is under its text (${read.below}px)`);
+            if (formsShots) await tab.screenshot({ path: `${formsShots}/security-two-factor-on-${width}.png`, fullPage: true });
+        }
     });
 });
 
@@ -11635,18 +14059,17 @@ async function peoplePage(store, start, run) {
         const pageObject = (component, props, url, errors = {}, flash = {}) => ({ component, props: { ...props, errors }, url, version: null, flash, clearHistory: false, encryptHistory: false });
         // The page the last full visit showed: where a write with no Referer lands back.
         let current = start;
-        // A GET as the server answers it. A modal's URL asked for by the modal package (X-InertiaUI-Modal) is the modal alone; asked for by a plain Inertia visit
-        // that names a base page (a refused save's redirect, followed with the modal's headers), it is inertiaui/modal's dual response: the base page, with the
-        // modal in its `_inertiaui_modal` prop and the page's URL the modal's, so the open modal stays and takes the errors. Errors are shared to both.
+        // A GET as the server answers it (inertiaui/modal v4). A modal's URL is always the modal's own page, with `_inertiaui_modal: { baseUrl, replace }`: the base is
+        // the page the open modals sit on (X-InertiaUI-Modal-Base-Url), else an Inertia visit's Referer, else the route's own baseUrl() (People, or the fix's `return`),
+        // never the modal's own URL. The client draws the modal and loads the base beneath it with its own visit.
+        const ownBase = (component, props, at) => (component === 'Workspace/Settings/Email/ReplyTo/Page' ? new URL(props.return, at).href : new URL('/@northwind/settings/people', at).href);
         const landed = (at, headers, errors = {}, flash = {}) => {
             const { component, props } = peopleServe(store, 'GET', at, null, posts);
             const url = at.pathname + at.search;
-            const base = headers['x-inertiaui-modal-base-url'] ?? (component === 'Workspace/Settings/Email/ReplyTo/Page' && !headers['x-inertiaui-modal'] ? new URL(props.return, at).href : undefined);
-            if (peopleModals.includes(component) && !headers['x-inertiaui-modal'] && base) {
-                const page = peopleServe(store, 'GET', new URL(base), null, posts);
-                return pageObject(page.component, { ...page.props, _inertiaui_modal: { component, props: { ...props, errors }, url, version: null, id: null, baseUrl: base } }, url, errors, flash);
-            }
-            return pageObject(component, props, url, errors, flash);
+            if (!peopleModals.includes(component)) return pageObject(component, props, url, errors, flash);
+            const self = (href) => { const u = new URL(href, at); return u.pathname + u.search === url; };
+            const base = [headers['x-inertiaui-modal-base-url'], headers['x-inertia'] ? headers.referer : null, ownBase(component, props, at)].find((href) => href && !self(href)) ?? null;
+            return pageObject(component, { ...props, _inertiaui_modal: { baseUrl: base ? new URL(base, at).pathname + new URL(base, at).search : null, replace: false } }, url, errors, flash);
         };
         await tab.route((u) => u.pathname.startsWith('/@northwind/') || u.pathname.startsWith('/me/'), async (route) => {
             const request = route.request();
@@ -11655,16 +14078,16 @@ async function peoplePage(store, start, run) {
             if (!headers['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
             const method = request.method();
             if (method === 'GET') {
-                if (!headers['x-inertiaui-modal']) current = at.pathname + at.search;
+                if (!headers['x-inertiaui-modal-base-url']) current = at.pathname + at.search;
                 return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(landed(at, headers)) });
             }
             const body = request.postDataJSON() ?? {};
             const { to, flash = {}, errors = {} } = peopleServe(store, method, at, body, posts);
-            // Laravel's 303, followed (as formsPage answers): the write is answered with the page it lands on. A refusal is a ValidationException, whose
-            // redirect is url()->previous(), the Referer: from a modal, the modal's own URL. back() is inertiaui/modal's Redirector: the modal's base page when the
-            // request names one (X-InertiaUI-Modal-Base-Url), else the Referer.
-            const referer = headers.referer ? new URL(headers.referer) : new URL(current, at);
-            const landing = to === null ? referer : to === 'back' ? new URL(headers['x-inertiaui-modal-base-url'] || referer.href) : new URL(to, at);
+            // Laravel's 303, followed (as formsPage answers): the write is answered with the page it lands on. A refusal is a ValidationException, whose redirect is
+            // url()->previous(), the Referer, and so is back(): v4 points the Referer of a request made while modals are open at their base page
+            // (X-InertiaUI-Modal-Base-Url), so both land there and the open modal stays, taking the errors.
+            const referer = new URL(headers['x-inertiaui-modal-base-url'] || headers.referer || current, at);
+            const landing = to === null || to === 'back' ? referer : new URL(to, at);
             return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(landed(landing, headers, errors, flash)) });
         });
         await tab.goto(`${peopleUrl}${start}`);
@@ -11930,6 +14353,62 @@ test('Composer rows: an open composer is three lines by default, and rows=1 keep
     } finally { await tab.close(); }
 });
 
+// Composer's chat mode (?composer-chat, `=dark`): Enter sends and Shift+Enter adds a line, an Enter that ends an IME composition sends nothing, and while a
+// reply streams Stop replaces Send (emitting `stop`) and Enter waits. A post-mode Composer beside it keeps Enter as a new line. At 1280 and 390px, light and
+// dark, with axe and contrast; KIT_COMPOSER_CHAT_SCREENSHOT=<path prefix> saves the streaming box in each.
+test('Composer mode="chat": Enter sends, Shift+Enter is a new line, IME Enter never sends, and Stop replaces Send while a reply streams', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            const tab = await browser.newPage({ viewport: { width, height: 700 } });
+            try {
+                await tab.goto(`${url}?composer-chat${scheme === 'dark' ? '=dark' : ''}`);
+                const field = tab.getByRole('textbox', { name: 'Message the assistant' });
+                const chat = () => tab.evaluate(() => window.kitChat());
+                await field.click();
+                await field.type('Draft the invoice');
+                await field.press('Shift+Enter');
+                await field.type('for Harbour');
+                assert.equal(await field.inputValue(), 'Draft the invoice\nfor Harbour', `${scheme} ${width}: Shift+Enter adds a line`);
+                assert.deepEqual((await chat()).sent, [], 'nothing sent yet');
+                // An Enter that commits an IME composition: Chromium's isComposing, and Safari's keyCode 229 after compositionend.
+                for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+                    const prevented = await field.evaluate((el, init) => !el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, ...init })), init);
+                    assert.equal(prevented, false, `IME Enter (${JSON.stringify(init)}) is left to the IME`);
+                }
+                assert.deepEqual((await chat()).sent, [], 'an IME Enter sends nothing');
+                await field.press('Enter');
+                assert.deepEqual((await chat()).sent, ['Draft the invoice\nfor Harbour'], 'Enter sends the text, its line break kept');
+                const stop = tab.locator('[data-test-chat] [data-composer-stop]');
+                assert.equal(await stop.isVisible(), true, 'Stop shows while the reply streams');
+                assert.equal(await tab.locator('[data-test-chat] button[type="submit"]').count(), 0, 'and replaces Send');
+                assert.equal(await tab.getByRole('button', { name: 'Stop' }).count(), 1, 'Stop is a named button');
+                await field.type('Next question');
+                await field.press('Enter');
+                assert.deepEqual((await chat()).sent.length, 1, 'Enter waits while the reply streams');
+                assert.equal(await field.inputValue(), 'Next question', 'the draft is kept');
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}: axe with contrast while streaming`);
+                if (process.env.KIT_COMPOSER_CHAT_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_COMPOSER_CHAT_SCREENSHOT}-${scheme}-${width}.png` });
+                await stop.focus();
+                await tab.keyboard.press('Enter');
+                assert.equal((await chat()).stops, 1, 'Stop emits stop by keyboard');
+                assert.equal(await tab.locator('[data-test-chat] button[type="submit"]').innerText(), 'Send', 'Send is back once the reply ends');
+                await field.press('Enter');
+                assert.deepEqual((await chat()).sent, ['Draft the invoice\nfor Harbour', 'Next question'], 'Enter sends again');
+                await tab.evaluate(() => window.kitFinishReply());
+                const post = tab.getByRole('textbox', { name: 'Post an update' });
+                await post.click();
+                await post.type('One');
+                await post.press('Enter');
+                await post.type('Two');
+                assert.equal((await chat()).posted, 'One\nTwo', 'a post-mode Composer keeps Enter as a new line');
+            } finally {
+                await tab.close();
+            }
+        }
+    }
+});
+
 // ── v0.48.0 defaults: the near-white ground with lifted white cards, the five-level elevation scale, and --kit-outline following --border ──
 test('defaults (v0.48.0): a near-white ground (#fafafa since v0.51.4) with lifted white cards at elevation 1, menus at elevation 3, dark cards lighter than the ground, and --kit-outline is --border', async () => {
     for (const scheme of ['light', 'dark']) {
@@ -11980,6 +14459,37 @@ test('People, Invitations: the Sent column says Sent with a relative time, Not s
         assert.match(await cell('sam@example.com'), /^Sent \S/, 'a sent invitation says Sent and when');
         assert.equal(await cell('lee@example.com'), 'Not sent yet');
         assert.equal(await cell('max@example.com'), "Couldn't send");
+    });
+});
+
+test('People, Invite member on a phone (Inertia Modal v4): a bottom sheet; Back with unsaved edits asks with the kit\'s Discard dialog, Keep editing keeps them, Discard & close lands on People; nothing is sent', async () => {
+    const store = peopleStore();
+    await peoplePage(store, peopleAt(), async ({ tab, posts }) => {
+        await tab.setViewportSize({ width: 390, height: 844 });
+        await tab.getByRole('link', { name: 'Invite member' }).click();
+        const modal = tab.getByRole('dialog', { name: 'Invite member' });
+        await modal.waitFor();
+        await tab.waitForFunction(() => Math.abs(document.querySelector('.im-modal-content')?.getBoundingClientRect().bottom - innerHeight) < 1);
+        await tab.waitForSelector('[data-inertiaui-modal-entered]');
+        const sheet = await tab.evaluate(() => { const box = document.querySelector('.im-modal-content').getBoundingClientRect(); return { left: box.left, right: box.right, bottom: box.bottom, top: box.top, handle: !!document.querySelector('.im-sheet-handle') }; });
+        assert.ok(sheet.left === 0 && sheet.right === 390 && Math.abs(sheet.bottom - 844) < 1 && sheet.top > 0 && sheet.handle, `a full-width sheet on the bottom edge, with its handle (${JSON.stringify(sheet)})`);
+        if (formsShots) await tab.screenshot({ path: `${formsShots}/people-invite-sheet-390.png` });
+        const email = modal.getByRole('textbox', { name: 'Email address' });
+        await email.fill('lee@example.com');
+        const ask = tab.getByRole('alertdialog', { name: 'Discard your changes?' });
+        await tab.goBack();
+        await ask.waitFor();
+        assert.equal(await tab.getByRole('alertdialog').count(), 1, 'one confirmation, the kit\'s, not the package\'s too');
+        await ask.getByRole('button', { name: 'Keep editing' }).click();
+        await ask.waitFor({ state: 'detached' });
+        assert.ok(await modal.isVisible(), 'Keep editing keeps the sheet open');
+        assert.equal(await email.inputValue(), 'lee@example.com', 'with the edits');
+        await tab.goBack();
+        await ask.getByRole('button', { name: 'Discard & close' }).click();
+        await modal.waitFor({ state: 'detached' });
+        assert.equal(new URL(tab.url()).pathname, peopleAt(), 'Discard & close lands on People');
+        assert.equal(await tab.getByRole('alertdialog').count(), 0, 'and asks nothing more');
+        assert.equal(posts.length, 0, 'nothing is sent');
     });
 });
 
@@ -12257,6 +14767,7 @@ async function selectModalPage({ width = 1280, panel = '' } = {}, run) {
             }
             if (!request.headers()['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
             if (request.method() === 'GET' && at.pathname === '/@acme/bookings/new') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Select/Modal', { title: 'New booking', submit: { label: 'Save', url: '/@acme/bookings', method: 'post' } }, at.pathname)) });
+            if (request.method() === 'GET' && at.pathname === '/@acme/notes/new') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Note/Modal', { title: 'New note' }, at.pathname)) });
             if (request.method() === 'POST') posts.push({ url: at.pathname, body: request.postDataJSON() });
             return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Select/Base', {}, '/@acme/bookings')) });
         });
@@ -12417,6 +14928,36 @@ test('InputSelect\'s chevron ends 12px in from the field\'s end border, its star
             assert.ok(clear, `${width}px: the clearable field shows Clear`);
             assert.ok(clear.right <= chevronLeft, `${width}px: Clear (to ${clear.right}) sits before the chevron (from ${chevronLeft})`);
             assert.ok(textEnd <= clear.left, `${width}px: the text (to ${textEnd}) stops before Clear (from ${clear.left})`);
+        });
+    }
+});
+
+// A Popover below 640px is a local kit Modal sheet. Inside a server-driven modal it inherits that modal's context, which v0.104 to v0.119.0 read as "server-driven",
+// so the sheet showed open on render and took the editor's input (#1442).
+test('InputRichText in a server-driven modal at 375px: the "Link settings" sheet stays closed until the link button is pressed, typing reaches the editor, and the button still opens the sheet, in a native <dialog> and a role=dialog panel (#1442)', async () => {
+    for (const [panel, tag] of selectPanels) {
+        await selectModalPage({ width: 375, panel }, async ({ tab }) => {
+            await tab.getByRole('link', { name: 'New note' }).click();
+            const modal = tab.getByRole('dialog', { name: 'New note' });
+            await modal.waitFor();
+            assert.equal(await modal.evaluate((el) => el.tagName), tag);
+            await tab.waitForFunction(() => document.querySelector('[data-inertiaui-modal-entered="true"]'));
+            await tab.waitForTimeout(300);
+            const sheet = tab.getByRole('dialog', { name: 'Link settings' });
+            assert.equal(await sheet.count(), 0, `${tag}: no "Link settings" sheet before the link button is pressed`);
+            assert.equal(await tab.locator('[data-rich-text-link]').count(), 0, `${tag}: the link form is not rendered`);
+            const editor = modal.locator('[data-rich-text-content]');
+            await editor.click({ timeout: 3000 });
+            await tab.keyboard.type('Survey notes');
+            assert.equal(await editor.innerText(), 'Survey notes', `${tag}: typing reaches the editor`);
+            assert.match(await modal.locator('[data-test-model]').textContent(), /Survey notes/, `${tag}: and its model`);
+            await tab.keyboard.press('Shift+Home');
+            await modal.getByRole('button', { name: 'Edit link' }).click();
+            await sheet.waitFor({ timeout: 3000 });
+            assert.equal(await sheet.getByRole('textbox', { name: 'Link address' }).isVisible(), true, `${tag}: pressing the link button opens the sheet with its field`);
+            await sheet.getByRole('button', { name: 'Cancel' }).click();
+            await sheet.waitFor({ state: 'detached', timeout: 3000 });
+            assert.equal(await modal.isVisible(), true, `${tag}: closing the sheet leaves the modal open`);
         });
     }
 });
@@ -13683,6 +16224,98 @@ test('MiddleTruncate under Vue\'s server renderer: the whole value with a CSS en
     }
 });
 
+// ── A web font that arrives late or never (v0.150.5): the page is set in "Kit Late", a swap face the test holds back, so it mounts in the fallback font.
+// Then the font loads (DM Mono, far wider than the fallback) or fails, as a blocked fonts.bunny.net does. Neither resizes a box, so only the font events
+// make the text-fitting components measure again: what each shows must then fit what paints.
+async function lateFont(query, outcome, check, { ready, clock, width = 1024 } = {}) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        if (clock) await context.clock.install({ time: clock });
+        const tab = await context.newPage();
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        const font = readFileSync(path.join(here, '../resources/fonts/files/dm-mono-latin-400-normal.woff2'));
+        await tab.route('**/kit-late-font.woff2', async (route) => {
+            if (outcome !== 'now') await held;
+            if (outcome === 'fails') await route.abort();
+            else await route.fulfill({ body: font, contentType: 'font/woff2' });
+        });
+        await tab.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            style.textContent = '@font-face { font-family: "Kit Late"; src: url(/kit-late-font.woff2) format("woff2"); font-display: swap; } #app { font-family: "Kit Late", sans-serif; }';
+            document.head.append(style);
+        }));
+        // Not "load", which waits for the held font.
+        await tab.goto(`${url}?${query}`, { waitUntil: 'domcontentloaded' });
+        await tab.waitForSelector(ready, { state: 'attached' });
+        const settle = () => tab.evaluate(() => document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+        if (outcome === 'now') await settle();
+        await check(tab, async () => {
+            assert.equal(await tab.evaluate(() => document.fonts.check('16px "Kit Late"')), false, 'still in the fallback font');
+            release();
+            await settle();
+            assert.equal(await tab.evaluate(() => [...document.fonts].find((face) => face.family === '"Kit Late"' || face.family === 'Kit Late')?.status), outcome === 'fails' ? 'error' : 'loaded');
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+test('MiddleTruncate and TextTruncate re-cut when their box resizes without a window resize, and again when a late web font loads or fails to load (v0.150.5)', async () => {
+    for (const outcome of ['late', 'fails']) {
+        await lateFont('middle-truncate', outcome, async (tab, arrive) => {
+            await setBox(tab, 'file', 260);
+            const before = await truncateState(tab, 'file');
+            assert.deepEqual([before.truncated, before.overflows], [true, false], `${outcome}: cut to the narrower box in the fallback font: ${before.shown}`);
+            await arrive();
+            const after = await truncateState(tab, 'file');
+            assert.equal(after.overflows, false, `${outcome}: no tail clipped by the end ellipsis: ${after.shown}`);
+            assert.match(after.shown, /^par.*….*-final\.pdf$/, `${outcome}: ${after.shown}`);
+            assert.ok(after.fill > 0.85, `${outcome}: cut for the font that paints, not the one it mounted in (${after.fill})`);
+            if (outcome === 'fails') assert.equal(after.shown, before.shown, 'a font that never loads leaves the fallback cut');
+        }, { ready: `${truncateRow('url')}[data-truncated]` });
+        await lateFont('text', outcome, async (tab, arrive) => {
+            const one = '[data-truncate-box] [data-slot="text-truncate"]';
+            const state = () => tab.$eval(one, (el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return { truncated: el.hasAttribute('data-truncated'), title: el.title, overflows: range.getBoundingClientRect().width > el.getBoundingClientRect().width - 0.5 };
+            });
+            // Room for the whole title in the fallback font, set on the box alone.
+            await tab.$eval(one, (el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                el.parentElement.style.width = `${Math.ceil(range.getBoundingClientRect().width) + 40}px`;
+            });
+            await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            assert.deepEqual(await state(), { truncated: false, title: '', overflows: false }, `${outcome}: the box grew, so the text is whole`);
+            await arrive();
+            const after = await state();
+            assert.equal(after.truncated, after.overflows, `${outcome}: marked cut exactly when the painted text is cut (${JSON.stringify(after)})`);
+            assert.equal(after.overflows, outcome === 'late', `${outcome}: DM Mono no longer fits; the fallback still does`);
+            assert.equal(after.title, after.truncated ? 'Quarterly board report appendix with every table and the minutes of the meeting' : '');
+        }, { ready: '[data-truncate-box] [data-slot="text-truncate"]' });
+    }
+});
+
+test('ResourceTimeline measures its bars\' text again when a late web font loads, and keeps the fallback widths when it fails (v0.150.5)', async () => {
+    // At 1280px the Interview bar (11:00 to 12:30) fits its text in the fallback font and not in DM Mono.
+    const options = { ready: '[data-timeline-event]', clock: new Date('2026-12-10T19:30:00Z'), width: 1280 };
+    const narrow = (tab) => tab.$$eval('[data-timeline-event]', (bars) => bars.filter((bar) => bar.hasAttribute('data-timeline-narrow')).map((bar) => bar.dataset.timelineEvent).sort());
+    let loaded = [];
+    await lateFont('resource-timeline', 'now', async (tab) => {
+        loaded = await narrow(tab);
+    }, options);
+    for (const outcome of ['late', 'fails']) {
+        await lateFont('resource-timeline', outcome, async (tab, arrive) => {
+            const fallback = await narrow(tab);
+            assert.notDeepEqual(fallback, loaded, 'DM Mono makes more bars too narrow for their text than the fallback does');
+            await arrive();
+            assert.deepEqual(await narrow(tab), outcome === 'late' ? loaded : fallback, `${outcome}: the bars measured in the font that paints`);
+        }, options);
+    }
+});
+
 // ── The Text family (?text): copy, truncate and clamp, long text, a scrolling code block, number and address formats, axe, server render ─────────────────
 async function textPage(query, check, { clipboard = true, init } = {}) {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 }, permissions: clipboard ? ['clipboard-read', 'clipboard-write'] : [] });
@@ -13912,6 +16545,25 @@ test('The Text family passes axe in light and dark: chips and tags as lists of b
     }
 });
 
+// TextTable (?text): a header's own alignment class wins over the table's start-aligned default, so a money column's header sits over its end-aligned
+// amounts; a header with no class still starts. KIT_TEXT_TABLE_SCREENSHOT=<path prefix> saves the table in each scheme at 1280 and 390px.
+test('TextTable: a header carrying text-end or text-center keeps it over its column; a plain header start-aligns', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await textPage(scheme === 'dark' ? 'text=dark' : 'text', async (tab) => {
+            const table = tab.getByRole('region', { name: 'Totals' });
+            assert.deepEqual(await table.locator('th').evaluateAll((els) => els.map((el) => getComputedStyle(el).textAlign)), ['start', 'start', 'end', 'center'], `${scheme}: each header keeps its own alignment`);
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                const [header, cell] = await table.evaluate((el) => [el.querySelector('[data-money-header]'), el.querySelector('tbody td.text-end')].map((node) => Math.round(node.getBoundingClientRect().right)));
+                assert.equal(header, cell, `${scheme} ${width}px: the Amount header ends where its amounts end`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no sideways scroll`);
+                if (process.env.KIT_TEXT_TABLE_SCREENSHOT) await table.screenshot({ path: `${process.env.KIT_TEXT_TABLE_SCREENSHOT}-${scheme}-${width}.png` });
+            }
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
+        });
+    }
+});
+
 test('The Text family under Vue\'s server renderer: truncation, copy, code, numbers and addresses render with no DOM, observer or timer', async () => {
     // The real @inertiajs/vue3, as on a host's server (the page's stand-in, src/inertia.js, is browser-only); listed first, its alias wins.
     const inertia = decodeURIComponent(new URL(import.meta.resolve('@inertiajs/vue3')).pathname);
@@ -13958,6 +16610,21 @@ test('Field reads a Laravel dot-path error for a bracket, mixed or dot name, and
         assert.deepEqual(await lineErrors(), ['Enter an amount of at least 1.', '', ''], 'the error moved with its row');
         assert.deepEqual(await amounts(), ['lines[0][amount]=0:true', 'lines[1][amount]=4:', 'lines[2][amount]=9:']);
     });
+});
+
+test('Field labelHidden: "lg" shows the label on a phone and hides it visually from lg up, "@lg" follows its container, true always hides it, and the label still names the control', async () => {
+    const hidden = (tab, field) => tab.$eval(`[data-field="${field}"] label`, (el) => getComputedStyle(el).position === 'absolute' && getComputedStyle(el).overflow === 'hidden');
+    for (const [width, lg] of [[1440, true], [390, false]]) {
+        await onPage('field-paths', async (tab) => {
+            assert.equal(await hidden(tab, 'label-lg'), lg, `labelHidden="lg" at ${width}`);
+            assert.equal(await hidden(tab, 'label-always'), true, `labelHidden at ${width}`);
+            assert.equal(await hidden(tab, 'plain'), false, `no labelHidden at ${width}`);
+            assert.equal(await hidden(tab, 'label-container-narrow'), false, `labelHidden="@lg" in a container narrower than @lg, at ${width}`);
+            assert.equal(await hidden(tab, 'label-container-wide'), lg, `labelHidden="@lg" in a container as wide as the page, at ${width}`);
+            assert.equal(await tab.getByLabel('Quantity').getAttribute('id'), 'cell', 'the hidden label still names its input');
+            assert.equal(await tab.getByLabel('Rate').getAttribute('id'), 'cell-always');
+        }, { width, height: 900 });
+    }
 });
 
 test('InputCalendarDate: "Not set" while empty, Clear while it may be emptied (not required, disabled or locked), Clear submits an empty date and focuses the field, a reset restores it (with v-model, through the model)', async () => {
@@ -14024,6 +16691,46 @@ test('FormActions density: the default bar keeps its border, padding and gap; co
             assert.deepEqual(await axeWithContrast(tab), [], query);
             if (process.env.KIT_FIELD_PATHS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FIELD_PATHS_SCREENSHOT}-${query.includes('dark') ? 'dark' : 'light'}.png`, fullPage: true });
         });
+    }
+});
+
+// ── Meter and PageTabs counts (?meter-tabs) ─────────────────────────────────────────────────────────────────────────────
+
+test('Meter: a role=meter named by its label, with its value, cap and worded amount; the fill is the share of the cap, clamped at full; a tone colours it; axe passes, light and dark. PageTabs counts: shown after the label, 0 included, none without one, and in the phone select', async () => {
+    for (const [width, scheme] of [[1024, 'light'], [1024, 'dark'], [390, 'light']]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: scheme });
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        try {
+            await tab.goto(`${url}?meter-tabs${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-meters]');
+            const jobs = tab.getByRole('meter', { name: 'Jobs this month' });
+            assert.deepEqual([await jobs.getAttribute('aria-valuenow'), await jobs.getAttribute('aria-valuemax'), await jobs.getAttribute('aria-valuetext')], ['12', '50', '12 of 50']);
+            const share = async (name) => tab.getByRole('meter', { name }).evaluate((meter) => {
+                const fill = meter.querySelector('[data-meter-fill]').getBoundingClientRect().width;
+                return Math.round((fill / meter.querySelector('[data-meter-fill]').parentElement.getBoundingClientRect().width) * 100);
+            });
+            assert.equal(await share('Jobs this month'), 24, `${width}px: 12 of 50 fills 24%`);
+            assert.equal(await share('Storage'), 100, 'a value past its cap fills the bar, no further');
+            const storage = tab.getByRole('meter', { name: 'Storage' });
+            assert.deepEqual([await storage.getAttribute('aria-valuenow'), await storage.getAttribute('aria-valuemax'), await storage.getAttribute('aria-valuetext')], ['100', '100', '1.3 GB of 1 GB'], 'its number stays within the range (the cap), and its text tells the real amount');
+            const fills = await tab.locator('[data-meter-fill]').evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor));
+            assert.equal(new Set(fills).size, 3, `the primary, warning and danger fills differ (${fills.join(', ')})`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${width}px ${scheme}: no axe violations, colour contrast included`);
+            if (width === 390) {
+                const select = tab.getByRole('combobox', { name: 'Job sections' });
+                await select.click();
+                assert.deepEqual(await tab.getByRole('option').allInnerTexts(), ['Details', 'Visits 3', 'Photos 12', 'Notes 0'], 'the phone select shows the counts');
+            } else {
+                const nav = tab.getByRole('navigation', { name: 'Job sections' });
+                assert.deepEqual(await nav.locator('[data-page-tab-count]').allInnerTexts(), ['3', '12', '0'], 'a count after its label, 0 included, none without one');
+                assert.equal(await nav.getByRole('link', { name: 'Photos 12' }).count(), 1, 'the link is named with its count');
+            }
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
     }
 });
 
@@ -14148,13 +16855,31 @@ test('MediaGallery: caps at maxThumbnails with "+N", a pending thumbnail is a pl
     });
 });
 
+test('MediaGallery #item-actions: each tile gets its own controls under it, given the item (a per-photo "Show the customer" switch)', async () => {
+    await mediaTab(async tab => {
+        const gallery = tab.locator('[data-fixture="item-actions"]');
+        const items = gallery.locator('[data-media-gallery-item]');
+        assert.equal(await items.count(), 2);
+        for (const [index, name] of [[0, 'front.jpg'], [1, 'side.jpg']]) {
+            const item = items.nth(index);
+            const tile = await item.getByRole('button', { name: `View ${name}` }).boundingBox();
+            const control = item.locator('[data-media-item-actions]').getByRole('checkbox', { name: `Show the customer ${name}` });
+            const box = await control.boundingBox();
+            assert.ok(box && tile && box.y >= tile.y + tile.height, `${name}: its control sits under its own tile`);
+        }
+        await gallery.getByRole('checkbox', { name: 'Show the customer side.jpg' }).check();
+        assert.ok((await tab.evaluate(() => window.kitEvents)).includes('share a2'), 'the slot is given its item');
+        assert.equal(await tab.locator('[data-media-gallery]').first().locator('[data-media-item-actions]').count(), 0, 'a gallery without the slot draws no actions row');
+    });
+});
+
 test('MediaCollection tiles: badge, selected check, dimmed pending tile, tile actions emit, and the add and empty states are camera tiles', async () => {
     await mediaTab(async tab => {
         const tiles = tab.locator('[data-media-collection="photos"]');
         assert.equal(await tiles.locator('[data-media-item="p1"] [data-media-badge]').innerText(), 'Main photo');
         assert.equal(await tiles.locator('[data-media-item="p2"][data-selected] [data-media-selected]').count(), 1);
         assert.equal(await tiles.locator('[data-media-item="p3"][data-dim] [data-media-pending]').count(), 1);
-        await tiles.locator('[data-media-item="p2"] button[aria-pressed]').click();
+        await tiles.locator('[data-media-item="p2"] [data-media-view]').click();
         await tiles.getByRole('button', { name: /Actions for Photo 1/ }).click();
         await tab.getByRole('menuitem', { name: 'Make main photo' }).click();
         assert.deepEqual(await tab.evaluate(() => window.kitEvents), ['show p2', 'action main p1']);
@@ -14359,6 +17084,53 @@ test('MediaGallery lightbox only: thumbnails=false hides the row, and the expose
     });
 });
 
+test('MediaCollection tiles: an item\'s own selected, dim, badge and actions win over selected-ids, dim-ids, badges and tile-actions', async () => {
+    await mediaTab(async tab => {
+        const flat = tab.locator('[data-media-collection="flat"]');
+        const p1 = flat.locator('[data-media-item="p1"]');
+        const p2 = flat.locator('[data-media-item="p2"]');
+        assert.equal(await p1.getAttribute('data-selected'), null, 'selected: false beats selected-ids');
+        assert.equal(await p1.getAttribute('data-dim'), null, 'dim: false beats dim-ids');
+        assert.equal(await p2.getAttribute('data-selected'), 'true');
+        assert.equal(await p2.locator('[data-media-view]').getAttribute('aria-pressed'), 'true');
+        assert.equal(await p2.locator('[data-media-badge]').innerText(), 'Cover');
+        assert.equal(await p1.locator('[data-media-badge]').innerText(), 'Main photo', 'no own badge falls back to badges');
+        await p2.locator('[data-media-menu]').click();
+        assert.equal(await tab.getByRole('menuitem', { name: 'Own action' }).count(), 1);
+        assert.equal(await tab.getByRole('menuitem', { name: 'Shared action' }).count(), 0, 'own actions replace tile-actions');
+        await tab.keyboard.press('Escape');
+    });
+});
+
+test('MediaCollection tiles: selected-mark="eye" draws an eye named by labels.selected in place of the check', async () => {
+    await mediaTab(async tab => {
+        const eye = tab.locator('[data-media-collection="customer"] [data-media-selected]');
+        assert.equal(await eye.count(), 1);
+        assert.equal(await eye.getAttribute('data-mark'), 'eye');
+        assert.equal(await eye.locator('svg.lucide-eye').count(), 1);
+        assert.equal((await eye.innerText()).trim(), 'Customer sees it');
+        assert.equal(await tab.locator('[data-media-collection="photos"] [data-media-selected] svg.lucide-check').count() >= 1, true, 'the default stays a check');
+    });
+});
+
+test('MediaCollection tiles: a toggle tile action is a one-tap pressed button in the footer, not a menu row; #tile-footer adds to the footer', async () => {
+    await mediaTab(async tab => {
+        const tiles = tab.locator('[data-media-collection="photos"]');
+        const toggles = tiles.locator('[data-media-toggle="share"]');
+        assert.equal(await toggles.count(), await tiles.locator('[data-media-tile-footer]').count());
+        assert.equal(await toggles.nth(0).getAttribute('aria-pressed'), 'true');
+        assert.equal(await toggles.nth(1).getAttribute('aria-pressed'), 'false');
+        assert.equal((await toggles.nth(1).innerText()).trim(), 'Customer sees it');
+        assert.equal(await toggles.nth(1).getAttribute('aria-label'), 'Customer sees it: Photo 2 (Kitchen)');
+        await toggles.nth(1).click();
+        await tab.waitForFunction(() => window.kitEvents.includes('action share p2'));
+        assert.equal(await tiles.locator('[data-media-tile-footer] [data-test="footer-extra"]').first().innerText(), 'p1');
+        await tiles.getByRole('button', { name: /Actions for Photo 1/ }).click();
+        assert.equal(await tab.locator('[data-media-action="share"]').count(), 0, 'toggles stay out of the menu');
+        await tab.keyboard.press('Escape');
+    });
+});
+
 test('MediaCollection tiles: action icons and attrs on the menu rows; sortable without a url emits reordered(from, to); indexOffset numbers from 1 + offset; busy disables the add tile', async () => {
     await mediaTab(async tab => {
         const tiles = tab.locator('[data-media-collection="photos"]');
@@ -14514,6 +17286,28 @@ test('Widget and SegmentLinks: a widget is a section named by its heading on its
             assert.deepEqual(await axeWithContrast(tab), [], query);
         });
     }
+});
+
+test('MediaCollection tiles host-upload: a chosen image shows at once as a preview tile; when its item arrives the preview goes and the new tile rings for 1.5s', async () => {
+    await mediaTab(async tab => {
+        const strip = tab.locator('[data-media-collection="host-tiles"]');
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+        await strip.locator('input[type="file"]').setInputFiles([{ name: 'deck.png', mimeType: 'image/png', buffer: png }]);
+        await tab.waitForFunction(() => window.kitEvents.includes('tiles-files:1'));
+        const preview = strip.locator('[data-media-preview]');
+        assert.equal(await preview.count(), 1, 'the preview shows before the host answers');
+        assert.match(await preview.locator('img').getAttribute('src'), /^blob:/);
+        assert.equal(await preview.locator('img').getAttribute('alt'), 'Uploading deck.png');
+        const cells = await strip.evaluate(el => [...el.querySelectorAll('[data-media-tile], [data-media-preview], [data-photo-tile]')].map(c => Math.round(c.getBoundingClientRect().width)));
+        assert.equal(new Set(cells).size, 1, `previews and the add tile are tile-sized cells: ${cells}`);
+        await tab.evaluate(() => window.finishHostUpload());
+        const fresh = strip.locator('[data-media-item="h2"]');
+        await fresh.waitFor();
+        assert.equal(await preview.count(), 0, 'the item replaces its preview');
+        assert.equal(await fresh.getAttribute('data-fresh'), 'true');
+        assert.equal(await strip.locator('[data-media-item="h1"]').getAttribute('data-fresh'), null, 'only the new item rings');
+        await tab.waitForFunction(() => !document.querySelector('[data-media-item="h2"][data-fresh]'), null, { timeout: 3000 });
+    });
 });
 
 test('MediaCollection host-upload: the add tile shows without direct routes and only emits files; the kit sends nothing', () =>
@@ -14983,7 +17777,91 @@ test('Page header (?page-title): from sm up a long title wraps in its own column
             assert.equal(shot.faded, 0, `${width}px: the trail draws no reduced-opacity grey text`);
             assert.ok(shot.overflow <= 0, `${width}px: the header overflows by ${shot.overflow}px`);
             if (width >= 640) assert.ok(shot.sameRow && shot.actionsRight, `${width}px: ${JSON.stringify(shot)}`);
+            const meta = await tab.evaluate(() => {
+                const m = document.querySelector('[data-page-meta]');
+                const h = document.querySelector('[data-slot="page-heading"]').getBoundingClientRect();
+                const c = document.querySelector('[data-page-content]').getBoundingClientRect();
+                const r = m.getBoundingClientRect();
+                return { inHead: m.closest('[data-slot="page-head"]') !== null, below: r.top >= h.bottom, aboveGap: r.top - h.bottom, belowGap: c.top - r.bottom };
+            });
+            assert.ok(meta.inHead && meta.below && meta.aboveGap < meta.belowGap, `${width}px: the meta line sits in the head under the title, closer to it than to the content: ${JSON.stringify(meta)}`);
             if (process.env.SHOT_DIR) await tab.locator('[data-slot="page-header"]').screenshot({ path: `${process.env.SHOT_DIR}/page-title-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+test('Page header (?page-title&four): four slot actions wrap onto more lines at 390px and stay inside the screen; from sm up they keep one row beside the title', async () => {
+    for (const width of [390, 1280]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?page-title&four`);
+            await tab.waitForSelector('[data-slot="page-header-actions"] button');
+            const row = await tab.evaluate(() => {
+                const actions = document.querySelector('[data-slot="page-header-actions"]');
+                const boxes = [...actions.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+                const h = document.querySelector('[data-slot="page-heading"]').getBoundingClientRect();
+                return { right: Math.max(...boxes.map((b) => b.right)), tops: new Set(boxes.map((b) => Math.round(b.top))).size, wrap: getComputedStyle(actions).flexWrap, overflow: document.documentElement.scrollWidth - innerWidth, besideTitle: boxes[0].left >= h.right };
+            });
+            if (width < 640) {
+                assert.equal(row.wrap, 'wrap', `${width}px: the actions row wraps`);
+                assert.ok(row.tops > 1, `${width}px: four actions take more than one line (${row.tops})`);
+                assert.ok(row.right <= width, `${width}px: the last action ends inside the screen (at ${row.right})`);
+                assert.ok(row.overflow <= 0, `${width}px: the page overflows by ${row.overflow}px`);
+            } else {
+                assert.equal(row.wrap, 'nowrap', `${width}px: from sm up the row is unchanged`);
+                assert.ok(row.tops === 1 && row.besideTitle, `${width}px: one row beside the title: ${JSON.stringify(row)}`);
+            }
+            if (process.env.KIT_PAGE_ACTIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PAGE_ACTIONS_SCREENSHOT}-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+// Below md the settings frame shows the title, so Page's heading is sr-only (absolute). From v0.111 to v0.119.1 its block still took a row of the wrapping
+// header below sm, so the actions sat a row gap (8px) under the header's top on a phone.
+test('Page header (?page-title&people): when the shell shows the title, at 390px the actions start at the header\'s top with no empty row above them and the heading is still read; a visible title is unchanged at 390 and 1280px', async () => {
+    const cases = [
+        ['shell-title', 390],
+        ['visible', 390],
+        ['visible', 1280],
+        ['shell-title', 1280],
+    ];
+    for (const [variant, width] of cases) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?page-title&people${variant === 'shell-title' ? '&shell-title' : ''}`);
+            await tab.waitForSelector('[data-slot="page-header-actions"] button');
+            const box = await tab.evaluate(() => {
+                const rect = (slot) => document.querySelector(`[data-slot="${slot}"]`).getBoundingClientRect();
+                const [header, actions, heading] = [rect('page-header'), rect('page-header-actions'), rect('page-heading')];
+                return {
+                    actionsTop: actions.top - header.top,
+                    headerHeight: Math.round(header.height),
+                    actionsHeight: Math.round(actions.height),
+                    actionsBelowHeading: actions.top - heading.bottom,
+                    besideTitle: actions.left >= heading.right && Math.round(actions.top) === Math.round(header.top),
+                    headingShown: heading.width > 1 && heading.height > 1,
+                };
+            });
+            const name = `${variant} at ${width}px`;
+            assert.equal(await tab.getByRole('heading', { level: 1, name: 'People' }).count(), 1, `${name}: the page's h1 is in the accessibility tree`);
+            if (variant === 'shell-title' && width < 640) {
+                assert.equal(box.headingShown, false, `${name}: the heading is not shown`);
+                assert.equal(box.actionsTop, 0, `${name}: the actions' top is the header's top: ${JSON.stringify(box)}`);
+                assert.equal(box.headerHeight, box.actionsHeight, `${name}: the header is only the actions' row: ${JSON.stringify(box)}`);
+            } else if (width < 640) {
+                assert.equal(box.headingShown, true, `${name}: the heading is shown`);
+                assert.equal(box.actionsBelowHeading, 8, `${name}: the actions sit a row gap under the heading: ${JSON.stringify(box)}`);
+            } else {
+                assert.equal(box.headingShown, true, `${name}: the heading is shown`);
+                assert.ok(box.besideTitle, `${name}: the actions sit beside the title on its row: ${JSON.stringify(box)}`);
+            }
+            if (width === 390 && process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT}-${variant}-${width}.png` });
         } finally {
             await context.close();
         }
@@ -16112,6 +18990,279 @@ test('WidgetRow, StatusBar and StatPair: two-line rows with capped badges, a zer
     }
 });
 
+// ── StatPair's fit (?stat-pair, docs/widgets.md): formatted amounts in a main-aside PageGrid's aside stay on one line, sized from StatPair's own width
+// (text-2xl from 24rem, text-xl from 20rem, text-lg below) in tabular figures; a value too long to sit beside the other stacks the pair into one column; the
+// main column keeps text-2xl; StatusBar's legend and WidgetRow's value stay on one line too. Light and dark, 1280 and 390px, axe with contrast.
+// KIT_STAT_PAIR_SCREENSHOT=<prefix>.
+test('StatPair: each value on one line, stepped down from text-2xl by its own width, and stacked when the pair cannot sit side by side', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'stat-pair&dark' : 'stat-pair', async (tab) => {
+                const cases = await tab.$$eval('[data-case]', (widgets) => widgets.map((widget) => {
+                    const lines = (el) => { const range = document.createRange(); range.selectNodeContents(el); return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size; };
+                    const pair = widget.querySelector('[data-stat-pair]');
+                    const box = widget.getBoundingClientRect();
+                    return {
+                        key: widget.dataset.case,
+                        pairWidth: pair?.getBoundingClientRect().width ?? null,
+                        stats: [...widget.querySelectorAll('[data-stat]')].map((stat) => {
+                            const value = stat.querySelector('dd');
+                            const rect = stat.getBoundingClientRect();
+                            return { term: stat.firstElementChild.tagName, value: value.textContent.trim(), lines: lines(value), size: getComputedStyle(value).fontSize, tabular: getComputedStyle(value).fontVariantNumeric, top: Math.round(rect.top), bottom: Math.round(rect.bottom), left: Math.round(rect.left), inside: value.getBoundingClientRect().right <= box.right && value.scrollWidth <= value.clientWidth };
+                        }),
+                        others: [...widget.querySelectorAll('[data-status-bar-legend], [data-widget-row-value]')].map((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))),
+                    };
+                }));
+                const at = (key) => cases.find((c) => c.key === key);
+                const where = `${scheme} ${width}`;
+                for (const c of cases.filter((c) => c.stats.length)) {
+                    const size = c.pairWidth >= 384 ? '24px' : c.pairWidth >= 320 ? '20px' : '18px';
+                    for (const s of c.stats) {
+                        assert.equal(s.lines, 1, `${where} ${c.key}: ${s.value} on one line`);
+                        assert.equal(s.size, size, `${where} ${c.key}: ${s.value} sized from the pair's ${c.pairWidth}px`);
+                        assert.equal(s.tabular, 'tabular-nums', `${where} ${c.key}: tabular figures`);
+                        assert.equal(s.inside, true, `${where} ${c.key}: ${s.value} stays inside its card`);
+                        assert.equal(s.term, 'DT', `${where} ${c.key}: each value follows its dt`);
+                    }
+                }
+                assert.equal(at('wide').stats[0].size, width === 1280 ? '24px' : '20px', `${where}: the main column keeps text-2xl at 1280`);
+                assert.equal(at('amounts').stats[0].size, '20px', `${where}: the aside steps down to text-xl`);
+                for (const key of ['wide', 'amounts', 'pace']) {
+                    const [a, b] = at(key).stats;
+                    assert.equal(a.top, b.top, `${where} ${key}: the pair sits side by side`);
+                }
+                const [billed, owing] = at('long').stats;
+                assert.ok(owing.top >= billed.bottom && owing.left === billed.left, `${where}: a value too long to sit beside the other stacks the pair (${JSON.stringify(at('long').stats)})`);
+                assert.deepEqual(at('others').others, [1, 1, 1, 1], `${where}: StatusBar's legend and WidgetRow's value stay on one line`);
+                assert.deepEqual(await tab.locator('[data-case="amounts"] [data-stat-pair] dd').allInnerTexts(), ['$2,450.00 CAD', '$1,250.00 CAD'], 'the values read as passed');
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_STAT_PAIR_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_STAT_PAIR_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+// ── WidgetRow's end value and meta slot, and a queue with no see-all (?widget-parts, docs/widgets.md): the value sits at the row's end in ink and tabular
+// figures, after the text and before the actions; the meta slot holds a DateTime; the queue card has no see-all. At 1280 and 390px. KIT_WIDGET_VALUE_SCREENSHOT=<prefix>.
+test('WidgetRow: an end-aligned value (prop and slot) and a #meta slot with a DateTime; a queue with no index has no see-all', async () => {
+    for (const width of [1280, 390]) {
+        await onPage('widget-parts', async (tab) => {
+            const card = tab.locator('[data-case="values"]');
+            const rows = await card.locator('[data-widget-row]').evaluateAll((els) => els.map((row) => {
+                const value = row.querySelector('[data-widget-row-value]');
+                const text = row.querySelector('[data-widget-row-title]').closest('.grid').getBoundingClientRect();
+                const box = value.getBoundingClientRect();
+                const actions = row.querySelector('[data-widget-row-actions]')?.getBoundingClientRect();
+                const style = getComputedStyle(value);
+                return { value: value.textContent.trim(), afterText: box.left >= text.right - 1, beforeActions: !actions || box.right <= actions.left + 1, atEnd: actions ? true : Math.abs(row.getBoundingClientRect().right - box.right) <= 1, tabular: style.fontVariantNumeric, ink: style.color === getComputedStyle(document.querySelector('h1')).color, time: row.querySelector('[data-widget-row-meta-text] time')?.getAttribute('datetime') ?? null, height: Math.round(row.getBoundingClientRect().height) };
+            }));
+            assert.deepEqual(rows.map(({ height, ...rest }) => rest), [
+                { value: '$12,480.00', afterText: true, beforeActions: true, atEnd: true, tabular: 'tabular-nums', ink: true, time: '2026-12-01' },
+                { value: '$452.00', afterText: true, beforeActions: true, atEnd: true, tabular: 'tabular-nums', ink: true, time: '2026-12-15' },
+                { value: '$90.00', afterText: true, beforeActions: true, atEnd: true, tabular: 'tabular-nums', ink: true, time: null },
+            ], `${width}px: the value is at the end, in ink and tabular figures; the meta slot holds a DateTime`);
+            assert.ok(rows.every((row) => row.height <= 64), `${width}px: still two lines (${rows.map((r) => r.height)})`);
+            const [first, second] = await card.locator('[data-widget-row-value]').evaluateAll((els) => els.slice(0, 2).map((el) => Math.round(el.getBoundingClientRect().right)));
+            assert.equal(first, second, 'the amounts line up at their right edge');
+            assert.equal(await card.locator('[data-test-slot-value]').count(), 1, 'the #value slot renders');
+            assert.equal(await tab.locator('[data-case="queue"] [data-see-all]').count(), 0, 'a queue with no index page has no see-all');
+            assert.equal(await tab.locator('[data-case="queue"] [data-widget-row]').count(), 3);
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+            assert.deepEqual(await notesAxe(tab), [], `${width}px axe`);
+            if (process.env.KIT_WIDGET_VALUE_SCREENSHOT) await card.screenshot({ path: `${process.env.KIT_WIDGET_VALUE_SCREENSHOT}-${width}.png` });
+        }, { width, height: 900 });
+    }
+});
+
+// ── TextLink and ListRow's linked title (?text-link, docs/text.md#textlink, docs/list.md): TextLink is an Inertia Link in the ink tone, underlined at rest like a
+// LineItems or DataTable href cell, in the surrounding size; `external` is a plain <a> in a new tab with rel noopener, an arrow and \"(opens in new tab)\". A
+// ListRow `url` links its title (Inertia Link, ink, the switch still named by it). Light and dark, 1280 and 390px. KIT_TEXT_LINK_SCREENSHOT=<prefix>.
+test('TextLink: ink, underlined at rest like a table href cell, internal an Inertia Link, external a new tab with rel noopener; ListRow url links its title', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'text-link&dark' : 'text-link', async (tab) => {
+                const look = (selector) => tab.$eval(selector, (a) => { const s = getComputedStyle(a); return { color: s.color, line: s.textDecorationLine, decoration: s.textDecorationColor, offset: s.textUnderlineOffset }; });
+                const cell = await look('[data-case="table"] a[data-row-link]');
+                const internal = await look('[data-test-internal]');
+                assert.deepEqual(internal, cell, `${scheme} ${width}: the same ink and underline at rest as a table's href cell`);
+                assert.equal(internal.line, 'underline', 'underlined at rest');
+                assert.equal(internal.color, await tab.$eval('[data-case="sentence"]', (p) => getComputedStyle(p).color), 'in the ink tone of its sentence');
+                assert.deepEqual(await tab.$eval('[data-test-internal]', (a) => ({ href: a.getAttribute('href'), inertia: a.hasAttribute('data-stub-link'), target: a.getAttribute('target'), size: getComputedStyle(a).fontSize === getComputedStyle(a.parentElement).fontSize })), { href: '/@acme/clients/7', inertia: true, target: null, size: true });
+                assert.equal(await tab.$eval('[data-test-meta]', (a) => getComputedStyle(a).fontSize), '12px', 'it keeps a meta line\'s size');
+                assert.deepEqual(await tab.$eval('[data-test-external]', (a) => ({ target: a.getAttribute('target'), rel: a.getAttribute('rel'), inertia: a.hasAttribute('data-stub-link'), arrow: a.querySelector('[data-new-tab-arrow]')?.getAttribute('aria-hidden') })), { target: '_blank', rel: 'noopener noreferrer', inertia: false, arrow: 'true' });
+                assert.equal(await tab.getByRole('link', { name: 'billing guide (opens in new tab)' }).count(), 1, 'named with its new tab');
+                for (const row of ['linked', 'switch', 'ground']) {
+                    const title = tab.locator(`[data-test-row="${row}"] [data-list-row-title]`);
+                    assert.equal(await title.evaluate((a) => a.tagName === 'A' && a.hasAttribute('data-stub-link')), true, `${row}: the title is an Inertia Link`);
+                    assert.equal(await title.evaluate((a) => getComputedStyle(a).color === getComputedStyle(document.querySelector('h1')).color), true, `${row}: in ink`);
+                }
+                assert.equal(await tab.locator('[data-test-row="plain"] a').count(), 0, 'a row without url keeps a plain title');
+                assert.equal(await tab.getByRole('switch', { name: 'Garden room' }).count(), 1, 'the switch is still named by the linked title');
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll');
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}: axe with contrast`);
+                if (process.env.KIT_TEXT_LINK_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_TEXT_LINK_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+// ── LineItems `stack` (?line-items): under 32rem its box shows one block per line (the name, then each column as a label and value), the totals as pairs, and
+// nothing scrolls sideways; at 1280 it is the table. KIT_LINE_ITEMS_STACK_SCREENSHOT=<prefix> saves each scheme at 1280 and 390px.
+test('LineItems stack: at 390px every money value is in view, one block per line with its labels, totals as pairs; at 1280 the table', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(scheme === 'dark' ? 'line-items=dark' : 'line-items', async (tab) => {
+            const box = tab.locator('[data-test-stacked]');
+            await tab.setViewportSize({ width: 1280, height: 900 });
+            assert.equal(await box.locator('table').isVisible(), true, '1280: the table');
+            assert.equal(await box.locator('[data-line-items-stacked]').isVisible(), false);
+            await tab.setViewportSize({ width: 390, height: 844 });
+            assert.equal(await box.locator('table').isVisible(), false, '390: the table gives way');
+            assert.equal(await box.evaluate((el) => el.scrollWidth <= el.clientWidth), true, '390: the box does not scroll sideways');
+            const [left, right] = await box.evaluate((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right]);
+            const amounts = await box.locator('[data-stacked-column="amount"]').evaluateAll((els) => els.map((el) => [el.textContent.trim(), el.getBoundingClientRect().left, el.getBoundingClientRect().right, getComputedStyle(el).textAlign, getComputedStyle(el).fontVariantNumeric]));
+            assert.deepEqual(amounts.map((a) => a[0]), ['$240.00', '$70.00', '$90.00']);
+            assert.ok(amounts.every(([, l, r, align, nums]) => l >= left - 1 && r <= right + 1 && align === 'end' && nums === 'tabular-nums'), `every amount is in view, end-aligned and tabular: ${JSON.stringify(amounts)}`);
+            assert.deepEqual(await box.locator('[data-line-items-name]').allInnerTexts(), ['Annual membership', 'Locker rental', 'Guest passes'], 'each line is named first');
+            assert.deepEqual(await box.locator('[data-line-items-line]').first().locator('dt').allInnerTexts(), ['Description', 'Qty', 'Unit price', 'Amount']);
+            assert.deepEqual(await box.locator('[data-stacked-total] [data-test-stacked-total-slot]').allInnerTexts(), ['$400.00', '$52.00', '$452.00'], 'the totals as pairs, through #total-value');
+            assert.equal(await tab.getByRole('region', { name: 'Invoice 1043 lines' }).count(), 1, 'still a region named by the caption');
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no page overflow');
+            assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast at 390`);
+            const shots = process.env.KIT_LINE_ITEMS_STACK_SCREENSHOT;
+            if (shots) for (const width of [1280, 390]) { await tab.setViewportSize({ width, height: 900 }); await box.screenshot({ path: `${shots}-${scheme}-${width}.png` }); }
+        });
+    }
+});
+
+// ── SwatchPicker's errors (?swatch-error, docs/swatch-picker.md): in a Field the radiogroup is described by the Field's description and error and aria-invalid;
+// standalone, `error` renders the kit FormError line under the picker and describes the radiogroup; without one it stays valid. Light and dark, 1280 and
+// 390px, axe with contrast. KIT_SWATCH_ERROR_SCREENSHOT=<prefix>.
+test('SwatchPicker: a Field\'s error and a standalone `error` (the FormError line under it) describe the radiogroup and make it aria-invalid', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'swatch-error&dark' : 'swatch-error', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const group = (key) => tab.locator(`[data-case="${key}"] [role="radiogroup"]`);
+                const described = (key) => group(key).evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent.trim() ?? `missing #${id}`));
+                assert.equal(await group('field').getAttribute('aria-invalid'), 'true', `${where}: invalid inside a Field with an error`);
+                assert.deepEqual(await described('field'), ['Buttons and links use it.', 'Pick a darker accent colour.'], `${where}: described by the Field's description and error`);
+                assert.equal(await tab.locator('[data-case="field"] [data-form-error]').count(), 0, `${where}: the Field draws its own error, the picker none`);
+                assert.equal(await group('standalone').getAttribute('aria-invalid'), 'true', `${where}: invalid with \`error\``);
+                assert.deepEqual(await described('standalone'), ['The badge colour is required.'], `${where}: described by its FormError line`);
+                const line = tab.locator('[data-case="standalone"] [data-form-error]');
+                assert.equal(await line.getAttribute('role'), 'alert');
+                assert.equal(await line.evaluate((el) => el.parentElement.matches('[data-swatch-picker]') && el === el.parentElement.lastElementChild), true, `${where}: the error line is the picker's last line`);
+                assert.equal(await tab.locator('[data-case="standalone"] [data-swatch-picker]').getAttribute('error'), null, `${where}: \`error\` is a prop, not an attribute`);
+                assert.equal(await group('valid').getAttribute('aria-invalid'), null, `${where}: valid without an error`);
+                assert.equal(await group('valid').getAttribute('aria-describedby'), null, `${where}: described by nothing without an error`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_SWATCH_ERROR_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_SWATCH_ERROR_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+// ── A list's own error (?repeater-error, docs/form-fields.md): a Repeater shows the form's error on its own name, or its `error`, as the kit FormError line
+// under its rows, describing the list's group, which is aria-invalid; the form's FormActions doesn't repeat it. A FormFieldset's `error` is its last line and
+// describes it beside its description. Without an error a Repeater stays valid. Light and dark, 1280 and 390px, axe with contrast. KIT_REPEATER_ERROR_SCREENSHOT=<prefix>.
+test('Repeater and FormFieldset: the list\'s own error is a FormError line under the rows that describes the group and makes it aria-invalid', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'repeater-error&dark' : 'repeater-error', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const described = (locator) => locator.evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent.trim() ?? `missing #${id}`));
+                const underRows = (key) => tab.locator(`[data-case="${key}"] [data-repeater-error]`).evaluate((el) => {
+                    const rows = el.parentElement.querySelector(':scope > [data-repeater-rows]');
+                    const add = el.parentElement.querySelector(':scope > [data-repeater-add]');
+                    return Boolean(rows && rows.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && (!add || el.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING));
+                });
+                for (const [key, name, message] of [['context', 'Add instalment', 'The shares must add up to 100%.'], ['prop', 'Add tier', 'Add at least one tier above $500.']]) {
+                    const group = tab.getByRole('group', { name, exact: true });
+                    assert.equal(await group.count(), 1, `${where} ${key}: the list is a group named by its add label`);
+                    assert.equal(await group.getAttribute('aria-invalid'), 'true', `${where} ${key}: invalid while it has an error`);
+                    assert.deepEqual(await described(group), [message], `${where} ${key}: described by its error line`);
+                    assert.equal(await tab.locator(`[data-case="${key}"] [data-repeater-error]`).getAttribute('role'), 'alert');
+                    assert.equal(await underRows(key), true, `${where} ${key}: the error line is under the rows, above Add`);
+                    assert.equal(await tab.locator(`[data-case="${key}"] [data-repeater-error][error]`).count(), 0, `${where} ${key}: \`error\` is a prop, not an attribute`);
+                }
+                assert.deepEqual(await tab.locator('[data-case="context"] [data-form-error]').allInnerTexts(), ['The shares must add up to 100%.'], `${where}: FormActions doesn't repeat the list's error`);
+                assert.deepEqual(await tab.locator('[data-case="context"] [data-repeater-row] [role="alert"]').allInnerTexts(), ['1 problems in Instalment 2', 'Enter a share of at least 1%.'], `${where}: the row's own errors stay on its row`);
+                const valid = tab.getByRole('group', { name: 'Add contact', exact: true });
+                assert.equal(await valid.getAttribute('aria-invalid'), null, `${where}: valid without an error`);
+                assert.equal(await valid.getAttribute('aria-describedby'), null, `${where}: described by nothing without an error`);
+                assert.equal(await tab.locator('[data-case="valid"] [data-form-error]').count(), 0, `${where}: no error line without an error`);
+                const fieldset = tab.locator('fieldset[data-case="fieldset"]');
+                assert.equal(await fieldset.getAttribute('aria-invalid'), 'true', `${where}: the fieldset is invalid with \`error\``);
+                assert.deepEqual(await described(fieldset), ['We send them before each instalment is due.', 'Choose at least one way to remind payers.'], `${where}: the fieldset is described by its description and its error`);
+                assert.equal(await fieldset.evaluate((el) => el.lastElementChild.matches('[data-form-error][role="alert"]')), true, `${where}: the fieldset's error is its last line`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_REPEATER_ERROR_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_REPEATER_ERROR_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+// ── LineItems cells (?line-items-cells, docs/line-items.md): stacked, a line's pair whose value is '' or null is left out, while the table keeps every cell;
+// RowActions in a cell follows the column's alignment (centred under `center`, at the end under `end`), and outside a table stays at its box's end. Light
+// and dark, 1280 and 390px, axe with contrast. KIT_LINE_ITEMS_CELLS_SCREENSHOT=<prefix>.
+test('LineItems stack: a line\'s pair whose value is \'\' or null is left out; the table keeps every cell', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'line-items-cells&dark' : 'line-items-cells', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const quote = tab.locator('[data-case="stacked"]');
+                if (width === 390) {
+                    const lines = await quote.locator('[data-line-items-line]').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('dt')].map((dt) => dt.textContent.trim())));
+                    assert.deepEqual(lines, [['Qty', 'Rate', 'Amount'], ['Amount'], ['Qty', 'Rate', 'Amount']], `${where}: the unpriced line shows no empty Qty or Rate`);
+                    assert.deepEqual(await quote.locator('[data-line-items-line]').nth(1).locator('dd').allInnerTexts(), ['To be quoted']);
+                } else {
+                    assert.equal(await quote.locator('table').isVisible(), true, `${where}: the table`);
+                    assert.deepEqual(await quote.locator('tbody tr').nth(1).locator('th, td').evaluateAll((els) => els.map((el) => el.dataset.column)), ['item', 'quantity', 'rate', 'amount'], `${where}: the table keeps every cell`);
+                }
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_LINE_ITEMS_CELLS_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_LINE_ITEMS_CELLS_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
+test('RowActions in a LineItems cell follows the column\'s alignment (centred under center, at the end under end), and outside a table sits at its box\'s end', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'line-items-cells&dark' : 'line-items-cells', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const placed = await tab.locator('[data-case="actions"] td').evaluateAll((cells) => cells.filter((cell) => cell.querySelector('[data-row-actions]')).map((cell) => {
+                    const style = getComputedStyle(cell);
+                    const box = cell.getBoundingClientRect();
+                    const inner = { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) };
+                    const control = cell.querySelector('[data-row-actions] :is(a, button)').getBoundingClientRect();
+                    return { column: cell.dataset.column, start: Math.round(control.left - inner.left), end: Math.round(inner.right - control.right) };
+                }));
+                assert.equal(placed.length, 4, `${where}: two rows of two RowActions`);
+                for (const p of placed.filter((p) => p.column === 'edit')) assert.ok(Math.abs(p.start - p.end) <= 1 && p.start > 0, `${where}: centred in its center column ${JSON.stringify(p)}`);
+                for (const p of placed.filter((p) => p.column === 'more')) assert.ok(Math.abs(p.end) <= 1, `${where}: at the end of its end column ${JSON.stringify(p)}`);
+                const plain = await tab.locator('[data-case="plain"]').evaluate((box) => Math.round(box.getBoundingClientRect().right - box.querySelector('[data-row-actions] :is(a, button)').getBoundingClientRect().right));
+                assert.ok(Math.abs(plain) <= 1, `${where}: outside a table RowActions stays at its box's end (${plain})`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+            }, { width, height: 900 });
+        }
+    }
+});
+
+// ── InputSelect's chevron button (?select-query): named by the field's label, not reka-ui's \"Show popup\". ─────────────────────────────────────────────────
+test('InputSelect: the chevron button takes the field\'s label as its name, not "Show popup"', async () => {
+    await onPage('select-query', async (tab) => {
+        const names = await tab.$$eval('button[aria-haspopup="listbox"]', (els) => els.map((el) => el.getAttribute('aria-label')));
+        assert.deepEqual(names, ['For', 'Room']);
+        assert.equal(await tab.getByRole('button', { name: 'Show popup' }).count(), 0);
+    });
+});
+
 // ── The early-access form (early-access.html): fields from config, the unticked updates box, an error by its field, the rate-limit message on the form,
 // the posted payload (token, source, the trap) and the thanks in place of the form, at 1280 and 390px, light and dark. KIT_EARLY_ACCESS_SCREENSHOT=<prefix>.
 async function earlyAccessForm(width, scheme) {
@@ -16228,6 +19379,16 @@ test('a form fix opens its modal from Settings → Setup\'s row and from the das
             assert.equal(await fix.getAttribute('href'), '/settings/fix/mail.key', `${where}: it goes to the fix route`);
             assert.equal(await fix.getAttribute('data-modal-link'), '', `${where}: through the modal link, so the fix opens in its modal`);
         }
+        const own = tab.locator('[data-setup-row="mail.key"] [data-link]');
+        const elsewhere = tab.locator('[data-setup-row="mail.dns"] [data-link]');
+        assert.equal(await own.getAttribute('target'), null, 'a row link on this site opens in place');
+        assert.equal(await elsewhere.getAttribute('target'), '_blank', 'a row link to another site opens in a new tab');
+        assert.equal(await elsewhere.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await elsewhere.locator('[data-new-tab-arrow]').count(), 1, 'a new-tab link carries the external-link arrow');
+        assert.match(await elsewhere.textContent(), /\(opens in new tab\)/, 'and says so to a screen reader');
+        assert.equal(await own.locator('[data-new-tab-arrow]').count(), 0, 'a same-site link has no arrow');
+        assert.equal(await tab.locator('[data-setup-row="mail.relay"] [data-link]').getAttribute('target'), '_blank', 'a protocol-relative link to another site too');
+        assert.equal(await tab.locator('[data-setup-row="mail.bad"] [data-link]').getAttribute('target'), null, 'a malformed link renders and stays in place');
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -16235,3 +19396,1108 @@ test('a form fix opens its modal from Settings → Setup\'s row and from the das
 });
 test('setting blockers and suggestions: layout, axe and Dismiss (1280px)', () => settingBlockers(1280));
 test('setting blockers and suggestions: layout, axe and Dismiss (390px)', () => settingBlockers(390));
+
+// ── Nullable models (?nullable-models): Input, Textarea, InputDate, InputCalendarDate and InputDateRange bound to null keep it until the person edits ──
+
+async function nullableTab(check) {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 1000 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?nullable-models`);
+        await tab.waitForSelector('[data-model="stay"]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const nullModels = { reference: null, terms: null, notes: null, issued: null, due: null, period: null, stay: { start: null, end: null } };
+const readModels = tab => tab.evaluate(() => JSON.parse(window.models()));
+const hidden = (tab, name) => tab.$eval(`form#nullable input[name="${name}"]`, el => el.value);
+
+test('Nullable models: a stored null shows empty and stays null through mount, focus, blur and a form reset; Textarea\'s defaultValue does not fill it', async () => {
+    await nullableTab(async (tab) => {
+        assert.deepEqual(await readModels(tab), nullModels, 'nothing is emitted on mount');
+        assert.equal(await tab.inputValue('[data-model="reference"]'), '');
+        assert.equal(await tab.inputValue('[data-model="terms"]'), '');
+        assert.equal(await tab.inputValue('[data-model="notes"]'), '', 'defaultValue fills only an unbound Textarea');
+        assert.deepEqual([await hidden(tab, 'issued'), await hidden(tab, 'due'), await hidden(tab, 'period[start]'), await hidden(tab, 'period[end]')], ['', '', '', '']);
+        for (const field of ['reference', 'terms', 'notes']) {
+            await tab.focus(`[data-model="${field}"]`);
+            await tab.keyboard.press('Tab');
+        }
+        for (const field of ['issued', 'due', 'period', 'stay']) {
+            await tab.locator(`[data-model="${field}"] [role="spinbutton"]`).first().focus();
+            await tab.keyboard.press('Tab');
+        }
+        await tab.getByRole('button', { name: 'Reset' }).click();
+        await tab.waitForTimeout(50);
+        assert.deepEqual(await readModels(tab), nullModels, 'focus, blur and a reset leave every null alone');
+        assert.deepEqual(await tab.evaluate(() => window.modelEvents), [], 'no update:modelValue');
+    });
+});
+
+test('Nullable models: an edit writes the typed value (the text, YYYY-MM-DD, { start, end }) and a server value replaces a null and back', async () => {
+    await nullableTab(async (tab) => {
+        await tab.fill('[data-model="reference"]', 'PO-7');
+        await tab.fill('[data-model="terms"]', '30');
+        await tab.fill('[data-model="notes"]', 'Net 30');
+        await tab.locator('[data-model="issued"] [role="spinbutton"]').first().focus();
+        await tab.keyboard.type('10012026');
+        await tab.locator('[data-model="period"] [role="spinbutton"]').first().focus();
+        await tab.keyboard.type('1001202610152026');
+        await tab.waitForFunction(() => JSON.parse(window.models()).period?.end === '2026-10-15');
+        const edited = await readModels(tab);
+        assert.deepEqual(edited, { ...nullModels, reference: 'PO-7', terms: '30', notes: 'Net 30', issued: '2026-10-01', period: { start: '2026-10-01', end: '2026-10-15' } }, 'each edited model holds what was typed; the untouched ones stay null');
+        await tab.fill('[data-model="reference"]', '');
+        assert.equal((await readModels(tab)).reference, '', 'emptying an edited Input emits \'\', never null');
+        await tab.evaluate(() => window.setModels({ due: '2026-12-31', stay: { start: '2026-11-02', end: null }, notes: null }));
+        await tab.waitForFunction(() => document.querySelector('form#nullable input[name="due"]').value === '2026-12-31');
+        assert.equal(await hidden(tab, 'stay[start]'), '2026-11-02', 'a server value shows');
+        assert.equal(await hidden(tab, 'stay[end]'), '', 'a null end shows empty');
+        assert.equal(await tab.inputValue('[data-model="notes"]'), '', 'a server null empties the Textarea');
+        await tab.evaluate(() => window.setModels({ due: null }));
+        await tab.waitForFunction(() => document.querySelector('form#nullable input[name="due"]').value === '');
+        const after = await readModels(tab);
+        assert.equal(after.due, null, 'a server null stays null');
+        assert.deepEqual(after.stay, { start: '2026-11-02', end: null }, 'the server\'s range is not rewritten by the field');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe');
+    });
+});
+
+// ── InputMoney (?input-money): v-model in integer minor units, label-less in a row; invalid typing stays on screen and is never committed or rounded ──
+
+async function moneyTab(check) {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?input-money`);
+        await tab.waitForSelector('[data-money="posted"]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const money = tab => tab.evaluate(() => JSON.parse(window.money()));
+const moneyState = (tab, key) => tab.$eval(`[data-money="${key}"]`, el => ({ text: el.value, invalid: el.getAttribute('aria-invalid'), message: el.validationMessage }));
+
+test('InputMoney: typed dollars become integer cents as typed, a valid amount is tidied on blur, and text it cannot read exactly stays on screen, invalid and uncommitted', async () => {
+    await moneyTab(async (tab) => {
+        const line = tab.getByRole('textbox', { name: 'Amount for Design work' });
+        assert.equal(await line.inputValue(), '12.50', 'a model of 1250 shows 12.50');
+        assert.equal(await line.getAttribute('inputmode'), 'decimal');
+        await line.fill('1,234.5');
+        assert.equal((await money(tab)).line, 123450, '1,234.5 is 123450 cents');
+        assert.equal(await line.inputValue(), '1,234.5', 'the typing is not reformatted under the cursor');
+        await line.blur();
+        assert.equal(await line.inputValue(), '1,234.50', 'blur shows the locale\'s form');
+        await line.fill('12.345');
+        assert.deepEqual(await moneyState(tab, 'line'), { text: '12.345', invalid: 'true', message: 'Use at most 2 decimal places.' }, 'three decimals stay on screen with the reason');
+        assert.equal((await money(tab)).line, 123450, 'never rounded into the model');
+        await line.blur();
+        assert.equal(await line.inputValue(), '12.345', 'blur keeps invalid text');
+        await line.fill('12a');
+        assert.equal((await moneyState(tab, 'line')).message, 'Enter a valid number.');
+        await line.fill('-5');
+        assert.equal((await moneyState(tab, 'line')).message, 'Enter a positive number.', 'a negative needs `signed`');
+        await line.fill('99999999999999999');
+        assert.equal((await moneyState(tab, 'line')).message, 'Enter a smaller amount.', 'past a safe integer');
+        assert.equal((await money(tab)).line, 123450, 'none of them committed');
+        await line.fill('12');
+        assert.deepEqual(await moneyState(tab, 'line'), { text: '12', invalid: null, message: '' }, 'valid again clears the mark');
+        assert.equal((await money(tab)).line, 1200);
+        const credit = tab.getByRole('textbox', { name: 'Credit' });
+        await credit.fill('(25)');
+        assert.equal((await money(tab)).credit, -2500, 'accounting parentheses are negative');
+        await credit.fill('−3.10');
+        assert.equal((await money(tab)).credit, -310, 'a real minus sign too');
+        const yen = tab.getByRole('textbox', { name: 'Yen' });
+        await yen.fill('1,200');
+        assert.equal((await money(tab)).yen, 1200, 'yen has no minor unit');
+        await yen.fill('12.5');
+        assert.equal((await moneyState(tab, 'yen')).message, 'Use at most 0 decimal places.');
+        assert.equal((await money(tab)).yen, 1200);
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe, with an invalid field on the page');
+    });
+});
+
+test('InputMoney: named by a hidden Field label, empty writes null (or `empty`), a value from outside rewrites the text only when it differs, and `name` posts the cents', async () => {
+    await moneyTab(async (tab) => {
+        const deposit = tab.getByRole('textbox', { name: 'Deposit' });
+        assert.equal(await tab.locator('label[for="deposit"]').evaluate(el => getComputedStyle(el).position), 'absolute', 'the Field label is visually hidden');
+        assert.equal(await deposit.inputValue(), '', 'a null model shows empty');
+        await deposit.fill('0.10');
+        assert.equal((await money(tab)).field, 10, "0.10 is 10 cents");
+        await deposit.fill('');
+        assert.equal((await money(tab)).field, null, 'empty writes null');
+        const required = tab.getByRole('textbox', { name: 'Required' });
+        assert.equal(await required.inputValue(), '0.00');
+        await required.fill('');
+        assert.equal(await tab.evaluate(() => window.moneyEvents.filter(e => e.startsWith('required')).length), 0, 'empty is `empty` (0), the model already, so nothing is emitted');
+        await required.fill('7');
+        await required.fill('');
+        assert.equal((await money(tab)).required, 0, ':empty="0" writes 0');
+        const line = tab.getByRole('textbox', { name: 'Amount for Design work' });
+        await line.fill('12.5');
+        await tab.evaluate(() => window.setMoney({ line: 1250 }));
+        await tab.waitForTimeout(20);
+        assert.equal(await line.inputValue(), '12.5', 'the same value from outside keeps the typing');
+        await tab.evaluate(() => window.setMoney({ line: 999, field: 250000 }));
+        await tab.waitForFunction(() => document.querySelector('[data-money="line"]').value === '9.99');
+        assert.equal(await deposit.inputValue(), '2,500.00', 'a new value from outside rewrites the text');
+        await line.fill('1.2.3');
+        await tab.evaluate(() => window.setMoney({ line: 500 }));
+        await tab.waitForFunction(() => document.querySelector('[data-money="line"]').value === '5.00');
+        assert.equal(await line.getAttribute('aria-invalid'), null, 'and clears an invalid mark');
+        const posted = tab.getByRole('textbox', { name: 'Posted' });
+        await posted.fill('60');
+        await tab.getByRole('button', { name: 'Save' }).click();
+        assert.deepEqual(JSON.parse(await tab.$eval('form#money', f => f.dataset.posted)), { total: '6000' }, 'name posts the minor units');
+    });
+});
+
+// ── DataTable over browser data (?local-table): useLocalTable builds the server's table shape; search, filters, sort and pages change it without a visit ──
+
+async function localTableTab(width, check, query = '') {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?local-table${query}`);
+        await tab.waitForSelector('[data-row]');
+        await check(tab);
+        assert.deepEqual(await tab.evaluate(() => window.kitGets ?? []), [], 'no Inertia visit');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+// The fixture's twelve invoices, worked out here rather than read from it.
+const localInvoices = Array.from({ length: 12 }, (_, i) => ({ number: `INV-${i + 1}`, client: ['Ana Lopez', 'Émile Roy', 'Zed Co', 'Birch Lane'][i % 4], status: ['paid', 'sent', 'draft'][i % 3], total: ((i * 7919) % 50000) + 100 }));
+const localNumbers = tab => tab.$$eval('[data-row] [data-cell="number"]', cells => cells.map(cell => [...cell.childNodes].filter(n => !n.matches?.('[data-cell-label]')).map(n => n.textContent).join('').trim()));
+const localFooter = tab => tab.$eval('[data-table-pagination] > span', el => el.textContent.replace(/\s+/g, ' ').trim());
+
+test('DataTable from useLocalTable: sort headers, search, a status filter and page buttons work on local rows with no Inertia visit; new rows keep the query; axe', async () => {
+    await localTableTab(1280, async (tab) => {
+        assert.deepEqual(await localNumbers(tab), ['INV-1', 'INV-2', 'INV-3', 'INV-4', 'INV-5'], 'the rows\' own order, five a page');
+        assert.equal(await localFooter(tab), '1–5 of 12');
+        const pager = tab.getByRole('navigation', { name: 'Pages' });
+        assert.equal(await pager.locator('[data-stub-link]').count(), 0, 'page links are buttons, not Inertia links');
+        await pager.getByRole('button', { name: '3' }).click();
+        assert.deepEqual(await localNumbers(tab), ['INV-11', 'INV-12']);
+        assert.equal(await localFooter(tab), '11–12 of 12');
+        assert.equal(await pager.getByRole('button', { name: '3' }).getAttribute('aria-current'), 'page');
+
+        await tab.locator('[data-sort="total"]').click();
+        const ascending = [...localInvoices].sort((a, b) => a.total - b.total).map(i => i.number);
+        assert.deepEqual(await localNumbers(tab), ascending.slice(0, 5), 'total ascending by cents, back on page 1');
+        assert.equal(await tab.locator('th[data-column="total"]').getAttribute('aria-sort'), 'ascending');
+        await tab.locator('[data-sort="total"]').click();
+        assert.deepEqual(await localNumbers(tab), [...ascending].reverse().slice(0, 5));
+        assert.equal(await tab.locator('th[data-column="total"]').getAttribute('aria-sort'), 'descending');
+        await tab.locator('[data-sort="number"]').click();
+        assert.deepEqual(await localNumbers(tab), ['INV-1', 'INV-2', 'INV-3', 'INV-4', 'INV-5'], 'numbers sort as numbers, INV-2 before INV-10');
+
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('emile');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 3);
+        assert.deepEqual(await localNumbers(tab), localInvoices.filter(i => i.client === 'Émile Roy').map(i => i.number), 'search folds the accent');
+
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'Sent' }).click();
+        const sent = localInvoices.filter(i => i.client === 'Émile Roy' && i.status === 'sent').map(i => i.number);
+        await tab.waitForFunction(n => document.querySelectorAll('[data-row]').length === n, sent.length);
+        assert.deepEqual(await localNumbers(tab), sent, 'the filter narrows the search');
+        assert.deepEqual(JSON.parse(await tab.evaluate(() => window.localQuery())), { search: 'emile', filters: { status: 'sent' }, sort: 'number', page: 1 });
+
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('nobody');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForSelector('[data-row]', { state: 'detached' });
+        assert.equal(await tab.getByRole('searchbox', { name: 'Search invoices' }).count(), 1, 'no results keeps the toolbar');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForSelector('[data-row]');
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'Paid' }).click();
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 4);
+        await tab.evaluate(() => window.addInvoice());
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 5);
+        assert.equal((await localNumbers(tab)).at(-1), 'INV-13', 'a new row joins on the same query');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe');
+    });
+});
+
+test('DataTable through an app\'s own `apply` (?local-table&bridge): search, a page button, a sort and a filter each send the app\'s GET with `filter[q]` and `page`, never `filter[search]`', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?local-table&bridge`);
+        await tab.waitForSelector('[data-row]');
+        assert.equal(await tab.getByRole('searchbox', { name: 'Search invoices' }).inputValue(), 'ink', 'the search box shows the app\'s `q`');
+        const last = async () => (await gets(tab)).at(-1);
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).fill('acme');
+        await tab.getByRole('searchbox', { name: 'Search invoices' }).press('Enter');
+        await tab.waitForFunction(() => (window.kitGets ?? []).length === 1);
+        assert.deepEqual(await last(), { url: '/invoices', data: { filter: { q: 'acme', status: 'sent' } }, options: { preserveState: true, preserveScroll: true, replace: true } }, 'search goes out as filter[q]');
+        await tab.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: '2' }).click();
+        await tab.waitForFunction(() => window.kitGets.length === 2);
+        assert.deepEqual((await last()).data, { filter: { q: 'ink', status: 'sent' }, page: 2 }, 'a page button goes out as page, keeping filter[q]');
+        await tab.locator('[data-sort="number"]').click();
+        await tab.waitForFunction(() => window.kitGets.length === 3);
+        assert.deepEqual((await last()).data, { filter: { q: 'ink', status: 'sent' }, sort: 'number' });
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'paid' }).click();
+        await tab.waitForFunction(() => window.kitGets.length === 4);
+        assert.deepEqual((await last()).data, { filter: { q: 'ink', status: 'paid' } });
+        assert.ok((await gets(tab)).every(g => !('search' in (g.data.filter ?? {})) && g.url === '/invoices'), 'nothing visits with the kit\'s filter[search]');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
+test('DataTable columns: a column hidden by default has no header or cells until the Columns menu shows it, and hides again', async () => {
+    await localTableTab(1280, async (tab) => {
+        const shown = async () => ({ header: await tab.locator('th[data-column="status"]').count(), cells: await tab.locator('[data-row] [data-cell="status"]').count() });
+        assert.deepEqual(await shown(), { header: 0, cells: 0 }, 'Status starts hidden');
+        assert.deepEqual(await tab.$$eval('th[data-column]', ths => ths.map(th => th.dataset.column)), ['number', 'client', 'total']);
+        await tab.locator('[data-columns-menu]').click();
+        await tab.getByRole('menuitemcheckbox', { name: 'Status' }).click();
+        await tab.waitForSelector('th[data-column="status"]');
+        assert.deepEqual(await shown(), { header: 1, cells: 5 }, 'the menu shows it on every row');
+        assert.deepEqual(await tab.$$eval('th[data-column]', ths => ths.map(th => th.dataset.column)), ['number', 'client', 'status', 'total'], 'in its own place');
+        assert.equal((await tab.locator('[data-row] [data-cell="status"]').first().textContent()).replace('Status', '').trim(), 'paid');
+        await tab.getByRole('menuitemcheckbox', { name: 'Status' }).click();
+        await tab.waitForSelector('th[data-column="status"]', { state: 'detached' });
+        assert.deepEqual(await shown(), { header: 0, cells: 0 }, 'and hides it again');
+    });
+});
+
+test('DataTable from useLocalTable at 390px: the status filter shows in the toolbar (no visiting Filters popover), it filters, and axe passes in dark', async () => {
+    await localTableTab(390, async (tab) => {
+        assert.equal(await tab.locator('[data-table-phone-filters]').count(), 0, 'no phone Filters popover');
+        assert.equal(await tab.locator('[data-table-filter="status"]').isVisible(), true);
+        await tab.locator('[data-table-filter="status"] [role="combobox"]').click();
+        await tab.getByRole('option', { name: 'Draft' }).click();
+        await tab.waitForFunction(() => document.querySelectorAll('[data-row]').length === 4);
+        assert.equal(await localFooter(tab), '1–4 of 4');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe, dark');
+    }, '&dark');
+});
+
+// ── The shell's notification centre (shell.html?notifications, kit.notification_centre.enabled): inertiaui/notifications' real NotificationCenter in the
+// Workspace Layout's top bar, on the real Inertia, handed over with bridgeNotificationCentre. The test answers its JSON endpoints (/_inertia-notifications)
+// from its own store of two synthetic alerts, and the visit an opened notification makes. At 1280 and 390px: the bell sits in the bar (not the drawer) with
+// a 44px target, is named with its count, opens a dialog named Notifications listing both, axe-clean with contrast; opening one visits its url and posts
+// its read; Mark all as read posts the read-all and clears the badge; Escape closes the panel and returns focus to the bell; the panel fits the viewport.
+// `=empty` shows the empty state. Off (no `notifications`), no bell. KIT_NOTIFICATIONS_SCREENSHOT=<path prefix> saves the open panel at each width. ──────
+const inboxItem = (id, title, url, minutes) => ({ id, type: 'App\\Notifications\\OperatorAlert', title, body: 'Synthetic alert for the kit\'s browser check.', icon: null, image: null, url, actions: [], actor: null, actors: [], actorCount: 0, total: 1, toast: null, category: null, group: null, data: [], readAt: null, seenAt: null, archivedAt: null, snoozedUntil: null, result: null, muted: false, createdAt: new Date(Date.now() - minutes * 60000).toISOString(), revision: 1, announcement: false, expiresAt: null, context: 'acme' });
+// `extra` adds to the query (`&live=echo`, `&page`, `&notifications-page`, `&dark`); `items` replaces the two alerts. With `&notifications-page` the test also
+// answers /me/notifications as the server's Inbox::page() would: 20 a page under the `notifications` scroll prop, the next by `cursor`, `?filter=unread` the
+// unread ones, and a reset (a tab's visit) starting the list again; the first page goes in as window.kitNotificationsFirst. `gets` records each GET path.
+const openInbox = async (viewport, query, extra = '', items = null) => {
+    const context = await browser.newContext({ viewport });
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', (error) => errors.push(error.message));
+    const store = items ?? (query === 'empty' ? [] : [inboxItem('0b6f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b', 'Client accepted the quote', '/@acme/quotes/7', 3), inboxItem('1c7a3b5f-2d4e-4f6a-9b0c-1d2e3f4a5b6c', 'Reminder failed to send', '/@acme/reminders', 50)]);
+    const posts = [];
+    const gets = [];
+    const listPage = (filter, cursor) => {
+        const matching = store.filter((item) => filter !== 'unread' || item.readAt === null);
+        const start = Number(cursor ?? 0);
+        const next = start + 20 < matching.length ? String(start + 20) : null;
+        return { props: { filter, category: null, notifications: { data: matching.slice(start, start + 20), path: '/me/notifications', per_page: 20, next_cursor: next, next_page_url: next === null ? null : `/me/notifications?cursor=${next}`, prev_cursor: null, prev_page_url: null } }, scrollProps: { notifications: { pageName: 'cursor', previousPage: null, nextPage: next, currentPage: start / 20 + 1, reset: false } }, mergeProps: ['notifications.data'] };
+    };
+    if (extra.includes('notifications-page')) await tab.addInitScript((first) => { window.kitNotificationsFirst = first; }, listPage('all', null));
+    await tab.route(/\/me\/notifications(\?|$)/, async (route) => {
+        const request = route.request();
+        const at = new URL(request.url());
+        gets.push(at.pathname + at.search);
+        const reset = (request.headers()['x-inertia-reset'] ?? '').includes('notifications');
+        const answer = listPage(at.searchParams.get('filter') ?? 'all', at.searchParams.get('cursor'));
+        const page = await tab.evaluate(() => window.kitInitialPage);
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, url: at.pathname + at.search, props: { ...page.props, layout: { documentTitle: 'Notifications', title: 'Notifications', breadcrumbs: [], navigation: [] }, kitNotificationCentrePage: '/me/notifications', ...answer.props }, scrollProps: { notifications: { ...answer.scrollProps.notifications, reset } }, mergeProps: reset ? [] : answer.mergeProps }) });
+    });
+    const counts = () => { const unread = store.filter((item) => item.readAt === null).length; return { unread, unseen: unread, categories: [], latest: store[0]?.createdAt ?? null, latestIds: store.map((item) => item.id), revision: Date.now() * 1000, context: 'acme' }; };
+    await tab.route(/\/_inertia-notifications(\/|\?|$)/, async (route) => {
+        const request = route.request();
+        const at = new URL(request.url());
+        const path = at.pathname.replace(/^\/_inertia-notifications\/?/, '');
+        if (request.method() === 'POST') posts.push(path);
+        else gets.push(path);
+        const now = new Date().toISOString();
+        if (path === 'read') store.forEach((item) => { item.readAt ??= now; });
+        if (path === 'seen' || path === 'seen/items') store.forEach((item) => { item.seenAt ??= now; });
+        const one = path.match(/^([0-9a-f-]{36})\/read$/);
+        if (one) store.filter((item) => item.id === one[1]).forEach((item) => { item.readAt ??= now; });
+        const filter = at.searchParams.get('filter') ?? 'all';
+        const body = path === '' ? { items: store.filter((item) => filter !== 'unread' || item.readAt === null), nextCursor: null, counts: counts() } : { counts: counts(), ...(path === 'read' ? { change: { kind: 'read', before: now, ids: null, category: null } } : {}) };
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    // The visit an opened notification makes: answered as Inertia's server would, with the same shell page at the notification's url.
+    const visits = [];
+    await tab.route(/\/@acme\/(quotes|reminders)/, async (route) => {
+        visits.push(new URL(route.request().url()).pathname);
+        const page = await tab.evaluate(() => window.kitInitialPage);
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, url: new URL(route.request().url()).pathname, props: { ...page.props, inertiauiInbox: { ...page.props.inertiauiInbox, ...counts() } } }) });
+    });
+    await tab.goto(`${authUrl}shell.html${query === null ? '' : `?notifications${query ? `=${query}` : ''}${extra}`}`);
+    await tab.waitForSelector('[data-shell-bar]');
+    return { context, tab, errors, posts, gets, visits, store };
+};
+const bellFacts = (tab) => tab.evaluate(() => {
+    const bell = document.querySelector('[data-shell-notifications] [data-inbox-bell]');
+    if (!bell) return null;
+    const box = bell.getBoundingClientRect();
+    return { name: bell.getAttribute('aria-label'), width: box.width, height: box.height, inBar: Boolean(bell.closest('[data-shell-bar]')), inActions: Boolean(bell.closest('[data-shell-actions]')), visible: box.width > 0 && getComputedStyle(bell).visibility !== 'hidden', badge: document.querySelector('[data-shell-notifications] [data-inbox-badge]')?.textContent.trim() ?? null, count: document.querySelectorAll('[data-shell-notifications]').length };
+});
+const notificationCentre = async (viewport) => {
+    const { context, tab, errors, posts, visits } = await openInbox(viewport, '');
+    try {
+        await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+        const bell = await bellFacts(tab);
+        assert.equal(bell.count, 1, 'one bell');
+        assert.ok(bell.inBar && bell.inActions && bell.visible, `${viewport.width}px: the bell is in the bar's actions, visible at every width (${JSON.stringify(bell)})`);
+        assert.ok(bell.width >= 44 && bell.height >= 44, `${viewport.width}px: a 44px target (${bell.width}×${bell.height})`);
+        assert.equal(bell.name, 'Notifications, 2 new', 'the bell is named with its count');
+        assert.equal(bell.badge, '2', 'the badge shows 2');
+        await tab.click('[data-inbox-bell]');
+        await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+        // Past the panel's enter transition (the phone's sheet slides up).
+        await tab.waitForFunction(() => document.querySelector('[data-inbox-panel]').getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running') && getComputedStyle(document.querySelector('[data-inbox-panel]')).opacity === '1');
+        await tab.waitForTimeout(100);
+        const panel = await tab.evaluate(() => {
+            const el = document.querySelector('[data-inbox-panel]');
+            const box = el.getBoundingClientRect();
+            const title = document.getElementById(el.getAttribute('aria-labelledby'))?.textContent.trim();
+            return { role: el.getAttribute('role'), title, focusInside: el.contains(document.activeElement), left: box.left, right: box.right, top: box.top, bottom: box.bottom, titles: [...el.querySelectorAll('[data-inbox-link]')].map((link) => link.textContent.replace(/\s+/g, ' ').trim()), readAll: Boolean(el.querySelector('[data-inbox-read-all]')) };
+        });
+        assert.equal(panel.role, 'dialog');
+        assert.equal(panel.title, 'Notifications', 'the panel is a dialog named Notifications');
+        assert.ok(panel.focusInside, 'opening moves focus into the panel');
+        assert.ok(panel.left >= 0 && panel.right <= viewport.width + 0.5 && panel.bottom <= viewport.height + 0.5, `${viewport.width}px: the panel fits the viewport (${JSON.stringify(panel)})`);
+        assert.ok(panel.titles[0].includes('Client accepted the quote') && panel.titles[1].includes('Reminder failed to send'), `both notifications listed, newest first (${JSON.stringify(panel.titles)})`);
+        assert.ok(panel.readAll, 'Mark all as read is offered');
+        await axeClean(tab, `${viewport.width}px open notification centre`, { rules: { 'color-contrast': { enabled: true } } });
+        if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-${viewport.width}.png` });
+        // Escape closes it and returns focus to the bell.
+        await tab.keyboard.press('Escape');
+        await tab.waitForFunction(() => !document.querySelector('[data-inbox-panel]').matches(':popover-open'));
+        assert.ok(await tab.evaluate(() => document.activeElement?.matches('[data-inbox-bell]')), 'Escape returns focus to the bell');
+        // Opening a notification visits its url and marks it read.
+        await tab.click('[data-inbox-bell]');
+        await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+        await tab.locator('[data-inbox-link]', { hasText: 'Client accepted the quote' }).click();
+        await tab.waitForFunction(() => location.pathname === '/@acme/quotes/7');
+        assert.deepEqual(visits, ['/@acme/quotes/7'], 'opening it visits its url with Inertia');
+        assert.ok(posts.includes('0b6f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b/read'), `and posts its read (${JSON.stringify(posts)})`);
+        await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications, 1 new');
+        // Mark all as read clears the rest.
+        await tab.click('[data-inbox-bell]');
+        await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-read-all]');
+        await tab.click('[data-inbox-read-all]');
+        await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications' && !document.querySelector('[data-inbox-badge]'));
+        assert.ok(posts.includes('read'), `Mark all as read posts the read-all (${JSON.stringify(posts)})`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test("the shell's notification centre at 1280px: a bell with the unread count in the top bar opens the list; opening one visits its url and marks it read; Mark all as read clears the count; Escape returns to the bell", () => notificationCentre(desktop));
+test("the shell's notification centre at 390px: a bell with the unread count in the top bar opens the list; opening one visits its url and marks it read; Mark all as read clears the count; Escape returns to the bell", () => notificationCentre(phone));
+test('the shell\'s notification centre with no notifications shows its empty state, and without kit.notification_centre the shell has no bell, at 1280 and 390px', async () => {
+    for (const viewport of [desktop, phone]) {
+        const { context, tab, errors } = await openInbox(viewport, 'empty');
+        try {
+            await tab.waitForSelector('[data-inbox-bell]');
+            const bell = await bellFacts(tab);
+            assert.equal(bell.name, 'Notifications', 'no count in its name');
+            assert.equal(bell.badge, null, 'no badge');
+            await tab.click('[data-inbox-bell]');
+            await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-empty]');
+            // Past the panel's enter transition: mid-fade, axe reads the text at part opacity.
+            await tab.waitForFunction(() => document.querySelector('[data-inbox-panel]').getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running') && getComputedStyle(document.querySelector('[data-inbox-panel]')).opacity === '1');
+            assert.equal(await tab.locator('[data-inbox-empty]').innerText(), 'You have no notifications.');
+            await axeClean(tab, `${viewport.width}px empty notification centre`, { rules: { 'color-contrast': { enabled: true } } });
+            if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-empty-${viewport.width}.png` });
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+        const off = await openInbox(viewport, null);
+        try {
+            await off.tab.waitForSelector('[data-shell-user-menu]', { state: 'attached' });
+            assert.equal(await bellFacts(off.tab), null, `${viewport.width}px: off, the shell has no bell`);
+            assert.equal(await off.tab.locator('[data-inbox]').count(), 0);
+        } finally {
+            await off.context.close();
+        }
+    }
+});
+
+// ── The notification centre's real-time updates and its page (kit.notification_centre.broadcast, .poll and .page). `&live=echo`: the bell's package client
+// listens through a stand-in for the app's Laravel Echo on the private channel the inbox names, and the test delivers what Reverb would: an arrival shows in
+// the bell and the panel with no visit, one for another workspace is kept out. `&live=poll`: the count refreshes from the counts endpoint without a visit.
+// `&page`: the panel links View all notifications to /me/notifications and opens it with Inertia. `&notifications-page`: the shell's Workspace/Notifications
+// page with the package's NotificationList over 25 synthetic alerts: 20, the other 5 on scrolling, the Unread tab, no overflow at 390px, axe with contrast,
+// light and dark. KIT_NOTIFICATIONS_SCREENSHOT=<path prefix> saves the live panel and the page at each width and scheme. ──────────────────────────────────
+const liveArrival = (id, title, context, minutes = 0) => ({ item: { ...inboxItem(id, title, '/@acme/jobs/backup', minutes), context } });
+const panelSettled = (tab) => tab.waitForFunction(() => document.querySelector('[data-inbox-panel]').getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running') && getComputedStyle(document.querySelector('[data-inbox-panel]')).opacity === '1');
+const liveBell = async (scheme) => {
+    {
+        for (const viewport of [desktop, phone]) {
+            const { context, tab, errors, visits } = await openInbox(viewport, '', `&live=echo${scheme}`);
+            try {
+                await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+                await tab.waitForFunction(() => window.kitEcho.listening().includes('App.Models.User.7 .inertiaui.inbox.arrived'));
+                assert.ok((await tab.evaluate(() => window.kitEcho.listening())).includes('App.Models.User.7 .inertiaui.inbox.changed'), 'it also listens for changes made in other sessions');
+                const path = await tab.evaluate(() => location.pathname);
+                // Another workspace's alert, as the server broadcasts it with Globex's context key: the bell in Acme keeps it out.
+                await tab.evaluate((payload) => window.kitEcho.emit('App.Models.User.7', '.inertiaui.inbox.arrived', payload), liveArrival('2d8b4c6a-3e5f-4a7b-8c9d-0e1f2a3b4c5d', 'Globex export failed', 'globex'));
+                // A background job's failure in Acme.
+                await tab.evaluate((payload) => window.kitEcho.emit('App.Models.User.7', '.inertiaui.inbox.arrived', payload), liveArrival('3e9c5d7b-4f6a-4b8c-9d0e-1f2a3b4c5d6e', 'Nightly backup failed', 'acme'));
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications, 3 new');
+                assert.equal((await bellFacts(tab)).badge, '3', 'the badge counts the arrival, not the other workspace\'s');
+                assert.equal(await tab.evaluate(() => location.pathname), path, 'no visit happened');
+                assert.deepEqual(visits, []);
+                await tab.click('[data-inbox-bell]');
+                await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+                await panelSettled(tab);
+                await tab.waitForTimeout(100);
+                const titles = await tab.evaluate(() => [...document.querySelectorAll('[data-inbox-panel] [data-inbox-link]')].map((link) => link.textContent.replace(/\s+/g, ' ').trim()));
+                assert.ok(titles[0].includes('Nightly backup failed'), `the arrival is first in the panel (${JSON.stringify(titles)})`);
+                assert.ok(!titles.some((title) => title.includes('Globex')), 'and Globex\'s is not listed');
+                await axeClean(tab, `${viewport.width}px live notification centre${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+                if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-live-${viewport.width}${scheme ? '-dark' : ''}.png` });
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+};
+test("the notification centre's bell over Echo: an arrival for the workspace shows at once at 1280 and 390px, with no visit; another workspace's stays out", () => liveBell(''));
+test("the notification centre's bell over Echo (dark): an arrival for the workspace shows at once at 1280 and 390px, with no visit; another workspace's stays out", () => liveBell('&dark'));
+test('the notification centre\'s bell with polling and no Echo: a new alert raises the count without a visit, at 1280 and 390px', async () => {
+    for (const viewport of [desktop, phone]) {
+        const { context, tab, errors, gets, store, visits } = await openInbox(viewport, '', '&live=poll');
+        try {
+            await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+            assert.equal((await bellFacts(tab)).name, 'Notifications, 2 new');
+            assert.deepEqual(await tab.evaluate(() => window.kitEcho.listening()), [], 'polling only: no Echo channel');
+            store.unshift(inboxItem('4f0d6e8c-5a7b-4c9d-8e0f-2a3b4c5d6e7f', 'Nightly backup failed', '/@acme/jobs/backup', 0));
+            await tab.waitForFunction(() => document.querySelector('[data-inbox-bell]')?.getAttribute('aria-label') === 'Notifications, 3 new', null, { timeout: 5000 });
+            assert.ok(gets.includes('counts'), `the count came from the counts endpoint (${JSON.stringify(gets)})`);
+            assert.deepEqual(visits, [], 'no visit');
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+});
+test('the notification centre\'s panel links View all notifications to the notifications page, opened with Inertia, at 1280 and 390px; without `page` it has no link', async () => {
+    for (const viewport of [desktop, phone]) {
+        const on = await openInbox(viewport, '', '&page');
+        try {
+            await on.tab.click('[data-inbox-bell]');
+            await on.tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-view-all]');
+            const link = on.tab.locator('[data-inbox-view-all]');
+            assert.equal(await link.getAttribute('href'), '/me/notifications');
+            assert.equal((await link.innerText()).trim(), 'View all notifications');
+            await link.click();
+            await on.tab.waitForFunction(() => location.pathname === '/me/notifications');
+            assert.ok(on.gets.includes('/me/notifications'), `an Inertia visit to the page (${JSON.stringify(on.gets)})`);
+            assert.deepEqual(on.errors, []);
+        } finally {
+            await on.context.close();
+        }
+        const off = await openInbox(viewport, '');
+        try {
+            await off.tab.click('[data-inbox-bell]');
+            await off.tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+            assert.equal(await off.tab.locator('[data-inbox-view-all]').count(), 0, 'page off: no View all link');
+        } finally {
+            await off.context.close();
+        }
+    }
+});
+const manyAlerts = () => Array.from({ length: 25 }, (_, n) => ({ ...inboxItem(`00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, `Job ${n + 1} failed`, `/@acme/jobs/${n + 1}`, n * 7), readAt: n % 5 === 4 ? new Date(Date.now() - 3600000).toISOString() : null }));
+const notificationsPage = async (scheme) => {
+    {
+        for (const viewport of [desktop, phone]) {
+            const { context, tab, errors, gets } = await openInbox(viewport, '', `&notifications-page${scheme}&preferences`, manyAlerts());
+            try {
+                const items = '[data-notification-centre-list] [data-inbox-link]';
+                await tab.waitForSelector(items);
+                assert.equal(await tab.locator('main h1, [data-shell-main] h1').first().innerText(), 'Notifications', 'the page is titled Notifications');
+                assert.equal(await tab.locator(items).count(), 20, 'the first 20');
+                // With preferences on, the page links to them (kit.notification_centre.preferences).
+                const prefsLink = tab.getByRole('link', { name: 'Notification preferences', exact: true });
+                assert.equal(await prefsLink.getAttribute('href'), '/me/notifications/preferences', 'the page links to the preferences');
+                assert.equal(await prefsLink.isVisible(), true, `${viewport.width}px: the preferences link shows`);
+                const tabs = await tab.locator('[data-notification-centre-list] [data-inbox-tab]').allInnerTexts();
+                assert.ok(tabs.some((t) => t.includes('All')) && tabs.some((t) => t.includes('Unread')), `the panel's tabs (${JSON.stringify(tabs)})`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 0.5), true, `${viewport.width}px: no sideways scroll`);
+                // The kit's tokens, as on the panel: the active tab and the unread marks are the kit's primary, not the package's blue.
+                const tokens = await tab.evaluate(() => { const list = document.querySelector('[data-notification-centre-list]'); const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--primary)'; const primary = getComputedStyle(probe).color; probe.remove(); return { inbox: list.hasAttribute('data-inbox'), unread: getComputedStyle(list).getPropertyValue('--color-iui-inbox-unread').trim(), primary, tab: getComputedStyle(list.querySelector('[data-inbox-tab][aria-current="page"]')).color }; });
+                assert.ok(tokens.inbox && tokens.unread !== '' && tokens.tab === tokens.primary, `the list takes the kit's tokens (${JSON.stringify(tokens)})`);
+                await axeClean(tab, `${viewport.width}px notifications page${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+                if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-page-${viewport.width}${scheme ? '-dark' : ''}.png` });
+                // History beyond the first page: scrolling to the end loads the other 5, none repeated.
+                await tab.locator(items).last().scrollIntoViewIfNeeded();
+                await tab.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+                await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 25, items, { timeout: 5000 });
+                const titles = await tab.locator(items).allInnerTexts();
+                assert.equal(new Set(titles.map((t) => t.replace(/\s+/g, ' ').trim())).size, 25, 'all 25, none repeated');
+                assert.ok(gets.some((get) => get.includes('cursor=20')), `the next page by its cursor (${JSON.stringify(gets)})`);
+                // The Unread tab lists only the unread (20 of the 25).
+                await tab.locator('[data-notification-centre-list] [data-inbox-tab]', { hasText: 'Unread' }).first().click();
+                await tab.waitForFunction(() => new URL(location.href).searchParams.get('filter') === 'unread');
+                await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 20, items, { timeout: 5000 });
+                assert.ok(gets.some((get) => get.includes('filter=unread')), 'an Inertia visit with filter=unread');
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+};
+test('the notifications page: the NotificationList in the shell lists 20, loads the rest on scrolling and filters by the Unread tab, at 1280 and 390px, axe-clean', () => notificationsPage(''));
+test('the notifications page (dark): the NotificationList in the shell lists 20, loads the rest on scrolling and filters by the Unread tab, at 1280 and 390px, axe-clean', () => notificationsPage('&dark'));
+// ── The bell's sheet on a phone (Fleet #8608): under two ShellNotices (`&notices`), at 390×844, light and dark, with 1 and with 25 notifications. The sheet starts
+// at `--shell-top`, below every notice, which stays the element at its own centre; with one notification it is sized to it (no blank sheet), with 25 it runs
+// to the foot of the screen and its list scrolls. Its footer has a visible Close named "Close notifications" with a 44px target, which closes it; axe with
+// contrast. At 1280 the panel is unchanged and shows no Close. KIT_NOTIFICATIONS_SCREENSHOT saves each phone state. ──────────────────────────────────────
+const phoneSheet = async (scheme) => {
+    for (const [label, items] of [['one', [inboxItem('5a1e7f9d-6b8c-4d0e-9f1a-3b4c5d6e7f80', 'Nightly backup failed', '/@acme/jobs/backup', 2)]], ['many', manyAlerts()]]) {
+        const { context, tab, errors } = await openInbox(phone, '', `&notices&page${scheme}`, items);
+        try {
+            await tab.waitForSelector('[data-shell-notice] >> nth=1');
+            await tab.click('[data-inbox-bell]');
+            await tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-link]');
+            await panelSettled(tab);
+            await tab.waitForTimeout(100);
+            const sheet = await tab.evaluate(() => {
+                const panel = document.querySelector('[data-inbox-panel]');
+                const box = panel.getBoundingClientRect();
+                const scroller = panel.querySelector('[data-inbox-scroller]');
+                const close = panel.querySelector('[data-shell-notifications-close]');
+                const closeBox = close?.getBoundingClientRect();
+                const notices = [...document.querySelectorAll('[data-shell-notice]')].map((notice) => { const r = notice.getBoundingClientRect(); return { bottom: r.bottom, ownCentre: notice.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+                return { top: box.top, bottom: box.bottom, height: box.height, shellTop: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shell-top')), scrolls: scroller.scrollHeight > scroller.clientHeight + 1, notices, close: close && { name: close.getAttribute('aria-label'), text: close.textContent.trim(), visible: closeBox.height > 0 && getComputedStyle(close).visibility !== 'hidden', height: closeBox.height, inside: closeBox.bottom <= box.bottom + 0.5 } };
+            });
+            assert.equal(sheet.notices.length, 2, 'two notices');
+            assert.ok(sheet.notices.every((notice) => notice.bottom <= sheet.top + 0.5 && notice.ownCentre), `${label}: the sheet starts below every notice, which stays uncovered (${JSON.stringify(sheet)})`);
+            assert.ok(Math.abs(sheet.top - sheet.shellTop) <= 1, `${label}: it starts at --shell-top (${sheet.top} vs ${sheet.shellTop})`);
+            if (label === 'one') assert.ok(sheet.height < 320 && !sheet.scrolls, `one notification: the sheet fits it, no blank sheet (${sheet.height}px)`);
+            else assert.ok(Math.abs(sheet.bottom - phone.height) <= 1 && sheet.scrolls, `25: the sheet runs to the foot of the screen and its list scrolls (${sheet.bottom}, scrolls ${sheet.scrolls})`);
+            assert.ok(sheet.close?.visible && sheet.close.inside && sheet.close.height >= 44, `a visible Close in the sheet with a 44px target (${JSON.stringify(sheet.close)})`);
+            assert.equal(sheet.close.name, 'Close notifications');
+            assert.equal(sheet.close.text, 'Close');
+            await axeClean(tab, `390px phone sheet, ${label}${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+            if (process.env.KIT_NOTIFICATIONS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_NOTIFICATIONS_SCREENSHOT}-sheet-${label}-390${scheme ? '-dark' : ''}.png` });
+            await tab.click('[data-shell-notifications-close]');
+            await tab.waitForFunction(() => !document.querySelector('[data-inbox-panel]').matches(':popover-open'));
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+    const wide = await openInbox(desktop, '', `&notices&page${scheme}`);
+    try {
+        await wide.tab.click('[data-inbox-bell]');
+        await wide.tab.waitForSelector('[data-inbox-panel]:popover-open [data-inbox-view-all]');
+        assert.equal(await wide.tab.locator('[data-shell-notifications-close]').isVisible(), false, '1280px: no Close; the panel is a popover under the bell');
+    } finally {
+        await wide.context.close();
+    }
+};
+test("the notification centre's sheet on a 390px phone, under two notices, with 1 and 25 notifications: sized to its content, below the notices, with a labelled Close", () => phoneSheet(''));
+test("the notification centre's sheet on a 390px phone (dark), under two notices, with 1 and 25 notifications: sized to its content, below the notices, with a labelled Close", () => phoneSheet('&dark'));
+// ── Focus outside the fields (?control-focus; shell.html's bar): every focusable kit control shows one solid 2px indicator at 3:1 or more against what it sits
+// on (WCAG 1.4.11, 2.4.13). A Button, PaneToggle or InputCheckbox (the host's real shadcn-vue Button and Checkbox, whose own focus is a 3px ring at half
+// strength, about 2:1) draws a 2px outline in --ring 2px outside it (--destructive when invalid), its border kept; a TextLink the same outline; the
+// AppearanceToggle a 2px ring in its own full text colour; the shell bar's controls a 2px ring in the bar's foreground at full strength. Each indicator is
+// composited over the surface behind it on a canvas, so alpha and any colour space count. `KIT_CONTROL_FOCUS_SCREENSHOT=<path prefix>` saves each run.
+const focusIndicator = (tab, selector, under = null) => tab.evaluate(async ([s, under]) => {
+    const el = document.querySelector(s);
+    const settle = () => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null)));
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const paint = (...colours) => {
+        ctx.clearRect(0, 0, 1, 1);
+        for (const colour of colours) {
+            ctx.fillStyle = colour;
+            ctx.fillRect(0, 0, 1, 1);
+        }
+        return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const token = (value) => {
+        const probe = el.parentElement.appendChild(Object.assign(document.createElement('i'), { style: `color:${value}` }));
+        const out = getComputedStyle(probe).color;
+        probe.remove();
+        return out;
+    };
+    const lum = (rgb) => rgb.map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const paints = (n) => !['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(n).backgroundColor);
+    // What the indicator sits on: `under` (a control drawn over another, such as PasswordInput's toggle over its input), else the nearest ancestor that paints,
+    // over the page's canvas colour.
+    let surface = under ? document.querySelector(under) : el.parentElement;
+    while (surface && !paints(surface)) surface = surface.parentElement;
+    const page = token('Canvas');
+    const groundColour = surface ? getComputedStyle(surface).backgroundColor : page;
+    const resting = getComputedStyle(el).borderTopColor;
+    el.focus();
+    await settle();
+    const style = getComputedStyle(el);
+    const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 ? { kind: 'outline', colour: style.outlineColor, width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset), style: style.outlineStyle } : null;
+    const rings = style.boxShadow.split(/,(?![^(]*\))/).map((part) => part.trim().match(/^(.+\)) 0px 0px 0px ([\d.]+)px( inset)?$/)).filter((m) => m && Number(m[2]) > 0 && !/^rgba\([^)]*, 0\)$/.test(m[1])).map((m) => ({ kind: 'ring', colour: m[1], width: Number(m[2]) }));
+    const ground = paint(page, groundColour);
+    const shown = outline ?? rings[0] ?? null;
+    const colour = shown ? paint(page, groundColour, shown.colour) : ground;
+    return {
+        visible: el.matches(':focus-visible'),
+        outline,
+        rings,
+        colour,
+        ground,
+        contrast: ratio(colour, ground),
+        ring: paint(page, token('var(--ring)')),
+        destructive: paint(page, token('var(--destructive)')),
+        bar: paint(page, token('var(--shell-bar-foreground)')),
+        text: paint(page, groundColour, style.color),
+        resting,
+        focused: style.borderTopColor,
+    };
+}, [selector, under]);
+const sameColour = (a, b) => a.every((c, i) => Math.abs(c - b[i]) <= 1);
+// Focus a control and wait out its transition (the host Button's `transition-all` fades the outline in), so a screenshot shows the settled indicator.
+const focusSettled = (tab, selector) => tab.evaluate(async (s) => { const el = document.querySelector(s); el.focus(); await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null))); }, selector);
+const controlFocus = (width, scheme) => async (t) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${url}?control-focus${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('#client');
+        // Keyboard modality first, so a focused control matches :focus-visible as it does from Tab.
+        await tab.keyboard.press('Tab');
+        const outlined = { 'page-primary': 'ring', 'page-secondary': 'ring', 'page-ghost': 'ring', 'card-primary': 'ring', 'card-destructive': 'ring', 'card-success': 'ring', pane: 'ring', terms: 'ring', reminders: 'ring', consent: 'destructive', client: 'ring' };
+        const measured = {};
+        for (const [id, expected] of Object.entries(outlined)) {
+            const f = await focusIndicator(tab, `#${id}`);
+            measured[id] = Number(f.contrast.toFixed(2));
+            assert.ok(f.visible, `#${id}: matches :focus-visible`);
+            assert.ok(f.outline, `#${id}: one outline (got rings ${JSON.stringify(f.rings)})`);
+            assert.equal(f.outline.style, 'solid', `#${id}: a solid outline`);
+            assert.equal(f.outline.width, 2, `#${id}: 2px wide`);
+            assert.ok(f.outline.offset >= 2, `#${id}: 2px outside the control, so it never merges into a filled one (offset ${f.outline.offset})`);
+            assert.ok(sameColour(f.colour, f[expected]), `#${id}: --${expected} at full strength (${f.colour} against ${f[expected]})`);
+            assert.deepEqual(f.rings, [], `#${id}: no ring under it (the host's 3px half-strength ring is gone)`);
+            assert.ok(f.contrast >= 3, `#${id}: the outline is ${f.contrast.toFixed(2)}:1 on ${f.ground}, under 3:1`);
+            if (['terms', 'reminders', 'consent'].includes(id)) assert.equal(f.focused, f.resting, `#${id}: the box keeps its border colour on focus`);
+        }
+        const toggle = await focusIndicator(tab, '#appearance');
+        measured.appearance = Number(toggle.contrast.toFixed(2));
+        assert.deepEqual(toggle.rings.map((r) => r.width), [2], 'the appearance toggle: one 2px ring');
+        assert.ok(sameColour(toggle.colour, toggle.text) && toggle.contrast >= 3, `the appearance toggle's ring is its full text colour, ${toggle.contrast.toFixed(2)}:1`);
+        t.diagnostic(`${width} ${scheme} contrast on the surface: ${JSON.stringify(measured)}`);
+        await focusSettled(tab, '#card-primary');
+        const shots = process.env.KIT_CONTROL_FOCUS_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-${width}-${scheme}.png`, fullPage: true });
+        await axeClean(tab, `control focus ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+    } finally {
+        await context.close();
+    }
+};
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (1280px, light)', controlFocus(1280, 'light'));
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (1280px, dark)', controlFocus(1280, 'dark'));
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (390px, light)', controlFocus(390, 'light'));
+test('Buttons, checkboxes, PaneToggle, TextLink and the appearance toggle focus with one solid 2px indicator at 3:1 on their surface (390px, dark)', controlFocus(390, 'dark'));
+
+const barFocus = (width, scheme) => async (t) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}shell.html?switch${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-shell-switcher]');
+        await tab.keyboard.press('Tab');
+        const controls = width >= 1024 ? ['[data-shell-wordmark]', '[data-shell-home]', '[data-shell-switcher]', '[data-shell-nav] a', '[data-shell-user-menu]'] : ['[data-shell-wordmark]', '[data-shell-menu-button]', '[data-shell-user-menu]'];
+        const measured = {};
+        for (const selector of controls) {
+            if (!(await tab.locator(selector).first().isVisible())) continue;
+            const f = await focusIndicator(tab, selector);
+            measured[selector] = Number(f.contrast.toFixed(2));
+            const shown = f.outline ?? f.rings[0];
+            assert.ok(shown && shown.width === 2, `${selector}: one 2px indicator (${JSON.stringify(f.outline ?? f.rings)})`);
+            assert.ok(f.contrast >= 3, `${selector}: ${f.contrast.toFixed(2)}:1 on the bar (${f.colour} on ${f.ground}), under 3:1`);
+        }
+        // Below lg the pages and the account menu are in the drawer: the bar keeps the mark and the menu button.
+        assert.ok(Object.keys(measured).length >= (width >= 1024 ? 5 : 2), `measured ${Object.keys(measured).join(', ')}`);
+        t.diagnostic(`${width} ${scheme} bar contrast: ${JSON.stringify(measured)}`);
+        await focusSettled(tab, Object.keys(measured).at(-1));
+        const shots = process.env.KIT_CONTROL_FOCUS_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-bar-${width}-${scheme}.png`, clip: { x: 0, y: 0, width, height: 120 } });
+        await axeClean(tab, `bar focus ${width} ${scheme}`);
+    } finally {
+        await context.close();
+    }
+};
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (1280px, light)', barFocus(1280, 'light'));
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (1280px, dark)', barFocus(1280, 'dark'));
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (390px, light)', barFocus(390, 'light'));
+test('the shell bar\'s controls focus with a solid 2px ring at 3:1 on the bar (390px, dark)', barFocus(390, 'dark'));
+
+// ── PasswordInput's show-password toggle: a button in the Tab order right after the field, named "Show password" whatever its state, with aria-pressed
+// saying whether the password shows, and Space toggles it (auth.html?auth=Login, the real sign-in page). `KIT_PASSWORD_TOGGLE_SCREENSHOT=<path prefix>`.
+const passwordToggle = (width, scheme) => async (t) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}auth.html?auth=Login${scheme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('#password');
+        await tab.fill('#password', 'correct horse battery');
+        await tab.keyboard.press('Tab');
+        const toggle = () => tab.evaluate(() => {
+            const el = document.activeElement;
+            return { tag: el.tagName, type: el.getAttribute('type'), role: el.getAttribute('role'), name: el.getAttribute('aria-label'), pressed: el.getAttribute('aria-pressed'), input: document.querySelector('#password').type };
+        });
+        assert.deepEqual(await toggle(), { tag: 'BUTTON', type: 'button', role: null, name: 'Show password', pressed: 'false', input: 'password' }, 'Tab from the password lands on the toggle: a button named Show password, not pressed');
+        const f = await focusIndicator(tab, '[data-password-toggle]', '#password');
+        assert.ok(f.visible && (f.outline ?? f.rings[0])?.width === 2 && f.contrast >= 3, `its focus is a 2px indicator at ${f.contrast.toFixed(2)}:1 on ${f.ground}`);
+        t.diagnostic(`${width} ${scheme} toggle focus contrast ${f.contrast.toFixed(2)}`);
+        await tab.keyboard.press('Space');
+        assert.deepEqual(await toggle(), { tag: 'BUTTON', type: 'button', role: null, name: 'Show password', pressed: 'true', input: 'text' }, 'Space shows the password: pressed, the name unchanged');
+        const shots = process.env.KIT_PASSWORD_TOGGLE_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-${width}-${scheme}.png`, fullPage: true });
+        await tab.keyboard.press('Space');
+        assert.deepEqual(await toggle(), { tag: 'BUTTON', type: 'button', role: null, name: 'Show password', pressed: 'false', input: 'password' }, 'and Space hides it again');
+        await axeClean(tab, `password toggle ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+    } finally {
+        await context.close();
+    }
+};
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (1280px, light)', passwordToggle(1280, 'light'));
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (1280px, dark)', passwordToggle(1280, 'dark'));
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (390px, light)', passwordToggle(390, 'light'));
+test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (390px, dark)', passwordToggle(390, 'dark'));
+
+// ── Reduced motion (shell.html, with shadcn-vue's real Sheet and tw-animate-css as an app has them): under prefers-reduced-motion the drawer and the
+// account menu open and close with no slide or zoom (no running animation, the drawer at its resting place on the first frame); without it the drawer still
+// slides (the control). `KIT_REDUCED_MOTION_SCREENSHOT=<path prefix>` saves the open drawer.
+const motionOf = (tab, selector) => tab.evaluate((s) => {
+    const el = document.querySelector(s);
+    return el ? { animations: el.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName ?? 'transition'), name: getComputedStyle(el).animationName } : null;
+}, selector);
+const reducedMotionDrawer = (scheme) => async () => {
+    for (const reducedMotion of ['reduce', 'no-preference']) {
+        const context = await browser.newContext({ viewport: { width: 390, height: 800 }, reducedMotion });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${authUrl}shell.html?animate${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-shell-menu-button]');
+            await tab.click('[data-shell-menu-button]');
+            await tab.waitForSelector('[data-shell-sheet]');
+            const opened = await motionOf(tab, '[data-shell-sheet]');
+            if (reducedMotion === 'reduce') {
+                assert.deepEqual(opened, { animations: [], name: 'none' }, 'reduced motion: the drawer opens with no animation');
+                const box = await tab.evaluate(() => document.querySelector('[data-shell-sheet]').getBoundingClientRect().right);
+                assert.ok(Math.abs(box - 390) <= 1, `and sits at the right edge at once (right ${box})`);
+                const shots = process.env.KIT_REDUCED_MOTION_SCREENSHOT;
+                if (shots) await tab.screenshot({ path: `${shots}-drawer-${scheme}.png` });
+                await axeClean(tab, `drawer ${scheme}`);
+                await tab.keyboard.press('Escape');
+                await tab.waitForSelector('[data-shell-sheet]', { state: 'detached', timeout: 150 });
+                // The account menu is in the bar from lg up.
+                await tab.setViewportSize({ width: 1280, height: 800 });
+                await tab.click('[data-shell-user-menu]');
+                await tab.waitForSelector('[role="menu"]');
+                assert.deepEqual(await motionOf(tab, '[role="menu"]'), { animations: [], name: 'none' }, 'reduced motion: the account menu opens with no zoom');
+            } else {
+                assert.ok(opened.name !== 'none' && opened.animations.length > 0, `without the preference the drawer slides in (${JSON.stringify(opened)})`);
+            }
+        } finally {
+            await context.close();
+        }
+    }
+};
+test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, light)', reducedMotionDrawer('light'));
+test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, dark)', reducedMotionDrawer('dark'));
+
+// ── The error page as a guest (error.html, the PublicShell): the guest copy replaces the server's message only where the error could tell a guest that a
+// page exists (403, 404); an expired page (419) keeps its message, that it was open too long, and offers its reload first. With no logomark (`&mark=none`:
+// the kit's placeholder with no file) the header names the product instead of drawing a monogram or an image. `KIT_ERROR_GUEST_SCREENSHOT=<path prefix>`.
+const guestError = (width, scheme) => async () => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    try {
+        for (const status of [419, 404, 403]) {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.goto(`${authUrl}error.html?shell=public&status=${status}&mark=none${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.getByRole('alert').waitFor();
+            const shown = await tab.evaluate(() => ({
+                message: document.querySelector('[role="alert"]').textContent.trim(),
+                heading: document.querySelector('[data-error-state] h2')?.textContent.trim(),
+                primary: [document.querySelector('[data-error-recovery]').textContent.trim(), document.querySelector('[data-error-recovery]').getAttribute('href')],
+                mark: (() => {
+                    const link = document.querySelector('[data-shell-wordmark]');
+                    const named = link.querySelector('[data-shell-lockup]');
+                    return { images: link.querySelectorAll('img').length, text: link.innerText.trim(), named: Boolean(named) && getComputedStyle(named).display !== 'none' };
+                })(),
+            }));
+            if (status === 419) {
+                assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message, not the guest copy');
+                assert.equal(shown.heading, 'This page expired');
+                assert.deepEqual(shown.primary, ['Reload the page', '/invoices/42/edit'], '419: Reload the page comes first, to a guest too');
+            } else {
+                assert.equal(shown.message, 'This page may not exist, or you may need to sign in to see it.', `${status}: the guest copy hides whether the page exists`);
+                assert.deepEqual(shown.primary, ['Sign in', '/login'], `${status}: Sign in first`);
+            }
+            assert.deepEqual(shown.mark, { images: 0, text: 'Example Product', named: true }, `${status}: no logomark, so the header names the product (no image, no monogram)`);
+            const shots = process.env.KIT_ERROR_GUEST_SCREENSHOT;
+            if (shots && status === 419) await tab.screenshot({ path: `${shots}-419-${width}-${scheme}.png`, fullPage: true });
+            await axeClean(tab, `error ${status} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+            assert.deepEqual(errors, []);
+            await tab.close();
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, light)', guestError(1280, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
+
+// ── The error page on a host with session-ui and no workspace-ui (error.html?shell=app-solo, since 0.152.0): a signed-in person in the app shell with no
+// workspace, switcher or navigation. A 404 and a 405 offer `kit.errors.home_url` ("/next") as "Go to the home page"; a 419 keeps its message and offers its
+// Reload. One h1, no breadcrumb trail, no guest copy or second button, no sideways scroll, and axe with contrast. `KIT_ERROR_SOLO_SCREENSHOT=<path prefix>`.
+const soloError = (width, scheme) => async () => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    try {
+        for (const status of [404, 405, 419]) {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.goto(`${authUrl}error.html?shell=app-solo&status=${status}&home=%2Fnext${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.getByRole('alert').waitFor();
+            const shown = await tab.evaluate(() => ({
+                h1: [...document.querySelectorAll('h1')].map((h) => h.textContent.trim()),
+                message: document.querySelector('[role="alert"]').textContent.trim(),
+                actions: [...document.querySelectorAll('[data-error-state] a, [data-error-state] button')].filter((a) => a.getClientRects().length).map((a) => [a.textContent.trim(), a.getAttribute('href')]),
+                guest: document.querySelector('[data-error-guest]') !== null,
+                trail: document.querySelectorAll('nav[aria-label="Breadcrumb"] li, [data-breadcrumbs] li').length,
+                dark: document.documentElement.classList.contains('dark'),
+                overflow: document.documentElement.scrollWidth - window.innerWidth,
+            }));
+            const title = { 404: 'Page not found', 405: 'Something went wrong', 419: 'Page expired' }[status];
+            assert.deepEqual(shown.h1, [title], `${status}: one h1, the error's title`);
+            assert.equal(shown.guest, false, `${status}: signed in, so not the guest page`);
+            if (status === 419) {
+                assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message');
+                assert.deepEqual(shown.actions, [['Reload the page', '/invoices/42/edit']], '419: Reload the page, and nothing else');
+            } else {
+                assert.equal(shown.message, 'This request is unavailable. Your access or the resource may have changed.', `${status}: the server's message, not the guest copy`);
+                assert.deepEqual(shown.actions, [['Go to the home page', '/next']], `${status}: the configured way back, and nothing else`);
+            }
+            assert.equal(shown.trail, 0, `${status}: no breadcrumb trail`);
+            assert.equal(shown.dark, scheme === 'dark');
+            assert.ok(shown.overflow <= 0, `${status}: no sideways scroll at ${width}px (${shown.overflow}px over)`);
+            const shots = process.env.KIT_ERROR_SOLO_SCREENSHOT;
+            if (shots) await tab.screenshot({ path: `${shots}-${status}-${width}-${scheme}.png`, fullPage: true });
+            await axeClean(tab, `solo error ${status} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+            assert.deepEqual(errors, []);
+            await tab.close();
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (1280px, light)', soloError(1280, 'light'));
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (1280px, dark)', soloError(1280, 'dark'));
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (390px, light)', soloError(390, 'light'));
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (390px, dark)', soloError(390, 'dark'));
+
+// ── Account › Notifications (kit.notification_centre.preferences and .push, docs/notification-centre.md#preferences-and-digests): inertiaui/notifications'
+// real NotificationPreferences in the kit's page (forms.html, on the real Inertia), handed over with bridgeNotificationCentre. The test answers the package's
+// endpoints (/_inertia-notifications/preferences and push/*) from its own store. Web push runs on synthetic browser APIs only: `fakePush` stands in for
+// Notification, the service worker registration and its PushManager, so no push service is ever reached. KIT_NOTIFICATION_PREFS_SCREENSHOT=<path prefix>
+// saves each scheme and width. ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function fakePush({ permission = 'default', answer = 'granted', subscribed = false, ios = false }) {
+    if (ios) {
+        Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', configurable: true });
+        delete window.PushManager;
+        return;
+    }
+    let current = permission;
+    let sub = null;
+    const make = () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic-this-browser', options: { applicationServerKey: null }, toJSON() { return { endpoint: this.endpoint, expirationTime: null, keys: { p256dh: 'BSynthetic', auth: 'synthetic' } }; }, unsubscribe: async () => { sub = null; return true; } });
+    if (subscribed) sub = make();
+    const registration = { scope: '', active: { scriptURL: '' }, installing: null, waiting: null, pushManager: { getSubscription: async () => sub, subscribe: async () => (sub = make()) }, getNotifications: async () => [] };
+    const worker = {
+        getRegistration: async (scope) => { if (!registration.scope && subscribed) registration.scope = scope; return registration.scope ? registration : undefined; },
+        register: async (script, { scope }) => { registration.scope = scope; registration.active.scriptURL = script; return registration; },
+        addEventListener() {}, removeEventListener() {}, startMessages() {},
+    };
+    Object.defineProperty(navigator, 'serviceWorker', { value: worker, configurable: true });
+    window.PushManager = function PushManager() {};
+    window.Notification = class Notification { static get permission() { return current; } static async requestPermission() { current = answer; return current; } };
+    window.kitPushPrompts = 0;
+    const ask = window.Notification.requestPermission;
+    window.Notification.requestPermission = async () => { window.kitPushPrompts++; return ask(); };
+}
+const prefsStore = () => ({
+    categories: [
+        { key: 'clients', label: 'Clients', description: 'Quotes accepted and bookings changed.', group: null, locked: false, channels: { inbox: true, mail: true, push: true }, frequency: 'instant' },
+        { key: 'security', label: 'Security', description: null, group: null, locked: true, channels: { inbox: true, mail: true, push: true }, frequency: null },
+    ],
+    devices: [{ id: 7, browser: 'Firefox', platform: 'Android', activeAt: new Date(Date.now() - 3 * 86400000).toISOString(), current: false }],
+    subscribed: false,
+});
+function notificationsAccount({ push = true, store = prefsStore(), digests = 'hourly at the start of each hour, daily at 08:00 or weekly on Mondays at 08:00' } = {}) {
+    const channels = () => [
+        { key: 'inbox', label: 'In the app', globalSwitch: true, enabled: true, digest: false, inbox: true, push: false },
+        { key: 'mail', label: 'Email', globalSwitch: true, enabled: true, digest: true, inbox: false, push: false },
+        ...(push ? [{ key: 'push', label: 'Push', globalSwitch: true, enabled: true, digest: false, inbox: false, push: true }] : []),
+    ];
+    const prefs = () => ({ channels: channels(), groups: [], categories: store.categories.map((c) => ({ ...c, channels: Object.fromEntries(Object.entries(c.channels).filter(([k]) => push || k !== 'push')) })), frequencies: ['instant', 'hourly', 'daily', 'weekly'], notificationHours: null });
+    const inbox = () => ({ url: '/_inertia-notifications', channel: null, announcementsChannel: null, user: 'synthetic-robin', allowedActions: [], selectable: false, categoryFilter: [], tabs: [], pause: null, push: push ? { publicKey: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', worker: '/_inertia-notifications/push/worker.js?v=synthetic', subscribed: store.subscribed } : null, unread: 0, unseen: 0, categories: [], latest: null, latestIds: [], revision: 1, context: null });
+    return {
+        store,
+        start: 'Notifications',
+        pages: { Notifications: () => ({ component: 'Workspace/Account/Notifications/Page', props: { ...titled('Notification preferences'), digests, kitNotificationCentre: true, inertiauiInbox: inbox() } }) },
+        routes: [
+            // Anything else of the package's (counts, seen): answered empty, recorded like the rest.
+            ['GET', /^\/_inertia-notifications(\/.*)?$/, () => ({ json: {} })],
+            ['POST', /^\/_inertia-notifications(\/.*)?$/, () => ({ json: {} })],
+            ['GET', '/_inertia-notifications/preferences', () => ({ json: prefs() })],
+            ['POST', '/_inertia-notifications/preferences', (body) => {
+                for (const [key, chosen] of Object.entries(body.preferences ?? {})) Object.assign(store.categories.find((c) => c.key === key).channels, chosen);
+                for (const [key, frequency] of Object.entries(body.frequencies ?? {})) store.categories.find((c) => c.key === key).frequency = frequency;
+                return { json: prefs() };
+            }],
+            ['GET', '/_inertia-notifications/push/devices', () => ({ json: { devices: [...(store.subscribed ? [{ id: 9, browser: 'Chrome', platform: 'Linux', activeAt: new Date().toISOString(), current: true }] : []), ...store.devices] } })],
+            ['POST', '/_inertia-notifications/push/subscribe', (body) => { if (!String(body.endpoint).startsWith('https://fcm.googleapis.com/')) return { json: { message: 'host' }, status: 422 }; store.subscribed = true; return { json: { subscribed: true } }; }],
+            ['POST', '/_inertia-notifications/push/unsubscribe', () => { store.subscribed = false; return { json: { subscribed: false } }; }],
+            ['POST', /^\/_inertia-notifications\/push\/devices\/(\d+)\/delete$/, (body, match) => { store.devices = store.devices.filter((d) => d.id !== Number(match[1])); return { json: { removed: true } }; }],
+        ],
+    };
+}
+const prefsShot = process.env.KIT_NOTIFICATION_PREFS_SCREENSHOT;
+const pushState = (tab) => tab.locator('[data-inbox-push-device]').getAttribute('data-state');
+const prefsReady = (tab) => tab.locator('[data-inbox-preference="clients.inbox"]').waitFor();
+
+const notificationPrefs = async (viewport) => {
+    {
+        for (const dark of [false, true]) {
+            const account = notificationsAccount();
+            await accountPage({ ...account, query: dark ? '&dark' : '', init: [fakePush, { permission: 'default', answer: 'granted' }] }, async ({ tab, posts }) => {
+                await tab.setViewportSize(viewport);
+                await prefsReady(tab);
+                const scheme = `${viewport.width}px ${dark ? 'dark' : 'light'}`;
+                assert.equal(await tab.getByRole('heading', { level: 1 }).innerText(), 'Notification preferences');
+                assert.match(await tab.locator('main').innerText(), /A digest gathers a kind into one message: hourly at the start of each hour, daily at 08:00 or weekly on Mondays at 08:00/, 'the section says when digests go out');
+                // One switch per category and channel, named for both; the locked category says so.
+                for (const name of ['Clients: In the app', 'Clients: Email', 'Clients: Push', 'Security: Email']) assert.equal(await tab.getByRole('switch', { name, exact: true }).count(), 1, `${scheme}: the ${name} switch`);
+                assert.equal(await tab.getByRole('switch', { name: 'Security: In the app', exact: true }).getAttribute('aria-disabled'), 'true', 'a locked category cannot be turned off');
+                // Each switch's hit area is at least 44px tall.
+                const hit = await tab.locator('[data-inbox-preference="clients.inbox"]').evaluate((el) => { const after = getComputedStyle(el, '::after'); return el.getBoundingClientRect().height - parseFloat(after.top) - parseFloat(after.bottom); });
+                assert.ok(hit >= 44, `${scheme}: the switch's target is ${hit}px tall`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme}: the page does not scroll sideways`);
+                // Nothing hides off the card's edge: no sideways scroll inside it, and every switch and the frequency sit within the card. At 390 the rows stack,
+                // each switch under its channel's name.
+                const fit = await tab.evaluate(() => {
+                    const card = document.querySelector('[data-kit-notification-preferences]').getBoundingClientRect();
+                    const scroller = document.querySelector('[data-kit-notification-preferences] table').parentElement;
+                    const controls = [...document.querySelectorAll('[data-inbox-preference], [data-inbox-preference-channel], [data-inbox-preference-frequency]')];
+                    return { scrolls: scroller.scrollWidth > scroller.clientWidth, outside: controls.filter((el) => { const box = el.getBoundingClientRect(); return box.left < card.left || box.right > card.right; }).length, labels: [...document.querySelectorAll('[data-inbox-preference-category="clients"] td')].filter((td) => td.querySelector('button, select')).map((td) => getComputedStyle(td, '::before').content) };
+                });
+                assert.equal(fit.scrolls, false, `${scheme}: the table does not scroll sideways`);
+                assert.equal(fit.outside, 0, `${scheme}: every switch and the frequency sit inside the card`);
+                if (viewport === phone) assert.deepEqual(fit.labels, ['"In the app"', '"Email"', '"Push"', '"Frequency"'], `${scheme}: stacked, each control is named by its column`);
+                // A switch and a frequency, saved as they change.
+                await tab.getByRole('switch', { name: 'Clients: In the app', exact: true }).click();
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-preference="clients.inbox"]').getAttribute('aria-checked') === 'false');
+                await tab.getByRole('combobox', { name: 'Clients: frequency' }).selectOption('daily');
+                for (let i = 0; i < 100 && account.store.categories[0].frequency !== 'daily'; i++) await tab.waitForTimeout(20);
+                assert.equal(account.store.categories[0].channels.inbox, false, 'Clients off in the inbox was saved');
+                assert.equal(account.store.categories[0].frequency, 'daily', 'the daily digest was saved');
+                assert.ok(posts.some((p) => p.url === '/_inertia-notifications/preferences' && p.body.preferences?.clients?.inbox === false), 'posted preferences[clients][inbox] = false');
+                // Push on this device: off, with the browser's prompt on the click; then on, with the other device listed.
+                assert.equal(await pushState(tab), 'off');
+                await tab.locator('[data-inbox-push-other-device]').first().waitFor();
+                assert.equal(await tab.locator('[data-inbox-push-other-device]').count(), 1, 'the other device is listed while push is off here');
+                assert.match(await tab.locator('[data-inbox-push-other-device]').innerText(), /Firefox on Android/);
+                await axeClean(tab, `${scheme} Notifications, push off`, { rules: { 'color-contrast': { enabled: true } } });
+                if (prefsShot) await tab.screenshot({ path: `${prefsShot}-${viewport.width}-${dark ? 'dark' : 'light'}.png`, fullPage: true });
+                await tab.getByRole('button', { name: 'Turn on for this device' }).click();
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-push-device]')?.dataset.state === 'on');
+                assert.equal(await tab.evaluate(() => window.kitPushPrompts), 1, 'the browser asked once, on the click');
+                assert.equal(account.store.subscribed, true, 'the subscription was posted');
+                assert.equal(posts.find((p) => p.url === '/_inertia-notifications/push/subscribe').body.endpoint, 'https://fcm.googleapis.com/fcm/send/synthetic-this-browser');
+                await axeClean(tab, `${scheme} Notifications, push on`, { rules: { 'color-contrast': { enabled: true } } });
+                if (prefsShot) await tab.screenshot({ path: `${prefsShot}-on-${viewport.width}-${dark ? 'dark' : 'light'}.png`, fullPage: true });
+                await tab.getByRole('button', { name: 'Remove Firefox on Android' }).click();
+                await tab.waitForFunction(() => document.querySelectorAll('[data-inbox-push-other-device]').length === 0);
+                assert.deepEqual(account.store.devices, [], 'the other device was removed');
+                await tab.getByRole('button', { name: 'Turn off' }).click();
+                await tab.waitForFunction(() => document.querySelector('[data-inbox-push-device]')?.dataset.state === 'off');
+                assert.equal(account.store.subscribed, false, 'turning off removed the subscription');
+            });
+        }
+    }
+};
+test("Account › Notifications at 1280px, light and dark: a switch per category and channel and a digest frequency save through the package's endpoints; push turns on for this device after the browser's prompt, lists and removes another device, and turns off; axe with contrast", () => notificationPrefs(desktop));
+test("Account › Notifications at 390px, light and dark: a switch per category and channel and a digest frequency save through the package's endpoints; push turns on for this device after the browser's prompt, lists and removes another device, and turns off; axe with contrast", () => notificationPrefs(phone));
+
+test('Account › Notifications follows the browser and the server at 1280 and 390px: blocked notifications show the fix and no button, a prompt answered Block shows it too, iOS outside the Home Screen says how, a browser without push and missing VAPID keys show no device control, and an app that bridged no preferences gets a notice', async () => {
+    const cases = [
+        { name: 'blocked', init: { permission: 'denied' }, state: 'blocked', text: /blocked for this site/ },
+        { name: 'answered Block', init: { permission: 'default', answer: 'denied' }, click: true, state: 'blocked', text: /blocked for this site/ },
+        { name: 'iOS in Safari', init: { ios: true }, state: 'home-screen', text: /Add to Home Screen/ },
+        { name: 'no push in this browser', init: { unsupported: true }, state: null },
+        { name: 'no VAPID keys (push null)', init: { permission: 'granted' }, push: false, state: null },
+    ];
+    for (const viewport of [desktop, phone]) {
+        for (const kase of cases) {
+            const account = notificationsAccount({ push: kase.push ?? true });
+            const init = kase.init.unsupported ? [() => { delete window.PushManager; }, null] : [fakePush, kase.init];
+            await accountPage({ ...account, init }, async ({ tab, posts }) => {
+                await tab.setViewportSize(viewport);
+                await prefsReady(tab);
+                const label = `${viewport.width}px ${kase.name}`;
+                if (kase.click) {
+                    await tab.getByRole('button', { name: 'Turn on for this device' }).click();
+                    await tab.waitForFunction(() => document.querySelector('[data-inbox-push-device]')?.dataset.state === 'blocked');
+                }
+                if (kase.state === null) {
+                    await tab.waitForTimeout(100);
+                    assert.equal(await tab.locator('[data-inbox-push-device]').count(), 0, `${label}: no device control`);
+                    assert.equal(await tab.getByRole('switch', { name: 'Clients: In the app', exact: true }).count(), 1, `${label}: the preferences still show`);
+                } else {
+                    assert.equal(await pushState(tab), kase.state, label);
+                    assert.match(await tab.locator('[data-inbox-push-device-status]').innerText(), kase.text, `${label}: says what to do`);
+                    assert.equal(await tab.getByRole('button', { name: 'Turn on for this device' }).count(), 0, `${label}: no Turn on button`);
+                }
+                assert.equal(posts.some((p) => p.url.includes('/push/subscribe')), false, `${label}: nothing subscribed`);
+                await axeClean(tab, label, { rules: { 'color-contrast': { enabled: true } } });
+                if (prefsShot && viewport === phone && kase.name === 'blocked') await tab.screenshot({ path: `${prefsShot}-blocked-390.png`, fullPage: true });
+            });
+        }
+        const unbridged = notificationsAccount();
+        await accountPage({ ...unbridged, query: '&unbridged' }, async ({ tab }) => {
+            await tab.setViewportSize(viewport);
+            await tab.locator('[data-kit-notification-preferences-unavailable]').waitFor();
+            assert.equal(await tab.locator('[data-inbox-preferences]').count(), 0, `${viewport.width}px unbridged: no preferences`);
+        });
+    }
+});

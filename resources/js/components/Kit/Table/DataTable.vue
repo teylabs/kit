@@ -2,8 +2,9 @@
 import { Link, router } from '@inertiajs/vue3';
 import {
     type ColumnDef,
-    getCoreRowModel,
-    useVueTable,
+    columnVisibilityFeature,
+    tableFeatures,
+    useTable,
 } from '@tanstack/vue-table';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -29,6 +30,7 @@ import IndexToolbar from './IndexToolbar.vue';
 import RowActions from './RowActions.vue';
 import { rowName, type RowLabel } from './rowLabel';
 import { filterKind, type FilterDescriptor } from './filters';
+import type { LocalTablePatch } from './localTable';
 import type { RowActionVariant } from './rowActionLayout';
 import {
     emptySelection,
@@ -46,11 +48,15 @@ import {
  * A column with `date` (a DateTime format) shows its value, a calendar date or an RFC 3339 instant, through DateTime: the viewer's zone, the full value in `title`.
  * The toolbar is IndexToolbar (search and the server's filter `choices`). With `bulkActions` the rows are selectable: a checkbox column, a page checkbox, and BulkBar
  * at the viewport's foot while anything is selected (the selection survives pages, sorts and filters until cleared or acted on).
- * Slots: `cell-<key>` ({ row, value }), `row-actions` ({ row }), `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs
+ * A column with `href` links each row's cell (the row's name) to that row: a real <a> (an Inertia Link) in that cell only, never a clickable row, since rows
+ * already carry selection and RowActions. `href` names the row key holding the URL (what a server's TableColumn sends) or is a function of the row.
+ * Slots: `cell-<key>` ({ row, value, href }), `row-actions` ({ row }), `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs
  * itself (it listens to `act` and `bulk`), such as one that opens a dialog. Nothing here checks a permission: an action that is not in the row or the table is not shown.
  * On a tinted page ground (README, "Tinted page grounds") the whole table, its tabs, toolbar, filters, rows and pages, is one card, unless it already sits on
  * one. Its rows and empty states are then flat, and flat too in a card it sits in there (a PageSection's), so no card is nested. On a white ground nothing
  * changes: the rows sit on their own card.
+ * A table built in the browser (`useLocalTable`, localTable.ts) carries `apply`: its search, filters, sort and pages call it with what changed instead of
+ * visiting, its page links are buttons, and the phone's Filters popover (which visits) is left out, so the toolbar's selects show at every width.
  */
 type Action = {
     key: string | null;
@@ -75,6 +81,10 @@ type Column = {
     srOnlyLabel: boolean;
     sortBy: string | null;
     date?: DateTimeFormat | null;
+    // The URL the cell links to (the row's name, as a real <a>): the row key holding it (what a server column sends), or a function of the row. An
+    // empty URL leaves that row's cell as text.
+    // Any row type's function (a typed useLocalTable's), so `never`: DataTable calls it only with rows of the same table.
+    href?: string | ((row: never) => string | null | undefined) | null;
 };
 type Table = {
     rows: Row[];
@@ -107,6 +117,7 @@ type Table = {
         trigger?: 'horizontal' | 'vertical' | null;
     } | null;
     noun?: string | null;
+    apply?: (patch: LocalTablePatch) => void;
 };
 // `rowActions` picks the row actions' layout (`{ variant: 'split' | 'overflow' | 'menu', primary: '<action key>', trigger: 'horizontal' | 'vertical' }`, RowActions); it wins over the server's `table.rowActions`, and without either
 // each row takes RowActions' default. The server's `table.noun` (TableQuery::noun()) names the record in an untitled confirmation ("Remove this member?"). `rowLabel` names each row for its controls ("Actions for Ana Lopez", "Select Ana Lopez"): a column key or a function of the row; without it, the row's number.
@@ -184,25 +195,32 @@ watch(scroller, (box, _, onCleanup) => {
     const table = box.firstElementChild as HTMLElement;
     const measure = () =>
         (wide.value = table.scrollWidth > box.clientWidth + 1);
-    const observer = new ResizeObserver(measure);
+    // Measured in the next frame, never inside the observer's callback: `wide` changes the box it observes, and a resize in the same frame is a
+    // "ResizeObserver loop" error.
+    let frame = 0;
+    const later = () => {
+        if (!frame)
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                measure();
+            });
+    };
+    const observer = new ResizeObserver(later);
     observer.observe(box);
     observer.observe(table);
     measure();
-    onCleanup(() => observer.disconnect());
+    onCleanup(() => {
+        observer.disconnect();
+        if (frame) cancelAnimationFrame(frame);
+    });
 });
 const current = () => new URLSearchParams(window.location.search);
 const tabKey = computed(
     () => props.table.tabs.find((tab) => tab.current)?.key ?? null,
 );
-function visit(
-    patch: {
-        search?: string | null;
-        filters?: Record<string, string | null>;
-        sort?: string | null;
-        page?: number;
-    },
-    replace = false,
-) {
+const local = computed(() => Boolean(props.table.apply));
+function visit(patch: LocalTablePatch, replace = false) {
+    if (props.table.apply) return props.table.apply(patch);
     const query: Record<string, unknown> = {};
     const filter: Record<string, string> = { ...props.table.filters };
     if (patch.search !== undefined)
@@ -288,7 +306,10 @@ function toggle(column: Column, visible: boolean) {
         // a per-viewer convenience: without storage the server's defaults apply
     }
 }
-const definitions = computed<ColumnDef<Row>[]>(() =>
+// TanStack 9 gives a table only the features it registers: column visibility, for hideable columns. Search, sort,
+// filters and pages come already applied, from the server or useLocalTable, so the core row model shows rows as given.
+const features = tableFeatures({ columnVisibilityFeature });
+const definitions = computed<ColumnDef<typeof features, Row>[]>(() =>
     props.table.columns.map((column) => ({
         id: column.key,
         accessorFn: (row) => row[column.key],
@@ -304,7 +325,8 @@ const visibility = computed(() =>
         ]),
     ),
 );
-const tanstack = useVueTable({
+const tanstack = useTable({
+    features,
     get data() {
         return props.table.rows;
     },
@@ -316,11 +338,7 @@ const tanstack = useVueTable({
             return visibility.value;
         },
     },
-    getRowId: (row) => String(row[props.itemKey]),
-    getCoreRowModel: getCoreRowModel(),
-    manualSorting: true,
-    manualPagination: true,
-    manualFiltering: true,
+    getRowId: (row: Row) => String(row[props.itemKey]),
 });
 const meta = (column: unknown) =>
     (column as { columnDef: { meta: Column } }).columnDef.meta;
@@ -336,6 +354,15 @@ const align = (column: Column) =>
     column.align === 'end' ? 'text-right' : 'text-left';
 const text = (value: unknown) =>
     value === null || value === undefined ? '' : String(value);
+const cellHref = (column: Column, row: Row) => {
+    const href =
+        typeof column.href === 'function'
+            ? (column.href as (row: Row) => string | null | undefined)(row)
+            : column.href
+              ? row[column.href]
+              : null;
+    return typeof href === 'string' && href !== '' ? href : undefined;
+};
 const pages = computed(() => {
     const { page, lastPage } = props.table.pagination;
     return Array.from({ length: lastPage }, (_, index) => index + 1).filter(
@@ -348,6 +375,15 @@ const pageUrl = (page: number) => {
     page > 1 ? query.set('page', String(page)) : query.delete('page');
     return `${window.location.pathname}${query.size ? `?${query}` : ''}`;
 };
+// A page link: an Inertia Link to the page's URL, or for a local table a button that asks for the page.
+const pageLink = (page: number) =>
+    local.value
+        ? { type: 'button', onClick: () => visit({ page }) }
+        : {
+              href: pageUrl(page),
+              preserveScroll: true,
+              preserveState: true,
+          };
 const showToolbar = computed(
     () => props.toolbar && props.table.emptyState !== 'first-use',
 );
@@ -392,7 +428,7 @@ const showToolbar = computed(
                 :filters="table.filters"
                 :choices="singleChoices"
                 :search-label="searchLabel"
-                :phone-filters="singleChoices.length > 0"
+                :phone-filters="singleChoices.length > 0 && !local"
                 class="flex-1 max-sm:basis-full"
                 @search="(value) => visit({ search: value }, true)"
                 @filter="(name, value) => visit({ filters: { [name]: value } })"
@@ -402,7 +438,7 @@ const showToolbar = computed(
             </IndexToolbar>
             <!-- On a phone the filter selects sit behind one Filters button (a count of those set), which writes the same `filter[key]` params. -->
             <div
-                v-if="singleChoices.length"
+                v-if="singleChoices.length && !local"
                 class="sm:hidden"
                 data-table-phone-filters
             >
@@ -487,7 +523,7 @@ const showToolbar = computed(
                     : onCard
                       ? 'overflow-clip'
                       : 'bg-card text-card-foreground ring-border overflow-clip rounded-lg ring-1',
-                busy ? 'opacity-60' : '',
+                busy && !local ? 'opacity-60' : '',
             ]"
             data-table-card
         >
@@ -501,7 +537,7 @@ const showToolbar = computed(
             >
                 <table
                     class="w-full border-collapse text-sm max-sm:block"
-                    :aria-busy="busy"
+                    :aria-busy="busy && !local"
                     data-table
                 >
                     <thead
@@ -669,8 +705,45 @@ const showToolbar = computed(
                                     :name="`cell-${cell.column.id}`"
                                     :row="row.original"
                                     :value="cell.getValue()"
-                                    ><DateTime
+                                    :href="
+                                        cellHref(
+                                            meta(cell.column),
+                                            row.original,
+                                        )
+                                    "
+                                    ><Link
                                         v-if="
+                                            cellHref(
+                                                meta(cell.column),
+                                                row.original,
+                                            )
+                                        "
+                                        :href="
+                                            cellHref(
+                                                meta(cell.column),
+                                                row.original,
+                                            )!
+                                        "
+                                        class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring min-w-0 rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                                        data-row-link
+                                        ><DateTime
+                                            v-if="
+                                                meta(cell.column).date &&
+                                                typeof cell.getValue() ===
+                                                    'string' &&
+                                                cell.getValue()
+                                            "
+                                            :value="cell.getValue() as string"
+                                            :format="
+                                                meta(cell.column)
+                                                    .date as DateTimeFormat
+                                            "
+                                            class="whitespace-nowrap"
+                                        /><template v-else>{{
+                                            text(cell.getValue())
+                                        }}</template></Link
+                                    ><DateTime
+                                        v-else-if="
                                             meta(cell.column).date &&
                                             typeof cell.getValue() ===
                                                 'string' &&
@@ -705,21 +778,19 @@ const showToolbar = computed(
                     aria-label="Pages"
                     class="flex items-center gap-1"
                 >
-                    <Link
+                    <component
+                        :is="local ? 'button' : Link"
                         v-if="table.pagination.page > 1"
-                        :href="pageUrl(table.pagination.page - 1)"
-                        preserve-scroll
-                        preserve-state
+                        v-bind="pageLink(table.pagination.page - 1)"
                         class="hover:bg-muted rounded-md px-2 py-1"
                         rel="prev"
-                        >Previous</Link
+                        >Previous</component
                     >
-                    <Link
+                    <component
+                        :is="local ? 'button' : Link"
                         v-for="number in pages"
                         :key="number"
-                        :href="pageUrl(number)"
-                        preserve-scroll
-                        preserve-state
+                        v-bind="pageLink(number)"
                         class="hover:bg-muted hidden rounded-md px-2 py-1 sm:inline"
                         :class="
                             number === table.pagination.page
@@ -731,16 +802,15 @@ const showToolbar = computed(
                                 ? 'page'
                                 : undefined
                         "
-                        >{{ number }}</Link
+                        >{{ number }}</component
                     >
-                    <Link
+                    <component
+                        :is="local ? 'button' : Link"
                         v-if="table.pagination.page < table.pagination.lastPage"
-                        :href="pageUrl(table.pagination.page + 1)"
-                        preserve-scroll
-                        preserve-state
+                        v-bind="pageLink(table.pagination.page + 1)"
                         class="hover:bg-muted rounded-md px-2 py-1"
                         rel="next"
-                        >Next</Link
+                        >Next</component
                     >
                 </nav>
             </div>

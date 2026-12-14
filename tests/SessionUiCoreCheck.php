@@ -293,6 +293,68 @@ try {
     $deletion = array_filter(array_map(fn ($route): string => $route->getActionName(), $app['router']->getRoutes()->getRoutes()), fn (string $action): bool => str_contains($action, 'DeletionController'));
     check($deletion === [], 'there is no workspace or account deletion route: deletion comes with workspace-ui');
 
+    // The kit's error page without workspace-ui (since 0.152.0; Laravel's bare views before): a 404, a 405 and an expired form (419), in production, for a
+    // signed-in person and a guest, on a full page load and an Inertia visit. Through the HTTP kernel, so a URL no route matches goes through the `web` group.
+    $app['router']->middleware(['web', Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->post('notes', fn () => 'saved');
+    $app['router']->getRoutes()->refreshNameLookups();
+    file_put_contents($root.'/app.blade.php', '<div id="app" data-page="{{ json_encode($page) }}"></div>');
+    Illuminate\Support\Facades\View::addLocation($root);
+    $app->bootstrapWith([]);
+    $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
+    $environment = $app['env'];
+    $app['env'] = 'production';
+    $error = function (?object $viewer, string $method, string $uri, array $server) use ($app, $kernel): array {
+        Auth::guard('web')->logout();
+        if ($viewer !== null) {
+            Auth::guard('web')->setUser($viewer);
+        }
+        $request = Request::create('https://kit.test'.$uri, $method, server: $server);
+        $app->instance('request', $request);
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+        $body = (string) $response->getContent();
+        $page = $response->headers->get('X-Inertia') === 'true' ? json_decode($body, true) : (preg_match('/data-page="([^"]*)"/', $body, $match) === 1 ? json_decode(html_entity_decode($match[1]), true) : null);
+
+        return [$response->getStatusCode(), $page ?? [], (string) $response->headers->get('X-Robots-Tag'), $body];
+    };
+    $html = ['HTTP_ACCEPT' => 'text/html'];
+    try {
+        foreach ([null, '/next'] as $homeUrl) {
+            config(['kit.errors.home_url' => $homeUrl]);
+            $home = $homeUrl ?? '/';
+            foreach (['GET /nowhere' => 404, 'PUT /login' => 405] as $call => $status) {
+                [$method, $uri] = explode(' ', $call);
+                foreach (['a full page load' => $html, 'an Inertia visit' => $inertia] as $how => $server) {
+                    [$got, $page, $robots, $body] = $error($user, $method, $uri, $server);
+                    $props = $page['props'] ?? [];
+                    check($got === $status && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($props['status'] ?? null) === $status && ($props['recovery_url'] ?? null) === $home && ($props['recovery_label'] ?? null) === 'Go to the home page'
+                        && str_contains($robots, 'noindex') && ($props['breadcrumbs'] ?? null) === [] && ($props['layout']['breadcrumbs'] ?? null) === [] && ($props['shell']['kind'] ?? null) === 'app',
+                        'kit.errors.home_url '.json_encode($homeUrl).': '.$call.' as '.$how.', signed in, is the kit\'s error page ('.$status.') with noindex, no trail, the app shell and "Go to the home page" to '.$home.' (got '.$got.' '.($page['component'] ?? substr($body, 0, 60)).' '.json_encode(array_intersect_key($props, array_flip(['recovery_url', 'recovery_label']))).' robots '.json_encode($robots).')');
+                }
+            }
+        }
+        [$got, $page, $robots] = $error(null, 'GET', '/nowhere', $html);
+        check($got === 404 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($page['props']['shell']['kind'] ?? null) === 'guest' && str_contains($robots, 'noindex'), 'a guest\'s 404 is the same page, with the guest shell (the page swaps in its sign-in copy) and noindex');
+        // An expired form: a real CSRF mismatch (ValidateCsrfToken runs outside unit tests, so in production here) is the "Page expired" page with Reload the page.
+        foreach (['signed in' => $user, 'a guest' => null] as $who => $viewer) {
+            [$got, $page, $robots] = $error($viewer, 'POST', '/notes', $inertia);
+            $props = $page['props'] ?? [];
+            check($got === 419 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($props['title'] ?? null) === 'Page expired' && ($props['recovery_label'] ?? null) === 'Reload the page' && ($props['message'] ?? null) === 'This page was open too long, so it expired. Reload it and try again.' && str_contains($robots, 'noindex') && ($props['breadcrumbs'] ?? null) === [],
+                'a POST with no CSRF token, '.$who.', is the 419 "Page expired" page with Reload the page and noindex (got '.$got.' '.json_encode(array_intersect_key($props, array_flip(['title', 'recovery_label']))).')');
+        }
+        // JSON callers keep JSON, and the MCP and API paths never get the page.
+        [$got, $page, , $body] = $error($user, 'GET', '/nowhere', ['HTTP_ACCEPT' => 'application/json']);
+        check($got === 404 && is_string(json_decode($body, true)['message'] ?? null), 'a JSON request\'s 404 is still JSON');
+        foreach (['/mcp/nowhere', '/api/nowhere'] as $uri) {
+            [$got, $page, , $body] = $error($user, 'GET', $uri, ['HTTP_ACCEPT' => '*/*']);
+            check($got === 404 && $page === [] && ! str_contains($body, 'Workspace/Error/Page'), 'GET '.$uri.' is not the kit\'s error page');
+        }
+    } finally {
+        $app['env'] = $environment;
+        config(['kit.errors.home_url' => null]);
+        Auth::guard('web')->logout();
+    }
+
     $loaded = forbidden();
     check($loaded === [], 'no workspace, access, workspace-ui, settings, Concierge, Pennant, multitenancy, spatie permission or tey/mod maintenance class was loaded'.($loaded === [] ? '' : ': '.implode(', ', $loaded)));
     echo "session-ui on a core and shell host: a synthetic host app, then HTTP on SQLite memory with real Fortify and Inertia. No browser or consumer acceptance.\n";

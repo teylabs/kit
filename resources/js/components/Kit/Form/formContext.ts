@@ -1,5 +1,10 @@
 import { useFormContext } from '@inertiajs/vue3';
-import { getCurrentInstance, inject } from 'vue';
+import { getCurrentInstance, inject, type InjectionKey } from 'vue';
+
+/** A FormCard's own form errors (its `form` prop, outside an Inertia <Form>), for a Field with a `name` inside it to show. */
+export const cardErrorsKey: InjectionKey<
+    () => Record<string, string> | undefined
+> = Symbol('kit.form-card-errors');
 
 type FormContext = NonNullable<
     ReturnType<typeof useFormContext<Record<string, any>>>

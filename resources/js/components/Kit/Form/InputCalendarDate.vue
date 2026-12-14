@@ -133,7 +133,7 @@ const spans = {
                     :aria-label="`${clearLabel} ${label}`"
                     :title="`${clearLabel} ${label}`"
                     data-date-clear
-                    class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 inline-flex size-6 shrink-0 items-center justify-center rounded-sm focus-visible:ring-[3px] focus-visible:outline-none"
+                    class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring inline-flex size-6 shrink-0 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:outline-none"
                     @click="clear"
                 >
                     <X class="size-3.5" aria-hidden="true" />

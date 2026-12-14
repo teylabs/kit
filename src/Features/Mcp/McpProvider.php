@@ -80,14 +80,20 @@ final class McpProvider extends ServiceProvider implements Contributes
         if ($allowed === null) {
             return true;
         }
-        if (is_string($allowed) && class_exists($allowed)) {
-            $allowed = app($allowed);
-        }
-        if (! is_callable($allowed)) {
+        $class = is_string($allowed) && class_exists($allowed);
+        if (! $class && ! is_callable($allowed)) {
             throw new RuntimeException('kit.mcp.allowed must be null, a callable or an invokable class-string.');
         }
 
-        return $allowed($workspaceId) === true;
+        // A security gate fails closed: a rule that throws, in its construction or its answer (a lapsed service, a bug), denies, as the workspace-create rule
+        // does, rather than a 500. A value that is no rule at all stays a configuration error, above.
+        try {
+            $rule = $class ? app($allowed) : $allowed;
+
+            return is_callable($rule) && $rule($workspaceId) === true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** Whether assistants may register themselves as OAuth clients (`kit.mcp.registration`, RFC 7591). Off by default: the route does not exist. */
@@ -107,6 +113,8 @@ final class McpProvider extends ServiceProvider implements Contributes
         // One listener instance per request, so the access tokens a refresh revokes are seen by the token it issues next, and never by a later request.
         $this->app->scoped(RebindConnection::class);
         $this->app->when(KitAuthorizationController::class)->needs(StatefulGuard::class)->give(fn () => Auth::guard(config('passport.guard', null)));
+        // kit:preflight's advisory: the instructions assistants get while the app words none of its own, or null once it does.
+        $this->app->instance('kit.mcp-default-instructions', fn (): ?string => WorkspaceServer::hasOwnInstructions() ? null : WorkspaceServer::defaultInstructions());
     }
 
     public function boot(): void
@@ -127,6 +135,7 @@ final class McpProvider extends ServiceProvider implements Contributes
                 $kernel->prependMiddleware(AdvertiseScope::class);
             }
         });
+        // A guest on an MCP route gets the 401 whatever it accepts: KitServiceProvider renders it, for the app's own laravel/mcp routes too.
         $this->commands([ClientsCommand::class]);
     }
 }

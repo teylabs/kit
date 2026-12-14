@@ -15,18 +15,28 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Fortify\Contracts\LoginResponse;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\FortifyServiceProvider;
+use Laravel\Mcp\Facades\Mcp;
+use Laravel\Mcp\Server\McpServiceProvider;
 use Tey\Kit\Blueprint;
+use Tey\Kit\Brand;
 use Tey\Kit\Features\Access\AccessProvider;
 use Tey\Kit\Features\CacheCommand;
 use Tey\Kit\Features\Core\CoreProvider;
 use Tey\Kit\Features\Core\Deploy\CatalogSync;
+use Tey\Kit\Features\Core\Data\NavigationHeader;
+use Tey\Kit\Features\Core\Data\PageLayout;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\ViewModels\PageLayouts;
+use Tey\Kit\Features\Core\ViewModels\PlainPageLayouts;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\PackageMigrator;
+use Tey\Kit\Features\SessionUi\SessionUiPageLayouts;
 use Tey\Kit\Features\SessionUi\SessionUiProvider;
 use Tey\Kit\Features\Shell\ShellProvider;
 use Tey\Kit\Features\Workspaces\WorkspacesProvider;
 use Tey\Kit\Features\WorkspaceUi\WorkspaceUiProvider;
+use Tey\Kit\KitServiceProvider;
 
 $loader = require $argv[1];
 $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
@@ -39,7 +49,7 @@ function check(bool $ok, string $message): void
     echo 'PASS '.$message."\n";
 }
 /** A booted synthetic host that adopted the named features (an explicit `kit.features`). */
-function host(?array $features, array $config = [], array $providers = [], ?string $appName = null, array $files = []): Application
+function host(?array $features, array $config = [], array $providers = [], ?string $appName = null, array $files = [], ?Closure $exceptions = null): Application
 {
     $root = sys_get_temp_dir().'/kit-boot-'.bin2hex(random_bytes(8));
     foreach (['bootstrap/cache', 'storage/framework/views', 'storage/logs', 'config'] as $dir) {
@@ -60,10 +70,62 @@ function host(?array $features, array $config = [], array $providers = [], ?stri
     file_put_contents($root.'/config/app.php', '<?php return '.var_export(['key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC'] + ($appName === null ? [] : ['name' => $appName]), true).';');
     file_put_contents($root.'/config/session.php', "<?php return ['driver' => 'array'];");
     file_put_contents($root.'/config/mail.php', "<?php return ['from' => ['address' => 'host@example.test', 'name' => 'Host Own Name']];");
-    $app = Application::configure($root)->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([...$providers, FeaturesServiceProvider::class])->create();
+    $app = Application::configure($root)->withMiddleware(fn ($m) => null)->withExceptions($exceptions ?? fn ($e) => null)->withProviders([...$providers, FeaturesServiceProvider::class])->create();
     $app->make(Kernel::class)->bootstrap();
 
     return $app;
+}
+/** A host's own page layouts (its own trails), bound in its provider's register(). */
+class HostPageLayouts implements PageLayouts
+{
+    public function layout(string $title, ?string $section, ?NavigationHeader $navigationHeader = null): PageLayout
+    {
+        return (new PlainPageLayouts)->layout($title, $section, $navigationHeader);
+    }
+}
+/** A host's own MCP server, served at a path of its choosing. */
+class HostMcpServer extends Laravel\Mcp\Server
+{
+    protected array $tools = [HostLedgerTool::class];
+}
+/** A tool whose ledger is down, with a secret in its message. */
+class HostLedgerTool extends Laravel\Mcp\Server\Tool
+{
+    protected string $name = 'ledger';
+
+    public function handle(Laravel\Mcp\Request $request): Laravel\Mcp\Response
+    {
+        throw new RuntimeException('ledger dsn secret-hunter2');
+    }
+}
+/** The host's own middleware on an MCP route: a dependency that fails, and a workspace that is not found. */
+class HostLedgerOffline
+{
+    public function handle(Illuminate\Http\Request $request, Closure $next): mixed
+    {
+        throw new RuntimeException('ledger dsn secret-hunter2');
+    }
+}
+class HostLedgerClosed
+{
+    public function handle(Illuminate\Http\Request $request, Closure $next): mixed
+    {
+        throw new RuntimeException('ledger_closed');
+    }
+}
+class HostMissingWorkspace
+{
+    public function handle(Illuminate\Http\Request $request, Closure $next): mixed
+    {
+        throw new Illuminate\Database\Eloquent\ModelNotFoundException;
+    }
+}
+class HostPageLayoutsProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->bind(PageLayouts::class, HostPageLayouts::class);
+    }
 }
 function health(Application $app): ?string
 {
@@ -152,6 +214,25 @@ try {
     // With the brand filled in, session-ui applies it to mail.
     $filled = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand' => ['logomark' => '/mark.svg', 'accent' => '#0f766e', 'hello_email' => 'hi@acme.test', 'support_email' => 'help@acme.test', 'privacy_email' => 'privacy@acme.test', 'mail_from_address' => 'mail@acme.test', 'legal_name' => 'Acme Ltd', 'postal_address' => '2 Real Road', 'terms_url' => '/legal/terms', 'privacy_url' => '/legal/privacy']], [], 'Acme');
     check($filled['config']->get('mail.from.name') !== 'Host Own Name' && $filled['config']->get('mail.reply_to') !== null, 'full adoption with a filled brand: the brand is applied to mail');
+    // Terms and Privacy set to null on purpose (an app with no such pages) are a choice, not placeholders: mail is branded, its footer carries the postal
+    // address, and an opted-in /up stays green. Left out of config/brand.php, the kit's '/terms' and '/privacy' still are placeholders.
+    $real = ['logomark' => '/mark.svg', 'accent' => '#0f766e', 'hello_email' => 'hi@acme.test', 'support_email' => 'help@acme.test', 'privacy_email' => 'privacy@acme.test', 'mail_from_address' => 'mail@acme.test', 'legal_name' => 'Acme Ltd', 'postal_address' => '2 Real Road'];
+    $hidden = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand' => [...$real, 'terms_url' => null, 'privacy_url' => null]], [], 'Acme');
+    check(Brand::placeholders() === [] && $hidden['config']->get('mail.from.name') === 'Acme' && $hidden['config']->get('mail.brand.address') === '2 Real Road' && str_contains((string) $hidden['config']->get('mail.brand.sender'), '2 Real Road'), 'terms_url and privacy_url set to null: no placeholders, mail is branded and its footer carries the postal address');
+    check(array_column(Brand::webFooter()['links'], 'label') === ['Privacy requests'], 'terms_url and privacy_url set to null: the web footer leaves both links out');
+    $optIn = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand_mail' => true, 'brand' => [...$real, 'terms_url' => null, 'privacy_url' => null, 'privacy_email' => null]], [], 'Acme');
+    $message = health($optIn);
+    check($message === null || ! str_contains($message, 'brand'), 'brand_mail => true with the legal links and privacy address set to null: /up does not fail on brand placeholders');
+    $unset = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand' => $real], [], 'Acme');
+    check(Brand::placeholders() === ['brand.terms_url', 'brand.privacy_url'] && $unset['config']->get('mail.from.name') === 'Host Own Name', 'terms_url and privacy_url left out of config/brand.php stay placeholders, and mail stays the host\'s');
+    $nulls = host(['core'], ['brand' => ['logomark' => null, 'accent' => null, 'mail_from_address' => null] + $real], [], 'Acme');
+    check(Brand::placeholders() === ['brand.logomark', 'brand.accent', 'brand.mail_from_address', 'brand.terms_url', 'brand.privacy_url'], 'a null logomark, accent or sender address is still a placeholder: only the parts the footers and mail leave out may be null on purpose');
+    // The mcp feature gives kit:preflight its advisory: the default instructions while the app words none, nothing once it does.
+    $mcp = host(['core', 'workspaces', 'access', 'settings', 'mcp'], [], [Laravel\Passport\PassportServiceProvider::class, McpServiceProvider::class], 'Acme');
+    $advice = fn (Application $app): ?string => ($app->make('kit.mcp-default-instructions'))();
+    check(str_starts_with((string) $advice($mcp), 'Tools for Acme, covering its settings.') && ! $full->bound('kit.mcp-default-instructions'), 'with mcp adopted, kit:preflight is given the default instructions to advise on ('.$advice($mcp).'); without mcp, nothing');
+    $mcp['config']->set('kit.mcp.server.instructions', 'Acme decks and slides.');
+    check($advice($mcp) === null, 'with the app\'s own MCP instructions, kit:preflight has nothing to advise');
     check(listening($full, NoPendingMigrations::class, CatalogSync::class), 'full adoption: CatalogSync is registered');
     // A migrate on a cold cache (the workspace columns not cached, so Cache::forget answers false): the cache listener must not stop the event,
     // or CatalogSync never runs and a deploy silently skips new roles and permissions.
@@ -186,8 +267,30 @@ try {
     check($auth->getProvider(SessionUiProvider::class) !== null && $auth->getProvider(WorkspaceUiProvider::class) === null, 'auth-only: session-ui registers and workspace-ui does not');
     $present = ['login', 'password.request', 'password.reset', 'password.email', 'password.update', 'two-factor.login', 'verification.notice', 'verification.verify', 'focus.welcome', 'focus.welcome.show', 'account.switch', 'avatars.show', 'me.avatar.store'];
     check(array_diff($present, $names($auth)) === [], 'auth-only: the sign-in, password reset, two-factor, verify-email and welcome routes exist ('.implode(', ', array_diff($present, $names($auth))).')');
-    $absent = ['home', 'workspaces.dashboard.index', 'short.workspaces.search.index', 'workspaces.search.index', 'workspaces.settings.index', 'workspaces.people.index', 'me.index', 'me.profile', 'me.password', 'me.security', 'focus.no-workspace', 'invitations.show', 'demo.login'];
+    $absent = ['home', 'workspaces.dashboard.index', 'short.workspaces.search.index', 'workspaces.search.index', 'workspaces.settings.index', 'workspaces.people.index', 'me.index', 'me.profile', 'me.password', 'focus.no-workspace', 'invitations.show', 'demo.login'];
     check(array_intersect($absent, $names($auth)) === [] && array_diff($absent, $names($full)) === [], 'auth-only: no home, dashboard, search, settings landing, People, account, no-workspace, invitation or demo sign-in route; full adoption has each (workspace-ui\'s since 0.6.0 for the invitation and the demo sign-in)');
+    // Security (/me/security) is the one account page an auth-only host has, from session-ui (SecurityRoutes); with workspace-ui it stays where it was, under
+    // Account, behind Concierge's active check. Each host has it once: the same methods, paths, controllers and middleware, the crumb under Account or its own root.
+    $security = fn (Application $app): array => array_values(array_map(fn ($route): string => implode('|', $route->methods()).' '.$route->uri().' '.$route->getActionName().' '.implode(',', $route->gatherMiddleware()), array_filter($app['router']->getRoutes()->getRoutes(), fn ($route): bool => str_starts_with($route->uri(), 'me/security'))));
+    $expected = fn (string $middleware): array => array_map(fn (string $route): string => str_replace('{mw}', $middleware, $route), [
+        'GET|HEAD me/security Tey\\Kit\\Features\\SessionUi\\Http\\SecurityController@show web,{mw}',
+        'POST me/security/two-factor Tey\\Kit\\Features\\SessionUi\\Http\\TwoFactorController@store web,{mw},throttle:10,1',
+        'PUT me/security/two-factor Tey\\Kit\\Features\\SessionUi\\Http\\TwoFactorController@update web,{mw},throttle:10,1',
+        'DELETE me/security/two-factor Tey\\Kit\\Features\\SessionUi\\Http\\TwoFactorController@destroy web,{mw},throttle:10,1',
+        'POST me/security/recovery-codes Tey\\Kit\\Features\\SessionUi\\Http\\RecoveryCodesController@store web,{mw},throttle:10,1',
+        'DELETE me/security/sessions Tey\\Kit\\Features\\SessionUi\\Http\\SessionsController@destroy web,{mw},throttle:10,1',
+        'DELETE me/security/devices/{device} Tey\\Kit\\Features\\SessionUi\\Http\\DevicesController@destroy web,{mw},throttle:10,1',
+        'PATCH me/security/passkeys/{passkey} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@update web,{mw},throttle:10,1',
+        'DELETE me/security/passkeys/{passkey} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@destroy web,{mw},throttle:10,1',
+    ]);
+    check($security($full) === $expected('auth:web,concierge.active'), 'with workspace-ui, Security\'s routes are as in 0.136.0, each once'.($security($full) === $expected('auth:web,concierge.active') ? '' : ': '.json_encode($security($full))));
+    check($security($auth) === $expected('auth:web,concierge.active'), 'auth-only (with workspaces): session-ui serves Security\'s routes, each once, behind Concierge\'s active check'.($security($auth) === $expected('auth:web,concierge.active') ? '' : ': '.json_encode($security($auth))));
+    $crumb = fn (Application $app): ?string => $app->make(Glhd\Gretel\Registry::class)->get(tap($app['router']->getRoutes())->refreshNameLookups()->getByName('me.security'))?->parent?->resolve([], $app->make(Glhd\Gretel\Registry::class))?->name;
+    check($crumb($full) === 'me.index' && $crumb($auth) === null, 'Security\'s crumb sits under Account with workspace-ui, and is its own root auth-only');
+    foreach (['full adoption' => $full, 'auth-only' => $auth] as $label => $app) {
+        $keys = array_map(fn ($route): string => implode('|', $route->methods()).' '.$route->uri(), $app['router']->getRoutes()->getRoutes());
+        check(count($keys) === count(array_unique($keys)), $label.': no method and path is routed twice');
+    }
     check(! in_array('me.welcome.dismiss', $names($auth), true) && ! in_array('me.welcome.dismiss', $names($full), true) && in_array('focus.welcome', $names($full), true), 'the welcome card\'s dismiss route is gone since 0.17 (auth-only and full adoption); /welcome stays');
     check($home($auth) === [null, []], 'auth-only: the kit serves nothing at "/", which stays the host\'s');
     check($auth['config']->get('fortify.home') === '/' && Fortify::redirects('login') === '/' && $full['config']->get('fortify.home') === '/', 'after sign-in Fortify sends the person to kit.home: auth-only the app\'s own home, with workspace-ui the last workspace (else the list)');
@@ -196,10 +299,92 @@ try {
     $appHome = host(['core', 'workspaces', 'access', 'session-ui'], ['home' => '/app']);
     check($appHome['config']->get('fortify.home') === '/app', 'auth-only: with kit.home set, sign-in lands there');
     $registry = $auth->make(Registry::class);
-    check($registry->errorPage() === null && $registry->widgets() === [] && $registry->capabilityFor('dashboard.read') === null && array_intersect(['profile', 'password', 'security'], array_column($registry->settingsSections('personal'), 'key')) === [], 'auth-only: no error page, widget, dashboard ability or account section is contributed');
+    check($registry->errorPage() !== null && $registry->widgets() === [] && $registry->capabilityFor('dashboard.read') === null && array_intersect(['profile', 'password', 'security'], array_column($registry->settingsSections('personal'), 'key')) === [], 'auth-only: session-ui\'s error page, and no widget, dashboard ability or account section, is contributed');
+    // The kit's error page is a default: a host's own renderer, registered after boot, replaces it rather than refusing.
+    $ownPage = fn () => 'own';
+    $registry->errorPages($ownPage);
+    check($registry->errorPage() === $ownPage, 'auth-only: a host\'s own errorPages() renderer wins over session-ui\'s');
+    check((function (): string {
+        try {
+            host(['core', 'shell', 'session-ui'], ['errors' => ['home_url' => '']]);
+        } catch (InvalidArgumentException $error) {
+            return $error->getMessage();
+        }
+
+        return 'booted';
+    })() === 'kit.errors.home_url must be a URL or path, or null for the default; string given.', 'an empty kit.errors.home_url stops the boot');
     // The pages themselves over HTTP (sign-in, its redirect, an invitation, the missing account pages): composer test:auth-only.
     $branded = host(['core', 'workspaces', 'access', 'settings', 'session-ui'], ['brand_mail' => false]);
     check($branded['config']->get('mail.from.name') === 'Host Own Name', 'brand_mail => false keeps mail the host\'s even with session-ui');
+    // A host that binds its own PageLayouts in its provider's register() (its own trails) keeps it: session-ui binds its own only where none is bound.
+    check($full->make(PageLayouts::class) instanceof SessionUiPageLayouts, 'session-ui\'s PageLayouts is the default with the shell');
+    $trails = host(['core', 'workspaces', 'access', 'session-ui'], [], [HostPageLayoutsProvider::class]);
+    check($trails->make(PageLayouts::class) instanceof HostPageLayouts, 'a host\'s own PageLayouts, bound in its register(), wins over session-ui\'s ('.get_class($trails->make(PageLayouts::class)).')');
+
+    // A host without the kit's mcp feature that serves its own MCP server (Mcp::web) behind auth: a guest MCP client that accepts anything (Slack sends `*/*`)
+    // gets laravel/mcp's 401 challenge, not the login redirect, at whatever path the host picked. A guest on its other pages still goes to the login page.
+    // The host has its own JSON rule for its API (bootstrap/app.php), which the kit's MCP rule must keep.
+    $own = host(['core'], [], [KitServiceProvider::class, McpServiceProvider::class], null, [], fn ($exceptions) => $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/*')));
+    check($own->getProvider(McpProvider::class) === null, 'own MCP server: the kit\'s mcp feature is not adopted');
+    $own['router']->get('/login', fn () => 'sign in')->name('login');
+    $own['router']->group(['prefix' => 'ai'], function (): void {
+        Mcp::web('/assistant', HostMcpServer::class)->middleware('auth');
+        Mcp::web('/ledger', HostMcpServer::class)->middleware(HostLedgerOffline::class);
+        Mcp::web('/workspaces/{workspace}/assistant', HostMcpServer::class)->middleware(HostMissingWorkspace::class);
+        Mcp::web('/open', HostMcpServer::class);
+    });
+    $own['router']->get('/reports', fn () => 'reports')->middleware('auth');
+    // An adopted error page (as workspace-ui gives one) and a registered error code: the kit's own renderables run before the JSON rule, so they must honour it too.
+    $own->make(Registry::class)->errorPages(fn (string $code, int $status) => response('<html>branded '.$code.'</html>', $status, ['Content-Type' => 'text/html']));
+    $own->make(Registry::class)->errors(['ledger_closed' => 503]);
+    $own['router']->post('/ai/closed', fn () => throw new RuntimeException('ledger_closed'));
+    Mcp::web('/ai/shut', HostMcpServer::class)->middleware(HostLedgerClosed::class);
+    $own['router']->get('/ledger', fn () => throw new RuntimeException('ledger dsn secret-hunter2'));
+    $own['router']->get('/api/ledger', fn () => throw new RuntimeException('ledger dsn secret-hunter2'));
+    $own['router']->getRoutes()->refreshNameLookups();
+    $handle = function (string $method, string $uri, array $headers, string $body = '') use ($own): Symfony\Component\HttpFoundation\Response {
+        $request = Illuminate\Http\Request::create('https://host.test'.$uri, $method, [], [], [], [], $body);
+        $request->headers->add($headers);
+        $own->instance('request', $request);
+
+        // Through the HTTP kernel, as a real request: global middleware, the router, the route's middleware and the exception handler.
+        return $own->make(Illuminate\Contracts\Http\Kernel::class)->handle($request);
+    };
+    $mcp = $handle('POST', '/ai/assistant', ['Accept' => '*/*', 'Content-Type' => 'application/json'], '{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+    check($mcp->getStatusCode() === 401 && str_starts_with((string) $mcp->headers->get('WWW-Authenticate'), 'Bearer realm="mcp"'), 'own MCP server: a guest POST /ai/assistant with Accept: */* gets 401 with laravel/mcp\'s challenge, not the login redirect ('.$mcp->getStatusCode().' '.$mcp->headers->get('Location').')');
+    $page = $handle('GET', '/reports', ['Accept' => '*/*']);
+    check($page->isRedirect() && str_ends_with((string) $page->headers->get('Location'), '/login') && $page->headers->get('WWW-Authenticate') === null, 'own MCP server: a guest on another page behind auth still gets the login redirect ('.$page->getStatusCode().')');
+    $browser = $handle('GET', '/reports', ['Accept' => 'text/html']);
+    check($browser->isRedirect() && str_ends_with((string) $browser->headers->get('Location'), '/login'), 'own MCP server: a browser on another page behind auth still gets the login redirect ('.$browser->getStatusCode().')');
+
+    // Every other exception on the host's own MCP route is JSON under `*/*` too (an HTML error page before v0.145.3), with no detail while app.debug is off.
+    $json = fn (Symfony\Component\HttpFoundation\Response $response): ?array => str_starts_with((string) $response->headers->get('Content-Type'), 'application/json') ? json_decode((string) $response->getContent(), true) : null;
+    $rpc = ['Accept' => '*/*', 'Content-Type' => 'application/json'];
+    $call = '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ledger","arguments":{}}}';
+    $failed = $handle('POST', '/ai/ledger', $rpc, $call);
+    check($failed->getStatusCode() === 500 && $json($failed) === ['message' => 'Server Error'], 'own MCP server: the host\'s middleware failing on POST /ai/ledger with Accept: */* gets a JSON 500 that says only "Server Error" ('.$failed->getStatusCode().' '.$failed->headers->get('Content-Type').' '.substr((string) $failed->getContent(), 0, 80).')');
+    $missing = $handle('POST', '/ai/workspaces/7/assistant', $rpc, $call);
+    check($missing->getStatusCode() === 404 && is_string($json($missing)['message'] ?? null), 'own MCP server: a workspace not found on its MCP route gets a JSON 404 ('.$missing->getStatusCode().' '.$missing->headers->get('Content-Type').')');
+    $method = $handle('PUT', '/ai/assistant', $rpc, $call);
+    check($method->getStatusCode() === 405 && is_string($json($method)['message'] ?? null) && str_contains((string) $method->headers->get('Allow'), 'POST'), 'own MCP server: PUT /ai/assistant, which no route answers, gets a JSON 405 with Allow ('.$method->getStatusCode().' '.$method->headers->get('Content-Type').')');
+    // A tool that throws never reaches the handler: laravel/mcp answers with its own tool result (isError, a generic message while app.debug is off), untouched.
+    $tool = $handle('POST', '/ai/open', $rpc, $call);
+    $result = $json($tool);
+    check($tool->getStatusCode() === 200 && ($result['id'] ?? null) === 2 && ($result['result']['isError'] ?? null) === true && ! str_contains((string) $tool->getContent(), 'hunter2'), 'own MCP server: a tool that throws gets laravel/mcp\'s own isError tool result, with no detail ('.$tool->getStatusCode().' '.substr((string) $tool->getContent(), 0, 120).')');
+    $html = $handle('GET', '/ledger', ['Accept' => '*/*']);
+    check($html->getStatusCode() === 500 && $json($html) === null && str_contains((string) $html->headers->get('Content-Type'), 'text/html') && ! str_contains((string) $html->getContent(), 'hunter2'), 'own MCP server: the same failure on a page with Accept: */* still renders the app\'s HTML error page ('.$html->headers->get('Content-Type').')');
+    $shut = $handle('POST', '/ai/shut', $rpc, $call);
+    check($shut->getStatusCode() === 503 && $json($shut) === ['error' => 'ledger_closed'], 'own MCP server: a registered error code on its MCP route is JSON, not the adopted error page ('.$shut->getStatusCode().' '.$shut->headers->get('Content-Type').')');
+    $closed = $handle('POST', '/ai/closed', $rpc, $call);
+    check($closed->getStatusCode() === 503 && str_contains((string) $closed->getContent(), 'branded ledger_closed'), 'own MCP server: the same code on a plain POST route still renders the adopted error page');
+    $nowhere = $handle('GET', '/nowhere', ['Accept' => '*/*']);
+    check($nowhere->getStatusCode() === 404 && str_contains((string) $nowhere->getContent(), 'branded http_404'), 'own MCP server: a 404 on a page still renders the adopted error page');
+    $api = $handle('GET', '/api/ledger', ['Accept' => '*/*']);
+    check($api->getStatusCode() === 500 && $json($api) === ['message' => 'Server Error'], 'own MCP server: the host\'s own JSON rule still decides its other routes (/api/* is JSON under */*)');
+    $own['config']->set('app.debug', true);
+    $debug = $handle('POST', '/ai/ledger', $rpc, $call);
+    check($debug->getStatusCode() === 500 && ($json($debug)['exception'] ?? null) === RuntimeException::class, 'own MCP server: with app.debug on, the failure renders as JSON with its detail, not the HTML debug page ('.$debug->headers->get('Content-Type').')');
+    $own['config']->set('app.debug', false);
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);

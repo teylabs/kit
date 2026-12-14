@@ -3,12 +3,14 @@
 namespace Tey\Kit\Features\Deliver\Integrations\Mcp;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Deliver\Operations\DeliveryDesk;
 use Tey\Kit\Features\Mcp\Capability;
 use Tey\Kit\Features\Mcp\CapabilityTool;
 
 #[Capability('workspace.deliver')]
+#[IsReadOnly]
 final class PreviewDelivery extends CapabilityTool
 {
     public const ABILITY = 'deliver.read';

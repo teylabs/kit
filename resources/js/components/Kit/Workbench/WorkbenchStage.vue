@@ -39,6 +39,15 @@ provideWorkbenchStage({
 const footerPanel = ref<InstanceType<typeof SplitterPanel>>();
 const footerId = `workbench-${useId()}-footer`;
 let observer: ResizeObserver | undefined;
+// Measured in the next frame, never inside the observer's callback: a measure that restyles the observed box in the same frame is a "ResizeObserver loop" error.
+let frame = 0;
+const later = () => {
+    if (!frame)
+        frame = requestAnimationFrame(() => {
+            frame = 0;
+            measure();
+        });
+};
 function measure(): void {
     if (!viewport.value) return;
     const box = viewport.value.getBoundingClientRect();
@@ -51,11 +60,14 @@ watch(() => props.canvas, measure, { deep: true });
 onMounted(() => {
     measure();
     if (viewport.value && 'ResizeObserver' in window) {
-        observer = new ResizeObserver(measure);
+        observer = new ResizeObserver(later);
         observer.observe(viewport.value);
     }
 });
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => {
+    observer?.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+});
 const toggleFooter = () => {
     if (wb.collapsed.footer) footerPanel.value?.expand();
     else footerPanel.value?.collapse();

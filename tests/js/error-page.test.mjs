@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
 // The Error page is an EmptyState: its message, then a real Button for the recovery (a guest's: Sign in and the home page).
-const source = readFileSync(new URL('../../resources/features/workspace-ui/pages/Workspace/Error/Page.vue.stub', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../resources/features/session-ui/pages/Workspace/Error/Page.vue.stub', import.meta.url), 'utf8');
 
 test('the Error page is an EmptyState with its message and a recovery Button', () => {
     assert.match(source, /import \{ Button, EmptyState, Page \} from '@kit\/ui';/);

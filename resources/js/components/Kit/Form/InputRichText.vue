@@ -695,7 +695,16 @@ async function openLink(): Promise<void> {
     linkError.value = '';
     linkOpen.value = true;
     await nextTick();
-    document.getElementById(`${controlId.value}-link`)?.focus();
+    // The field exists once the popover's content has mounted, which reka-ui 2.12 does a frame or more after `open`: focus it then, within a few frames.
+    // The Popover's own panel focus leaves focus alone once it is inside the panel.
+    for (let frame = 0; frame < 10 && linkOpen.value; frame++) {
+        const field = document.getElementById(`${controlId.value}-link`);
+        if (field) {
+            field.focus();
+            if (document.activeElement === field) return;
+        }
+        await new Promise((done) => requestAnimationFrame(done));
+    }
 }
 function closeLink(): void {
     linkOpen.value = false;
@@ -808,7 +817,7 @@ defineExpose({
         v-bind="frameAttrs"
         :style="customProperties(attrs.style)"
         :class="[
-            'dark:bg-background focus-within:ring-ring/50 min-w-0 rounded-md border border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) focus-within:ring-[3px]',
+            'dark:bg-background focus-within:ring-ring min-w-0 rounded-md border border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) focus-within:ring-2',
             disabled && 'opacity-50',
             readOnly && 'bg-muted',
         ]"

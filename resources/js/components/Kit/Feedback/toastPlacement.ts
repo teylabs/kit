@@ -1,11 +1,14 @@
 /*
  * Where the shell's Toaster sits and how a flashed toast meets its trigger. INTERNAL to Toaster; pure, so it is tested without a browser.
  *
- * Position: the shell's `kit.toasts.position` (shared as `kitToasts`): auto, top-center, top-right, bottom-right or bottom-center; an unknown value is auto.
- * Below `sm` it is always bottom-center, lifted above the registered sticky bars (the safe-area inset is added in CSS). Otherwise `auto` is bottom-right, lifted
- * the same way, so a toast never covers the page's title or its first card.
- * A toast may carry its own position (Toast::position()); it wins over the app's except on phones, where every toast is one bottom-center stack. A top position's offset
- * is the gap below the shell's pinned stack: the Toaster adds the shell's live `--shell-top` in CSS, so it never sits over the bar and follows it as it resizes.
+ * Position: the app's `kit.toasts.position` (shared as `kitToasts`): auto, top-center, top-right, bottom-right or bottom-center; `auto` and an unknown value
+ * are top-center, the most neutral spot. A toast may carry its own position (Toast::position()), which wins over the app's. Below `sm` a position keeps its
+ * edge and centres, so a phone shows at most a top-center and a bottom-center stack.
+ * Offsets: a top stack starts just below what is pinned at the screen's top: the shell's top bar (its pinned stack down to the breadcrumb bar, which doesn't
+ * count, so a toast may cover the trail; its ShellNotice strips do count), a layout's own header bar at the top edge, and any top bar registered with
+ * useStickyBars while it is stuck there. Nothing lower on the page counts: not a Page header's actions, HeaderActions, PageTabs, PaneTabs, SegmentLinks,
+ * a table's toolbar or SettingsFrame's controls, so a top toast may cover them while it shows (an app that wants toasts away from its header's buttons
+ * sets a bottom position), and never drops onto the page's title or first card. A bottom stack is lifted above the registered bottom bars (the safe-area inset is added in CSS).
  *
  * Trigger: the server names it by action-descriptor key (`from`), and rendered descriptor buttons carry that key as `data-action`. The last activated
  * element with that key wins (a row's own button among many rows), else the only one on the page. Anything else, a gone or offscreen element, is no trigger.
@@ -16,7 +19,7 @@ export type ResolvedPosition = Exclude<ToastPosition, 'auto'>;
 export type ToastPlacement = { position: ResolvedPosition; offset: number };
 export type ToastStyle = 'plain' | 'fly-out' | 'anchored' | 'pulse';
 export type ShellState = {
-    bars: { count: number; height: number };
+    bars: { count: number; height: number; top?: number };
     small: boolean;
     headerActions: boolean;
 };
@@ -33,13 +36,14 @@ export function resolvePosition(
     position: string | null | undefined,
     shell: ShellState,
 ): ResolvedPosition {
-    if (shell.small) return 'bottom-center';
-    if (POSITIONS.includes(position as ResolvedPosition))
-        return position as ResolvedPosition;
-    return 'bottom-right';
+    const resolved = POSITIONS.includes(position as ResolvedPosition)
+        ? (position as ResolvedPosition)
+        : 'top-center';
+    if (!shell.small) return resolved;
+    return resolved.startsWith('top-') ? 'top-center' : 'bottom-center';
 }
 
-/** One toast's position: phones always bottom-center; else the position the server set on the toast (Toast::position()), else the app's. */
+/** One toast's position: the position the server set on the toast (Toast::position()), else the app's; on phones centred on its edge. */
 export function toastPosition(
     requested: string | null | undefined,
     app: string | null | undefined,
@@ -51,8 +55,7 @@ export function toastPosition(
     );
 }
 
-/** The gap from each edge, for every stack at once: top is below the shell's pinned stack (`--shell-top` added in CSS); bottom clears the registered sticky
- * bars and, while a Modal is open, its footer, whichever is taller. */
+/** The gap from each edge, for every stack at once: top is below the shell's top bar and the registered top bars (topClearance, added by the Toaster); bottom clears the registered bottom bars and, while a Modal is open, its footer, whichever is taller. */
 export function toastOffsets(
     shell: ShellState,
     modalFooter = 0,
@@ -64,20 +67,21 @@ export function toastOffsets(
     return { top: GAP, bottom: GAP + (lift > 0 ? lift + GAP / 2 : 0) };
 }
 
-/** How far down the top stacks start, measured from what sits at the top of the screen when a toast shows: the shell's pinned stack, a layout's own
- * header bar (a public layout publishes no `--shell-top`) and the page's title row, so a top toast never covers a heading. Only boxes in the top third
- * count, so a tall hero never pushes toasts down the page. 0 when nothing is there. */
+/** How far down the top stacks start: the bottom of the bars pinned at the screen's top when a toast shows (the shell's top bar, without the breadcrumb bar
+ * under it, or a layout's own header bar) or of the top bars registered with useStickyBars (`stickyTop`), whichever is lower. A bar counts only
+ * while it starts at the top edge and ends in the top third, so the page's title row, a card's header or a tall hero never push toasts down the page. */
 export function topClearance(
     boxes: { top: number; bottom: number }[],
     viewportHeight: number,
+    stickyTop = 0,
 ): number {
     const cap = viewportHeight / 3;
     return boxes.reduce(
         (clear, box) =>
-            box.bottom > 0 && box.top < cap && box.bottom <= cap
+            Math.abs(box.top) <= 1 && box.bottom > 0 && box.bottom <= cap
                 ? Math.max(clear, box.bottom)
                 : clear,
-        0,
+        Math.max(0, stickyTop),
     );
 }
 
@@ -86,7 +90,11 @@ export function toastPlacement(
     shell: ShellState,
 ): ToastPlacement {
     const resolved = resolvePosition(position, shell);
-    if (resolved.startsWith('top-')) return { position: resolved, offset: GAP };
+    if (resolved.startsWith('top-'))
+        return {
+            position: resolved,
+            offset: GAP + Math.max(0, shell.bars.top ?? 0),
+        };
     return {
         position: resolved,
         offset:

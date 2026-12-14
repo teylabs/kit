@@ -10,6 +10,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Middleware as InertiaMiddleware;
+use Inertia\ResponseFactory;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
@@ -39,12 +40,14 @@ use Tey\Kit\Features\SessionUi\Contracts\ConfirmPasswordCancelUrl;
 use Tey\Kit\Features\SessionUi\Fortify\NeutralResetLinkResponse;
 use Tey\Kit\Features\SessionUi\Fortify\PasswordConfirmed;
 use Tey\Kit\Features\SessionUi\Fortify\ResetPassword;
+use Tey\Kit\Features\SessionUi\Fortify\SignInDefaults;
 use Tey\Kit\Features\SessionUi\Fortify\UpdatePassword;
 use Tey\Kit\Features\SessionUi\Fortify\UpdateProfile;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Kit\Features\SessionUi\Http\Middleware\PrepareKitRequest;
 use Tey\Kit\Features\SessionUi\Http\Middleware\KeepFlashForThePage;
 use Tey\Kit\Features\SessionUi\Http\Middleware\RefreshTimezone;
+use Tey\Kit\Features\SessionUi\Http\Middleware\RequireTwoFactor;
 use Tey\Kit\Features\SessionUi\Http\Middleware\TrackSignedInDevice;
 use Tey\Kit\Features\SessionUi\Models\SecurityEvent;
 use Tey\Kit\Features\SessionUi\Models\UserAvatar;
@@ -68,6 +71,9 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         SessionUiRoutes::validate();
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
         $registry->focusRoutes('account.switch', 'verification.*', 'focus.*');
+        // The kit's error page, with or without workspace-ui (ErrorPages): a host's own errorPages() renderer wins. A bad kit.errors.home_url stops the boot here.
+        ErrorPages::homeUrl();
+        $registry->defaultErrorPages(ErrorPages::render(...));
         // A person's own 12- or 24-hour clock, for core's Clock (the `kitClock` share core makes on every page, and server-built times).
         $registry->userClockUsing(fn (int $userId): ?string => ClientClock::own($userId));
     }
@@ -77,9 +83,16 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // The kit's own domain models and tables, until the app names its own in kit.models and kit.tables (Kit::model(), Kit::table()).
         Kit::defaults(['security_event' => SecurityEvent::class], []);
         Defaults::apply($this->app, 'fortify', 'laravel/fortify');
+        // Registration off unless the app's own config/fortify.php lists it, rate-limited sign-in and noindex on Fortify's routes, whatever Fortify config the
+        // app has (SignInDefaults): settled once every provider has registered, before Fortify defines its routes; an app's own limiters win.
+        $this->app->booting(fn () => SignInDefaults::settle($this->app));
+        $this->app->booted(fn () => SignInDefaults::defineLimiters());
         Defaults::apply($this->app, 'inertia', 'inertiajs/inertia-laravel');
         // The shared `shell` prop (the shell feature's share) is built by the PageShell: the focus shell, avatars and, with workspaces, the switcher and navigation.
         $this->app->bind(ShellSource::class, PageShell::class);
+        // A page's layout (section navigation, heading, document title, breadcrumbs) is built for the request in the shell. Bound here, not in boot, so a host's
+        // own PageLayouts bound in its register() wins (before core's plain fallback, FeaturesServiceProvider's bindIf).
+        $this->app->bindIf(PageLayouts::class, SessionUiPageLayouts::class);
         // Cancel on the confirm-password page: a host's own binding wins.
         $this->app->bindIf(ConfirmPasswordCancelUrl::class, ConfirmPasswordCancel::class);
         // The welcome steps' person and workspace are the request's: Octane and the queue worker forget scoped instances between requests and jobs.
@@ -127,7 +140,12 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
             'passkeyOffer' => fn (): ?array => SessionUiRoutes::on('passkey-offer') ? PasskeyOffer::shared(request()->user('web')) : null,
             // The viewer's timezone for timed values (DateTime, the pickers): a calendar date never uses it.
             'kitTimezone' => fn (): string => ClientTimezone::forViewer(request()),
+            // The page each of the viewer's workspaces opens on (PageShell::landings()), as `{id, url}`: an optional prop, never in a page's own response,
+            // asked for by the switcher's partial reload when it opens (pages/Workspace/Partials/workspaceLandings.ts), so a page costs the same with any number.
+            'kitSwitcherLandings' => Inertia::optional(fn (): array => array_map(fn (int $id, ?string $url): array => ['id' => $id, 'url' => $url], array_keys($landings = app(PageShell::class)->landings(request())), $landings)),
         ]);
+        // Inertia::modal() names the tab on a direct visit (ModalPage); after every provider has booted, so it replaces inertiaui/modal's own macro.
+        $this->app->booted(fn () => ResponseFactory::macro('modal', fn ($component, $props = []): ModalPage => new ModalPage($component, $props)));
         // Middleware joins `web` through the HTTP kernel, which owns the groups: the router's are rebuilt from it on every kernel change, so a push
         // to the router alone is dropped by the next appendMiddlewareToGroup. Core's StartKitRequest already runs first in `web` (CoreProvider); it is not
         // added again here. The registry's late hooks run once the session has started (PrepareKitRequest).
@@ -136,6 +154,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // Each signed-in session's device row, and a device signed out elsewhere cut off on its next request (SignedInDevices). A bad kit.devices stops the boot.
         SignedInDevices::validate();
         $kernel->appendMiddlewareToGroup('web', TrackSignedInDevice::class);
+        // kit.two_factor.required: a signed-in person without a confirmed authenticator goes to Security first (RequireTwoFactor; off by default, a no-op then).
+        $kernel->appendMiddlewareToGroup('web', RequireTwoFactor::class);
         // Inertia still needs one middleware for the root view and asset version: the host's own, or, when its `web` group has none, the kit's plain one.
         $inertia = array_filter($kernel->getMiddlewareGroups()['web'] ?? [], fn (mixed $middleware): bool => is_string($middleware) && is_a(explode(':', $middleware)[0], InertiaMiddleware::class, true));
         if ($inertia === []) {
@@ -174,8 +194,6 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // its own); confirming returns to the intended URL only when it is on the app (SafeRedirect, in PasswordConfirmed).
         Fortify::confirmPasswordView(fn ($request) => Inertia::render('Auth/ConfirmPassword/Page', new ConfirmPasswordViewModel('Confirm your password', $this->app->make(ConfirmPasswordCancelUrl::class)->resolve($request))));
         $this->app->singleton(PasswordConfirmedResponse::class, PasswordConfirmed::class);
-        // A page's layout (section navigation, heading, document title, breadcrumbs) is built for the request in the shell.
-        $this->app->bind(PageLayouts::class, SessionUiPageLayouts::class);
         // A Workbench's layout is remembered per person and workbench key (user_state), saved through the kit's endpoint.
         $this->app->bind(WorkbenchPreferences::class, UserWorkbenchPreferences::class);
         Gate::policy(UserAvatar::class, UserAvatarPolicy::class);

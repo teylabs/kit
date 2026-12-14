@@ -1,6 +1,6 @@
 # The app shell's top stack
 
-The Workspace Layout (`pages/Workspace/Layout.vue`, the shell feature) pins its top stack: the environment edge outside production, the bar, and the trail bar under it when `breadcrumbs` is `bar`. The SubNav strip and a "Back to …" strip scroll with the page and are not part of it.
+The Workspace Layout (`pages/Workspace/Layout.vue`, the shell feature) pins its top stack: the environment edge outside production, the bar, any [notices](#notices) under it, and the trail bar when `breadcrumbs` is `bar`. The SubNav strip and a "Back to …" strip scroll with the page and are not part of it.
 
 ## `--shell-top`
 
@@ -13,6 +13,27 @@ A row that should stay pinned just under the bar:
 ```
 
 In your own CSS, give it a fallback for pages outside the shell: `top: var(--shell-top, 0px)`.
+
+## Notices
+
+`<ShellNotice>` is a thin status strip in the pinned stack, for state that holds on every page: test mode, a support session, a demo copy. Mount it anywhere, on a page, in a layout slot or in a module mount that is its own Vue app beside the shell; it draws nothing where it sits, and the Layout draws every mounted notice under its bar and above the trail, in mount order, so several stack. It replaces teleporting a banner into `[data-shell-top]`.
+
+```vue
+<ShellNotice v-if="testMode" tone="warning" text="Test mode: messages only go to your team's own phones and inboxes." :action="{ label: 'Messaging settings', href: '/settings/messaging' }" />
+<ShellNotice tone="info" :text="`You're signed in as ${support.name} to help ${support.workspace}.`" :action="{ label: 'End session' }" @action="endSession" />
+```
+
+| Prop | |
+| --- | --- |
+| `tone` | `neutral`, `info` (the default), `success`, `warning` or `danger`: the kit's tone colours, light and dark. |
+| `text` | The line. Required. It wraps on a phone. |
+| `action` | `{ label, href? }`: with `href` an Inertia link after the text, without it a button that emits `action`. |
+
+Each strip is a `role="status"` region. The notices are inside `--shell-top`, so a page's sticky row sits under them and scroll targets clear them.
+
+**Toasts start below them.** Top toasts start under the pinned stack down to the trail bar, which they may cover. Notices sit above the trail, so they count: a toast never hides "Test mode" while it says a message went out, and the trail, which only repeats where you are, is still the part a toast may cover. A notice that comes or goes while a toast shows moves it. A page's header controls below them never move it ([toasts.md](toasts.md#header-controls)). Keep notices few: like any top bar, the stack only counts while it ends in the top third of the screen.
+
+Browser checks: `browser/run.mjs` (`shell.html?module=1&toasts&notices`, light and dark, 1280 and 390px): a page's notice and a separate mount's, in order, between the bar and the trail; `--shell-top`; pinned on scroll; a toast under the last notice, moving up when one unmounts; the link and button actions; a toast below a Page header's actions under two notices on a 390×667 phone; axe with contrast.
 
 ## Scroll targets
 
@@ -38,6 +59,7 @@ In your own CSS, give it a fallback for pages outside the shell: `top: var(--she
 
 **Levels: tabs, pills, sidebar.** The nested-navigation rule is tabs, then pills (2 to 5 sub-pages), then a sidebar (about 8 or more pages, or any grouping), then a hub landing (about 15 or more), then a breakout. On phones, each level becomes a select.
 
+- **Counts.** A tab may carry a `count` (`{ href, label, count: 12 }`), drawn small and muted after its label ("Photos 12"), 0 included; null or no count draws none. The phone select shows it too. Hook: `data-page-tab-count`.
 - **Pills.** A nested module's row (Front desk › Sales: Sales, Café menu) is drawn as a pill row under the tabs (`PageTabs variant="secondary"`). This is never a third row and never a filter. Every nested module is drawn this way; the data is the same `nested` group as before.
 - **Pills by choice.** Pills mean a nested level, or a top-level module that opts in. `Registry::moduleVariant('home', 'secondary')` draws that module's own row as pills on every one of its pages, the dashboard included (`layout.navigation`'s group carries `variant: 'secondary'`). Without it a top-level module's row is underline tabs, and a nested module's row is pills either way. `secondary` is the only value.
 - **Sidebar.** A module whose pages carry a `group` (`modulePage('billing', …, 'Invoices', 'billing/invoices', group: 'Invoicing')`) is a sidebar module. `<Page>` frames its content with SettingsFrame's sidebar: one labelled group per `group`, in page order, with ungrouped pages first. It draws no tab row. Abilities and "most specific page current" work as for tabs. Nothing switches automatically: an ungrouped module with many pages stays tabs, and grouping is how a module opts in. On phones the sidebar is one select, with the groups as option groups. Below `lg`, the drawer lists the pages under the module's current primary link, under their group headings. A module page takes an optional `icon` (`modulePage(…, icon: 'receipt')`), a name from SectionIcon's allow-list (settings-section.md), drawn in its sidebar item, its tab or its pill; a page without one draws no icon, not the gear, and a name outside the list stops the boot in local and testing. A nested module is never a sidebar, because that would make a third tier. Its `group`s are ignored, and the boot check in local and testing warns, naming both modules.
@@ -54,3 +76,7 @@ On a module's own tab page, the strip skips every ancestor crumb that is a page 
 ## The Settings link
 
 The bar shows the workspace's Settings link (to the settings landing, when the viewer can open any section) where `kit.shell.settings_link` says: `'primary'` among the pages (the default), `'menu'` in the account menu, or `false` nowhere, for an app that places Settings itself, such as a module tab (`modulePage('admin', …, 'Settings', 'settings', active: ['settings', 'settings/*'])`). Only the link moves: the settings pages, the workspace landing and the switcher's "Workspace settings" stay.
+
+## The notification centre
+
+With `kit.notification_centre.enabled` on, the bar shows a bell before the account menu, at every width, with the signed-in person's notifications from inertiaui/notifications' `inbox` channel. Off (the default), there is none. Setup, sending and scoping are in [notification-centre.md](notification-centre.md).

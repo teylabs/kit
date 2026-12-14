@@ -11,7 +11,8 @@
     "resources/js/pages/Auth/TwoFactor",
     "resources/js/pages/Auth/VerifyEmail",
     "resources/js/pages/Welcome/Timezone",
-    "resources/js/pages/Welcome/Photo"
+    "resources/js/pages/Welcome/Photo",
+    "resources/js/pages/Workspace/Error"
   ],
   "moved": [
     {
@@ -88,10 +89,6 @@
     },
     {
       "path": "resources/js/pages/Workspace/Dashboard/Partials/types.ts",
-      "to": "workspace-ui"
-    },
-    {
-      "path": "resources/js/pages/Workspace/Error/Page.vue",
       "to": "workspace-ui"
     },
     {
@@ -182,6 +179,11 @@
     },
     "resources/js/pages/Welcome/Photo/Page.vue": {
       "stub": "pages/Welcome/Photo/Page.vue.stub",
+      "scaffold": "kit",
+      "ownership": "generated"
+    },
+    "resources/js/pages/Workspace/Error/Page.vue": {
+      "stub": "pages/Workspace/Error/Page.vue.stub",
       "scaffold": "kit",
       "ownership": "generated"
     }

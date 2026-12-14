@@ -22,4 +22,24 @@ import { Amount, InputNumber } from '@kit/ui';
 - **Negatives.** Allowed with `signed`. `negative="parentheses"` shows the accounting form after blur, `(1,234.50)`, and parentheses are accepted when typed or pasted. `Amount` keeps the parentheses visual and says "negative" to screen readers.
 - **Amount.** It renders the canonical string with the locale's symbol in tabular figures (`tabular-nums`), so a column of amounts lines up. Empty or null renders nothing. Other attributes (`class`, `data-*`) pass to the span.
 
+## A money amount bound to a model: InputMoney
+
+`InputNumber kind="money"` is a whole labelled field that posts a canonical string under `name`. For a cents column held in page state, such as an invoice line's amount, use `InputMoney`: a bare control whose `v-model` is an integer of minor units (or `null`), so it can sit label-less in a line row.
+
+```vue
+<InputMoney v-model="line.amount_cents" :aria-label="`Amount for ${line.description}`" currency="CAD" class="w-32" />
+<Field id="deposit" label="Deposit" label-hidden>
+    <InputMoney id="deposit" v-model="form.deposit_cents" currency="CAD" />
+</Field>
+```
+
+- **Naming.** Give it an `aria-label`, or put it in a `Field` with `label-hidden` so the label stays its name without showing.
+- **Typing.** `1,234.5` writes `123450` as it is typed, and the text isn't reformatted under the cursor. On blur a valid amount shows in the locale's form (`1,234.50`). A new model from outside, such as a reload or a computed total, rewrites the text; the same value doesn't.
+- **Never rounded.** Text it can't read exactly stays on screen, marked `aria-invalid` with the reason as the input's validity message ("Use at most 2 decimal places.", "Enter a valid number.", "Enter a positive number." without `signed`, "Enter a smaller amount." past a safe integer). The model keeps its last valid value.
+- **Empty.** An empty field writes `empty`, `null` by default; pass `:empty="0"` for an amount that is never blank.
+- **Currency, locale and negatives** are InputNumber's: `currency` and `locale` default to `kitNumber`, the currency decides the minor unit (yen has none), and `signed` allows `-`, `−` and `(25)`.
+- **Posting.** With `name`, a hidden input posts the minor units. Other attributes land on the input, and a locked `LockedForm` makes it read-only.
+
+The browser job (`?input-money`) covers typing, blur, each refusal staying on screen and uncommitted, yen, accounting negatives, the hidden Field label, `empty`, an outside value, the posted cents and axe. `typecheck/fixtures/InputMoney.vue` binds it to `number` and `number | null` models.
+
 `composer test:js` (`tests/js/number.test.mjs`) covers the codec: percentage points, refusing `0.125` at scale 2, locale affixes, accounting negatives, no guessed currency and the `kitNumber` defaults. The adoption inventory's `form.money-percent` surface counts an `InputNumber` only when its `kind` is literally `money` or `percent`, so plain number inputs aren't evidence.

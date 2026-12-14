@@ -26,8 +26,9 @@ import { CopyField, TextAddress, TextChips, TextCode, TextCopy, TextLong, TextNu
 | --- | --- |
 | `TextProse` | Running text. `text` is plain text with its line breaks kept; the default slot takes markup the app renders itself (paragraphs, lists, headings, links, quotes, code, tables), styled from tokens with no outer margin. `size` sm (default), base or lg. It never renders HTML from a string; for Markdown a person wrote, use [`TextMarkdown`](markdown.md). |
 | `TextCode` | Raw text in a monospaced `<pre>`, exactly as written: code, JSON, a log, an email's source. See [below](#textcode). |
-| `TextTable` | A plain `<table>` the app writes, styled for reading: full width, rules between rows, padded cells. It scrolls sideways in its own box, which takes focus, and is a region named by `label`. For sorting or selection, use `DataTable`. |
+| `TextTable` | A plain `<table>` the app writes, styled for reading: full width, rules between rows, padded cells. It scrolls sideways in its own box, which takes focus, and is a region named by `label`. Headers start-align unless a header carries its own alignment: `<th class="text-end">Amount</th>` heads an end-aligned money column. For sorting or selection, use `DataTable`. |
 | `TextLong` | A long plain-text body cut to `limit` characters (default 360) with a Show more button after it. See [below](#textlong). |
+| `TextLink` | An inline link in a sentence or a value: the ink tone, underlined at rest, as DataTable's linked cells are. See [below](#textlink). |
 | `TextTruncate` | Text cut at its end: one line with an ellipsis, or `lines` 2 to 6 clamped. See [below](#texttruncate). For a file name, path or URL, use [`MiddleTruncate`](middle-truncate.md). |
 | `TextCopy` | The copy primitive: inline text that copies its `value` when pressed, or (`button`, `icon`) a copy button. See [Copy](#copy). |
 | `CopyField` | A value to copy in a labelled read-only field, with a Copy button beside it. See [Copy](#copy). |
@@ -51,6 +52,18 @@ import { CopyField, TextAddress, TextChips, TextCode, TextCopy, TextLong, TextNu
 - **Wrapping.** Long lines wrap by default; `:wrap="false"` scrolls them sideways.
 - **Card and toolbar.** `card` frames it in a kit `Card` with `title` as its heading (at `level`, 3 by default) and a toolbar: Copy, which copies the whole text, also the part scrolled out of view, and Wrap, a toggle with `aria-pressed`. `toolbar` shows the same toolbar without the card. Copy takes slot text from the rendered `<pre>`, kept current on each update and by a `MutationObserver` (a child that writes its own DOM, such as a highlighter, included), so a slot that changes while a copy is in flight makes that copy claim nothing, and the next press copies what is shown. An email body, a webhook payload and a job's raw output are this, with `card`.
 
+## TextLink
+
+```vue
+<p>Billed to <TextLink :href="client.url">{{ client.name }}</TextLink>.</p>
+<TextLink href="https://example.com/guide" external>Setup guide</TextLink>
+```
+
+- **One link style.** The ink tone (`text-foreground`) with an underline at 40% that turns solid on hover, offset 4px, the same as DataTable's and LineItems' `href` cells. It keeps the surrounding size and weight. Use it for a link inside running text, a description value or a meta line, never a hand-rolled `text-primary` or `hover:underline` class.
+- **An Inertia Link** by default, so it visits without a full load.
+- **`external`**: a plain `<a>` in a new tab with `rel="noopener noreferrer"`, the kit's new-tab arrow after the words, and "(opens in new tab)" for screen readers, as an Action's label says it.
+- For a button-shaped link, use `Button` with `href`; for a row's title, `ListRow` and `WidgetRow` take `url`.
+
 ## TextLong
 
 - The cut counts characters as a reader does: an emoji sequence or an accented letter is one, never split. Trailing space before the cut is dropped and `…` added. Text no longer than `limit` is shown whole, with no button.
@@ -66,7 +79,7 @@ import { CopyField, TextAddress, TextChips, TextCode, TextCopy, TextLong, TextNu
 ```
 
 - `lines` 1 (the default) is one line with an end ellipsis; 2 to 6 clamp to that many lines. `max-width` (a CSS length) bounds it; otherwise it takes the width it is given, so a flex child needs `min-w-0`.
-- The whole text stays in the element, so its accessible name, a selection and a copy are all of it. Once mounted it measures whether the end was cut, with the same content-box measure as `MiddleTruncate` (`contentWidth`), and only then puts the whole text in `title`, verbatim (leading and trailing whitespace kept), and marks `data-truncated`. It measures again when its box resizes.
+- The whole text stays in the element, so its accessible name, a selection and a copy are all of it. Once mounted it measures whether the end was cut, with the same content-box measure as `MiddleTruncate` (`contentWidth`), and only then puts the whole text in `title`, verbatim (leading and trailing whitespace kept), and marks `data-truncated`. It measures again when its box resizes and when a web font loads or fails to load, since either changes the text's width while the box keeps its size.
 - On the server it is the CSS truncation alone: no title, observer or timer.
 
 ## Copy
@@ -135,6 +148,29 @@ Tests: `tests/js/text.test.mjs` (`composer test:js`) covers `copyText` with and 
 By default the body is split at forwarded-message blocks: Gmail's `---------- Forwarded message ---------`, Apple Mail's `Begin forwarded message:`, and Outlook's `From: … Sent: … To: … Subject:` run (after an optional `-----Original Message-----` or `_____` rule). The text above the first block stays the body. Each forward becomes a collapsed disclosure, "Forwarded from Ana Lopez, Mon, Nov 9, 2026 at 3:14 PM" (the sender's display name, or the address, and the date as written), that opens on its header lines; its own text stays visible below it as "Message from Ana Lopez". A forward of a forward is the next block, outermost first. A body with no forward renders as before; `:forwarded="false"` turns the split off. With `limit`, each part is its own TextLong. The splitting is `splitForwards(text)` in `Kit/Text/emailForwards.ts` (plain TypeScript), for a host that wants the parts itself.
 
 Hooks: `data-email-message`, `data-email-row="from|to|cc|reply-to|date|subject"`, `data-email-sender-name`, `data-email-sender-address`, `data-email-body`, `data-email-text`, `data-email-html`, `data-email-view="html|text"`, `data-email-quote`, `data-email-attachments`, `data-email-attachment-size`, `data-email-forward="<depth>"`, `data-email-forward-headers`, `data-email-forward-body`.
+
+## Meter
+
+`<Meter label="Jobs this month" :value="12" :max="50" />` shows an amount against a cap: a plan's usage, storage, seats. The label and the amount sit on one line with a bar under them, read as one `role="meter"` named by the label, with `aria-valuenow`, `aria-valuemax` and `aria-valuetext`.
+
+- `max` defaults to 100. A value past it fills the bar and is exposed as the cap in `aria-valuenow` (ARIA keeps it within range); `value-text` still tells the real amount.
+- `tone` is a kit tone name, such as `warning` for a nearly full plan or `danger` for an exceeded one. Without it the bar is the primary colour.
+- `value-text` words the amount, shown and read ("9 of 10 seats"). The default is "12 of 50".
+- It is not a progress bar for a task that finishes: that's [ProgressBar](#progressbar). For waiting with no amount, use BusyIndicator.
+
+Hooks: `data-meter`, `data-meter-value`, `data-meter-fill`.
+
+## ProgressBar
+
+`<ProgressBar label="Uploading 3 photos" :value="loaded" :max="total" />` shows how far a task that finishes has got: an upload, an import, an export. The label and the percentage sit on one line with a bar under them, read as one `role="progressbar"` named by the label, with `aria-valuenow`, `aria-valuemax` and `aria-valuetext`.
+
+- `value` is the amount done out of `max` (100 by default). The percentage is rounded down, so it never reads 100% before the task is done. A value past `max` fills the bar.
+- `:value="null"` is indeterminate: the task has started but can't say how far yet, such as before an upload's first progress event. It has no `aria-valuenow`, the whole track pulses (and holds still where motion is reduced), and the text is "Starting…".
+- `value-text` words the amount, shown and read, such as "2 of 3 photos".
+- While running it is `aria-busy`; at `max` it is `data-state="done"` and no longer busy. Remove it, or say what finished, once the task is done.
+- For an amount against a cap, such as a plan's usage, use [Meter](#meter).
+
+Hooks: `data-progress`, `data-state` (`indeterminate`, `running`, `done`), `data-progress-value`, `data-progress-fill`.
 
 ## BusyIndicator (Spinner)
 

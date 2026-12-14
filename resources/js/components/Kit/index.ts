@@ -9,6 +9,48 @@ export { default as Placeholder } from './Feedback/Placeholder.vue';
 export { default as Badge } from './Feedback/Badge.vue';
 export { default as ColourDot } from './Feedback/ColourDot.vue';
 export { default as ToneLabel } from './Feedback/ToneLabel.vue';
+export { default as Meter } from './Feedback/Meter.vue';
+// How far a task that finishes has got (an upload, an import); `value` null is indeterminate while it starts (docs/text.md).
+export { default as ProgressBar } from './Feedback/ProgressBar.vue';
+// A route-driven calendar on the host's free FullCalendar: the server's period, nav URLs and events; emits select, open and change, never saves (docs/calendar.md).
+export { default as Calendar } from './Calendar/Calendar.vue';
+export {
+    calendarClasses,
+    type CalendarChange,
+    type CalendarEvent,
+    type CalendarEventVariant,
+    type CalendarNav,
+    type CalendarOpen,
+    type CalendarSlot,
+    type CalendarView,
+} from './Calendar/calendar';
+// Resources down, days across, events as cards on the host's FullCalendar: moves by drag or "Move to…", asked of `beforeMove` first; emits move, never saves (docs/calendar.md).
+export { default as ResourceBoard } from './Calendar/ResourceBoard.vue';
+export {
+    cellKey,
+    resourceBoardPlugin,
+    type BoardDay,
+    type BoardEvent,
+    type BoardMove,
+    type BoardMoveCheck,
+    type BoardResource,
+    type BoardSlotBadge,
+} from './Calendar/resourceBoard';
+// One day, rooms down (grouped, collapsible) and hours across on the host's FullCalendar: bars by start and end, drag, resize, "Move to…" and step keys,
+// asked of `beforeMove` first; click-to-book; emits move, create and open, never saves (docs/calendar.md).
+export { default as ResourceTimeline } from './Calendar/ResourceTimeline.vue';
+export {
+    minutesOf,
+    resourceTimelinePlugin,
+    timeOf,
+    type TimelineBlock,
+    type TimelineEvent,
+    type TimelineGroup,
+    type TimelineMove,
+    type TimelineMoveCheck,
+    type TimelineResource,
+    type TimelineSlot,
+} from './Calendar/resourceTimeline';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';
@@ -94,8 +136,16 @@ export { default as Toaster } from './Feedback/Toaster.vue';
 // With kit.toasts.driver `inertiaui`: the app hands over inertiaui/notifications' Toaster and toast() once (toasts.md#inertia-notifications).
 export {
     bridgeInertiaUIToasts,
+    bridgeNotificationCentre,
     type InertiaUIToasts,
+    type NotificationCentreParts,
 } from './Feedback/inertiaui';
+// With kit.notification_centre.enabled: the shell's bell, inertiaui/notifications' NotificationCenter handed over with bridgeNotificationCentre (notification-centre.md).
+export { default as NotificationCentre } from './Feedback/NotificationCentre.vue';
+// With kit.notification_centre.page: the notifications page's list, inertiaui/notifications' NotificationList (notification-centre.md#the-notifications-page).
+export { default as NotificationCentreList } from './Feedback/NotificationCentreList.vue';
+// With kit.notification_centre.preferences: the account's Notifications page body, inertiaui/notifications' NotificationPreferences handed over in the same call.
+export { default as NotificationPreferences } from './Feedback/NotificationPreferences.vue';
 export { useStickyBars } from './Layout/stickyBars';
 export { default as Avatar } from './Layout/Avatar.vue';
 export { avatarColor, avatarPalette } from './Layout/avatarColor';
@@ -143,13 +193,21 @@ export { default as Field } from './Form/Field.vue';
 export { default as Page } from './Layout/Page.vue';
 // The trail above a page's heading; <Page> draws it in the shell, a page without <Page> renders it itself.
 export { default as Breadcrumbs } from './Layout/Breadcrumbs.vue';
+// A thin status strip the shell draws in its pinned top stack (test mode, a support session), and the outlet the Workspace Layout renders them in (docs/shell.md#notices).
+export { default as ShellNotice } from './Layout/ShellNotice.vue';
+export { default as ShellNotices } from './Layout/ShellNotices.vue';
+export type { ShellNoticeAction, ShellNoticeTone } from './Layout/shellNotices';
 export { default as FileInput } from './Form/FileInput.vue';
 export { default as FormActions } from './Form/FormActions.vue';
+// One role="alert" line for an error that belongs to no input (a stale lock_version, a row action's or a refund's refusal); FormActions' form error line.
+export { default as FormError } from './Form/FormError.vue';
 export { default as FormCard } from './Form/FormCard.vue';
 // A seamless composer: one quiet field that opens in place to write, with its tools and Post (docs/composer.md).
 export { default as Composer } from './Form/Composer.vue';
 export { default as FormFieldset } from './Form/FormFieldset.vue';
 export { default as FormStatus } from './Form/FormStatus.vue';
+// A public form's bot trap, from the server's Honeypot::field() (docs/honeypot.md).
+export { default as Honeypot } from './Form/Honeypot.vue';
 // A download or new-tab submit by a native hidden form on <body>, which outlives a closing modal (docs/form-link.md): the control, the function, and validate-then-open.
 export { default as FormLink } from './Form/FormLink.vue';
 export { default as ScriptForm } from './Form/ScriptForm.vue';
@@ -206,6 +264,9 @@ export type { TagRejection, TagRules, TagsMessages } from './Form/tags';
 export { default as Textarea } from './Form/Textarea.vue';
 export { default as RadioCardGroup } from './Form/RadioCardGroup.vue';
 export { default as CheckboxCardGroup } from './Form/CheckboxCardGroup.vue';
+// One image the page already has, from a wrap of 56 or 64px thumbnails: a radiogroup with an optional "none" tile (docs/image-choice.md).
+export { default as ImageChoice } from './Form/ImageChoice.vue';
+export type { ImageChoiceImage } from './Form/ImageChoice.vue';
 export { default as InputRichText } from './Form/InputRichText.vue';
 export {
     emptyDocument,
@@ -294,27 +355,42 @@ export {
     togglePage,
     type Selection,
 } from './Table/selection';
+// DataTable over rows the page holds: the same table shape, built in the browser (docs/data-table.md, "Rows the page already holds").
+export { useLocalTable } from './Table/useLocalTable';
+export {
+    localTable,
+    type LocalTableColumn,
+    type LocalTableFilter,
+    type LocalTableOptions,
+    type LocalTablePatch,
+    type LocalTableQuery,
+} from './Table/localTable';
 export {
     DropdownMenu,
-    DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuSub,
-    DropdownMenuSubContent,
     DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 export {
     Sheet,
-    SheetContent,
     SheetDescription,
     SheetTitle,
     SheetTrigger,
 } from '@/components/ui/sheet';
+// The host's menu and sheet panels, still under prefers-reduced-motion (Overlay/stillPanels.ts): no slide or zoom as they open and close.
+export {
+    DropdownMenuContent,
+    DropdownMenuSubContent,
+    SheetContent,
+} from './Overlay/stillPanels';
 export { default as InputDate } from './Form/InputDate.vue';
 // InputDate with an empty state ("Not set") and Clear, v-model and a FormCard span (docs/date-pickers.md).
 export { default as InputCalendarDate } from './Form/InputCalendarDate.vue';
+// A booking's time on a few hours of one room's day: two-way bound to From ('HH:mm') and For (minutes), dragged, resized or stepped by keys, red over taken time.
+export { default as SlotField } from './Form/SlotField.vue';
 export { default as InputDateRange } from './Form/InputDateRange.vue';
 export { default as InputMonth } from './Form/InputMonth.vue';
 export { default as InputYear } from './Form/InputYear.vue';
@@ -328,8 +404,10 @@ export {
     toInstant,
     fromInstant,
     type DateRange,
+    type NullableDateRange,
 } from './Form/dateInput';
 export { default as InputNumber } from './Form/InputNumber.vue';
+export { default as InputMoney } from './Form/InputMoney.vue';
 /** @deprecated Use InputNumber; removed in 0.4. */
 export { default as NumberInput } from './Form/InputNumber.vue';
 export { default as Amount } from './Form/Amount.vue';
@@ -553,13 +631,14 @@ export {
 // A button that copies a value, claiming success only once the clipboard write resolves: TextCopy's button form, under its own name.
 export { default as CopyButton } from './Action/CopyButton.vue';
 // The Text family (docs/text.md): read-only text on a page. Prose, raw code or output, tables, long and truncated text, copyable text and fields,
-// numbers, addresses, chips and tags, one clipboard helper behind every copy. TextMarkdown and renderMarkdown render user-authored Markdown safely (docs/markdown.md).
+// numbers, addresses, chips and tags, an inline link, one clipboard helper behind every copy. TextMarkdown and renderMarkdown render user-authored Markdown safely (docs/markdown.md).
 export { default as TextProse } from './Text/TextProse.vue';
 export { default as TextMarkdown } from './Text/TextMarkdown.vue';
 export { renderMarkdown, type MarkdownOptions } from './Text/markdown';
 export { default as TextCode } from './Text/TextCode.vue';
 export { default as TextTable } from './Text/TextTable.vue';
 export { default as TextLong } from './Text/TextLong.vue';
+export { default as TextLink } from './Text/TextLink.vue';
 export { default as EmailMessage } from './Text/EmailMessage.vue';
 export { default as BusyIndicator } from './Feedback/BusyIndicator.vue';
 export { default as Spinner } from './Feedback/BusyIndicator.vue';
@@ -639,3 +718,4 @@ export { default as SettingSuggestion } from './Settings/SettingSuggestion.vue';
 export { default as SettingBlockers } from './Settings/SettingBlockers.vue';
 export { default as SettingFixButton } from './Settings/SettingFixButton.vue';
 export type { SettingFixAction, SettingFixItem } from './Settings/types';
+export { default as Turnstile } from './Turnstile/Turnstile.vue';

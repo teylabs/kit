@@ -69,6 +69,11 @@ reportCheck($report['totals'] === [['label' => 'Nights', 'value' => 15], ['label
 reportCheck($report['caption'] === 'Revenue by room' && $report['empty'] === 'No stays in this period.' && $report['rowHeader'] === 'room', 'caption, empty and rowHeader are passed through for v-bind');
 reportCheck(json_encode(ReportTable::make()->column('a', 'A')) === '{"columns":[{"key":"a","label":"A","kind":"text"}],"rows":[],"totals":[]}', 'it serialises as JSON (an Inertia prop) without the unset caption, empty and rowHeader');
 
+$linked = ReportTable::make()->column('room', 'Room', href: 'url')->column('nights', 'Nights', kind: 'number')
+    ->rows([['room' => 'Harbour', 'nights' => 12, 'url' => '/rooms/1', 'secret' => 'x'], ['room' => 'Garden', 'nights' => 3]])->toArray();
+reportCheck($linked['columns'][0] === ['key' => 'room', 'label' => 'Room', 'kind' => 'text', 'href' => 'url'], 'column(href:) serialises the row key holding the URL');
+reportCheck($linked['rows'] === [['room' => 'Harbour', 'url' => '/rooms/1', 'nights' => 12], ['room' => 'Garden', 'url' => null, 'nights' => 3]], 'rows keep the href field (null where a row has none), and still drop undeclared fields');
+
 reportRefuses(fn () => ReportTable::make()->column('a', 'A')->column('a', 'B'), 'declared twice', 'a duplicate column key is refused');
 reportRefuses(fn () => ReportTable::make()->column('a', 'A', kind: 'currency'), 'unknown kind', 'an unknown kind is refused');
 reportRefuses(fn () => ReportTable::make()->column('a', 'A', align: 'left'), 'unknown align', 'an unknown align is refused');

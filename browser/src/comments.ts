@@ -98,6 +98,7 @@ const Page = {
             // An editor the host keeps mounted after a save (CommentItem closes its own).
             h('section', { 'aria-label': 'Kept editor', 'data-kept-editor': '' }, [h(CommentForm, { composer: editable.editor, comment: editable, placeholder: 'Edit the comment…' })]),
             h(CommentThread, { title: 'No discussions', comments: this.comments, groups: [{ id: 'none', comments: [] }], level: 3, 'data-empty-groups': '' }),
+            h(CommentThread, { title: 'Team notes', comments: [], empty: null, level: 3, 'data-quiet-thread': '' }),
             h('section', { 'aria-label': 'Looks', class: 'grid gap-3', 'data-looks': '' }, [
                 h(NoteCard, { accent: { tone: 'unknown', label: 'Other' }, density: 'compact', authorStyle: 'none', 'data-look': 'fallback' }, () => 'A compact row with an unknown tone.'),
                 h(NoteCard, { accent: { tone: 'green', label: 'Green' }, density: 'flush', author, 'data-look': 'flush' }, () => 'A flush tile.'),

@@ -236,6 +236,12 @@ try {
     [$code] = $request('admin', '/@acme/settings/people/members/'.$membership('owner'), $visit, 'PUT', ['role' => 'member']);
     httpCheck($code === 403 && $errors() === [] && $roles('owner') === ['owner'], 'changing the owner\'s role is still the 403 page ('.$code.')');
 
+    // The Invite modal opened directly (a refresh, a shared link) names the tab after itself; opened from People, the page beneath keeps the title.
+    [$code, $body] = $request('owner', $invite);
+    httpCheck($code === 200 && str_starts_with((string) ($body['props']['layout']['documentTitle'] ?? ''), 'Invite member · '), 'the Invite modal visited directly has its own document title ('.json_encode($body['props']['layout'] ?? null).')');
+    [$code, $body] = $request('owner', $invite, ['HTTP_X_INERTIAUI_MODAL' => 'modal-1', 'HTTP_X_INERTIAUI_MODAL_BASE_URL' => 'https://kit.test/@acme/settings/people']);
+    httpCheck($code === 200 && ! array_key_exists('layout', $body['props'] ?? []), 'the Invite modal opened from People adds no layout');
+
     // Invite: the same, and a stray field is dropped.
     [$code] = $request('owner', $invite, $visit, 'POST', ['email' => 'stray@example.test', 'role' => 'member', 'stray_field' => 'x']);
     httpCheck(in_array($code, [302, 303], true) && $errors() === [] && $invited('stray@example.test'), 'Invite with a stray field drops it and sends the invitation ('.$code.')');

@@ -1,5 +1,1336 @@
 # Changelog
 
+## v0.152.1
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+An app's read-only, `fit`, `hide-title` desk schedule drew overlapping bookings on top of each other, the now-line over bar labels, and a clipped bottom border.
+
+### Fixed
+
+- **Overlapping bookings in one room each take their own line.** Bars that overlap in a row are packed greedily into lines (each, by start, into the first line free by then), and the row grows one line's height (3.5rem, 2rem with `compact`) for each. A row without overlaps keeps its height.
+- **The now-line runs under the bars.** It drew at `z-20`, over the bars' text. It now sits under them, so a bar it crosses keeps its label readable.
+- **The card's bottom border is no longer clipped.** A bar running past `day-ends` drew its chevron half a unit past the lane, so the body scrolled 1px sideways and its scrollbar covered the bottom border. The chevron now stays inside the bar. The body is rounded with the card, so the last row's room cell no longer paints over the bottom-left corner.
+
+What apps do: nothing. A page that offset or hid overlapping bookings itself can stop.
+
+Checked by the browser job (`?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps`), in light and dark at 1280 and 390px. Three bookings at once in Studio, one over the Loft's workshop and a desk shift past `day-ends` in the last row. No two bars in a row may overlap, and each must sit inside its row. Studio takes three lines and grows, and the Board room stays 56px. A hit test where the now-line crosses each bar must land on the bar. The body's `scrollWidth` must not exceed its `clientWidth`, with the chevron inside the lane. Nothing in the body may paint at the card's bottom corners. The 390px list holds every booking, and axe passes with contrast. On v0.152.0 the test fails on each of the three bugs, and each check fails alone when its own fix is undone. The browser floor goes from 703 to 704. Not covered: a consumer app's own pages, Safari and Firefox.
+
+## v0.152.0
+
+Features affected: session-ui (re-pinned `sha256:3fd2fcbd…3249d9` → `sha256:b7b95458…aaf6cf`: owns and generates `Workspace/Error/Page.vue`, byte for byte as before), workspace-ui (re-pinned `sha256:17a893c6…532684` → `sha256:c8d266ae…c9edfa`: lists `Workspace/Error/Page.vue` as moved to session-ui), and core (`Registry::defaultErrorPages()`). Config: new `kit.errors.home_url` (default null). No ViewModel changes shape.
+
+A host with core, shell and session-ui and no workspace-ui had no kit error page: only workspace-ui registered a renderer and scaffolded `Workspace/Error/Page.vue`, so its 404, 405 and 419 pages were Laravel's bare default views, in production too (Fleet #8976).
+
+### Fixed
+
+- **session-ui renders the kit's error page, with or without workspace-ui.** workspace-ui's renderer moves to session-ui (`ErrorPages`) unchanged, and session-ui registers it as core's default (`Registry::defaultErrorPages()`). A host's own `Registry::errorPages()` renderer replaces it instead of refusing to boot, so an auth-only app that registered its own keeps it. `Workspace/Error/Page.vue` moves from workspace-ui to session-ui at the same bytes, so `kit:scaffold session-ui` writes it, and an app that already has it keeps its file. With workspace-ui the page is the one it was: "Return to your workspaces" to `/me/workspaces`.
+  Features affected: core, session-ui, workspace-ui
+- **Error pages are never indexed.** The kit's error page sends `X-Robots-Tag: noindex, nofollow`, with or without workspace-ui.
+  Features affected: session-ui
+
+v0.147.0's behaviour holds on both package sets: an error page draws no breadcrumb trail, a guest gets the sign-in copy only for a 401, 403 or 404, and a 419 is "Page expired" with "Reload the page" first. MCP routes, `api/*` and JSON requests still get JSON, as in v0.145.3.
+
+### Added
+
+- **`kit.errors.home_url`, the error page's way back.** Set it to send a signed-in person to your own home from a 404, a 405 or a refusal, as "Go to the home page" (`'errors' => ['home_url' => '/next']`). Null keeps the default for the package set: "Return to your workspaces" (`/me/workspaces`) with workspace-ui, else "Go to the home page" to `fortify.home` (`kit.home` unless your `config/fortify.php` says otherwise). A 419 still offers its Reload. An empty or non-string value stops the boot.
+  Features affected: session-ui
+- **The adoption inventory has an `errors.page` row** (session-ui, for any app with signed-in pages), split out of `workspace.pages`. Blade views under `resources/views/errors` or an Error page of the app's own count as hand-rolled (fixture `error-page-hand-rolled`).
+  Features affected: none
+
+What apps do: a host with session-ui and no workspace-ui runs `php artisan kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue`, routes `Workspace/Error/Page` to its layout like any page (a guest's to the PublicShell, docs/public-shell.md), and sets `kit.errors.home_url` if "/" is not its signed-in home. An app that registered its own renderer, or a host with workspace-ui, does nothing.
+
+Checked by `composer test:session-ui-core` on a core, shell and session-ui host through the HTTP kernel in production mode: a URL no route matches (404) and `PUT /login` (405), signed in, on a full page load and an Inertia visit, are `Workspace/Error/Page` with noindex, no trail, the app shell and "Go to the home page" to "/" and then to a configured "/next"; a guest's 404 is the same page in the guest shell; a POST with no CSRF token (a real 419), signed in and as a guest, is "Page expired" with Reload; a JSON 404 stays JSON and `/mcp/*` and `/api/*` never get the page. `composer test:workspace-models` checks that with workspace-ui the 404 keeps its title, message and "Return to your workspaces", and the 404 and 419 send noindex. Both fail on v0.151.0: the session-ui host's 404 is Laravel's HTML page, and the workspace-ui host's has no X-Robots-Tag. The browser job (`error.html?shell=app-solo`) draws the page as a signed-in person in the app shell with no workspace: a 404 and a 405 with "Go to the home page" to "/next" and nothing else, a 419 with Reload, one h1, no trail, no sideways scroll, and axe with contrast, in light and dark at 1280 and 390px. The browser floor goes from 699 to 703. Not covered: a consumer app's own layout callback, Safari and Firefox.
+
+## v0.151.0
+
+Features affected: none (library components `Kit/Form/FormCard.vue` and `Kit/Form/Field.vue`, `Kit/Form/formContext.ts` and the `FormCardProps` contract; no resource pins change). Config: none. No ViewModel changes shape.
+
+A page that needed Inertia `useForm()` state had no FormCard path: FormCard was the `<form>` only for a useSubmitForm, so the page wrapped it in a hand-written `<form @submit.prevent>`, which standards' `form.frame` reads as hand-rolled (Fleet #8967).
+
+### Added
+
+- **FormCard owns a `useForm()` given a `@submit` handler.** `<FormCard :form="form" @submit="form.put(url, options)">` renders the `<form novalidate>` itself. Enter and Save call the handler with the submit event (default prevented), and the handler makes the visit, so `onFinish`, `onSuccess` and the other visit options stay in the page. Save shows processing, FormActions shows the errors, a refused save moves focus to the first invalid field, and the leave guard and dirty state work as in `<Form>`.
+- **A Field reads its error from the card's form.** Inside a FormCard that owns its form (a useForm with `@submit`, or a useSubmitForm), a Field with a `name` shows `form.errors[name]` with no `error` prop, as it does inside `<Form>`. An explicit `error` still wins.
+- **The form docs name one pattern per case** ([docs/form-fields.md › Which form](docs/form-fields.md#which-form-form-useform-or-usesubmitform)): `<Form>` around FormCard when the page needs none of the values in script, `useForm` with `@submit` when it does (a file upload, a write-only secret reset in `onFinish`), and `useSubmitForm` for an allowed non-Inertia target. Never a hand-written `<form>` around a FormCard.
+
+The handler is the opt-in: a FormCard given a `useForm()` and no `@submit` stays a `<section>`, so a page that still wraps one in its own `<form>` is unchanged. A handler fits better than `action` and `method` props: a useSubmitForm carries its own save, and a useForm's save is the visit plus its options, which those props couldn't carry without an options prop beside them.
+
+FileInput is unchanged. Its dropzone already puts a dropped or pasted file in the native input (a DataTransfer assignment), so an Inertia `<Form>` posts it as multipart; and a `PasswordInput` listed in `<Form>`'s `reset-on-error` is empty after a refused save, also after Show value. Both were checked on v0.150.6 in Chromium.
+
+What apps do: a page with a hand-written `<form @submit.prevent="save">` around a FormCard drops the wrapper and passes `@submit="save"` to the card.
+
+Checked by the browser job (`formcard.html`, on the real Inertia), in light and dark at 1280 and 390px. A useForm FormCard with a FileInput dropzone must be the `<form>`; a dropped file posts as multipart with its bytes; Save is busy and disabled while the visit is held; a refused title shows on its Field with no `error` prop, is `aria-invalid` and takes focus; Enter submits again with the file, then the card resets and says Saved. A useForm FormCard with a write-only secret must hold a dirty leave (Stay keeps the value), post the typed secret on Enter, and after the refusal show the input empty, invalid, focused and with its error, still empty after Show value. Each run has no sideways scroll and passes axe with contrast. Both tests fail on v0.150.6, where the card is a `<section>` and nothing posts. The browser floor goes from 697 to 699. Not covered: a consumer app's own pages, an upload's progress bar, Safari and Firefox.
+
+## v0.150.6
+
+Features affected: deliver (library components `Kit/Deliver/DeliveryPreview.vue` and `Kit/Deliver/DeliverPanel.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+DeliveryPreview drew the email as a white frame under two unboxed rows, so in dark mode it was a bright white block on the page, and an empty `html` was an empty white box with nothing saying why (Fleet #8952).
+
+### Fixed
+
+- **DeliveryPreview is framed as EmailMessage frames a message.** A themed kit Card holds the header rows (Subject, and Document when there is one), then under a rule the email in its sandboxed frame (`sandbox=""`, no referrer, same height). The email body stays light, as real mail is.
+- **An empty preview says so.** With html that came back empty the card keeps its Subject row and shows an EmptyState, "Nothing to preview", which points to the app's mail setup. `preview` may now be null: the card shows "No preview yet".
+- **Loading has its own state.** With `loading` the card is `aria-busy` and shows "Making the preview" with a spinner. DeliverPanel passes it while a preview is being made, so the card now shows from the moment Preview is pressed (it used to appear only once the preview arrived).
+
+The card carries `data-deliver-preview="filled|empty|loading"`; `data-deliver-preview-subject`, `-attachment` and `-frame` are unchanged.
+
+What apps do: nothing. An app that draws DeliveryPreview itself can pass `loading` and a null `preview`.
+
+Checked by the browser job (`?delivery-preview`): a filled preview, one with empty html, none yet and one loading, in light and dark at 1280 and 390px. Each must be a kit Card whose background follows the scheme; the filled one has its Subject and Document rows above a rule, a frame still `sandbox=""` and `no-referrer`, white, inside the card; the empty, none and loading cases draw no frame and show their EmptyState inside the card, loading with `aria-busy` and a spinner; no sideways scroll; axe passes with contrast. On v0.150.4 (DeliveryPreview is unchanged in v0.150.5) it fails: the filled preview is no Card, and a null preview throws. The deliver panel's own checks pass unchanged. The browser floor goes from 696 to 697. Not covered: a consumer app's own pages, the To row (the preview view carries no recipients), and Safari and Firefox.
+
+## v0.150.5
+
+Features affected: none (library components `Kit/Data/MiddleTruncate.vue`, `Kit/Text/TextTruncate.vue` and `Kit/Calendar/ResourceTimeline.vue`, and `Kit/Data/middleTruncate.ts`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Text fitted to a width is measured again when a web font arrives late or never (Fleet #8941).
+
+### Fixed
+
+- **TextTruncate measures again when a web font loads or fails.** It only measured on mount and on a resize of its box. A web font that arrived after mount, such as the default Instrument set from fonts.bunny.net on a slow network, widened the text without resizing the box, so a cut title had no `title` and no `data-truncated` until the next resize.
+- **ResourceTimeline measures its bars' text again when a web font loads or fails.** It kept the widths measured in the fallback font until the next resize, so a bar could keep its time when its text no longer fit.
+- **MiddleTruncate also measures again when a web font fails to load.** It already observed its own box and measured again when `document.fonts.ready` resolved and on `loadingdone`; it now listens for `loadingerror` too.
+
+The three share one helper, `watchFonts` in `Kit/Data/middleTruncate.ts`: it calls back when `document.fonts.ready` resolves and on `loadingdone` and `loadingerror`, and stops on unmount. Each ResizeObserver still reads no layout in its callback and measures once in the next frame.
+
+What apps do: nothing.
+
+Checked by the browser job: the page is set in a web font the test holds back, so each component mounts in the fallback font. A box resized without a window resize must re-cut. Then the font loads (DM Mono, wider than the fallback) or fails: MiddleTruncate's cut must still fit with its tail (and stay the fallback cut when the font fails), TextTruncate must be marked cut exactly when its painted text is cut, and ResourceTimeline's narrow bars must match a page whose font loaded at once. On v0.150.4 (whose text-fitting components are unchanged since v0.150.3) both new tests fail (TextTruncate stays unmarked while its text overflows, and ResourceTimeline keeps the fallback widths). The browser floor goes from 694 to 696. Not covered: a font family changed by CSS after mount with no box resize and no font load (MiddleTruncate still cuts for the old font until its box resizes), Safari and Firefox, and a consumer app's own pages.
+## v0.150.4
+
+Features affected: core (`/up`'s health checks) and workspaces (`Rls::ungranted()`), and library components `Kit/Form/Repeater.vue` and `Kit/Form/FormFieldset.vue`; no resource pins change. Config: none. No ViewModel changes shape.
+
+Two gaps: a Repeater had nowhere to show an error on the list as a whole (Fleet #8938), and `/up` stayed 200 after a restore that left out the RLS runtime role's grants, while every page was a 500 (Fleet #8913).
+
+### Fixed
+
+- **A Repeater shows the list's own error.** Laravel keys an error about the whole list under the list's name ("The shares must add up to 100%." on `fee_instalments`). A Repeater now shows the form's error for its `name`, or the new `error` prop, which wins, as the kit FormError line under its rows. The Repeater's root is now a group named by its `add-label` (it carried the label with no role before), described by the error line and `aria-invalid` while it shows. It claims its `name` as a Field does, so FormActions doesn't repeat the error on its form error line. Rows' own errors are unchanged. docs/form-fields.md says so.
+- **FormFieldset takes `error`.** A group's error that belongs to no single field in it is the fieldset's last line, and the fieldset is described by its description and the error and is `aria-invalid` while it shows.
+- **`/up` reads its tables as the app's requests do.** It read only the catalogue (`Schema::hasTable`), which needs no grant, so a runtime role without its table grants still passed. It now reads each table it checks on the connection requests use: the RLS runtime connection (`kit.tenancy.rls.connection`) when RLS is on, the default otherwise. With RLS on, it also fails when the runtime role lacks `SELECT, INSERT, UPDATE, DELETE` on a table or `USAGE` on a sequence in the schema, through `Rls::ungranted()`, the query the preflight already ran. Without RLS, and on SQLite, a healthy app stays healthy. docs/rls.md says so.
+- **docs/rls.md covers backups.** Under `FORCE ROW LEVEL SECURITY` the table owner is held to the policy: its `pg_dump` fails, and with `--enable-row-security` it exits 0 with no tenant rows. Back up as a `BYPASSRLS` role, and run `migrate` on the admin connection after a restore to grant the runtime role again.
+
+What apps do: drop a list error the page drew beside its Repeater, or pass it as `error`. Back up as a `BYPASSRLS` role, not the table owner.
+
+Checked by `composer test:rls` on PostgreSQL: with the runtime role's table and sequence grants revoked, `/up` fails, also when the default connection is the owner, and passes again once they're granted back. On v0.150.3 it passed. `test:host-boot` and `test:signed-in-devices` cover `/up` on SQLite. The browser job's `?repeater-error` (a Repeater with the form's list error and a FormActions over the same errors, a table-layout one with `error`, one without, and a FormFieldset with `error`) runs in light and dark at 1280 and 390px with axe and contrast. On v0.150.3 it fails. The browser floor goes from 693 to 694. Not covered: Safari and Firefox, a consumer app's own pages, a real restore, and Neon or Laravel Cloud.
+
+## v0.150.3
+
+Features affected: none (library components `Kit/Form/SwatchPicker.vue` and `Kit/Table/LineItems.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Three small gaps from Ops's UI sweep (Fleet #8842).
+
+### Fixed
+
+- **SwatchPicker takes errors as Field's controls do.** Inside a Field its radiogroup is described by the Field's description and error and is `aria-invalid` while the Field shows one. Standalone, the new `error` prop renders the kit FormError line under the picker and describes the radiogroup by it. docs/swatch-picker.md says so.
+- **A stacked LineItems line leaves out empty pairs.** With `stack`, a pair whose value is `''` or `null` is no longer drawn, so an unpriced line shows no empty "Qty" and "Rate". The table layout is unchanged and keeps every cell.
+- **RowActions follows its LineItems cell's alignment.** A LineItems cell justifies a RowActions placed in it (through `#cell-<key>`) by the column's `align`, so in a `center` column it sits centred. RowActions itself is unchanged and stays at its box's end everywhere else.
+
+What apps do: drop any wrapper added to centre RowActions in a LineItems cell, and pass a standalone SwatchPicker's error as `error`.
+
+Checked by the browser job: `?swatch-error` (a picker in a Field with an error, one standalone with `error`, one without) and `?line-items-cells` (a stacked quote with an unpriced line, RowActions in a `center` and an `end` column, and one outside a table), each in light and dark at 1280 and 390px with axe and contrast. On v0.150.2 all three new tests fail. The browser floor goes from 690 to 693. Not covered: Safari and Firefox, and a consumer app's own pages.
+
+## v0.150.2
+
+Features affected: none (library component `Kit/Layout/StatPair.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+StatPair's value was text-2xl in a fixed two-column grid, so in a dashboard aside a formatted amount wrapped its unit onto a second line ("$2,450.00" over "CAD"). In a main-aside PageGrid each value had 172px at 1280 and 156px at 390 (Fleet #8791).
+
+### Fixed
+
+- **A StatPair value stays on one line.** StatPair is a size container: the value is text-2xl from 24rem of its own width, text-xl from 20rem and text-lg below, in tabular figures. When the two values can't sit side by side at that size, the pair stacks into one column. The label and comparison line still wrap and don't widen a stat, and each value keeps its `dt`/`dd` pair. An app passes a formatted amount as is and never sizes it. docs/widgets.md says so under [Summary cards](docs/widgets.md#summary-cards).
+
+StatusBar's legend counts and WidgetRow's value were already `whitespace-nowrap`. Widget's header meta is a line of prose that may wrap. None of them change.
+
+What apps do: nothing; drop any size classes or shortened amounts added to work around the wrap.
+
+Checked by the browser job (`?stat-pair`): a main-aside PageGrid with "$2,450.00 CAD" and "$1,250.00 CAD" in the main column and the aside, a value too long to sit beside "$1,250.00 CAD", and counts with comparison lines, in light and dark at 1280 and 390px. Each value must be on one line at the size its pair's width calls for (text-2xl in the main column at 1280, text-xl in the aside), in tabular figures, inside its card and after its `dt`; the amounts and counts sit side by side; the long value stacks the pair; StatusBar's legend and WidgetRow's value stay on one line; axe passes with contrast. On v0.150.0 the aside's amounts stay at 24px and wrap. The browser floor goes from 689 to 690. Not covered: an app's own font (the kit sets none, so the step where a pair stacks moves with it), and Safari and Firefox.
+
+## v0.150.1
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+- **ResourceTimeline cuts long room names in the middle.** The room column uses MiddleTruncate in place of an end ellipsis, so rooms whose names differ only at the end ("Part-time Coworking Desk 3", "… Desk 4") stay distinguishable in a narrow column. The full name stays in the element's title and its text, so screen readers read all of it. The name is truncated as `kind="file"`, so a slash isn't read as a path.
+
+Checked by the browser job: the compact long-day timeline (`&long-names`) shows two rooms that differ only at the end, each cut in the middle with its last character kept, and the title and text hold the whole name. Not covered: a consumer app's own timeline.
+
+## v0.150.0
+
+Features affected: none (new library component `Kit/Form/ImageChoice.vue`, exported from the barrel with its `ImageChoiceImage` type; new adoption surface `form.image-choice`; no resource pins change). Config: none. No ViewModel changes shape.
+
+### Added
+
+- **ImageChoice: pick one image the page already has.** It replaces the raw `<button>` grids that standards' `ui.raw-controls` flags in an app's slide editor: a cover, a video poster, a timeline item's body and a feed image binding (Fleet #8789).
+  - `images` is `{ value, url, label }[]`, shown as a wrap of 64px tiles, or 56px with `size="small"`. `label` is each image's alt text and its tile's name. Thumbnails load lazily, with their size set.
+  - `v-model` is the chosen `value`, or null. `none-label` adds a first tile that chooses null. With `name`, a hidden input posts the value.
+  - It's a radiogroup with one tab stop. The arrow keys choose and wrap; Home and End go to the ends. Its Field names and describes it, and the Field's error marks it invalid.
+  - The chosen tile has a 2px primary border and a check mark, so the choice isn't shown by colour alone. Focus is the kit's control outline, 2px outside the border.
+
+RadioCardGroup's image tiles were the nearest fit, but they are padded cards at least 7rem wide with a 24px check badge, and have no "none" choice. Docs: `docs/image-choice.md`.
+
+What apps do: replace a hand-rolled image picker with `<ImageChoice>` inside a Field. Standards' `form.image-choice` row only catches a picker in its own file (`*ImagePicker*`, `*ImageChooser*`, `*ThumbnailPicker*`); an inline grid of buttons shows up through `ui.raw-controls`.
+
+Checked in the browser job (`?image-choice`, which fails on v0.149.0: the component doesn't exist). The first check covers the Field's name, description and error, one tab stop, the arrows, Home and End with wrapping, the none tile posting `''`, alt text and lazy loading, and the focus outline outside the 2px border. The second covers 56 and 64px tiles with no sideways scroll, plus axe with contrast, in light and dark at 1280 and 390px. Also checked by `composer test:adoption-fixtures`: `image-choice-hand-rolled`, an ImagePicker.vue of `aria-pressed` buttons, and `image-choice-adopted`.
+
+## v0.149.0
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Action/HeaderActions.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+The owner ruled that top toasts sit under the plain nav for every app: "Plain nav all the time, I don't think I've ever seen this kind of behaviour on other platforms." Since v0.141.2 and v0.144.2 a top toast moved down below any header control row near the top. On an app's dashboard at 1440×900 (PageTabs and header actions), its new-version toast sat at 250px, below the nav, trail, tabs and actions, over the first card, while on its settings page it sat at 81px (Fleet #8769, #8772).
+
+### Changed
+
+- **Top toasts start 16px under the nav header, always.** That is the shell's pinned top without the breadcrumb bar, plus ShellNotice strips (v0.145.0) and a stuck `useStickyBars('top')` bar (v0.139.0). A `<Page>` header's actions, `HeaderActions`, `PageTabs`, `PaneTabs`, `SegmentLinks`, `IndexToolbar`, SettingsFrame's controls, other toolbars and the breadcrumbs never move them down. This reverses v0.141.2's and v0.144.2's control-row clearance, under both drivers and at every top position. docs/toasts.md states the rule under [Header controls](docs/toasts.md#header-controls).
+- **Behaviour change: top toasts can cover header buttons and tabs again while they show.** A persistent warning or error stays over them until it's dismissed. An app that needs its header's buttons clear sets `KIT_TOASTS_POSITION`, for example `bottom-right`.
+- **`data-header-controls` is a no-op.** The attribute is harmless and can stay or go. `HeaderActions` no longer adds it to its ActionBar path.
+
+### Removed
+
+- `controlsClearance()` and `CONTROL_ROW_GAP` (internal to the Toaster), its measurement of control rows, the ShellNotice height it took, and the Toaster's scroll re-measure, which only it used.
+
+What apps do: nothing, unless they want toasts clear of their header's controls; then set `KIT_TOASTS_POSITION=bottom-right` (or `bottom-center`).
+
+Checked by the browser job on the real Workspace Layout (`shell.html?module=1&toasts`). v0.141.2's and v0.144.2's five tests are turned around: with a persistent warning at 1280×800 and 390×844, the toast list's top must equal the nav header's bottom + 16, and the toast must sit there, on a Page header with four actions with and without module tabs (PageTabs), a hand-built editor bar marked `data-header-controls`, and a deck editor's header actions over a Workbench's PaneTabs with and without module tabs. The header and editor pages also run with a sticky toolbar in the flow (nav + 16), stuck after a scroll (toolbar + 16) and scrolled back (nav + 16). Under two ShellNotices, the toast must sit 16px under the last notice over a Page header's actions (1280 and a 390×667 phone) and over the Workbench rows, light and dark, with axe and contrast. A new test matches the dashboard: PageTabs and header actions at 1440×900, a persistent new-version toast, expected at 81px; on v0.148.0 it starts at 248px, and the four non-notice tests fail too (178px instead of 81 on the first). `composer test:js` drops the `controlsClearance` cases. The browser floor goes from 686 to 687. Not covered: inertiaui/notifications' real Toaster in a browser (its top offset comes from the same value), an app's own pages, and Safari and Firefox.
+## v0.148.1
+
+Features affected: shell (re-pinned `sha256:bdf91f17…28096c` → `sha256:60d59430…232f00`: `Workspace/Layout.vue`, `Partials/PrimaryNav.vue`). Config: none. No ViewModel changes shape.
+
+With v0.144.0's bell in the signed-in bar, the workspace switcher was the first thing to give way, so at 1280 a name like "Ray's Handy Services Ltd" was cut to a few letters and showed in full only in its title (Fleet #8764).
+
+### Fixed
+
+- **The workspace's name has priority in the bar from lg.** The bar now gives way in this order: search, down to its floor (its own width or 10rem); then the pages, into More, down to the current page and More; then the switcher's name, down to `min-w-24`. A name of about 24 characters shows in full at 1024, 1280 and 1440 with the bell, search and ten pages. A name wider than the switcher's cap (`max-w-72`, about 30 characters) still ellipsizes, with its full name in `title`. This reverses #1177's order, where the name gave way before search; with an app's own `bar` slot the name, which never shrank, now gives way as the last resort too. Below lg nothing changes.
+  Features affected: shell
+
+What apps do: take the shell's Layout and PrimaryNav with `kit:update plan|apply`. An app with its own `workspace-switcher` slot gets the new sizing through the slot's `class`.
+
+Checked by a new browser test at 1024, 1280 and 1440, light and dark, with the bell and search, the bell alone, search alone, and the bell, search and module tabs. In each case a 24-character name is not clipped and keeps its title, every page is in the bar or under More, nothing overflows, every control but the product mark is a 44px target with a name, and axe passes on the bar (WCAG 2.2 AA, contrast included). A wider mark then leaves too little room: the pages stop at the current page and More, and the name ellipsizes down to `min-w-24`. On v0.148.0 the test fails at 1280 with the switcher at 96px. The long-name test (#1177) now checks that a 36-character name ellipsizes at the cap, and that search keeps its floor from lg. The browser floor goes from 685 to 686. Not covered: a consumer app's build, an app's own `bar` slot with a long name, and browsers other than Chromium.
+
+## v0.148.0
+
+Features affected: workspace-ui (`pages/Workspace/Account/Notifications/Page.vue` new; feature re-pinned `sha256:9a7a8e93…5dbf2` → `sha256:17a893c6…532684`), shell (provider only, no stub change), core (`Registry` only). Config: `kit.notification_centre.preferences` and `kit.notification_centre.push` (new, both off by default). New ViewModel `NotificationPreferencesViewModel`; no existing one changes shape.
+
+An app adopting the notification centre asked for what its staff need next: a say in which alerts reach them and how often, and alerts on their phone while the app is closed. Both come from inertiaui/notifications itself, on the kit's settings page and tokens, beside v0.146.0's notifications page.
+
+### Added
+
+- **Notification preferences and digests.** With the centre on, `kit.notification_centre.preferences` (`KIT_NOTIFICATION_PREFERENCES`) adds `/me/notifications/preferences` (`me.notifications.preferences`), listed among the Account settings as Notification preferences and, with the notifications page on, linked from it and under it in the trail (Account › Notifications › Preferences; off, Account › Notification preferences). It is the package's own NotificationPreferences: a switch per category and channel, a switch per channel for every category, and each digest category's frequency (stacked on a phone, each control under its channel's name), saved as they change through the package's endpoints for the signed-in person alone. The app declares its categories in the package's `preferences.categories`. The page states the digest schedule from the package's `digests` config, the kit schedules `inertia-notifications:send-digests` every minute, and the digest mail links back to the page (`digests.preferences_url`, unless the app set it). The app passes `NotificationPreferences` to `bridgeNotificationCentre()`; unbridged, the page says preferences aren't available (docs/notification-centre.md#preferences-and-digests).
+  Features affected: workspace-ui, shell
+- **Web push, turned on per device.** With preferences on, `kit.notification_centre.push` (`KIT_NOTIFICATION_PUSH`) adds the package's device control to that page: Turn on for this device (the browser asks on that click), Turn off, and the person's other devices to remove, with the browser's blocked, Home Screen, Brave and insecure states in words. The package's own service worker, at its own narrow scope, shows the pushes, so the app adds no worker. The kit owns the package's `push.enabled` and fails closed: without `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` forming a valid pair, push stays off (404 endpoints and worker, a null `push` in the shared inbox, no control, no Push channel) and every page still renders (docs/notification-centre.md#web-push).
+  Features affected: shell
+- **A personal settings section may link elsewhere.** `Registry::settingsSection(…, link:)` now takes a path under `/me` for a `personal` section, as it takes one under the workspace for a workspace section; the landing, the sidebar and search open it there.
+  Features affected: core
+- **New library component `Kit/Feedback/NotificationPreferences.vue`**, exported from `@kit/ui`; `NotificationCentreList` shows a Notification preferences link above the list while `kitNotificationPreferences` is shared; and an adoption row, `feedback.notification-preferences`, with a hand-rolled fixture (an app's own PushNotificationToggle).
+  Features affected: none (library components)
+
+### Fixed
+
+- **The docs' `bridgeNotificationCentre({ NotificationCenter, NotificationList, initNotifications })` type-checks.** v0.146.0 typed `EchoLike.private()` as returning `unknown`, so @inertiaui/notifications-vue 1.1.2's `initNotifications`, which wants a channel back, failed vue-tsc with TS2322 (Fleet #8641). The kit's `EchoLike` now mirrors the package's, with a new `EchoChannelLike` (`listen`, `stopListening`) and the optional `connector`; the kit still imports nothing from the package. A typecheck fixture of the docs' app.ts, against the package's own types, fails on v0.146.0.
+  Features affected: none (library component)
+
+What apps do: nothing until they opt in. To opt in, run `kit:update plan|apply` for `workspace-ui` to take the preferences page, declare categories, pass `NotificationPreferences` to `bridgeNotificationCentre()`, and turn on the switches; for push, run `php artisan inertia-notifications:vapid` and set `VAPID_SUBJECT`.
+
+Checked by `composer test:notification-centre`, which grows from three cases to six on the same synthetic app (SQLite, real Concierge, Inertia and inertiaui/notifications): preferences on (the page and its section at `/me/notifications/preferences`, the notifications page still at `/me/notifications` sharing the link, the stated schedule, the scheduled command, a category off and a daily digest saved for one person only, a turned-off category kept out of the inbox while a locked one arrives, an unoffered frequency refused, the trail through Notifications with the page on and straight to Account with it off), and the live case's sweep of every page's trail now includes it; push with no keys, mismatched keys and a bad subject (off, 404 endpoints, pages render); push with a synthetic key pair (a synthetic subscription stored for its owner only, an endpoint outside `push.hosts` refused, another person unable to list or remove the device, a push recorded by the package's fake sender). On v0.147.1 all three new cases fail. Three new browser tests run the package's real component in the kit's page at 1280 and 390px, light and dark, with axe and contrast, on synthetic Notification, service worker and PushManager stand-ins: saving a switch and a frequency, the permission prompt on the click, push on, another device removed, push off; and blocked, a prompt answered Block, iOS outside the Home Screen, no web push, missing keys and an unbridged app; at 390px the table stacks with no control off the card's edge. The notifications page's browser tests also check its link to the preferences. The browser floor goes from 682 to 685. Not covered: a real push service or browser push, the service worker itself, the digest mail's delivery, notification hours and pausing, databases other than SQLite, Safari and Firefox, and a consumer app's own build.
+
+## v0.147.1
+
+Features affected: shell (the notification centre's routes: `/me/notifications` declares its breadcrumb); no resource pins change. Config: none. No ViewModel changes shape.
+
+v0.146.0's notifications page (`kit.notification_centre.page`) registered no breadcrumb, so its trail was empty: no home crumb and no Account, unlike every other account page.
+
+### Fixed
+
+- **The notifications page has the Account trail.** `me.notifications` now registers through `PersonalPages::page(...)` as Security does: its trail is home, Account, Notifications with workspace-ui, and on a host without workspace-ui (no Account page) it is its own root, as Security is there. Its URL, name, middleware and switches are unchanged, and it now counts as a declared page for `kit:query-report`. The centre's other routes, the package's `/_inertia-notifications` endpoints, answer JSON, a redirect or the push worker script, so none is a page.
+  Features affected: shell
+
+Checked by `composer test:notification-centre`, on a workspace-ui host with the centre, real-time updates and the page on: the notifications page's trail is home, Account, Notifications (on v0.146.0, empty); every GET route with no parameter but the workspace is opened as a signed-in member, and each that renders a page (9) leads with the home crumb; each declared page the fixture does not render or cannot open without other parameters (12, such as `/welcome/{step}` and `/invitations/{token}`) declares a trail that runs to home. Missing coverage: a consumer app and a host without workspace-ui; no browser.
+
+## v0.147.0
+
+Features affected: shell (re-pinned `sha256:fd6b665e…1eea70` → `sha256:bdf91f17…28096c`: `Workspace/Layout.vue`, `Partials/workspaceLandings.ts`, `Wordmark.vue`, `WorkspaceSwitcher.vue`, `ShellDrawer.vue`, `PrimaryNav.vue`, `UserMenu.vue`, `FocusShell.vue`), workspace-ui (re-pinned `sha256:7472a8a8…c77ca` → `sha256:9a7a8e93…5dbf2`: `Workspace/Error/Page.vue`, `Workspace/Index/Page.vue`, `Workspace/Settings/People/Page.vue`), and library components (`Kit/Form/Button.vue`, `InputCheckbox.vue`, `PasswordInput.vue`, `Composer.vue`, new `Kit/Form/focusRing.ts`, `Kit/Layout/PaneToggle.vue`, `Kit/Workbench/WorkbenchZoom.vue`, `Kit/Appearance/AppearanceToggle.vue`, `Kit/Feedback/NotificationCentre.vue`, `Kit/Menu/MenuContent.vue`, `Kit/Data/sortable.ts`, new `Kit/Overlay/reducedMotion.ts` and `stillPanels.ts`, and the `@kit/ui` barrel). Config: none. No ViewModel changes shape; session-ui shares one new optional prop, `kitSwitcherLandings`.
+
+Eight gaps from an invoicing app's UI sweep on 0.144.1. Seven are fixed here. The eighth, `kit:status`'s theme step, has no code left to fix: 0.18 removed `kit:status`.
+
+### Changed
+
+- **Every focusable kit control focuses at 3:1 or better.** v0.141.1 gave the fields one solid 2px ring; the rest still drew the host's 3px ring at half strength, about 2:1 on white. Button (every variant, and links drawn as buttons), InputCheckbox, PaneToggle and WorkbenchZoom now pass `controlFocus` (`Kit/Form/focusRing.ts`) over the host's shadcn-vue Button and Checkbox: one solid 2px outline in `--ring`, 2px outside the control so it never merges into a filled one, `--destructive` while invalid, and the checkbox keeps its border. On the shell's bar a Button's outline is the bar's foreground, and on an inverse surface the control's own colour. The shell bar's links, switcher, account and notification menus, and the Wordmark ring in the bar's foreground at full strength instead of 40%. The AppearanceToggle rings in its full text colour, Composer's buttons and the People page's Invite button take the same outline, and the switcher menu's "Workspaces" link gains one.
+  Features affected: shell, workspace-ui
+- **PasswordInput's show-password toggle is reached by Tab.** It was `tabindex="-1"`. It is now a button after the field, named "Show password" ("Show value" for a `secret` field) whatever its state, with `aria-pressed` saying whether the password shows, and a ring inside its edge.
+  Features affected: none
+- **The switcher loads its links as an Inertia partial reload.** The switcher, the drawer and the workspace list asked `GET /me/switcher` for JSON when they opened, which an app's `inertia.pure` standard flags. They now reload the page for session-ui's optional `kitSwitcherLandings` prop (`Inertia::optional`, so no page's own response carries it), with the same once-per-page, hover, focus and failure behaviour, and no progress bar or error dialog. `GET /me/switcher` stays for a switcher scaffolded before 0.147. `KitShares::provide()` takes Inertia's prop types as well as closures.
+  Features affected: shell, workspace-ui
+- **No placeholder logomark.** `kit.brand.logomark` defaults to `/logomark.svg`, a file the kit doesn't ship, so a guest shell drew a broken image and the request fell through to the app's routes. While the logomark is that placeholder and `public/logomark.svg` doesn't exist, the shell sends `logomark: null`, and the Wordmark then names the product: its `wordmark` image, else its name, at every width. The one-letter monogram is gone, and the signed-in bar with no workspace keeps its own name line for assistive tech only, so the name shows once. An app's own logomark path, or a real `public/logomark.svg`, is sent as before.
+  Features affected: shell
+
+### Fixed
+
+- **An error page draws no breadcrumb trail.** A 404 for another workspace's record rendered the error page with the failed route still current. Its models never bound, so `{invoice}` was a string, and a typed crumb closure threw a TypeError that turned the 404 into a 500. Core's error renderer now marks the request as an error page (`ErrorPage`) before it calls the adopted renderer, and so does `ErrorViewModel` when a host renders it itself. On a marked request the page layout's trail, the document title's trail, the breakout strip and gretel's shared `breadcrumbs` prop are all empty. The error names itself as before ("Page not found · Product"). An app that hid the route around its renderer can drop the workaround.
+  Features affected: none
+- **A guest's expired page still says why.** The error page replaced the server's message with the guest copy ("This page may not exist…") for every status. A guest now gets that copy only for a 401, 403 or 404, where it hides whether the page exists. workspace-ui's renderer names a 419 "Page expired", says the page was open too long and to reload it, and offers "Reload the page" (the session's previous page, never the Referer) first, to a guest too.
+  Features affected: workspace-ui
+- **Menus, the sheet and sortable rows stay still under prefers-reduced-motion.** The mobile nav drawer (the host's SheetContent) slid in and out regardless. The kit's `SheetContent`, `DropdownMenuContent` and `DropdownMenuSubContent` exports and its own menu panel now turn tw-animate-css's enter and exit animations off under the preference (`reducedMotion`), and a sortable list's rows move at once instead of sliding. The kit's other animations already honoured it.
+  Features affected: none
+
+### Not changed
+
+- **`kit:status`'s theme step.** The report says it reads `vite.config.ts` and is fooled by `kit.css`'s own docblock. That command and its host requirements were removed in 0.18 (see that release's notes); nothing in the kit reads `vite.config.ts` for a theme check now. `ThemeAdvisory` already skips any `kit.css` and follows only real `@import`s.
+
+Contrast (2px indicator over what it sits on, WCAG 1.4.11): the kit's default `--ring` is 4.86:1 on the page and 5.07:1 on the card in light, 8.90:1 and 8.01:1 in dark; an invalid checkbox's red is 6.42:1 light and 3.37:1 dark; the AppearanceToggle 14.9:1 and 16.7:1; the shell bar's controls 14.9:1 light and 16.7:1 dark (the 40% ring was 2.38:1 on the light bar); PasswordInput's toggle 5.07:1 and 8.01:1 on its field. Before, a focused Button drew a 3px ring at 50% alpha, about 2:1 on white.
+
+Checked by `composer test:rui`: the `focus-ring` rule now catches a ring or outline at part strength in any colour (`ring-shell-bar-foreground/40`, `ring-current/40`) and a kit file that draws the host's Button or Checkbox without `controlFocus`; it found PaneToggle, and on v0.145.1 it reports 14 findings. The People Invite button's allowlist entries are gone. `composer test:workspace-models`: an Inertia visit to a record route with a typed crumb, whose `{ticket}` never binds, and to its breakout bench, is the 404 error page with an empty trail, no strip and the title "Page not found · Kit"; on v0.145.1 it is a 500. A 419 is "Page expired" with its message and Reload the page; on v0.145.1 "Something went wrong" and "Return to your workspaces". `composer test:workspace-chooser`: a page's own response has no `kitSwitcherLandings`, a partial reload for it answers the same links as `GET /me/switcher` and nothing else of the shell, and a guest's is empty; it fails on v0.145.1. `composer test:home`: the placeholder with no file sends no logomark, signed in and as a guest; a real `public/logomark.svg` and an app's own path are sent; it fails on v0.145.1. Eighteen new browser tests, each at 1280 and 390px (the drawer at 390), light and dark, with axe (contrast on where the page allows): every control on `?control-focus` and the shell bar measured for one solid 2px indicator at 3:1 over its surface, composited on a canvas; PasswordInput's toggle on the real sign-in page reached by Tab, named and pressed, Space toggling it; the drawer (shadcn-vue's real Sheet, with tw-animate-css as an app has them) and the account menu opening with no animation under reduced motion and the drawer still sliding without it; and a guest's 419, 404 and 403 with the right copy and action and the product's name in place of a mark. The switcher's three tests now require one Inertia partial reload and no request to `/me/switcher`. On v0.145.1, 17 of the 18 new tests fail (the bar's at 1280 in dark already held 3:1), and so do the three switcher tests. The browser floor goes from 656 to 674. Not covered: a consumer app, Safari and Firefox, a host whose own SheetContent isn't the kit's export, and `kit:status` (removed).
+
+## v0.146.0
+
+Features affected: core (`resources/css/kit.css` re-pinned `sha256:eea8ae68…6a8917` → `sha256:277586d8…2b422e`), shell (re-pinned `sha256:453e366c…b0c1b1` → `sha256:fd6b665e…1eea70`: new `pages/Workspace/Notifications/Page.vue`; `Layout.vue` unchanged), library components `Kit/Feedback/NotificationCentre.vue`, `Kit/Feedback/inertiaui.ts` and new `Kit/Feedback/NotificationCentreList.vue`. Config: `kit.notification_centre.broadcast`, `.poll` and `.page`, each off by default. No ViewModel changes shape.
+
+The notification centre (v0.144.0) became the fleet standard for staff alerts, and an app adopting it asked for two things: a background job's failure on the bell without anyone navigating, and somewhere to read more than the panel holds, on a phone too. A second app found the phone sheet mostly blank and over its "Test mode" notice.
+
+### Added
+
+- **Real-time updates.** `kit.notification_centre.broadcast` (`KIT_NOTIFICATION_CENTRE_BROADCAST`) turns on inertiaui/notifications' own broadcasts: each notification sent through `inbox` reaches its person's open pages over Laravel Echo and Reverb the moment it is stored, and a change made in one session (read, Mark all as read) reaches their others. The kit authorizes the private channel (`App.Models.User.{id}`) for that person only, on the web guard and, with workspaces, only while their account is active, replacing the starter's own line in `routes/channels.php`. Each arrival carries its workspace's key, so the bell shows only the current workspace's and the personal ones. `kit.notification_centre.poll` (`KIT_NOTIFICATION_CENTRE_POLL`, seconds, at least 5) refreshes the count instead, for an app without broadcasting. The client takes the package's `initNotifications` and the app's `echo` through `bridgeNotificationCentre` (docs/notification-centre.md#real-time-updates has the Reverb and Echo setup).
+  Features affected: none (library components)
+- **The notifications page.** `kit.notification_centre.page` (`KIT_NOTIFICATION_CENTRE_PAGE`) adds `/me/notifications` (`me.notifications`), the shell's `Workspace/Notifications/Page` over the package's `Inbox::page()`: its `NotificationList` (handed over as `NotificationList` to `bridgeNotificationCentre`, rendered by the new `NotificationCentreList`) with the panel's tabs, Mark all as read, 20 at a time with the next on scrolling, and the bell's scope. The panel ends with **View all notifications** linking to it. The adoption inventory has a `feedback.notifications-page` row with a hand-rolled fixture (docs/notification-centre.md#the-notifications-page).
+  Features affected: shell
+
+### Fixed
+
+- **The bell's phone sheet fits its content and clears the notices.** Under 40rem, in the shell, the panel drops from under the pinned top (`--shell-top`) instead of filling 85dvh from the foot of the screen, so one notification no longer opens a mostly blank sheet and a ShellNotice stays uncovered. With many it runs to the foot of the screen and its list scrolls. Its footer has a visible **Close** ("Close notifications", 44px). Desktop is unchanged.
+  Features affected: core
+
+What apps do: run `kit:update plan|apply` for `core` and `shell`. Nothing changes until you turn a switch on; then follow docs/notification-centre.md for broadcasting (`install:broadcasting`, Reverb, a queue worker and the bridge's `echo`), polling or the page. The phone sheet fix needs only the updated kit.css.
+
+Checked by `composer test:notification-centre`'s new live run, with a fake broadcaster in place of Reverb: each alert broadcast to its own person's channel with its workspace's key, other-session changes broadcast, the real `/broadcasting/auth` admitting the person and refusing a colleague in the same workspace, a guest and a deactivated account even past the app's lax channel line, and the page listing only the person's own in the current workspace, filtering by Unread, and paging 25 as 20 then 5. The on run checks that the centre alone adds no live prop, page or broadcast. On v0.145.1 the live run fails at its first check. Eight browser tests on the real package components in the real Workspace Layout, with axe and contrast: arrivals through a stand-in for Echo at 1280 and 390px, light and dark, with another workspace's kept out; polling with no Echo; the View all link; the page at both widths, light and dark; and the phone sheet at 390px, light and dark, under two ShellNotices with 1 and 25 notifications (on v0.145.1 a 717px sheet covers the Test mode notice and has no Close). The browser floor goes from 656 to 664. Not covered: a real Reverb server and Echo client, a socket kept open past a deactivation, a translated View all label (the footer's text is English), Safari and Firefox, and a consumer app's own build.
+
+## v0.145.3
+
+Features affected: core (`CoreProvider`'s error-page renderables), and `KitServiceProvider` for every app with laravel/mcp; MCP route detection moves from mcp's `AdvertiseScope::serves` to core's `McpRoute::matches`, so core's error pages read it without the mcp feature; no resource pins change. Config: none. No ViewModel changes shape.
+
+v0.145.1 gave a guest on any `Mcp::web(...)` route the JSON 401, but any other exception there still rendered the app's HTML error page for a client with `Accept: */*`. An MCP client then read a 500 or a 404 as an unparseable page, so apps kept their own `shouldRenderJsonWhen` rule for the MCP path.
+
+### Fixed
+
+- **Every exception on an MCP route renders as JSON.** The kit now sets the exception handler's JSON rule: a request on an MCP route (found by laravel/mcp's `AddWwwAuthenticateHeader`, as before, so the kit's route or the app's own at any path) always gets JSON, and every other request goes to the app's own `shouldRenderJsonWhen` rule, else Laravel's `expectsJson()`. The body is Laravel's own: `{"message": "Server Error"}` for a 500 while `app.debug` is off, with the detail only while it is on. A request with a method no MCP route answers (a `PUT`) counts too, so its 405 is JSON with `Allow`. laravel/mcp's own answers are untouched: a tool that throws is still its `isError` tool result, and a protocol failure its JSON-RPC error. The kit's own renderables honour it too: on an MCP route a registered error code is its JSON (`{"error": "<code>"}`) and an HTTP error skips the adopted error page, which before matched only a literal `mcp/*` path. The 401 challenge comes through the same rule, so the separate `AuthenticationException` renderer is gone. An app can drop the MCP part of its own `shouldRenderJsonWhen` rule.
+  Features affected: core
+
+Checked by `composer test:host-boot`, through the HTTP kernel, on a host that adopted only core, with an adopted error page and a registered `ledger_closed` code (503), serves its own `Mcp::web` routes under `/ai` and has its own `shouldRenderJsonWhen` rule for `api/*`, all with `Accept: */*`: the app's middleware throwing on `POST /ai/ledger` gets a JSON 500 that says only "Server Error" (on v0.145.2, the HTML error page); a model not found on `POST /ai/workspaces/7/assistant` gets a JSON 404; `PUT /ai/assistant` gets a JSON 405 with `Allow: POST`; with `app.debug` on, the 500 is JSON with the exception, not the HTML debug page; `ledger_closed` thrown on `POST /ai/shut` is a JSON 503, not the error page. Without the `CoreProvider` change the 404 is the branded HTML page. A tool that throws gets laravel/mcp's `isError` result with no detail. The same failure on a page still renders the app's HTML error page, `ledger_closed` on a plain POST route and a 404 on a page still render the adopted error page, and the app's rule still makes `/api/ledger` JSON. The v0.145.1 checks (the 401 challenge, the login redirect on other pages) pass unchanged. Missing coverage: a consumer app and a real MCP client; no browser or database.
+
+## v0.145.2
+
+Features affected: mcp (`WorkspaceServer`, `McpProvider`; no resource pins change), core (`kit:preflight`, `Brand`). Config: comments only. No ViewModel changes shape.
+
+Two defaults misled the apps that left them alone. The MCP server introduced itself as "Workspace operations" with settings-only instructions, so an assistant asked "what's on Ray's schedule this week?" never picked it. And a brand that set `terms_url` or `privacy_url` to null to hide them still counted them as placeholders, so branded mail stayed off (or an opted-in `/up` failed) and the postal address never reached mail.
+
+### Fixed
+
+- **The MCP server is named for the app and says what it covers.** Unset, `kit.mcp.server.name` is `app.name`, and the instructions name the app and the areas of the tools it serves: each tool's `#[Capability]`, else its `ABILITY`'s capability, as the last segment in words ("Tools for Acme Rota, covering its schedule and time off. Use them for any question about Acme Rota. …"). A tool turned off in `kit.mcp.tools` takes its area out. An app's own name and instructions still win. `kit:preflight` prints an advisory with the served default while `kit.mcp.server.instructions` is unset; it never fails the run (docs/mcp-tools.md).
+  Features affected: mcp, core
+- **A brand part set to null on purpose is no placeholder.** `Brand::placeholders()` skips `terms_url`, `privacy_url`, `privacy_email`, `legal_name`, `postal_address`, `support_email` and `hello_email` when `config/brand.php` sets them to null or blank: the footers and mail already leave each out. A key left out of `config/brand.php` keeps the kit's example value and stays a placeholder, and a null `logomark`, `accent` or `mail_from_address` still is one.
+  Features affected: none (`Brand`)
+
+Checked by `composer test:mcp-server-config`: an `initialize` and a `tools/list` sent through `WorkspaceServer` on an in-memory transport, with synthetic tools for a `workspace.schedule` capability and a `time_off.read` ability gated by `rota.time_off`, answer with the app's name and both areas; turning `schedule_read` off drops it from the list and "schedule" from the instructions; the app's own name and instructions win. On v0.145.1 the server is "Workspace operations" with the settings instructions. `composer test:host-boot`: a host with the full brand but `terms_url` and `privacy_url` null has no placeholders, branded mail and the postal address in its footer, and with `brand_mail` true `/up` does not fail on the brand; the same brand without those keys keeps both as placeholders and the host's mail. On v0.145.1 the nulls are placeholders and mail stays the host's. A host with mcp adopted hands `kit:preflight` the default ("Tools for Acme, covering its settings. …") and nothing once the app sets its own; `composer test:preflight-exit` checks the advisory prints and the run exits 0. Missing coverage: no real assistant (Slackbot, Claude) was asked to pick the server; no browser or database.
+
+## v0.145.1
+
+Features affected: none (`KitServiceProvider`, for every app with laravel/mcp; no resource pins change). Config: none. No ViewModel changes shape.
+
+v0.141.4 gave a guest on an MCP route the 401 challenge whatever it accepts, but only in apps that adopt the kit's mcp feature. An app that serves its own `Mcp::web(...)` route without that feature still sent a guest MCP client with `Accept: */*` (Slack's tool fetch) to the login page.
+
+### Fixed
+
+- **An app's own `Mcp::web(...)` route gets the 401 challenge too.** The renderer moves from the mcp feature's provider to `KitServiceProvider`, registered whenever laravel/mcp is installed. It still finds an MCP route by laravel/mcp's challenge middleware (`AddWwwAuthenticateHeader`), which `Mcp::web()` puts on every POST route it registers, so the app's own route counts at any path, with no config. Every other route keeps the app's own handling, so a guest on a page still goes to the login page. Without the mcp feature the challenge is laravel/mcp's own (`Bearer realm="mcp"`, with `resource_metadata` when its protected-resource route exists), with no `scope`. An app with a `shouldRenderJsonWhen` workaround for its MCP path can drop it.
+  Features affected: none
+
+Checked by `composer test:host-boot`: a host that adopted only core and serves its own MCP server with `Mcp::web('/assistant', …)` under an `/ai` prefix behind `auth` answers a guest POST with `Accept: */*` with 401 and `WWW-Authenticate: Bearer realm="mcp"…`, through the HTTP kernel, its global middleware and the exception handler. On v0.145.0 it gets a 302 to `/login`. A guest on another `auth` page, with `Accept: */*` and with `text/html`, still gets the login redirect. `composer test:mcp-registration` passes unchanged apart from booting `KitServiceProvider`, as a real app does. Not covered: a consumer app, and an app that turns off package discovery for the kit's providers.
+
+## v0.145.0
+
+Features affected: shell (`pages/Workspace/Layout.vue` re-pinned `sha256:9783ccc4…5330be` → `sha256:453e366c…b0c1b1`; library components `Kit/Table/LineItems.vue`, `Kit/Text/text.ts`, `Kit/Form/Composer.vue`, `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts`, and new `Kit/Layout/ShellNotice.vue` and `ShellNotices.vue`). Config: none. No ViewModel changes shape.
+
+Five gaps from a field-service app's UI sweep: estimates with labour and parts groups, an invoice whose amount scrolled out of view on a phone, a money header stuck at the start, an assistant chat box, and status strips teleported into the shell's pinned top.
+
+### Added
+
+- **LineItems sections.** A row `{ section: 'Labour', rows: [...] }` is a heading over its lines: its own `<tbody>` whose first row is a `<th scope="rowgroup">` spanning the table. A sort orders lines within each section. With `stack`, each group is a list named by its section (docs/line-items.md#sections).
+  Features affected: none (library component)
+- **LineItems `hideBelow`.** A column's `hideBelow: 'sm' | 'md' | 'lg'` hides it while the table's own box is under 24, 28 or 32rem (a container query, so a narrow aside counts too), stacked or not. It never hides the first or the totals' column, and each total stays under its column (docs/line-items.md#drop-a-column-on-a-phone-hidebelow).
+  Features affected: none (library component)
+- **Composer `mode="chat"`.** Enter sends and Shift+Enter adds a line; an Enter that commits an IME composition (`isComposing`, or Safari's `keyCode` 229) sends nothing. While `streaming`, a Stop button (`stopLabel`) replaces Send and emits `stop`, and Enter waits, keeping the draft (docs/composer.md#chat-modechat).
+  Features affected: none (library component)
+- **ShellNotice.** `<ShellNotice tone text :action>` is a thin `role="status"` strip mounted anywhere (a page, a slot, or a module mount that is its own Vue app). The Workspace Layout draws every mounted notice under its bar and above the trail, in mount order, so several stack, inside `--shell-top`. `action` with `href` is a link; without, a button that emits `action`. It counts toward the toast offset: top toasts start below the notices, so a toast never hides "Test mode" while it reports a send, and the trail stays the only pinned part a toast may cover. A notice that comes or goes while a toast shows moves it. The top third of the screen, within which a header's control row makes toasts start below it, starts below the notices, so on a short phone two notices pushing a Page header's actions down never leave a toast over them (docs/shell.md#notices). The adoption inventory counts it under `feedback.alert`; `ShellNotices`, the outlet, is a listed non-surface.
+  Features affected: shell
+
+### Fixed
+
+- **A TextTable header keeps its own alignment.** TextTable's start-aligned header default is now zero-specificity (`:where`), so `<th class="text-end">` heads an end-aligned money column (docs/text.md).
+  Features affected: none (library component)
+
+What apps do: run `kit:update plan|apply` for `shell` to take the Layout. Then replace a banner teleported into `[data-shell-top]` with a `<ShellNotice>`; without the new Layout, a ShellNotice shows nothing. Nothing else changes until you use the new props.
+
+Checked by six new browser tests and a `controlsClearance` unit case (`tests/js/toast.test.mjs`), each at 1280 and 390px, light and dark, with axe and contrast, and each failing on v0.144.2: `?line-item-sections` (rowgroup headings and their lines, sorting within sections, Unit price dropped at 390px and in a 22rem aside at 1280 with totals under Amount, stacked lists named by section); `?composer-chat` (Shift+Enter, both IME Enters, Enter sending, Stop replacing Send and emitting by keyboard, Enter waiting while streaming, a post-mode Composer keeping Enter as a new line); `shell.html?module=1&toasts&notices` (a page's and a separate app's notice in order between the bar and the trail, `--shell-top`, pinned on scroll, the toast under the last notice and moving up when one unmounts, both action kinds; and, with a Page header's actions under two notices on a 390×667 phone, the toast below the actions; and with v0.144.2's stacked control rows, a deck editor's header actions and PaneTabs under two notices, every control clear of the toast); and `?text` (TextTable headers start, end and centre, the Amount header ending where its amounts end). A typecheck fixture covers the new props, events and types. The browser floor goes from 650 to 656. Not covered: Safari's and Firefox's IME events (synthesised here), a real streaming reply, and the field-service app's own pages.
+
+## v0.144.2
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue` and `Kit/Feedback/toastPlacement.ts`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Since v0.141.2 a top toast starts 16px below a header's control row, but only the header's own rows counted. On a phone a Workbench draws its PaneTabs right under the Page header's actions, so the toast landed on the Slides / Slide / Settings tabs, which couldn't be tapped until it closed. An app's editor held production on v0.140.0 because of it.
+
+### Fixed
+
+- **A top toast clears the lowest control row stacked near the top.** The kit's own tab and control rows now count as control rows beside a header's: `PageTabs` (a page's module or record tabs, and their phone select), `PaneTabs` (a Workbench's phone tabs), `SegmentLinks`, a table's toolbar (`IndexToolbar`, DataTable's search and filters), and SettingsFrame's phone select and All sections button. Rows stacked one under another, each within 40px of the row above, form a run that starts in the top third, and top stacks start 16px below its lowest row, even when that row starts past the top third. With no control row showing, toasts stay under the main navigation, and when the rows scroll away under the bars the stacks move back up, as before. A page with module tabs now shows its toasts under the tab row instead of over it. docs/toasts.md has the list under [Header controls](docs/toasts.md#header-controls).
+  Features affected: none (library components)
+
+What apps do: nothing. A Workbench under a `<Page>` header, PageTabs, SegmentLinks and a DataTable's toolbar are covered as they are. An app that marked a kit row with `data-header-controls` by hand can keep or drop it.
+
+Checked by `composer test:js` (`tests/js/toast.test.mjs`): `controlsClearance` clears PaneTabs under a header's actions in either order, lets a stacked row past the top third join its run, and ignores a row more than 40px lower, a run that starts past the top third and a row under a stuck bar. A new browser test on the real Workspace Layout (`shell.html?module=1&toasts&workbench`, with and without `&no-tabs`) shows a persistent warning over a deck editor: a `<Page>` header with Save slide, Present and Duplicate over a Workbench whose phone tabs read Slides, Slide and Settings, at 1280×800 and 390×844. Every tab, header action and module tab on screen must be the element at its own centre, the toast must start just under the lowest of them, and scrolled away it must sit back under the bar. On v0.144.0 it fails at 390px: the toast (214 to 307) covers Slides (233 to 265). The two tests of the nav-only offset (the default position, and a sticky toolbar still in the flow) now run with `&no-tabs`, since a module tab row moves the toast. The browser floor goes from 649 to 650. Not covered: inertiaui/notifications' real Toaster in a browser, an app's own pages, and Safari and Firefox.
+
+## v0.144.1
+
+Features affected: none (library components `Kit/Table/LineItems.vue` and `Kit/Layout/PageSection.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+A report page that puts a LineItems in a PageSection titled as the table's caption failed axe's `landmark-unique` (moderate) once per table. The section is a region landmark named by its title, and LineItems' scroll box was a second region, named by the same caption.
+
+### Fixed
+
+- **A LineItems in a PageSection titled as its caption adds no second landmark.** Its scroll box is now `role="group"`, still labelled by the caption and still `tabindex="0"`, so a keyboard reaches it and scrolls the table sideways (WCAG `scrollable-region-focusable`). The names are compared trimmed, with spaces collapsed and case ignored. A LineItems outside a PageSection, or in one with another title, keeps its region. PageSection provides its title to its content for this. Nothing changes for the app.
+  Features affected: none
+
+Checked by a new browser test (`?line-items` at 390px): axe's `landmark-unique`, `scrollable-region-focusable`, `aria-allowed-role` and `aria-prohibited-attr` pass, the page has one region named "Revenue by month", the scroll box is a group with that name and `tabindex="0"`, and ArrowRight scrolls it. A table in a section titled otherwise, and one outside any section, keep their regions. On v0.144.0 the new test and the three existing tests that run axe over the page fail with `landmark-unique`. Not covered: a consumer app's report pages and a screen reader.
+## v0.144.0
+
+Features affected: core (kit.css re-pinned), shell (Workspace Layout re-pinned), workspaces (provider only, no stub change). Config: `kit.notification_centre.enabled` (new, off by default). No ViewModel changes shape.
+
+Apps can opt in to a notification centre in the shell's top bar, so operator alerts that only a Filament panel's bell showed have a home in the app itself. It is inertiaui/notifications' own NotificationCenter on its `inbox` channel, styled with the kit's tokens.
+
+### Added
+
+- **A notification centre in the shell's top bar, opt-in per app.** With `kit.notification_centre.enabled` (`KIT_NOTIFICATION_CENTRE`) on, the Workspace Layout shows a bell before the account menu at every width, never in the phone drawer. It shows the unread count, opens a panel with the list, Mark all as read and an empty state, and opening a notification visits its url and marks it read. On a phone the panel is a bottom sheet. The kit registers the package's endpoints at `/_inertia-notifications` behind `auth:web` (and `concierge.active` with workspaces) and shares `kitNotificationCentre`. The app runs the package's migrations, adds `HasInbox` to its user model and hands the component over in app.ts with the new `bridgeNotificationCentre({ NotificationCenter })` from `@kit/ui`. Off (the default), the kit registers no route and shares no prop, the package's `inertiauiInbox` stays null and the Layout renders nothing. docs/notification-centre.md covers setup, sending from a Laravel Notification and the migration.
+  Features affected: shell
+- **Each person sees only their own notifications, for the workspace they are in.** With the centre on, the workspaces feature makes the current workspace the inbox's context (`Workspaces\InboxContext`), and only a workspace the person is an active member of. The bell, the list and Mark all as read cover that workspace's notifications and those sent for no workspace; the package itself never reads another person's. A host's own `Inbox::resolveContextUsing()` still wins.
+  Features affected: workspaces
+- **The package's inbox tokens follow the kit's.** kit.css maps all 15 of inertiaui/notifications' inbox colour tokens and its radius onto the kit's on `[data-inbox]`: popover surface, primary unread marks and active tab, destructive count, the kit's `--ring`.
+  Features affected: core
+- **New library component `Kit/Feedback/NotificationCentre.vue`**, exported from `@kit/ui` with `bridgeNotificationCentre`, and an adoption row, `feedback.notification-centre`, with a hand-rolled fixture (an app's own NotificationBell).
+  Features affected: none (library component)
+
+Checked by `composer test:notification-centre` (new), on a synthetic app with SQLite, real Concierge, Inertia and inertiaui/notifications. Off: no route, no prop, a null inbox and no resolver. On: the endpoints' middleware, a guest refused, alerts sent through `inbox` from a Laravel Notification listed only for their owner and the current workspace, another person's notification a 404 to open or mark, and Mark all as read in one workspace leaving another's unread. `composer test:token-contrast` checks the token mapping at 4.5:1 for text and 3:1 for the ring and unread mark, light and dark. Three new browser tests run the real package component in the real Workspace Layout at 1280 and 390px: the bell's place, 44px target and name, the dialog's name and fit, axe with contrast, opening a notification, Mark all as read, Escape back to the bell, the empty state, and no bell while off. On v0.143.0 the new check and all three browser tests fail: there is no config, route or bell. The browser floor goes from 645 to 648. Not covered: broadcasting, web push, digests and preferences, databases other than SQLite, RLS on PostgreSQL, Safari and Firefox, and a consumer app's own build.
+
+## v0.143.0
+
+Features affected: none (library components under `Kit/Text`, `Kit/Layout`, `Kit/Table` and `Kit/Form`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Gaps a single-tenant app found building its dashboard and invoice pages on the kit.
+
+### Added
+
+- **TextLink: one inline link.** Pages hand-rolled four link styles. `<TextLink :href>` is an Inertia Link in the ink tone, underlined at rest exactly as DataTable's and LineItems' `href` cells are, in the surrounding size. `external` makes it a plain `<a>` in a new tab with `rel="noopener noreferrer"`, the kit's new-tab arrow and "(opens in new tab)" for screen readers (docs/text.md#textlink).
+  Features affected: none
+- **WidgetRow takes an end value and a meta slot.** `value` (or `#value`) is one figure at the row's end, before the actions, in ink with tabular figures, so a column of invoice amounts lines up. The `#meta` slot replaces the meta text, so it can hold a `DateTime` or a `TextLink`.
+  Features affected: none
+- **ListRow `url` links its title**, as WidgetRow's does: an Inertia Link in ink, underlined on hover. A switch in the row is still named by the title.
+  Features affected: none
+- **LineItems `stack`: a phone layout.** While its own box is under 32rem, the table gives way to one block per line: the name (the row header, else the first column), then each column as a label and value, numbers end-aligned, then the totals as pairs. Nothing scrolls sideways, so an invoice's amounts stay on screen at 390px. Off by default; the cell and total slots render there too.
+  Features affected: none
+
+### Fixed
+
+- **A FormCard inside an Inertia `<Form>` focuses the first invalid field** after a visit that ends with errors. Focus used to land on `<body>`, because the busy Save button is disabled. It moves only while focus is on `<body>` or inside the card, and a conflict leaves it to the conflict notice. The useSubmitForm path already did this.
+  Features affected: none
+- **InputSelect's chevron button is named by the field** (its `aria-label`, what `aria-labelledby` names, else its `<label>`), not reka-ui's "Show popup".
+  Features affected: none
+
+### Docs
+
+- **Widget, WidgetRow, StatusBar, StatPair, SegmentLinks and the see-all are core**, in the component library: a single-tenant app builds a dashboard aside without workspace-ui. docs/widgets.md says so, and records the rule that a widget for a queue with no index page leaves out the see-all and shows its rows within the cap of about 8.
+  Features affected: none
+
+Checked by four new browser tests and one extended test, each failing on v0.142.0: `?widget-parts` (the value at each row's end, in ink and tabular figures, amounts aligned, a DateTime in the meta slot, still two lines, the queue card with no see-all, at 1280 and 390px, axe), `?text-link` (TextLink's colour and underline equal a LineItems `href` cell's, its Inertia Link, the external link's target, rel, arrow and name, linked ListRow titles and the switch's name, light and dark at 1280 and 390px, axe with contrast), `?line-items` with `stack` (the table at 1280; at 390px every amount inside the box, end-aligned and tabular, each line named first, the totals through `#total-value`, no sideways scroll, light and dark, axe with contrast), `?select-query` (the chevron buttons named "For" and "Room"), and settings' General page on the real Inertia `<Form>`, where an empty display name now leaves focus on that field. The browser floor goes from 641 to 645.
+
+Toasts under the `inertiaui` driver are announced once. With the real `@inertiaui/notifications-vue` 1.1.2 bridged in, only the package's own polite region (role=status) or its assertive region carries a toast's text; the kit's two regions stay empty and the visible list is `aria-live="off"`. Unbridged, and on the `kit` driver, only the kit's region speaks and Sonner's is muted. Nothing changes. Not covered: a host app's own pages, and LineItems `stack` inside a host's public share page.
+
+## v0.142.0
+
+Features affected: core (kit.css re-pinned `sha256:afe2d73d…8d174d` → `sha256:5547437d…117e5c`; library components `Kit/Form/FormError.vue`, new, and `Kit/Form/FormActions.vue`). Config: none. No ViewModel changes shape.
+
+In dark mode a DataTable's selection checkboxes painted as bright white native boxes, the loudest thing on Hubcommons' Members page at 1280 and 390px. And an error that belongs to no input (a stale save's `lock_version`, a row action's refusal, a refund error) had no kit home outside a FormActions bar, so apps hand-rolled a red `<p>`.
+
+### Fixed
+
+- **Native controls follow dark mode.** kit.css's `.dark` never set `color-scheme`, so the browser drew every native control in its light style under `.dark`: DataTable's page and row checkboxes, CommentForm's "Remove file" checkboxes, and any native radio, select list, date picker or scrollbar an app renders. `.dark` now sets `color-scheme: dark`, so an unchecked box is a dark box with a light edge and a checked one keeps the accent fill (Chromium lightens `accent-color` a little in its dark style). `.kit-theme-light` already set `light`, so PublicShell's `theme="light"` pages stay light. A host that styles its own `.dark` keeps this unless it sets `color-scheme` itself.
+  Features affected: core
+
+### Added
+
+- **`FormError`: one line for an error that belongs to no input.** `<FormError :message="form.errors.lock_version" />` shows the text in `text-destructive-text` at `text-sm`, `role="alert"` and `data-form-error`, and renders nothing while `message` (or the default slot) is empty. It wraps rather than cutting off and adds no margin. FormActions' form error line is now a FormError, so the two are one style; its markup is unchanged (`<p role="alert" data-form-error data-form-error-key>`). `FormErrorProps` is in `contract.ts`, and the adoption inventory counts it under `feedback.alert`. docs/form-fields.md has [FormError](docs/form-fields.md#formerror), with which to use for a red message: `Field` for one control's error, `FormError` for a one-line error that belongs to no input, an `Alert` for one with a title or an action. That is the guidance standards' `ui.hand-error` can now suggest.
+  Features affected: none (library component)
+
+What apps do: run `kit:update plan|apply` for `core` to take the new `css/kit.css`; until then native checkboxes stay white in dark mode. An app whose own `.dark` block sets the tokens needs no other change. Replace a hand-rolled `<p class="text-destructive">{{ errors.x }}</p>` that belongs to no input with `<FormError :message="errors.x" />`.
+
+Checked by `composer test:token-contrast`, which now requires `.dark` to declare `color-scheme: dark` and `.kit-theme-light` `light`; on v0.141.4 it fails. A new browser test (`?datatable=bulk&dark`, at 1280 and 390px, 2× pixels) screenshots each selection checkbox and decodes it: an unchecked box's centre must sit under 3:1 against the dark card (on v0.141.4 it is `rgb(255, 255, 255)`, 16.19:1, and the test fails), its edge must still reach 3:1, and a checked box must fill with the accent. It also reads `color-scheme: dark` on the root and every checkbox, on a native radio and select added under `.dark`, and `light` inside `.kit-theme-light`, and runs axe with contrast. A second test (`?form-error`, light and dark, 1280 and 390px) renders FormError alone: nothing for a null or unset message, a refund error that appears later as an alert, a slot line with markup, the same colour, size, weight and line height as FormActions' line, in `--destructive-text`, one line at 1280 and never cut off at 390, and axe with contrast; the existing FormActions form error line test passes unchanged. A typecheck fixture covers its props and slot. The browser floor goes from 639 to 641. Not covered: Safari and Firefox's dark controls, CommentForm's checkbox in a browser (it takes the same root rule), and Hubcommons' own pages.
+
+## v0.141.4
+
+Features affected: mcp (no resource pins change). Config: none. No ViewModel changes shape.
+
+Connecting Slack through dynamic client registration to an app on 0.139.0 failed at consent. Slack's tool fetch sends `Accept: */*`, so a guest POST to `/mcp` got the login redirect instead of the 401 challenge. Slack then never saw `scope="mcp:use"`, fell back to `scopes_supported` and asked for every scope, including ones whose tools the app turns off, and the consent page answered the first scope the person couldn't hold with a bare 403.
+
+### Fixed
+
+- **A guest on an MCP route gets the 401 challenge, whatever it accepts.** With `Accept: */*`, `text/html` or no Accept header, `auth:api` on `/mcp` redirected to `/login`, because Laravel redirects a guest that doesn't ask for JSON. The kit now renders `AuthenticationException` as a JSON 401 on any route laravel/mcp's challenge middleware runs on, so the `WWW-Authenticate` header with `resource_metadata` and `scope="mcp:use"` arrives. This covers a prefixed path (`kit.routes.mcp.prefix`) too. Other routes keep the app's own handling. An app with a `shouldRenderJsonWhen` workaround for `/mcp` can drop it.
+  Features affected: mcp
+- **`scopes_supported` leaves out scopes whose tools are all off.** Both discovery documents advertised every registered scope, so an app with `kit.mcp.tools` turning off the finalize and deliver tools still offered `finalize.*` and `deliver.*`. A scope is now left out when every tool admitted under it is off. `mcp:use`, `mcp:act` and the connection ability are always listed. Passport still accepts the others when asked, and consent drops them. The consent page leaves them out too, along with "Also allow" checkboxes for explicit tools that are off. Posting such a grant anyway is refused (403), like any forged grant.
+  Features affected: mcp
+- **Consent grants what the person may hold and drops the rest.** `BindConsentWorkspace` refused the whole approval with a bare 403 on the first narrow scope the person couldn't hold. It now grants each narrow scope the person may hold in every approved workspace, with a tool on, and drops the others (RFC 6749 §3.3). The pending authorization request is rewritten before Passport's approve, so the code and its access token carry only `mcp:use`, the granted scopes and any ticked grants. A narrow grant no longer carries `mcp:act` in its token. When nothing can be granted (no narrow scope the person may hold, or no connection ability), the person gets the kit's OAuth error page as 403 `access_denied`, saying nothing was connected, and no code is issued. `OAuthErrorPage::render()` takes an optional status. A forged workspace or grant is still a bare 403.
+  Features affected: mcp
+- **"Act as you in the workspaces you approve" is listed once.** A request for `mcp:act` beside `mcp:use` showed it twice, once with ", with what your role there allows". `mcp:act` is no longer listed when `mcp:use` is.
+  Features affected: mcp
+
+Checked by `composer test:mcp-registration`: a guest POST to `/mcp` with `Accept: */*`, with no Accept header and with `text/html`, and to an MCP route under `/agents`, each gets 401 with the challenge and its scope. On v0.141.1 each gets a 302 to `/login`. These requests go through the HTTP kernel, its global middleware and the exception handler. A guest on a non-MCP `auth:api` route still gets the login redirect. With both `settings.write` tools off, neither document lists `settings.write`, which fails on v0.141.1. With one of them on, it is still listed. `composer test:mcp-authorize` drives Passport's real authorize, approve and token routes. A member asking for `mcp:use mcp:act settings.read settings.write` sees "Act as you" once and connects with `settings.read`, and the token's scopes are `["mcp:use","settings.read"]`. An owner asking for the same gets both settings scopes. With the `settings.write` tools off, the page omits it and the owner's connection and token don't get it. A member asking only for `settings.write` gets the 403 page and nothing is issued. The check now adopts finalize and deliver too. With every finalize and deliver tool off, an owner asking for every registered scope (Slack's saved client) connects with `settings.read` and `settings.write`. Neither the page, the connection nor the token has `finalize.*` or `deliver.*`, and a member gets `settings.read`. With those tools on, the owner is granted them (the control). All nine fail on v0.141.1. `composer test:mcp-explicit-grants`: with the explicit tool off, the page offers no grant for it and posting it anyway is refused (403), which fails on v0.141.1. Not covered: a live Slack connection, a consumer app, and the consent page rendered in a browser.
+
+## v0.141.3
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+The browser test for a click after a drop on another row failed on main at v0.140.0 and v0.141.0, though both pull requests had passed it. The toasts in v0.140.0 were not the cause: the test page mounts no Toaster, and the refusal is a line of text above the grid.
+
+### Fixed
+
+- **The next click after a drop always books or opens.** ResourceTimeline swallowed a drop's own click with a flag cleared by a timer on release, so any click that ran before that timer was eaten too. A busy page runs input before timers. In the test, Playwright's installed clock ran the timer 17 to 26 ms after release, and the next click came about 40 ms after it, so a slow runner lost the click. The timeline now swallows only the click the release itself fires, in the same task, and drops the guard at the next press or key when a browser fires none.
+  Features affected: none
+
+Checked by the browser test, which now pauses the page's clock through its refused and accepted drops, so no timer runs between a release and the next click. Without the fix it fails every time, with the error main showed. The warning's drop runs on the moving clock, since its Dialog needs the page's timers. The other two ResourceTimeline tests, which read every emitted move and open after same-row drags, pass unchanged. Not covered: Safari and Firefox, where the guard relies on the release's click reaching the window.
+
+Note on v0.141.1: the branded --ring value changed (the accent when it holds 3:1, else accent_strong), so an app test that pins a brand's --ring needs updating.
+
+## v0.141.2
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Action/HeaderActions.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Since v0.140.0 a top toast sits just under the main navigation, so it could land on a header's buttons. On a phone, an app's slide editor lost its Publish and More buttons until the toast closed. In another app, a warning that never times out sat over an issued invoice's Retry PDF, which then couldn't be clicked.
+
+### Fixed
+
+- **A top toast never covers a header's controls.** While a header's control row shows in the top third of the screen, below the bars, top stacks start 16px below it. When it scrolls away under the bars, they go back under the main navigation, or under a stuck top bar. Persistent warning and error toasts move with it, so the button the warning names stays clickable. The breadcrumb bar and the page's title can still be covered, and the translucency is unchanged. The rows that count are a `<Page>` header's actions and status (on the title row or the tab row), `HeaderActions` wherever a page puts it, and anything marked `data-header-controls`. This applies to every top position, under both drivers.
+  Features affected: none (library components)
+
+### Added
+
+- **`data-header-controls` marks a hand-built header's controls.** A header that draws its own buttons outside `<Page>` and `HeaderActions` puts it on the element holding them, not on the whole header, so the title beside them can still be covered. `HeaderActions` now carries it on its ActionBar path (three or fewer actions with no `priority`), so every `HeaderActions` counts. docs/toasts.md has the rule under [Header controls](docs/toasts.md#header-controls).
+  Features affected: none (library component)
+
+What apps do: a header built from `<Page>`'s actions or kit `HeaderActions` is covered with no change, including an editor row that renders `HeaderActions` itself. An app that pinned its toasts to the bottom to keep them off its header can go back to top-center. An app whose header draws its own buttons adds `data-header-controls` to the element that holds them.
+
+Checked by `composer test:js` (`tests/js/toast.test.mjs`): `controlsClearance` puts top stacks below a header row under the trail and below the lowest of two rows, and ignores a row hidden under a stuck bar, one lower than the top third and one not drawn. Two new browser tests on the real Workspace Layout (`shell.html?module=1&toasts&no-tabs`) show a persistent warning toast at 1280×800 and 390×844. One page is an `md` `<Page>` with four header actions (Retry PDF, two secondaries, More). The other has no heading and a hand-built editor bar whose Publish and More sit in a `data-header-controls` row. Each runs with no top bar, with a sticky toolbar still in the flow, stuck under the shell after a scroll, and scrolled back. Every header control on screen must be clear of the toast and the element at its own centre. Once stuck, the toast must sit just under the toolbar. On v0.141.1 both tests fail: the toast covers Retry PDF at 1280 and Publish at 390. The browser floor goes from 637 to 639. Not covered: inertiaui/notifications' real Toaster in a browser (its top offset comes from the same value as Sonner's), an app's own pages, and Safari and Firefox.
+## v0.141.1
+
+Features affected: none re-pinned (library components under `Kit/Form`, `Kit/Comment/CommentForm.vue` and `Kit/Settings/SettingFixButton.vue`, and `Brand::css`). No ViewModel changes shape.
+
+A focused field showed a thick, washed-out ring in a second colour. On Hubcommons' Carden theme, the desk's Directions select and the Sell form ringed in plum beside blue buttons, because the kit printed the brand's `accent_strong` as `--ring`.
+
+### Fixed
+
+- **A branded light ring is the accent, the buttons' own colour.** `Brand::css` now prints `--ring` as the accent when it holds 3:1 (WCAG 1.4.11) on the page and on the card, and falls back to `accent_strong` only when it doesn't. A brand with blue buttons and a plum strong accent now rings in blue (`#146bad`, 5.62:1 on white, 5.38:1 on `#fafaf9`); the plum stays the current-page marker. A pale accent, such as a yellow at 1.6:1 on white, still rings in its strong accent. Dark mode is unchanged: the ring is `accent_dark`. An app whose test pins the printed `--ring` should check it. `Brand::ring()` is new and public.
+  Features affected: none
+- **Fields focus with one solid ring.** Input, Select, InputSelect, Textarea, InputNumber, InputDate, InputDateRange, InputTime, InputTimeRange, PeriodPicker, InputSwitch and InputRichText drew a 3px ring at half strength and turned the border to the ring too, which doubled the edge and dropped the ring to about 2:1 on white. Each now draws one 2px ring in `--ring` at full strength outside its resting edge, and the border keeps its colour. Input overrides the host's shadcn-vue base Input, whose own classes add the same doubled ring. The kit's other focus rings at half strength or 3px wide (the date pickers' buttons and cells, PasswordInput's toggle, CommentForm, SettingFixButton) are 2px in `--ring` too.
+  Features affected: none
+- **An invalid field rings in `--destructive`, at full strength.** The error ring was destructive at 20% (40% in dark). It is now the solid red ring, 6.42:1 on white and 3.37:1 on the kit's dark card, so an invalid field stays clearly apart from a focused one.
+  Features affected: none
+
+Contrast (2px ring, WCAG 2.2 focus appearance, 3:1 against what it sits on): the kit's default `#8a6a00` is 5.07:1 on the card and 4.86:1 on the page in light, and `#deb100` is 8.01:1 and 8.90:1 in dark. Carden's `#146bad` is 5.62:1 and 5.38:1 in light, and `#6fb0e8` is 7.33:1 and 8.12:1 in dark. Before, the plum at half strength was 2.54:1 on white, and the kit's default 2.04:1.
+
+Checked by `composer test:rui`, whose new `focus-ring` rule fails on `focus-visible:border-ring`, a ring at part strength (`ring-ring/50`) and a 3px ring (`ring-[3px]`, `ring-3`); on v0.141.0 it reports 53 findings. People's Invite button stays allowlisted, since changing its stub re-pins workspace-ui. `composer test:brand` checks the blue-and-plum brand's ring, a pale accent's fallback and a card the accent misses 3:1 on. Five new browser tests (`?focus-ring`, with the test's stand-in base Input carrying shadcn-vue's own focus classes, merged through `cn()`) read the computed box-shadow of each field focused, valid and invalid: one 2px ring in `--ring` or `--destructive`, the resting edge unchanged and at least 3:1 on its surface. They run light and dark, on the kit's tokens and a blue brand with a plum strong accent, and in a dialog like the desk's Directions. On v0.141.0 all five fail (a 3px ring). The InputSwitch focus test now reads the ring after its transition. The browser floor goes from 633 to 637. Not covered: Hubcommons' own pages and its ThemeCss contrast check, which still reads `accent_strong` as the ring.
+
+## v0.141.0
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+### Added
+
+- **ResourceTimeline fits a long day into a modal.** [L] Hubcommons' desk day runs 7 am to 11 pm, 84rem of hours, so it scrolled sideways in `Modal size="full"` (80rem) at every width. Three opt-in props; without them the layout is unchanged:
+  - `fit`: the hours share the width down to 2.5rem each before the grid scrolls, instead of 4.5rem. When an hour is under 4rem the header labels every second hour (every third under 2.75rem); every hour keeps its grid line.
+  - `resource-width` (`12rem` by default): the room column's width. The edge auto-scroll during a drag now measures the column instead of assuming 12rem.
+  - `compact`: 2rem rows, no room detail and one line per bar, for a read-only miniature.
+  Features affected: none
+
+### Changed
+
+- **A ResourceTimeline bar too narrow for its text shows its title alone, on up to two lines.** It used to cut both lines short ("Pi Reyes (Pi-Va… 10:30 AM – 12:0…"). The time drops, and the bar's tooltip and accessible name still give its title, room, time and state. This applies with or without `fit`; such a bar carries `data-timeline-narrow`. A host test that reads a short bar's text should read its `title` or `aria-label` instead.
+- **ResourceTimeline switches to the room list by its own width, not the screen's.** The list shows when the timeline's box is under 45rem (a container query), so a slide-over or side column on a wide screen gets the list instead of a grid that scrolls. On a full-width page in the kit's shell the box is 45rem at a 768px screen, so the switch stays at `md` there; a page with other padding switches a little earlier or later. The timeline is now a size container: a host that sized it from its content (inside a shrink-to-fit flex item) should give it its width from its parent.
+
+Checked by the browser job (`?resource-timeline&long-day&modal&fit`, a 16-hour day in an 80rem box with a modal's padding): light and dark at 1280 and 390px, nothing scrolls sideways and axe with contrast passes. At 1280 the header labels 7 AM, 9 AM … 9 PM over 16 grid lines, a 90-minute booking shows only "Pi Reyes (Pi-Valencia Studio)" on two lines with its full label as tooltip and name, and a 6-hour one keeps its time. With `hide-title`, a drag of an hour, a resize, the step keys, lane booking by keyboard and a click to open all work on the narrower hours. A 40rem box shows the list at 1280px. With the shell's padding the list shows at 767px and the grid at 768px. `compact` with `resource-width="9rem"` gives a 144px room column and 32px rows. On v0.140.0 the new test fails (the body scrolls 180px at 1280). One existing assertion changes with the contract: the clipped Gala bar's text is now "Gala", since its one visible hour has no room for the time; its tooltip and name still give 5:00 PM – 9:00 PM. The browser floor goes from 632 to 633. Not covered: Hubcommons' own desk and Bookings pages.
+
+## v0.140.0
+
+Features affected: core (kit.css re-pinned; library component `Kit/Feedback/Toaster.vue`). Config: none. No ViewModel changes shape.
+
+Toasts sit over the page's top rows now that they default to top-center, so they become faintly translucent, and they move up to sit just under the main navigation instead of under the breadcrumb bar, as seen on teylabs.com.
+
+### Added
+
+- **Toasts are faintly translucent.** Every kit toast is a mostly opaque surface over a backdrop blur, so the title row or breadcrumb bar behind it shows through faintly. This covers the kit's Toaster (success, info, warning and error, and every style: plain, fly-out, pulse), the anchored bubble, and inertiaui/notifications' toasts under the `inertiaui` driver. Two new kit.css tokens set it: `--kit-toast-opacity` (94%) and `--kit-toast-blur` (12px); a theme overrides either, and 100% makes toasts opaque. Toasts stay fully opaque, with no blur, under `prefers-reduced-transparency: reduce` and where the browser has no `backdrop-filter` (`@supports`).
+  Features affected: core
+
+### Changed
+
+- **Top toasts sit just under the main navigation, over the breadcrumb bar.** In v0.139.0 a top stack started 16px below the shell's breadcrumb bar, because the shell's pinned stack, and its `--shell-top`, include the trail. The offset now counts only the shell's top bar. The Toaster measures the pinned stack down to the breadcrumb bar (`[data-shell-breadcrumbs]`) and no longer adds `--shell-top`, so a toast may cover the trail while it shows. It measures as each toast shows (the new-version notice included) and on resize. Nothing registers the breadcrumb bar with `useStickyBars` and it isn't a `<header>`, so those paths never counted it. A stuck app top bar registered with `useStickyBars('top')` still counts, and so does a layout's own header bar.
+  Features affected: none (library component)
+- **inertiaui/notifications' type icons take the kit's status text tokens.** Under the `inertiaui` driver a toast's info, success, warning and error icons use `--info-text`, `--success-text`, `--warning-text` and `--destructive-text`. The package's amber icon is 3.19:1 on white even when opaque, and its shadcn error colour (`--destructive-foreground`) is near white (1.04:1).
+  Features affected: core
+
+Checked by `composer test:token-contrast`: at 94%, every toast's text, icon, close button and action keeps 4.5:1 on its surface composited over pure black and pure white, light and dark. The worst case is 4.97:1 (the inertiaui error icon, dark, over white); the kit's Toaster's worst is 5.97:1 (success, light, over black) and the anchored bubble's 12.47:1. The check also requires every translucent surface and the blur to sit inside `@supports (backdrop-filter)` and `prefers-reduced-transparency: reduce` to restore 100% and drop the blur. Two new browser tests on the real Workspace Layout (`shell.html?module=1&toasts`), light and dark, show all four toast types, the anchored bubble and a stand-in `.iui-toast`: each is 94% opaque with a 12px blur, the computed colours keep 4.5:1 over black and white, and under emulated `prefers-reduced-transparency` each is opaque with no blur. The default-position browser test now requires the toast to start just under the top bar (65px) and above the breadcrumb bar's bottom (106px) at 1280 and 390px. On v0.139.0 the token check and all three browser tests fail: the toast starts at 122px, under the trail, and the surfaces are fully opaque. The browser floor goes from 630 to 632. Not covered: the inertiaui/notifications package's real Toaster in a browser (the stand-in `.iui-toast` carries kit.css's rules only), Safari and Firefox, and an app's own pages.
+
+## v0.139.0
+
+Features affected: none re-pinned (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Layout/stickyBars.ts`). Config: `kit.toasts.position`'s `auto` now means top-center. No ViewModel changes shape.
+
+Toasts go back to top-center by default, the most neutral spot. The offset that made top toasts sit too far down is fixed at its source instead of moving them to the bottom.
+
+### Changed
+
+- **Toasts default to top-center again, on desktop and on phones.** `kit.toasts.position` `auto` (and an unknown value) now resolves to `top-center` at every width, instead of bottom-right on desktop and bottom-center on phones. v0.91.0 moved `auto` to bottom-right because a top toast "could sit over a settings page's first card" (#1389). That happened because v0.62.2 (#1347) pushed top toasts below the page's title row, which put them down by the first card. An app that set `KIT_TOASTS_POSITION=bottom-right` after v0.91.0 keeps it; one that wants the new default drops it.
+- **Below `sm`, a position keeps its edge.** A top position shows top-center and a bottom one bottom-center on a phone, where every toast used to be bottom-center whatever was set. `Toast::position()` follows the same rule.
+
+### Fixed
+
+- **Top toasts sit just below the top bars, not down the page.** A top stack now starts 16px below the lowest bar pinned at the top of the screen: the shell's pinned stack (`--shell-top`), a layout's own header bar at the top edge, and any stuck top bar registered with `useStickyBars`. The page's title row no longer counts, and neither does a header that doesn't start at the screen's top edge, so a top toast stays near the top instead of dropping onto the first card. This applies to every top position (`top-center`, `top-right`, a toast's own `->position()`) under both drivers.
+
+### Added
+
+- **`useStickyBars` takes top bars.** `track(el, enabled, 'top')` and `register(px, 'top')` register a bar pinned at the top, such as a page toolbar stuck under the shell. A tracked top bar counts only while it's stuck, so one still in the page's flow never pulls toasts down. `height` and `count` stay the bottom edge's, so bottom toasts, BulkBar and FloatingToolbar are unchanged. Bottom positions still lift above every registered bottom bar and the safe-area inset.
+- **docs/toasts.md documents how an app chooses its position.** `kit.toasts.position` (`KIT_TOASTS_POSITION`) already existed and is the supported, per-app way to choose. A local CSS rule or a second Toaster isn't, because it fights the kit's offsets.
+
+Checked by `composer test:js` (`tests/js/toast.test.mjs`): `auto` is top-center with and without bars on desktop and phones; each position keeps its edge on phones; every top position's offset includes the registered top bars, and every bottom position's offset clears the bottom bars; `topClearance` ignores the title row, a header scrolled half off and a box lower down. Three new browser tests run on the real Workspace Layout (`shell.html?module=1&toasts`) at 1280×800 and 390×844. With no position shared, the toast is centred just under the shell's bar and above the first card. `auto`, `top-center` and `top-right` start just under a stuck top toolbar, and an unstuck one leaves them under the bar. `bottom-center` and `bottom-right` sit just above a sticky bottom bar. On v0.138.4 the five unit tests and all three browser tests fail. Two browser tests change with the contract: the per-toast test sets the app to `bottom-right`, and a phone shows a top-center and a bottom-center stack. The public-layout test now expects the toast just under the header bar, not below the title row. The browser floor goes from 627 to 630. Not covered: an app's own pages, and the `inertiaui` driver in a browser (its offsets come from the same values as Sonner's).
+
+## v0.138.4
+
+Features affected: settings, deliver, mcp (no resource pins change). Config: `kit.mcp.title_words` (new, empty by default). No ViewModel changes shape.
+
+MCP hints for assistants that read them, from [L] Bluecone putting its MCP server into Slack: Slack treats a tool without `readOnlyHint` as a write and asks before every call, and its Marketplace checklist wants a readable title on every tool.
+
+### Fixed
+
+- **The kit's read tools say they are read only.** `workspace_settings_read`, `workspace_mail_identity_read`, `workspace_setup_read`, `deliver_read` and `deliver_preview` now carry laravel/mcp's `#[IsReadOnly]`, so tools/list gives them `readOnlyHint: true` as it already did for `workspaces_list`, `workspace_dashboard`, `workspace_search`, `runs_read`, the notes reads and the finalize gate. The write tools are unchanged.
+  Features affected: settings, deliver
+- **A CapabilityTool's default title reads as words.** The title fell back to laravel/mcp's headline of the class name, so an app's tools showed as "Read Customers Tool" or "Write Quick Books Tax Codes Tool". It now drops a trailing "Tool", keeps a run of capitals as one word ("Read QBO Accounts", not "Read Q B O Accounts") and keeps mixed-case brand words whole: QuickBooks, OAuth, GitHub, PayPal, HubSpot and LinkedIn, plus any an app lists in `kit.mcp.title_words`. An explicit `$title` or `#[Title]` still wins. A capability has no label of its own to take a title from, so the class name stays the source. An app whose tool titles a test pins should check them.
+  Features affected: mcp
+
+Checked by `composer test:mcp-workspaces`, through the real tools/list: the three settings reads and `workspaces_list` report `readOnlyHint` true and `workspace_settings_update` does not, a CapabilityTool's default title has no trailing "Tool", an explicit `$title` wins, and `SyncQuickBooksQBOTaxCodesToXeroTool` titles as "Sync QuickBooks QBO Tax Codes To Xero" with `Xero` in `kit.mcp.title_words`. `composer test:deliver` checks the two deliver reads' hint (and that `deliver_send` has none). On v0.138.3 the new checks fail: `workspace_settings_read` has no `readOnlyHint`, and the default title is "Where Tool". Not covered: Slack itself, and Bluecone's own tools.
+
+## v0.138.3
+
+Features affected: none (library components `Kit/Form/FormActions.vue`, `Kit/Form/FormCard.vue` and `Kit/Action/ButtonGroup.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **Cancel on a kit form closes it whether or not anything changed.** FormActions' Cancel (and so FormCard's) reset the form, and a host closed the form on the form's `reset` event. Inertia's `<Form>` fires `reset` only when a field actually changed, so Cancel on an untouched form did nothing a host could see and the form stayed open ([L] Hubcommons, on its ConnectionCard credentials). Cancel now fires `reset` on the form itself when Inertia did not, and emits a new `cancel` event every time; FormCard passes `cancel` through. A changed form is reset as before and gets one `reset`, Inertia's own, not two. Cancel with `cancel-url` is still a link and emits nothing.
+  Features affected: none
+- **A hovered ButtonGroup segment keeps its contrast.** A hovered segment dropped to 70% opacity, which put a plain segment's label (the outline text colour) at 4.33:1 on white, under AA. A hovered segment now stays at full opacity and takes the outline wash (`bg-outline-wash`, the menu trigger's hover), in light and dark; a disabled segment takes no wash and stays dimmed. A host that relied on the dim to show hover now sees the wash instead.
+  Features affected: none
+
+Checked by the browser job. On the real Inertia `<Form>` (`leave.html?cancel`), Cancel closes an untouched and a changed form, one closed by the form's `reset` and one by FormCard's `cancel`, and a form that stays open counts one `reset` and one `cancel` per press and has its changed field back. On `?button-group`, now with a pair of plain-button segments, each hovered segment is at full opacity and passes axe's `color-contrast`, light and dark at 1280 and 390px (axe 4.11 cannot parse Chromium's `oklab()` with an exponent, so the test pins the hovered colours as the same rgba first). On v0.138.2 the Cancel test fails (the untouched form stays open), the light hover tests fail axe at 4.33:1, and the dark ones fail on the 70% opacity; axe alone passes the old dark hover, its dim label still above 4.5:1 there. Not covered: Hubcommons' own ConnectionCard page, and a host theme's own outline tokens.
+
+## v0.138.2
+
+Features affected: none (a library Blade component and the browser snapshots; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **`<x-kit::pager>` keeps "Page N of M" centred on the first and last pages.** The nav was a flex row with `justify-between`, so with Older alone (the first page) or Newer alone (the last) the page sat off-centre, 34px left of it on a 1280px card ([L] Hubcommons, on kit 0.138.1). The nav is now a three-column grid, `grid-cols-[1fr_auto_1fr]`, whose two outer columns are equal and hold their place when a link is missing. Still Blade, no script. Its markup changes (the nav's classes, an empty first or middle column), so an app that styles `[data-kit-pager]` as a flex row should check it.
+  Features affected: none
+
+Checked by `composer test:blade` (the first page of a paginator renders an empty column before the page; a new `pager` snapshot holds the first, a middle and the last page) and the browser job (on that snapshot, light and dark at 1280 and 390px, the page's centre is within 1px of each pager's centre, with axe). On v0.138.1 the browser job fails: the first page's label is 34.1px left of centre at 1280px. Not covered: Hubcommons' own orders page.
+
+## v0.138.1
+
+Features affected: none (no resource pins change). Runtime: session-ui (Fortify's registration feature, its `fortify.limiters` and `fortify.middleware`, settled as the app boots; the `PageLayouts` binding). Library: the `Section` component. Docs: the GuestShell layout callback. No ViewModel changes shape.
+
+Sign-in gaps [L] Ops found adopting session-ui's sign-in (0.137.0) beside a `config/fortify.php` of its own. The kit's Fortify defaults are skipped whole when an app has that file, so every key the file left out was Fortify's own: registration on and no rate limits. **Check `/register` and your sign-in limits after upgrading.** Two smaller fixes from Ops ride along (a host's `PageLayouts`, an empty `Section`).
+
+### Fixed
+
+- **Registration is off unless your own `config/fortify.php` lists it.** With a `config/fortify.php` that had no `features` key (only `middleware`, say), Fortify's default features applied and `GET /register` answered 200, with no `CreatesNewUsers` bound. Now Fortify's `registration` feature is on only when the app's own file lists `Features::registration()`; anywhere else session-ui drops it, so `/register` is a 404. An app that lists it keeps its sign-up page.
+  Features affected: session-ui
+- **Sign-in, two-factor and passkeys are rate limited.** `fortify.limiters` was null and nothing defined the `login` or `two-factor` limiter, so `POST /login` and `POST /two-factor-challenge` were unthrottled and a 6-digit code could be guessed without limit. An empty `fortify.limiters.login`, `two-factor` or `passkeys` now names the kit's limiter, defined as Fortify's install stub defines it: 5 a minute for sign-in (by email and address) and two-factor, 10 for passkeys (by credential and address); the 6th attempt is a 429. Two-factor is keyed by the person being challenged (`login.id`), as Fortify's stub keys it, and by the address when no sign-in is pending: the stub's empty key there is one bucket every client shares, so about 5 junk requests locked everyone out of two-factor ([L] Starter, after its Copilot review). A limiter name the app sets is kept, and so is its own `RateLimiter::for()` of the kit's names. An app whose tests sign in more than 5 times a minute with one email defines its own `login` limiter there.
+  Features affected: session-ui
+- **The sign-in pages send `X-Robots-Tag: noindex, nofollow`.** session-ui adds its `NoIndex` middleware to `fortify.middleware`; a response that already has an `X-Robots-Tag` (the app's own middleware) keeps it.
+  Features affected: session-ui
+- **One h1 on the auth pages.** Under Inertia v3 a layout gets the page's props, so the documented `name.startsWith('Auth/') ? GuestShell` drew the view model's title as the shell's h1 above the page's own ("Two-factor verification" twice). docs/public-shell.md and docs/public-site.md now route the auth pages to `[GuestShell, { title: undefined, description: undefined }]`. Change the same line in your `resources/js/app.ts`; an app already clearing the title is unaffected.
+  Features affected: none
+- **A host's own `PageLayouts` wins.** session-ui bound its `SessionUiPageLayouts` in `boot()`, so a `PageLayouts` a host bound in its provider's `register()` (its own trails) was silently replaced. session-ui now binds it with `bindIf()` in `register()`.
+  Features affected: session-ui
+- **No empty strip under a `Section` with nothing in it.** The library's `Section` drew its divider and an empty padded body under the header even with no content, as on Security's "Two-factor authentication is on" card at every width. With no default slot it is now the header alone. A library component, so it reaches apps without re-scaffolding; [the card at 390px](docs/shots/security/two-factor-on-390.png).
+  Features affected: none
+
+Checked by `composer test:sign-in-defaults` (a core, shell and session-ui host with no `config/fortify.php` and with one holding only `middleware`: `/register` is a 404 and posting it creates nothing, the 6th sign-in and the 6th two-factor code in a minute are 429s, 5 two-factor requests with no sign-in pending from one address leave another address unthrottled while the 6th from the first is a 429 (with Fortify's stub key the other address gets the 429), passkey sign-in is limited at 10 a minute, and `/login`, `/forgot-password`, `/two-factor-challenge` and a refused sign-in carry noindex; a host that lists registration, names its own login limiter, defines its own `two-factor` limiter and sends its own `X-Robots-Tag` keeps each) and the browser job (each of the seven auth pages in the documented GuestShell layout has one h1, the page's own, and both docs and the test build use that callback; Security with two-factor on, at 1280 and 390px, has its "is on" card as the header alone) and `composer test:host-boot` (a host provider's own `PageLayouts`, bound in `register()`, is the one resolved). On v0.138.0 the partial-config host answers `/register` with a 200, neither host refuses the 6th sign-in or two-factor code, the sign-in pages carry no `X-Robots-Tag`, the documented layout draws two h1s, a host's `PageLayouts` is replaced by session-ui's, and the "is on" card has a divider over a 66px empty strip. `composer test:home` signs one person in more than 5 times, so its host now defines its own `login` limiter. Not covered: Ops' own app, a cached config or route list on a real host, and a screen-reader run.
+
+## v0.138.0
+
+Features affected: none (library Blade components under `resources/views/components`, the browser snapshots and the adoption inventory; no resource pins change). No ViewModel changes shape.
+
+Blade gaps [L] Hubcommons found moving its customer sign-in and orders page onto the no-JS components (its b94754d8, on kit 0.134.1).
+
+### Added
+
+- **`<x-kit::form-card>`: a `header-actions` slot**, beside the heading and outside the card's form, wrapping under the heading on a narrow screen. Hook: `data-kit-form-card-header-actions`.
+- **`<x-kit::action-form>`: a form that is one button**, such as Sign out: `action`, `method` (post by default; put, patch and delete spoofed, get with no token), the CSRF token, and the button's `label` (or slot), `variant` and `full`. A page with it has no raw `<form>`, which `form.frame` reads as hand-rolled.
+- **`<x-kit::guest-header>`: the guest lockup** over the card, as the Vue GuestShell draws it: a link home with the `logo` (and `logo-dark`), or the name's initial and the name. `name` defaults to `app.name`.
+- **`<x-kit::pager>`: Newer and Older** around "Page 2 of 5", from a Laravel paginator or from URLs; nothing when there is one page.
+- **Adoption:** `form.blade` counts the three new components; `form.frame` counts `<x-kit::form-card>` and `<x-kit::action-form>`; the `has-forms` fact counts the kit's Blade form tags, so an app whose only forms are the kit's isn't read as having none.
+
+### Fixed
+
+- **`<x-kit::button variant="outline">` sets its own `text-foreground`.** It inherited its container's colour, so in a card's muted footer it read as grey text in a box. Only `ghost` still takes its container's colour.
+
+Checked by `composer test:blade` (a new orders snapshot: Sign out in the header actions as one POST form with the token, the lockup linking home, Newer `rel=prev` and Older `rel=next` around "Page 2 of 3"; the outline button alone sets `text-foreground`; a spoofed DELETE action form, a GET one with no token; logos per scheme; a paginator's first page, a simple paginator and a single page), the browser job's Blade test with JavaScript off (on the orders page the lockup and pager links, Sign out beside the heading at 1280px posting the token, the footer's outline button in the foreground colour; then light and dark at 1280 and 390px, every button 44px, no sideways scroll, axe with contrast), and `composer test:adoption-fixtures` (`blade-no-js-adopted`, now on the three components, reads adopted on `form.blade` and on `form.frame`). Each fails on v0.137.0: the components and the slot don't exist, the outline button has no text colour of its own, and that app reads n/a with no forms. Not covered: Hubcommons' own pages and a screen-reader run.
+
+## v0.137.0
+
+Features affected: none (no resource pins change). Runtime: session-ui (Security's routes on an auth-only host, the `RequireTwoFactor` middleware in `web`, `kit.two_factor.required`); workspace-ui loads its Security routes from the same definition, unchanged. No ViewModel changes shape.
+
+Two-factor sign-in for an auth-only host ([L] Ops, moving off its Filament panel onto core, shell and session-ui with one operator and MFA required).
+
+### Added
+
+- **Security on an auth-only host.** session-ui now serves `/me/security` (the page, two-factor on, confirm and off, recovery codes, signed-in devices, passkeys) when workspace-ui isn't adopted, as its own root, behind `auth:web` (and `concierge.active` with workspaces). It is the same controllers, page and route name (`me.security`) that workspace-ui serves, from one definition (`SecurityRoutes`), so nothing is routed twice. Signing devices out no longer calls Concierge to cycle the remember-me token (it sets a new one itself, as Concierge did), so it works on a host without Concierge. The page is workspace-ui's stub: `php artisan kit:scaffold workspace-ui --only=resources/js/pages/Workspace/Account/Security`.
+  Features affected: session-ui
+- **`kit.two_factor.required`** (`KIT_TWO_FACTOR_REQUIRED`, off by default). On, session-ui's `RequireTwoFactor` middleware sends anyone signed in without a confirmed authenticator to Security first: a page visit redirects (a post with a 303) with the notice "Turn on two-factor authentication to continue.", and a JSON request gets a 403. Security's two-factor and recovery-code actions, signing out, switching account, password confirmation and Fortify's own two-factor and email routes still pass, so it can't loop. It fails closed on a value that isn't true or false (a `KIT_TWO_FACTOR_REQUIRED` that isn't a boolean reads as null, never as off), on Fortify's two-factor feature off, on a user model without `TwoFactorAuthenticatable`, and with no Security route.
+  Features affected: session-ui
+
+### Changed
+
+- **workspace-ui's Security routes come from `SecurityRoutes`.** Same methods, paths, controllers, middleware and crumb (Account › Security) as in 0.136.0.
+  Features affected: workspace-ui
+
+Checked by `composer test:session-security` (new): on a core, shell and session-ui host, over HTTP, Security renders, enrolment asks for the password, confirmation takes the app's current code and shows eight recovery codes, and new codes replace them; with the setting on, an app page (plain, Inertia, post, JSON) and the welcome steps are held until the code is confirmed (a pending authenticator doesn't count, nor does a wrong code), then pass; signing out and switching account pass; off, nothing changes; `'yes'`, null and `KIT_TWO_FACTOR_REQUIRED=garbage` are refused; signing out other devices loads no Concierge class. `composer test:host-boot` checks that a workspace host's nine Security routes are as in 0.136.0, that an auth-only host has the same nine, and that neither routes a method and path twice. `composer test:auth-only` now expects the Security page. Each fails on v0.136.0, where `/me/security` is a 404 without workspace-ui and the setting does not exist. Not covered: a browser run of the page, and a consumer's own pages.
+
+## v0.136.0
+
+Features affected: none (library component `Kit/Form/SlotField.vue`; no resource pins change). No ViewModel changes shape.
+
+SlotField gaps [L] Hubcommons found after replacing its SlotSlice with it.
+
+### Changed
+
+- **SlotField: `v-model:for` takes a numeric string as well as a number**, so a text For input binds to it directly with no wrapping computed. It writes back the type it holds: a string model gets `'105'`, a number model `105`. A string that isn't a number (`''`, `'abc'`) counts as no length, so the block shows the shortest length, nothing reads NaN, and the field keeps what was typed until the block moves or resizes. SlotField is now generic over `number | string`; a number model types as before.
+
+### Fixed
+
+- **SlotField: a short block's time is readable on a phone.** The time ("5:15 PM – 5:30 PM") moved out of the block onto its own line under the lane. It sits under the block and stays inside the lane at either end, so it is never cut off ("5:15…") or covered by a taken label. The block's `aria-valuetext` still reads the whole time. New hook: `data-slot-field-time`.
+- **SlotField: the hint is one line at 390px**: "Drag it or its right edge. ← → move it, Shift resizes." It still describes the block through `aria-describedby`.
+
+Checked in the browser job, each in light and dark at 1280 and 390px with axe contrast: `?slot-field&text` (`'90'` is 90 minutes and stays `'90'`, Shift+→ writes `'105'`, `'abc'` is the shortest block with no NaN and is kept until Shift+→ writes `'30'`); `&from=15:00&for=15` and `&from=19:45&for=15` (the whole time under the lane, inside it, under the block and clear of the taken labels, matching `aria-valuetext`); `?slot-field` (the hint one line and describing the block). And by `bin/typecheck-components.sh` (`SlotFieldFor.vue`: a number and a string model, and not a boolean). All fail on v0.135.0: `'90'` concatenates into "11:00 AM to 9:30 PM", there is no whole time to read, and the hint is two lines. Not covered: a host's own page and a screen-reader run.
+
+## v0.135.0
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue` and its `resourceTimeline.ts`; the barrel adds `minutesOf` and `timeOf`, listed on adoption surface `calendar.timeline`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **ResourceTimeline: the click after a drop on another row is no longer swallowed** ([L] Hubcommons). A drag released over another row, whether the move went ahead, was refused or its warning was cancelled, left the drag flag set. Only a click on the dragged bar cleared it, so the next click-to-book on a lane or the next click on a bar that can't move did nothing. The flag now clears on the tick after release.
+- **ResourceTimeline: the `#toolbar` slot shrinks and wraps**, as ResourceBoard's does, so a page's own controls no longer overflow a 390px screen.
+
+### Added
+
+- **ResourceTimeline: `hide-title`**, as Calendar's, for a page whose own toolbar already names the day. `caption` still names the grid, and the floor headings become `h2`.
+- **ResourceTimeline: a drag scrolls near an edge.** Held near the lanes' left or right edge it scrolls to the hours out of view, and near the window's top or bottom to the rooms out of view. "Move to…" and the step keys stay the keyboard path.
+- **ResourceTimeline: a `primary` tone**, the theme's `--primary` filled with `--primary-foreground` (a primary no-show is outlined in it). Held stripes on it keep 4.5:1, as `test:token-contrast` already checks.
+- **ResourceTimeline: a bar past `day-starts` or `day-ends` shows that it continues.** The clipped edge is square with a chevron, and its text, tooltip, accessible name and the phone list give its real times. A drag or step key keeps the part outside the day.
+- **`minutesOf` and `timeOf` from the barrel**, ResourceTimeline's `'HH:mm'` arithmetic.
+
+Checked in the browser job (`?resource-timeline`: a click on a lane books after a refused drop on another row and after a cancelled warning, and a lease opens after an accepted one; held at the lanes' right edge at 800px the lanes scroll and the drop reaches 5 pm, and at the window's bottom the page scrolls and the drop lands in a row that was out of view; `&clipped&toolbar&hide-title` light and dark at 1280 and 390px: no day heading but the caption, every toolbar control in view and no sideways scroll, a primary bar on the primary colour, chevrons on the clipped edges, real times in label, tooltip, text and phone list, and axe with contrast; `&clipped`: a step key moves a clipped bar from its real times) and `bin/typecheck-components.sh` (`TimelineExports.vue`: the exports and a `primary` event). All fail on v0.134.1; the drop check fails as Hubcommons saw it, the click booking nothing.
+
+## v0.134.1
+
+Features affected: none (adoption surface `form.blade` names its components as tey/standards reads them; no resource pins change). No ViewModel changes shape.
+
+Blade components now count as adopted (standards ^0.33); this lifts v0.134.0's caveat.
+
+### Fixed
+
+- **An app's Blade pages on `<x-kit::form-card>`, field, input and button read as adopted for `form.blade`.** tey/standards v0.33.0 counts a Blade view under `resources/views` that renders `<x-kit::kebab-name>` as using a component (`<x-kit::button>` for `Button`; a longer tag such as `<x-kit::button-group>` doesn't count). The surface now names `Button`, `Input`, `Field` and `FormCard`, so standards reads them; the `x-kit::…` names it carried matched nothing. Kit's dev floor for tey/standards is `^0.33` (was `^0.14.2`, which held it on 0.14.x). A Vue app that renders the kit's Vue `FormCard`, `Field`, `Input` or `Button` also reads as adopted for `form.blade`, where it read missing.
+
+Checked by `composer test:adoption-fixtures`, which now covers `blade-no-js-adopted`: the two email-link pages of `blade-no-js-hand-rolled` rebuilt on the components, with no raw `<button>` or `<label>` left. It fails on tey/standards 0.14.5, without the fixture, and with the old `x-kit::…` names. Not covered: a run against a real app.
+
+## v0.134.0
+
+Features affected: none (new Blade components in `resources/views/components`, registered under `kit`; adoption surface `form.blade`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Blade components for pages that must work with JavaScript off:** `<x-kit::button>`, `<x-kit::input>`, `<x-kit::field>` and `<x-kit::form-card>` (docs/blade.md). They suit a link opened from an email, such as a customer's sign-in or a one-tap approval ([L] Hubcommons).
+  - The form card is a plain `<form>` with `@csrf`, and spoofs `put`, `patch` and `delete`. Without `action` it is only the card.
+  - The field shows its label, description and error as the Vue Field does, and its input reads that error. Only rendered lines are named in `aria-describedby`.
+  - Buttons are primary, outline, ghost or destructive, at least 44px tall. `href` makes one a link styled as a button.
+  - An app adds `@source '../../vendor/tey/kit/resources/views/components';` to its `app.css`.
+
+Checked by `composer test:blade` (the renders on a synthetic app, against the snapshots in `browser/blade/`) and in the browser job with JavaScript off: Enter and the buttons post the token and the spoofed `PUT`, and the label focuses the input. axe with contrast runs light and dark at 1280 and 390px. `composer test:adoption-fixtures` covers `blade-no-js-hand-rolled`. All fail on v0.133.0. An app's use of the components can't show as adopted until tey/standards reads Blade component tags.
+
+### Changed
+
+- **Calendar and ResourceTimeline: a held event's hatch is easier to see.** Its stripes take 18% of the text colour, up from 10% on Calendar and 12% on ResourceTimeline. 18% is the strongest share that keeps the event's text at 4.5:1 on a stripe in every tone and the primary colour, light and dark ([L] Hubcommons).
+- **Calendar on a phone: a list row's time wraps instead of being cut off**, so "9:00AM – 12:00PM" is never "9:00AM – 1…". Its digits are tabular.
+
+Checked by `composer test:token-contrast` (the held share read from both sources: text at 4.5:1 or better on a stripe and a stripe at 1.3:1 or better off its fill, every tone, light and dark) and in the browser job (Calendar at 390px: every list time wraps and none is clipped). Both fail on v0.133.0.
+
+## v0.133.0
+
+Features affected: none (new library component `Kit/Form/SlotField.vue`, exported from the barrel; adoption surface `form.slot`, and the fact `takes-times` also reads `SlotField`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **SlotField: a booking's time on a slice of the day.** It replaces an app's hand-rolled booking slice ([L] Hubcommons). It is two-way bound to the form's From (`'HH:mm'`) and For (minutes) fields, over a few hours of one room's day that follow From.
+  - A drag moves From and the right edge changes For, on `step-minutes`. ← and → step From, and Shift with them steps For, within the day and `min-minutes`/`max-minutes`.
+  - `taken` and `blocked` time is hatched. A block over it turns red, is `aria-invalid`, and names the clash in text.
+  - Inside a Field it takes the Field's label and error. Labels follow the viewer's 12- or 24-hour clock.
+- **ResourceTimeline: Enter books from the keyboard.** With `can-create`, each room's lane is a focus stop. It offers its first free slot as the ghost, ← and → move it a step and skip taken time, and Enter asks to book it, as a click does. Before this, Book existed only in the phone list.
+
+### Changed
+
+- **ResourceTimeline: a bar's "Move to…" button is centred inside the bar**, instead of sitting at its top edge and spilling over the row line.
+- **ResourceTimeline: every bar has its whole title, room, time and state as a tooltip**, so a short bar that truncates to "Mis…" can still be read. It was already the bar's accessible name.
+
+Checked in the browser job (`?resource-timeline`: a focused lane's ghost, ← and → past taken time, Enter emitting `create`, the menu centred in its bar, a short bar's tooltip, and no lane stop when read-only; `?slot-field` light and dark at 1280 and 390px: both bindings, the keys and their limits, drag and resize on the step, the view following a typed From, a named clash on taken and on blocked time, the Field's label and `&error`, axe with contrast at both widths) and `composer test:adoption-fixtures` (`slot-field-hand-rolled`: a bookings module's own SlotSlice.vue; `slot-field-adopted`). Both fail on v0.132.0.
+
+## v0.132.0
+
+Features affected: none (new library components `Kit/Calendar/ResourceTimeline.vue` and `Kit/Calendar/resourceTimeline.ts`, exported from the barrel; adoption surface `calendar.timeline`, and the fact `has-calendars` also reads `ResourceTimeline`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ResourceTimeline: one day, rooms down and hours across.** It replaces an app's hand-rolled room timeline ([L] Hubcommons). Rooms are grouped under collapsible headings such as floors. A bar sits at its start and end, and every edit snaps to `step-minutes`.
+  - A drag moves a bar to another time or room, and its right edge resizes it. From the keyboard, ← and → step the time, Shift+← and Shift+→ the length, and "Move to…" picks another room. Every move asks `before-move` (go, warn or refuse, as for ResourceBoard), then emits `move`. Nothing is saved.
+  - A click on a free stretch emits `create` (with `can-create`), with a ghost of the slot first. A click on a bar emits `open` with the click, so ctrl, cmd and the middle button reach the page.
+  - `blocked` spans (a combined space's booking on its parts) are hatched and read. A now-line marks the time in the location's `time-zone`. `held` and `noShow` bars are drawn and read as on Calendar.
+  - The room column and hour header stay put over the sideways scroll. Below `md`, a room picker and that room's day as a list, with a free stretch tapped to book.
+
+Checked in the browser job (`?resource-timeline` light and dark at 1280 and 390px: bars placed by start and end, held, no-show and blocked read, the now-line at 2:30 pm Toronto on a fixed clock, a floor collapsed and reopened, the ghost and create, open with ctrl and the middle button, drag across time, rooms and floors, resize, refuse, warn with Cancel and Move anyway, the arrow keys and "Move to…", the sticky room column and header over a sideways scroll, the phone picker and list with Book, axe with contrast at both widths; `&read-only`: no keys, menu, resize or booking) and `composer test:adoption-fixtures` (`resource-timeline-hand-rolled`: a bookings module's own RoomSchedule.vue is hand-rolled; `resource-timeline-adopted`). Both fail on v0.131.0.
+
+## v0.131.0
+
+Features affected: none (library components `Kit/Calendar/ResourceBoard.vue` and `Kit/Calendar/ResourceBoardCell.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ResourceBoard: a `#toolbar` slot** beside FullCalendar's title, for the page's own controls such as week links. On a narrow screen it wraps under the title.
+
+### Changed
+
+- **ResourceBoard reads more quietly.** This is a Refactoring UI pass from an app on v0.130.0.
+  - Today is an info "Today" badge beside a semibold weekday, on the column head and the phone list's day. The phone day is `aria-current="date"` too. The " · Today" suffix is gone.
+  - A card's colour edge shows only when there is more than one resource, since one resource has nothing to tell apart. ResourceBoardCell's `colour` prop is now `string | null`.
+  - Cards are opaque and raised: `bg-card` with a small shadow, and the full `muted` fill in dark.
+  - On a phone, an empty day is one line, with a muted "Nothing booked" or "Day off" on the right. Days are ruled apart.
+  - The resource column's heading sits at the top.
+
+Checked in the browser job (`?resource-board` light and dark at 1280 and 390px: the Today badge and semibold weekday, opaque raised cards with their edge, `#toolbar` level with the title, the phone list's one-line empty days, rules and `aria-current`, and axe with contrast at both widths; `&one`: no edge on the grid or the phone). It fails on v0.130.0.
+
+## v0.130.0
+
+Features affected: none (library component `Kit/Calendar/Calendar.vue` and `Kit/Calendar/calendar.ts`; the type `CalendarEventVariant` is exported; the adoption row `calendar.events` drops a signal; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Calendar: `hide-title`, `held` and `noShow` events, and the click with `open`.** Four asks from an app that adopted v0.128.0 ([L] Hubcommons).
+  - `hide-title` drops the visible heading for a page whose own toolbar already names the period. `title` still names the calendar for a screen reader, and with no `nav` and no `#actions` the toolbar row isn't drawn.
+  - An event's `variant`: `held` is hatched in the event's own text colour, and `noShow` is a dashed outline in its tone with the title struck through. Its text keeps full contrast, so it isn't dimmed. A screen reader hears the state after the title ("Pending wedding, Held"). The phone list draws both.
+  - `open` now carries `jsEvent`, the click itself, and a middle click opens too (FullCalendar only reports a left click). So the page can open a new tab on ctrl, cmd or the middle button. A right click opens nothing.
+
+### Changed
+
+- **The adoption row `calendar.events` no longer reads any `*Schedule*.vue` as a hand-rolled calendar.** That glob caught files that aren't calendars, such as an opening-hours form. `*Calendar*.vue` and a page's own `<FullCalendar>` still count.
+
+Checked in the browser job (`?calendar&hide-title`, `&no-nav`, and the variants light and dark at 1280 and 390px: no heading but the calendar's name, no empty toolbar row, held hatched and read "Held", no-show outlined, struck and read "No-show" with nothing dimmed, axe with contrast over both, and `open` with ctrl, cmd and a middle click but not a right click; the existing Calendar test now reads the click's keys too) and `composer test:adoption-fixtures` (`calendar-schedule-not-calendar`: a kit Calendar app with an `OpeningSchedule.vue` form stays adopted). Both fail on v0.129.0.
+
+## v0.129.0
+
+Features affected: none (new library components `Kit/Calendar/ResourceBoard.vue` and `Kit/Calendar/ResourceBoardCell.vue`, and `Kit/Calendar/resourceBoard.ts`, exported from the barrel; adoption surface `calendar.resources`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ResourceBoard: resources down, days across, on the app's own FullCalendar.** A trades app drew its own crew schedule. The kit now has it, harvested from that app. `<ResourceBoard :full-calendar="FullCalendar" caption :resources :days :events :before-move @move />` shows each event as a card in its resource's day. A card moves by drag or by its "Move to…" menu, the keyboard and touch path. Every move asks `before-move` first: nothing goes ahead, `{ warn }` asks in a Dialog, and `{ refuse }` puts the card back with the reason in an alert. Then the board emits `move` and never saves. `slot-badge` notes a cell (the weather, say) and the same day in "Move to…". Every cell is labelled ("North crew, Tue Dec 8"), today is `aria-current`, a day off reads its reason, and `read-only` has no drag or menu. Below `md` the period is a day-by-day list.
+- FullCalendar is the app's dependency, as for Calendar: the page passes the component in and imports `skeleton.css`. FullCalendar only names the period. Docs in docs/calendar.md › ResourceBoard. The adoption row `calendar.resources` counts it, and reads an app's own `*ResourceBoard*` or `*ResourceCalendar*` component as hand-rolled.
+
+Checked in the browser job (`?resource-board`, light and dark, 1280 and 390px: the period's name, labelled cells, today, the day off, slot badges, "Move to…" by keyboard going ahead, refused with its alert, and warned in the Dialog (Cancel emits nothing, Move anyway emits), a drag onto the quiet row and a refused drop, cards never moved by the board, `read-only`, axe with contrast, and the day-by-day list at 390px) and `composer test:adoption-fixtures` (`resource-board-hand-rolled`, `resource-board-adopted`). Both fail on v0.128.0, which has no ResourceBoard.
+
+## v0.128.0
+
+Features affected: none (new library component `Kit/Calendar/Calendar.vue` and `Kit/Calendar/calendar.ts`, exported from the barrel; adoption fact `has-calendars` and surface `calendar.events`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Calendar: a route-driven day, week or month calendar on the app's own FullCalendar.** Apps drew their own wrapper around FullCalendar (a hub's room bookings) with FullCalendar's theme stylesheets. `<Calendar :full-calendar="FullCalendar" :plugins="plugins" view="week" :date :title :events :nav />` puts the kit's toolbar over the grid. Its previous, next, today and view buttons are links to the server's `nav` URLs, the current view is `aria-current`, and the server names the period. It only emits: `select` for an empty slot, `open` for an event, and with `editable`, `change` for an event dragged or resized, already put back so the page saves and the server redraws. Times are the location's wall clock, shown as given, in the viewer's 12h or 24h clock. Events take a kit `tone`. Below `md` a week or a month is a list of its days.
+- FullCalendar (`@fullcalendar/vue3` 7.x, free and MIT) is the app's dependency. The kit neither installs it nor imports it, so an app without a calendar builds as before. The app imports `skeleton.css` only. The look is Tailwind on the kit's tokens, as FullCalendar's class-name options (`calendarClasses`, forked from FullCalendar's MIT Shadcn classic flavour), so no theme stylesheet loads and dark mode follows the tokens. Docs in docs/calendar.md.
+- The adoption row `calendar.events` counts it, and reads a page's own `<FullCalendar>` or a `*Calendar*` or `*Schedule*` component of the app's own as hand-rolled.
+
+Checked in the browser job (`?calendar`, light and dark, 1280 and 390px: the toolbar's links and `aria-current`, no theme stylesheet, every grid line on the border token, tone and primary colours, axe with contrast, an event click's `open`, an empty slot's `select` with its wall-clock start, a drag an hour later handed back as `change` with the event still in place, and a list with the whole period name at 390px) and `composer test:adoption-fixtures` (`calendar-hand-rolled`, `calendar-adopted`). Both fail on v0.127.0, which has no Calendar.
+
+## v0.127.0
+
+Features affected: workspace-ui (re-pinned `sha256:0d7681ec…8f10` → `sha256:7472a8a8…77ca`: `Dashboard/Partials/WidgetGrid.vue` and `Dashboard/Partials/types.ts`), and session-ui's `Widget` gains `lead()`. Every widget frame gains `lead` (false by default); `types/kit.d.ts` regenerated.
+
+### Added
+
+- **A main widget can lead the dashboard on a phone: `Widget::lead()`.** Below `md`, the dashboard's aside (You, the counts and the status cards) stacks before the main column, so a main card a page should open with (a demo's welcome, [L] Bluecone) sat under all of them. A widget whose `lead()` returns true (false by default, sent as the frame's `lead`) makes the main column come first on a phone when it is in `main`. From `md` nothing changes, a phone with no lead widget is unchanged, and `lead()` on an aside widget does nothing. docs/dashboard.md says so.
+
+**To adopt it, run `kit:update` for the workspace-ui stubs.** Since 0.18 a stub fix never reaches the files an app already has, so an app's `WidgetGrid.vue` keeps the aside first until it takes the new stub. An older grid ignores the `lead` prop.
+
+Checked in the browser job (`dashboard.html?setup&lead`, at 390 and 1280px: a lead card in main is the first card and main sits above the aside at 390; with no lead, and with `lead` only on the You card, the aside stays first; at 1280 main and aside sit side by side as before) and `composer test:dashboard` (`lead` false by default in every frame, true where a widget returns it). Both fail on v0.126.0.
+
+## v0.126.0
+
+Features affected: none (library component `Kit/Table/LineItems.vue`, and core's `ReportTable::column()` gains `href`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **LineItems links a row's name: a column's `href`.** A LineItems cell had no link option, so apps hand-styled one ([L] Hubcommons). A column now takes the same `href` DataTable's columns got in v0.122.0: the row key holding the URL, or a function of the row. The cell renders a real `<a>` (an Inertia Link) in the ink tone from v0.123.1, the text's own colour with an underline. A row with no URL and an empty cell keep their text, and the cell slot gets `href`. On the server, `ReportTable`'s `->column(..., href: 'url')` sends it and keeps each row's URL field, which rows otherwise drop. Guide in docs/line-items.md.
+
+Checked in the browser job (`?line-items`, light and dark, 1280 and 390px: a row key and a function link their cells, no URL and an empty cell stay text, the slot gets `href`, the ink tone, focus, axe with contrast) and `composer test:report-table` (`column(href:)` and the kept URL field). Both fail on v0.125.0.
+
+## v0.125.0
+
+Features affected: mcp's PHP (`AssistantClients` gains an `amp` card; `kit.mcp.assistants` lists it by default). No resource pins change. No ViewModel changes shape.
+
+### Added
+
+- **An Amp card on the AI assistants page.** The "add an agent" cards covered Claude, ChatGPT, Claude Code, Cursor and VS Code, so a workspace whose people use Amp had no steps for it. `kit.mcp.assistants` now lists `amp` after `claude-code`. Its card is a command to copy, `amp mcp remote --personal add <workspace-slug> <address>`. That makes a remote definition ampcode.com keeps for every Amp client, orbs included, which signs in through ampcode.com's OAuth the first time a thread uses it, or with `amp mcp remote --personal login <workspace-slug>`. Then the person comes back to approve it, as with the others. **An app that published `config/kit.php` keeps its own list;** add `'amp'` to `kit.mcp.assistants` to offer the card. Docs in docs/mcp-consent.md.
+
+Checked in `composer test:mcp-server-config` (the default cards in order, the Amp card's command and steps, and an app's own list picking Amp; fails on v0.124.1) and the browser job (`auth.html?auth=Workspace/Settings/Connections`, at 1280 and 390px: the cards in order, the Amp card's command copied by its Copy command button, axe with contrast).
+
+## v0.124.1
+
+Features affected: none (library component `Kit/Form/FormActions.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A stale save shows one red message in the form bar, not two.** Since v0.121.0, when FormActions shows its form error line (a stale `lock_version`, `_form`, or an error no field claims), it also showed its errors status, "There are errors in your submission.", in red beside it. The status, and its screen-reader copy, now stay empty while the line or its `form-error` slot shows. Field errors alone keep the status. At 390px this also drops a row from the pinned bar ([L] Hubcommons measured it at 145px over three rows). A Workbench with `:form` already showed one message (its summary reads `errors._form` first, and a conflict replaces it), so it is unchanged.
+- **The pinned Save bar's ground is opaque.** It was `bg-background/95`, so page text showed through it while pinned. It is now `bg-background`.
+
+Checked in the browser job: `?form-error` asserts a stale save leaves exactly one red message in the bar and an empty status for screen readers, while field errors alone still show "There are errors in your submission." The 390px pinned-bar test (`?sticky-toast&form-card`) reads the bar's ground once its fade-in ends and asserts it is opaque. Both fail on v0.124.0. docs/form-fields.md says so.
+
+## v0.124.0
+
+Features affected: none (new library component `Kit/Feedback/ProgressBar.vue`, exported from the barrel; adoption surface `feedback.progress`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **ProgressBar: how far a task that finishes has got.** Meter is for usage against a cap, so an upload's progress had no kit component, and apps drew their own bar (a front desk's photo uploads, for one). `<ProgressBar label="Uploading 3 photos" :value="loaded" :max="total" />` shows the label and the percentage on one line with a bar under them. It is read as one `role="progressbar"` named by the label, with `aria-valuenow`, `aria-valuemax` and `aria-valuetext`. The percentage rounds down, so it never reads 100% early. `:value="null"` is indeterminate while the task starts: it has no `aria-valuenow`, the whole track pulses (and holds still where motion is reduced), and the text is "Starting…". `value-text` words the amount ("2 of 3 files"). It is `aria-busy` until `value` reaches `max`, then `data-state="done"`. Docs in docs/text.md › ProgressBar. The adoption row `feedback.progress` counts it, and reads a page's own `role="progressbar"` or `<progress>`, or a `*ProgressBar*` or `*UploadProgress*` component, as hand-rolled.
+
+Checked in the browser job (`?progress`, light and dark, 1280 and 390px: indeterminate, then 99% one byte short of the end, a quarter filling a quarter of the track, value text, done at max, axe with contrast) and `composer test:adoption-fixtures` (`progress-hand-rolled`, `progress-adopted`). Both fail on v0.123.1, which has no ProgressBar.
+
+## v0.123.1
+
+Features affected: none (library component `Kit/Table/DataTable.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A DataTable row-name link no longer trips `ui.quiet-links`.** Since v0.122.0 a column's `href` link was `text-primary`, which standards' `ui.quiet-links` (RUI T6) flags on every text link, so an app that adopted it failed its lint. The link now takes the ink tone: the text's own colour with an underline at 40% that turns solid on hover. Its focus outline, weight and markup are unchanged. docs/data-table.md says so.
+
+Checked in the browser job (`?row-link`, light and dark, 1280 and 390px): the link's colour is the text's, it is underlined, and it has no `text-primary`; axe with contrast. That check fails on v0.123.0.
+
+## v0.123.0
+
+Features affected: none (new `Tey\Kit\Honeypot\Honeypot` and `HoneypotField`, config `kit.honeypot.min_seconds` and `max_seconds`, the `kit::validation.honeypot` message, and new library component `Kit/Form/Honeypot.vue`; adoption surface `form.honeypot`; `types/kit.d.ts` regenerated; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Honeypot: a bot trap for public forms with no session.** Apps hand-rolled a trap and a fill-time check in each public form (seven in one app). The page passes `Honeypot::field()`, which holds the page's build time encrypted with the app key. `<Honeypot :field="honeypot" />` renders a trap field (`website`) that people never see or reach (visually hidden, `aria-hidden`, `tabindex="-1"`, autofill off) and the hidden start time (`form_started`). Both post by name, and `v-model` binds the trap for a `useForm()`. A bot is told nothing: `Honeypot::caught($request)` is true for a filled trap, a missing or tampered start time, or a form sent sooner than `kit.honeypot.min_seconds` (3), and the controller answers with its usual success and keeps nothing. A person whose form was open longer than `kit.honeypot.max_seconds` (a day) gets a real error from `'website' => [new Honeypot]`. The error is one plain message on the trap's key, so FormActions' form error line shows it, and the rule passes everything else, bots included. Field names and both limits are configurable. Guide in docs/honeypot.md. The adoption row `form.honeypot` counts the component and reads a form's own `<input tabindex="-1" autocomplete="off">` as hand-rolled.
+
+Checked in `composer test:honeypot` (new, in CI: `caught()` and the rule on Laravel's real validator and encrypter with a frozen clock, 21 cases), the browser job (`?honeypot`, light and dark, 1280 and 390px: hidden, out of the tab order and the accessibility tree, posted by name, `v-model`, axe with contrast) and `composer test:adoption-fixtures` (`honeypot-hand-rolled`, `honeypot-adopted`). Each fails on v0.122.0, which has no Honeypot.
+
+## v0.122.0
+
+Features affected: core's PHP (`TableColumn` gains `href`, `TableQuery::column()` takes `href:`), and library components `Kit/Table/DataTable.vue` and `localTable.ts`; `types/kit.d.ts` regenerated. No resource pins change. `TableColumn` changes shape by one nullable field (`href`, null by default); no ViewModel changes shape.
+
+### Added
+
+- **DataTable links the row's name: a column's `href`.** An index whose name opens the row needed a `cell-<key>` slot with its own Link on every page (45 times in one app). A column with `href` now links each cell itself: a real `<a>` (an Inertia Link) in the kit's link style, in that cell only, never a clickable row, since rows already carry selection and row actions. On the server, `->column('name', 'Client', 'name', href: 'url')` names the row key holding the URL; in `useLocalTable` (or columns a page builds) `href` is a row key or a function of the row. A row with an empty or null URL keeps its name as text. A `cell-<key>` slot still replaces the cell and now gets `href` beside `row` and `value`. Recipe in docs/data-table.md › Link the row's name.
+
+Checked in the browser job (`?row-link`, light and dark, 1280 and 390px: the server key and the local function each link the names with an Inertia `<a>` in that cell only, a row with no URL keeps its text, a cell slot gets `href`, no row is a link, axe with contrast), `composer test:tables` (`column(href:)` sends the key; other columns send null) and the components type-check (`typecheck/fixtures/LocalTable.vue` with an `href` function). The browser and PHP checks fail on v0.121.0.
+
+## v0.121.0
+
+Features affected: none (library components `Kit/Form/FormActions.vue`, `FormCard.vue`, `Field.vue` and `Kit/Comment/CommentForm.vue`, and `contract.ts`'s `FormActionsProps`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **FormActions shows the form error line.** An error that names no field on the form (`_form`, a stale `lock_version` or `version`, or a key such as `venue_id` with no control) showed nowhere, so a refused save looked like nothing happened. FormActions now shows one such error on a line above the buttons, `role="alert"` and `data-form-error`. `formErrorKeys` (default `['_form', 'lock_version', 'version']`) come first, in order; otherwise the line shows the first error that no field on the form claims. A kit Field with a `name` now renders `data-field-name`, and FormActions reads those inside the closest `<form>`; a bracket name (`items[0][name]`) claims Laravel's dot key (`items.0.name`). The `form-error` slot (`{ message, key }`) replaces the line, and an empty one turns it off. FormCard passes `form-error-keys` and the slot through, and its own `_form` line (shown only for a useSubmitForm card) moves into the bar, so a FormCard with its own `actions` slot no longer shows it. CommentForm, which lists every error in its box, turns the line off. Recipe in docs/form-fields.md › The form error line.
+
+**A Field given `:error` with no `name` claims nothing,** so its error now also shows on the line. Give such a Field its `name` (`<Field id="title" name="title" label="Title" :error="form.errors.title">`); docs/submit-form.md's example now does. Every kit page already names its Fields.
+
+Checked in the browser job (`?form-error`, light and dark, 1280 and 390px: `lock_version`, then `_form` before `version`, on one alert line; nothing for errors its Fields claim, a dot key against a bracket name included; an unclaimed `venue_id` once; a bare FormActions with `form-error-keys` `['stale']` and its own slot; the line above the buttons; axe with contrast). It fails on v0.120.1, which has no `data-field-name` and no line.
+
+## v0.120.1
+
+Features affected: none (library component `Kit/Form/Textarea.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A Textarea bound one way keeps the person's text again.** Since v0.117.0 (#1438) a bound Textarea always showed its `modelValue`, so one bound with `:model-value` and saved on `@change` put the old value back on its next re-render (an error flag appearing, say) and lost what the person typed. Two apps hit this. Textarea is back on Vue's own model (`useModel`, what `defineModel` compiles to), as before v0.117.0: with no update listener it keeps its own text until the parent passes a new value. The #1438 null contract is unchanged: a `null` model shows empty and stays `null` until the person types, an edit emits the text, never `null`, and `defaultValue` fills only an unbound model. `v-model` behaves as before. Apps need no change. Checked in the browser job (`?textarea`: a one-way Textarea and a one-way `null` one are typed into, blurred and re-rendered, and keep the text; fails on v0.120.0); the `?nullable-models` and `?textarea` tests pass unchanged.
+
+### Docs
+
+- **Textarea: v-model, one way or unbound.** docs/form-fields.md recommends `v-model` whenever the page reads the text back, says a one-way bind keeps the typed text (lost from v0.117.0 to v0.120.0), and shows the unbound form for an Inertia `<Form>` that posts by name: `<Textarea name="notes" :default-value="page.notes ?? ''" />`.
+
+## v0.120.0
+
+Features affected: core (re-pinned `sha256:c171a115…d1fe` → `sha256:f18bb26b…bd2b`: `requires.npm`), and library component `Kit/Table/DataTable.vue`. No ViewModel changes shape.
+
+### Changed
+
+- **DataTable runs on `@tanstack/vue-table` 9; core's `requires.npm` asks for `^9.3.1` (was `^8.0.0`).** Version 9 removes what DataTable called on 8: `useVueTable` is now `useTable`, `getCoreRowModel()` is gone (the core row model is built in), `ColumnDef` takes the table's features as its first type argument, and a table gets only the features it registers. That last change would have broken hideable columns silently: without `columnVisibilityFeature`, version 9 ignores the `columnVisibility` state and renders every column. DataTable now registers that feature and nothing else. Search, sort, filters and pages are already applied by the server or `useLocalTable`, so the `manual*` flags go with the row models they switched off. Rendering, the `cell-<key>` slots, `apply` and the query DataTable sends are unchanged.
+
+**Apps must bump the npm package. They need no re-scaffold.** DataTable loads from the package, and on this release it imports names that 8 lacks, so an app's build fails until its `package.json` asks for `"@tanstack/vue-table": "^9.3.1"` and `npm install` has run. Apps held on 8.21.3 by v0.2.0's "9 breaks `DataTable`" can move now. The re-pin changes only core's manifest; no stub changes. An app that imports `@tanstack/vue-table` in its own code has to port that code to 9 itself. An app that bridges its own query keys onto DataTable through `table.apply` (such as `filter[q]` and `page` in place of `filter[search]`) keeps that bridge unchanged.
+
+Checked in the components type-check on 9.3.1 (vue-tsc 3 and 2, Inertia 3.11 and 3.7). The unported DataTable fails it with TS2724 on `useVueTable` and `getCoreRowModel`, and its browser build fails with `MISSING_EXPORT`. The browser job runs on 9.3.1 and adds 2 tests. `?local-table`'s Status column now starts hidden: the Columns menu shows its header and cells in place and hides them again, and this fails on a port that registers no visibility feature. `?local-table&bridge` checks that search, a page button, a sort and a filter each send the app's own GET with `filter[q]` and `page` and never `filter[search]`; it fails when the table carries no `apply`. The existing server and local DataTable tests pass unchanged.
+
+## v0.119.2
+
+Features affected: none (library component `Kit/Layout/Page.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A Page whose title the shell already shows starts its header actions at the header's top on a phone.** Since v0.111.0, when the settings frame shows the page title on a phone, Page's heading is read but not shown (`sr-only`). Its title block still took an empty row of the wrapping header, so below `sm` the actions sat a row gap (8px) lower, as the starter app's People › "Invite member" did. With the heading hidden and no `meta` slot, the title block now drops out of the layout below `sm` (`display: contents`), and the heading stays in the accessibility tree. A visible title is unchanged. Checked in the browser job (`?page-title&people`, with `&shell-title` at 390px: the actions' top is the header's top and the h1 is still read; the visible title at 390 and 1280px; fails on v0.119.1).
+
+## v0.119.1
+
+Features affected: none (library components `Kit/Overlay/Modal.vue` and `Kit/Layout/Page.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A Popover in a server-driven modal no longer opens its phone sheet on render (#1442).** Since v0.104.0 the kit Modal took itself for a server-driven modal whenever `useModal()` returned a context, and the package's context reaches every component inside a modal page. Below 640px a Popover renders as a local Modal sheet, so inside any server-driven modal that sheet skipped its `open` state and showed at once: an InputRichText showed "Link settings" open under the modal and the sheet took the editor's typing. A Modal is now server-driven only as the root of a modal page: a Modal nested in one (a Popover's sheet, a local `v-model:open` Modal) stays local and opens only when `open` is true. Apps need no change. Checked in the browser job (select-modal.html's `Note/Modal`, at 375px in the native `<dialog>` and the role=dialog panel: no sheet before the link button is pressed, typing reaches the editor, the button opens the sheet and Cancel closes it; fails on v0.119.0).
+- **Page's header actions wrap below `sm`.** The `page-header-actions` row was a flex row with no wrap, so four buttons in the `actions` slot ran off a 390px screen. Below `sm` the row now wraps onto more lines; from `sm` up it is unchanged. Checked in the browser job (`?page-title&four` at 390 and 1280px; fails without the change).
+
+## v0.119.0
+
+Features affected: none (library component `Kit/Table/DataTable.vue`, new `Kit/Table/localTable.ts` and `useLocalTable.ts`; adoption surface `data.table` counts `useLocalTable`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **DataTable from browser data: `useLocalTable`.** DataTable took only a server-built `TableData` and ran every search, sort, filter and page as an Inertia visit, so an app rendering an index from local rows kept its own table. `const { table, query } = useLocalTable(() => rows, { columns, filters, searchIn, perPage, noun })` builds the same `TableData` in the browser: accent- and case-folding search, numeric-aware stable sort with empty values last, single-value select filters (`match` and `default`), pages, and the `first-use` and `no-results` empty states. A table carrying `apply` (as `useLocalTable`'s does) makes DataTable call it instead of visiting: page links become buttons, and the phone's Filters popover gives way to the toolbar's selects. `localTable(rows, options, query)` is the same build as a plain function. Server tables are unchanged. Recipe in docs/data-table.md.
+
+Checked in `composer test:js` (`local-table.test.mjs`), the browser job (`?local-table`, 2 tests: no visit, sort, search, filter, pages, new rows, phone width, axe light and dark; both fail without the DataTable change) and the components type-check (`typecheck/fixtures/LocalTable.vue`).
+
+## v0.118.0
+
+Features affected: mcp (`ConsentGate::refusal()`), and new library component `Kit/Form/InputMoney.vue`; adoption surface `form.money-percent` and `has-money-inputs` count it. No resource pins change. No ViewModel changes shape.
+
+### Added
+
+- **InputMoney: a money amount bound with `v-model` in integer minor units.** `InputNumber kind="money"` renders its own labelled Field and posts a canonical string, so an invoice line's amount column had no kit control. `<InputMoney v-model="line.amount_cents" aria-label="Amount" currency="CAD" />` is a bare input whose model is an integer of minor units or `null`, named by `aria-label` or a Field with `label-hidden`. Typed text is the source of truth while it parses to the model (no reformatting under the cursor); on blur a valid amount shows in the locale's form, and a new model from outside rewrites it. Text it can't read exactly (letters, extra decimals, a negative without `signed`, past a safe integer) stays on screen, `aria-invalid` with the reason as its validity message, and is never committed or rounded. `empty` (default `null`) is what an empty field writes; `name` posts the minor units. It uses InputNumber's codec, so `currency`, `locale`, `kitNumber` and `signed` behave the same. `InputNumber` is unchanged.
+
+Checked in the browser job (`?input-money`, 2 tests) and the components type-check (`typecheck/fixtures/InputMoney.vue`).
+
+### Fixed
+
+- **A capability tool's `abort(404)` is `not_found`.** `ConsentGate::refusal()` mapped only `ModelNotFoundException` to `not_found`, so a kit Action that called `abort(404)` for another workspace's record came back from `operate()` (and the MCP path) as `operation_failed`, and was reported. Any HTTP exception with status 404 (`NotFoundHttpException` included) is now refused with the tool's not-found code, unreported; other statuses stay `operation_failed`. Checked in `test:capability-tool` (abort(404) through MCP and `operate()` is `not_found`, abort(403) stays `operation_failed`; fails without the change).
+
+## v0.117.1
+
+Features affected: none (library component `Kit/Form/Input.vue`; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **Input no longer hands null to the app's base input.** v0.117.0's nullable `v-model` passed a `null` model straight to the app's own shadcn-vue `Input` (`resources/js/components/ui/input`), whose `modelValue` is `string | number`, so vue-tsc failed in every app on 0.117.0. Input now gives the base input `''` for a `null` model and keeps its own model `null` until the person types, as before. Apps need no re-scaffold and no change to their copy. `Textarea` and the date inputs render their own elements and were not affected.
+
+Checked in the components type-check, which now resolves `@/components/ui/input` to shadcn-vue's Input as Laravel's Vue starter kit writes it into an app (`typecheck/host/ui/input`) instead of the `any` shim; it fails on v0.117.0 with that app's TS2322. The browser job's `?nullable-models` still passes.
+
+## v0.117.0
+
+Features affected: none (library components `Kit/Form/Input.vue`, `Textarea.vue`, `InputDate.vue`, `InputDateRange.vue` and `dateInput.ts`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Nullable models on Input, Textarea and the date inputs.** A record's nullable column had to be bound by hand (`:model-value="form.issue_date ?? undefined"` plus an `@update:model-value` writer), as the models were typed without `null`. `Input` (`string | number | null`), `Textarea` (`string | null`), `InputDate` and `InputCalendarDate` (`string | null`) and `InputDateRange` (`NullableDateRange | null`, exported from `@kit/ui`) now take `v-model` on a nullable value. A stored `null` shows empty and stays `null` until the person edits: mounting, focus, blur, a form reset and a new server value emit nothing. An edit emits the text, the date or `''`, or `{ start, end }`. `InputDate` and `InputDateRange` gain `v-model` (it wins over `defaultValue`; a reset puts back the mounted value through the model). A Textarea's `defaultValue` fills only an unbound one, never a `null` model. Additive: unbound controls and existing string models behave as before.
+
+Checked in the components type-check (`typecheck/fixtures/NullableModels.vue`, which fails on v0.116.1) and the browser job (`?nullable-models`: nulls kept through mount, focus, blur and reset; edits written; a server half range not rewritten; axe).
+
+## v0.116.1
+
+Features affected: early-access (no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **A blank Turnstile token is `missing`, not a reported kit error.** A visitor whose widget never solved posts no token; both verifiers (`Tey\\Kit\\Turnstile` and EarlyAccess's) sent it anyway, teylabs.com answered 422 "The token field is required.", and the kit reported it as a malformed request. A blank token now returns `Verdict(false, 'missing')` with no call and no report; it counts as unverified, not refused. Checked in `test:turnstile` and `test:early-access`.
+
+## v0.116.0
+
+Features affected: mcp (no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Run a capability tool outside MCP.** A host's own agent (a chat bot) had to re-wrap every operation, as `CapabilityTool::handle()` admits only through an MCP connection. `$tool->operate(Principal, int $workspace, array $arguments, bool $approved = false)` runs the tool for a signed-in person: the same unknown-argument refusal, `rules()`, `unavailable()` and `call()`, with `ToolCalled` (confirmation `'approval'`). The host does the consent: `$tool->confirmation($arguments)` is the summary to approve, or null, and a destructive call without `approved` is `confirmation_required`. `CapabilityTool::availableTo(Principal, int $workspace)` lists the tools the person may run there. Refusals are `ConsentGate::refusal()`'s array. It fails closed with the MCP path's admission: a principal with a connection, a tool that is unregistered, turned off in `kit.mcp.tools` or names no ability, a person Access would not admit (membership, account, verification, admission, deletion), an explicit-scope tool and a queued tool are refused, and `intent_key` is not replayed without a connection. `confirmation_required` joins the refusal codes. The MCP path is unchanged.
+
+Checked in `test:capability-tool` (operate() runs and fires ToolCalled; refuses unknown and invalid arguments, a missing record, an unapproved destructive call, a role lacking the ability, a non-member, an unverified person, an unadmitted or turned-off tool, a connection principal and an unknown workspace; confirmation() follows per-call destructive(); availableTo() matches), `test:mcp-explicit-grants` (scope_required, not offered) and `test:mcp-queued` (connection_denied, no run stored, not offered). The approval, admission and registration checks fail with their guard removed.
+
+## v0.115.0
+
+Features affected: none (library components `Kit/Media/MediaCollection.vue` and `Kit/Data/SortableList.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaCollection tiles: an instant preview and a fresh ring for host uploads.** With `host-upload`, a picked photo showed nothing until the host's upload and reload came back, so it looked like the tap did nothing. Each picked image now shows at once as a dimmed local preview tile before the add tile, named "Uploading <file>" (`labels.uploading`). A preview goes when its item arrives in the collection, or all go when `busy` turns off. A new item rings for 1.5s (`data-fresh`). Kit-run direct uploads are unchanged.
+- **SortableList `after-cells`.** The `#after` slot may render several grid cells instead of one.
+
+Browser check on `?media` (the preview shows before the host answers, previews and the add tile are tile-sized cells, the item replaces its preview, and only the new item rings, then stops).
+
+## v0.114.0
+
+Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaItem carries its own tile state.** A host had to split each photo's state into `selected-ids`, `dim-ids`, `badges` and `tile-actions`. A `MediaItem` may now set `selected`, `dim`, `badge` and `actions` (beside the existing `label` and `caption`); each wins over the collection-wide prop for that photo, and a photo without one falls back to it. `actions` replaces `tile-actions` for that photo, toggles included. Nothing changes for hosts that set none.
+
+Browser check on `?media` (own `selected: false` and `dim: false` beat the id lists, own badge and actions replace the shared ones, and a photo without them falls back).
+
+## v0.113.0
+
+Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaCollection tiles: `selected-mark="eye"`.** A tile marked by `selected-ids` showed a check, which reads as "picked" rather than "the customer sees it". `selected-mark="eye"` draws an eye in the same corner chip, named by `labels.selected` (e.g. "Customer sees it"); the ring and `aria-pressed` stay as they are. The default stays `check`.
+
+Browser check on `?media` (the eye fixture draws one eye named by its label; the default collection still draws a check).
+
+## v0.112.0
+
+Features affected: none (library component `Kit/Media/MediaCollection.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **MediaCollection tiles: one-tap toggles and a `#tile-footer` slot.** A per-photo switch ("Customer sees it") had to sit in the ⋯ menu, two taps away and with no visible state. A `tile-actions` entry with `kind: 'toggle'` and `pressed` now draws as a pressed or plain button on a second footer row, under the name and menu, and stays out of the menu; it still emits `action(key, item)`. Its accessible name is the label and the photo ("Customer sees it: Photo 2 (Kitchen)"). `#tile-footer="{ item, index }"` puts the host's own content on that row. With neither, tiles render as before.
+
+Browser check on `?media` (each tile has its toggle with the right `aria-pressed`, a click emits the action, the menu holds no toggle row, and the slot renders in the footer).
+
+## v0.111.0
+
+Features affected: none (library components `Kit/Layout/Page.vue` and `Kit/Comment/CommentThread.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Page `meta` slot: one line under the heading, inside the head.** A record's meta strip (customer, phone, address under "#318 Rose back deck") had to be the first content child, a full `gap-6` below the title, as far as the tabs below it, so it read as content rather than header. `<template #meta>` renders in the heading's own column, `gap-1` under it, in muted small text; on a phone the header actions wrap below both. The heading now sits in a `page-title-block` column with the meta; with no meta it renders as before.
+- **CommentThread `:empty="null"` shows no empty state.** For a quiet notes field, where the "No comments yet." icon block outweighs the page's content. A string still sets the line, and the default is unchanged.
+
+Browser checks on `?page-title` (the meta is in the head, under the title and nearer it than the content, at 1280, 768 and 390) and the comments harness (a thread with `empty: null` draws no empty state).
+
+## v0.110.0
+
+Features affected: settings (no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **A setup fix form can name its props' type.** A fix form (`Registry::fix`) got the props closure's array plus the kit's `title` and `return`, so its page had no ViewModel to name in `defineProps`. The closure may now return a `SettingFixViewModel` (`Tey\Kit\Features\Settings\ViewModels`): extend it with `#[TypeScript]` and the form's props, override `action()`, and the kit sets `title` and `return` before rendering. The generated type then carries all of them. An array still works as before. Checked in `test:dashboard` (the fix route renders exactly the ViewModel's props with the kit's title and return; fails without the change) and `test:typescript-literals` (a subclass generates `title`, `action` and `return` before its own props).
+
+## v0.109.0
+
+Features affected: none (the kit's TypeScript transformer; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **A ViewModel prop can name its TypeScript type.** A prop whose payload is another package's type (a feed's rows, a chat's props) generated as `Record<string, any>[]` or `unknown`, so the page kept an inline type. `ViewModelTransformer` now honours Spatie's `#[LiteralTypeScriptType('…')]` on a prop method, over its return type and docblock: `#[LiteralTypeScriptType('import("@/components/feed/types").FeedNode[]')]`. An `@return OptionalProp<T>` (or `DeferProp<T>`) still makes the prop optional. Checked in `test:typescript-literals`: a plain prop and an optional one, each failing without the change.
+
+## v0.108.1
+
+Features affected: core (adoption inventory only; no resource pins change). No ViewModel changes shape.
+
+### Fixed
+
+- **The adoption inventory counts `@inertiaui/notifications-vue` as the kit's.** The kit's default toast driver (`kit.toasts.driver` `inertiaui`, wired as docs/toasts.md says) needs it, but no surface's `replaces` named it, so `standards:adoption` reported `gap npm:@inertiaui/notifications-vue` for every app on the default driver. The toast surface (`feedback.toast`) now claims it, as the modal surface claims `@inertiaui/modal-vue`. Core's own npm list is unchanged: the package is needed only by the `inertiaui` driver, not by the `kit` one. Not covered here: a run of `standards:adoption` against an app (that check lives in tey/standards).
+
+## v0.108.0
+
+Features affected: settings (no resource changes, so no re-pin). No ViewModel changes shape.
+
+### Added
+
+- **Workspace mail says which address it chose, and can use a shared sending domain.** `WorkspaceMailIdentity::resolve()` now returns `mode`: `domain` (the workspace's own verified domain), `shared` or `platform`. An app no longer compares `from.address` with `mail.from` to tell them apart. New `kit.mail_identity.shared_domain` (`KIT_MAIL_SHARED_DOMAIN`): a domain the platform verified once at the mail provider. When it is set, a workspace without a verified domain of its own sends from `<slug>@<shared domain>` in place of `mail.from`, and Settings › Email shows that as the effective address. The kit does not verify or re-check the shared domain; verify it at the provider before setting it. Checked in `test:mail-identity`: platform by default, shared with the config set (per workspace), and an own verified domain still wins.
+
+## v0.107.0
+
+Features affected: core (new data classes), early-access (`EarlyAccessForm::view()`). No ViewModel changes shape; `types/kit.d.ts` gains types and one narrows.
+
+### Added
+
+- **Typed data for the kit's comment and early-access components.** A ViewModel that returned a discussion generated `Record<string, any>`, since CommentThread's types existed only in TypeScript. `CommentData`, `CommentComposerData`, `CommentAuthor`, `CommentColour` and `CommentAttachment` (`Tey\Kit\Features\Core\Data`, `#[TypeScript]`) mirror `comments.ts`, so a ViewModel returning them generates types CommentThread takes. `EarlyAccessForm::view()` returns `EarlyAccessFormView`, with each field an `EarlyAccessFieldData`, for a ViewModel prop whose generated type EarlyAccessForm takes. `props()` is unchanged, and `view()` holds the same values. `props()`'s docblock now gives each field's shape.
+- **README: register Spatie's `EnumTransformer`.** Without it, a kit enum that a ViewModel returns (`PageWidth`, `ShellKind`) generates as `undefined`.
+
+### Changed
+
+- **`ActivityEntryData::$kind` generates as `'activity' | 'group'`**, the two values its constructor accepts, so the generated entry is assignable to ActivityStream's `ActivityEntry`.
+
+Checked by a type-check fixture (`typecheck/fixtures/KitDataProps.vue`) that hands the generated types to the feed, CommentThread and EarlyAccessForm with no cast. With `kind: string` it fails with TS2322. `test:early-access` checks that `view()` matches `props()`.
+
+## v0.106.0
+
+Features affected: none (a library component, `Kit/Form/Field.vue`; no resource pins change). No ViewModel changes shape.
+
+### Added
+
+- **Field `labelHidden`: a label for assistive technology only, from a width up.** A grid with a column header row (a live line editor) wants each cell in a Field, so Field owns the error and the `aria-*`, but its label shown only on phones. Hiding it from app code meant reaching into Field's markup and also hid labels inside the control (InputCheckbox's). `labelHidden` makes Field's own label `sr-only`. `true` hides it always, `'lg'` from the viewport's `lg` up, and `'@lg'` from the nearest container's `@lg` up, as Repeater's table layout does. The label still names the control. Browser check on `?field-paths` at 1440 and 390, with `@lg` in a narrow and a wide container.
+
+## v0.105.9
+
+Features affected: session-ui (no resource changes, so no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A modal opened directly names the tab.** A modal's props are its own ViewModel, with no `layout`, so a refresh or a shared link to a modal URL (`/@{workspace}/settings/people/invitations`) left the tab showing only the product name. `Inertia::modal()` is now the kit's `ModalPage`, registered after every provider boots. When a modal is opened without the modal request header and has no `layout` of its own, it gets a `layout` that holds only `documentTitle`. The title comes from `PageTitle::name()`, else the modal's string `title` prop, else its breadcrumbs: `Invite member · {Product}`. A modal opened from a page is unchanged, and the page beneath keeps its title. Checked in `test:people-forms`: a direct visit has the title, a modal request adds no `layout`.
+  Features affected: session-ui
+
+## v0.105.8
+
+Features affected: settings (re-pinned `sha256:00b3a478…6b46` → `sha256:3c1e24b1…faf7`: Settings › Email, Settings › Setup). No ViewModel changes shape.
+
+### Fixed
+
+- **New-tab links say so.** Settings › Setup's off-site row links (new-tab since v0.105.3) and Settings › Email's "Where do I add DNS records?" link now carry the kit's external-link arrow and a screen-reader "(opens in new tab)", as a kit Button does. The DNS link's `rel` is now `noopener noreferrer`. Browser checks on the Setup row (`?setting-blockers=surfaces`) and the guided Email setup's DNS help link.
+  Features affected: settings
+
+## v0.105.7
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **No "ResizeObserver loop" errors from TextTruncate, MiddleTruncate or WorkbenchStage.** v0.105.5 moved DataTable and the sticky bars off measuring inside their ResizeObserver callback; these three did the same (TextTruncate writes `title` and `data-truncated`, MiddleTruncate rewrites its text), which raised loop errors inside a floating select's options. They now measure once in the next animation frame, and cancel a pending frame on unmount. The fake-ResizeObserver browser check now covers `?text`, `?middle-truncate` and `?workbench` too, and asserts repeated notifications schedule at most one frame per observer.
+  Features affected: none
+
+## v0.105.6
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **InputRichText's link field takes focus again on reka-ui 2.12.** reka-ui 2.12 mounts a popover's content a frame or more after it opens, so the field `openLink()` focused one tick later didn't exist yet and focus stayed on the panel. It now focuses the field once it has mounted (within a few frames). InputMonth and InputYear (PeriodPicker) had the same one-tick focus on their grid and get the same wait. The kit's browser and typecheck harnesses move to reka-ui 2.12.0, and the link popover's browser check asserts the field has focus; it fails on 2.12 without this fix.
+  Features affected: none
+
+## v0.105.5
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **No "ResizeObserver loop" errors from DataTable or sticky bars.** DataTable's sideways-scroll check, the sticky-bar inset (`stickyBars`) and `useStickyWhenFits` measured inside their ResizeObserver callback, and each measure can restyle the element being observed, so Chromium could report "ResizeObserver loop completed with undelivered notifications" as a window error (pest-plugin-browser 5.3 counts those). They now measure once in the next animation frame, as their window listeners and the shell's top bar already did. Plain Playwright doesn't reproduce the error itself; a browser check with a fake ResizeObserver asserts that no layout is read inside an observer callback on DataTable and its sticky bars.
+  Features affected: none
+
+## v0.105.4
+
+Features affected: core (re-pinned `sha256:b1430d12…de00` → `sha256:c171a115…d1fe`: `requires.npm`). No ViewModel changes shape.
+
+### Security
+
+- **DOMPurify `^3.5.1`.** Core's `requires.npm` now asks for `dompurify` `^3.5.1` (was `^3.4.17`), because releases up to 3.4.18 have a high-severity advisory. DOMPurify sanitises TextMarkdown's and EmailMessage's HTML. Run `npm update dompurify` (or `npm install dompurify@^3.5.1`) in an app on an older lock. The kit's browser and typecheck harnesses are pinned to 3.5.1, and the renderMarkdown XSS corpus passes on it.
+  Features affected: core
+
+## v0.105.3
+
+Features affected: settings (re-pinned `sha256:e2c8b2e9…0a50` → `sha256:00b3a478…6b46`: Settings › Setup). No ViewModel changes shape.
+
+### Fixed
+
+- **Settings › Setup's row links to another site open in a new tab.** A row's link (`link.url`) on another origin, such as a provider's dashboard or a guide, gets `target="_blank"` and `rel="noopener noreferrer"`, as a kit Button does since v0.104.1. A link on the app's own origin is unchanged. Browser check: `a form fix opens its modal from Settings → Setup's row…` (`?setting-blockers=surfaces`).
+  Features affected: settings
+
+### Docs
+
+- **docs/catalog.md** lists every npm package InputRichText imports: `@tiptap/extension-highlight`, `-subscript`, `-superscript`, `-table`, `-text-align` and `-text-style` were missing from core's row.
+- **Notes for tests on Inertia Modal v4 (v0.104.0).** A test that opens a modal URL directly gets the modal's own page, not the page underneath: read the base page's URL from `props._inertiaui_modal.baseUrl`. On a direct visit v4 fades the modal in late, so an accessibility check should wait for the panel to settle before it runs.
+
+## v0.105.2
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A short class name in a docblock means the import.** The kit's TypeScript transpiler (both ViewModelTransformer and AttributedDataTransformer) now resolves an unqualified name as PHP does, through the file's `use` imports and then its namespace. Before, a global class of the same name won: in an app with laravel-actions, whose `Action` facade alias is global, `array{add: Action|null}` with `use Tey\Kit\Features\Core\Data\Action;` came out as `undefined | null`, and Pint's `fully_qualified_strict_types` turns the long form back into the short name.
+  Features affected: none
+
+## v0.105.1
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Optional and deferred props have a type.** The kit's ViewModelTransformer reads a generic `@return` on an Inertia prop object: `OptionalProp<T>` and `DeferProp<T>` become an optional property `name?: T` (Inertia sends them only when asked), and `MergeProp<T>`, `ScrollProp<T>`, `AlwaysProp<T>`, `OnceProp<T>` and `LiveProp<T>` a required `T`. Before, such a prop came out as `unknown` or `undefined`, so a page could not name its generated ViewModel truthfully.
+  Features affected: none
+
+## v0.105.0
+
+Features affected: shell (re-pinned `sha256:47882a7a…b07a4` → `sha256:71153133…3f14aa`: PublicShell). No ViewModel changes shape.
+
+### Added
+
+- **An app's own workspace setup in the setup banner.** `Registry::workspaceSetupUsing($steps, $continueUrl)`: `$steps` is `fn (Principal, int $workspaceId): list<ChecklistItem>` and `$continueUrl` a string or `fn (int $workspaceId): string`. They replace the welcome flow's workspace steps in the banner's count and in a manager's Continue setup; the person's own steps still come from the welcome flow, and the banner shows even with the `welcome` route group off. An app that forked the dashboard to show its own setup can use the kit's banner instead (docs/dashboard.md).
+  Features affected: none
+- **Meter.** `<Meter label :value :max tone value-text />`: an amount against a cap (usage, storage, seats) as one `role="meter"`, with a kit tone for the fill (docs/text.md).
+  Features affected: none
+- **PageTabs counts.** A tab may carry `count`, drawn small and muted after its label ("Photos 12"), 0 included, and shown in the phone select (docs/shell.md).
+  Features affected: none
+- **MediaGallery `#item-actions`.** Controls under each tile, given the item, such as a per-photo "Show the customer" switch (docs/media.md).
+  Features affected: none
+- **PublicShell `footer-layout="split"`.** The © line and credit stacked at the start, the links at the end, over a top rule, stacked on phones (docs/public-shell.md).
+  Features affected: shell
+
+### Changed
+
+- **PublicShell clips sideways overflow.** Its root is `overflow-x: clip`, so a full-bleed section (`w-screen`, which counts a classic scrollbar) never scrolls the page sideways. An app can drop its own `overflow-x` rule for this.
+  Features affected: shell
+
+## v0.104.2
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **Deleting a workspace keeps an "every workspace" agent connection working elsewhere.** When the deleted workspace was the connection's default and no other workspace had its own row, the whole connection was deleted, though it still covered the person's other workspaces by membership. Its default now moves to the oldest of those it hasn't been revoked in, chosen under the same workspace and connection locks a revoke takes.
+  Features affected: none
+- **`kit.mcp.allowed` fails closed.** A rule that throws, or a rule class whose construction throws, now denies the workspace (403 on /mcp, refused consent), as the workspace-create rule does, instead of a 500.
+  Features affected: none
+
+## v0.104.1
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Fixed
+
+- **A link to another site opens it.** Button with an `href` to another origin (an `http(s)` URL), such as a setup row's guide in the dashboard alert's "Fix it", on Settings → Setup or as a fix's link, made an Inertia visit, which can't leave the app, so the click did nothing. It is now a plain link that opens in a new tab (`rel="noopener noreferrer"`), unless `target` says otherwise. Links inside the app are unchanged.
+  Features affected: none
+
+### Note for apps with their own setup banner
+
+App rows (the queue, mail, media, RLS and by-hand checks) describe the deployment and are for operators only. Settings → Setup shows them only to an operator, and the kit's dashboard banner never shows them (`Setup::read($principal, appRows: false)`). An app banner that calls `Setup::read($principal)` shows them to operators on the dashboard: pass `appRows: false`, or use the kit's `SetupBanner`.
+
+## v0.104.0
+
+Features affected: core (re-pinned `sha256:a37a48c6…228c7c` → `sha256:b1430d12…fede00`: `kit.css`, and the `@inertiaui/modal-vue` `^4.0.1` and `@inertiajs/vue3` `^3.11` npm ranges). No ViewModel changes shape.
+
+### Changed
+
+- **Modals run on Inertia Modal v4.** The kit now requires `inertiaui/modal` `^4.0.1` and `inertiajs/inertia-laravel` `^3.8`, and its core feature `@inertiaui/modal-vue` `^4.0.1` and `@inertiajs/vue3` `^3.11`. The kit Modal keeps its props, slots and behaviour:
+  - On phones a centred `sm`/`md` modal is the package's bottom sheet (`sheet-below="sm"`, with swipe to close); `lg`, `xl`, `full` and slideovers go fullscreen below `sm`. The kit's own matchMedia code for this is gone.
+  - A drawer is the package's bottom slideover.
+  - Back, a link away and a sheet's swipe now ask before discarding unsaved changes, with the kit's own "Discard your changes?" dialog (Keep editing / Discard & close), as Escape, Close and Cancel already did. A reload gets the browser's prompt (the package's `guard()`). Once the person discards, nothing asks twice.
+  - Menus, selects, popovers and confirmations inside a modal render into its panel, which v4's focus trap holds. A select's list in a role=dialog panel (`useNativeDialog: false`) would otherwise lose the pick on click.
+  - The backdrop is the package's `--color-iui-modal-backdrop`, set to `--kit-scrim`. Modals sit at z-index 50, level with `--z-dialog`.
+  Features affected: core
+
+### Upgrading an app
+
+1. `composer require tey/kit:^0.104 inertiaui/modal:^4.0.1 inertiajs/inertia-laravel:^3.8 -W`, then `npm install @inertiaui/modal-vue@^4.0.1 @inertiajs/vue3@^3.11`.
+2. `resources/css/app.css`: after `@import 'tailwindcss';`, add `@import '@inertiaui/modal-vue/theme.css';` and `@import '@inertiaui/modal-vue/shadcn.css';`. Remove the `@source` line for `@inertiaui/modal-vue` (the theme scans the package).
+3. `resources/js/app.ts`: replace `withInertiaModal(app)` with `withApp: withModal` in `createInertiaApp()`. An app with its own `setup` wraps its App in `ModalRoot` instead: `h(ModalRoot, null, { default: () => h(App, props) })`. Remove `appElement` from `putConfig()`.
+4. A redirect back to the page under a modal now keeps the modal open. A controller action that should close it (a non-form action, such as "Collect all") returns `back()->closeModal()`. Form saves through the kit Modal already close it.
+5. `panelClasses`, `paddingClasses` and `back_from_modal` are gone in v4. Use `partClasses` (`{ panel: '…' }`) on a package Modal of your own.
+
+## v0.103.0
+
+Features affected: none (no re-pin). No ViewModel changes shape.
+
+### Added
+
+- **Turnstile for any form** (also in v0.50.6). `Tey\Kit\Turnstile`: `TurnstileVerifier` (bound to `HttpTurnstileVerifier`), `FakeTurnstileVerifier` and `Verdict`, checking a token through teylabs.com's verify endpoint with a per-form `action` and no app secret. `HttpTurnstileVerifier::request($request, $action)` reads the posted token, host and IP. The `Turnstile` Vue component renders the shared widget. Config: `kit.turnstile`. EarlyAccess keeps its own verifier, which also sends the subscribe payload. See docs/turnstile.md.
+  Features affected: none
+
 ## v0.102.2
 
 Features affected: none (no re-pin). No ViewModel changes shape.

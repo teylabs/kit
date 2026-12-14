@@ -18,6 +18,10 @@ export { default as PasswordInput } from '@/components/Kit/Form/PasswordInput.vu
 export { passkeySignInSupported, signInWithPasskey } from '@/components/Kit/Feedback/passkeyOffer';
 export { default as AppearanceToggle } from '@/components/Kit/Appearance/AppearanceToggle.vue';
 export { default as Toaster } from '@/components/Kit/Feedback/Toaster.vue';
+export { default as NotificationCentre } from '@/components/Kit/Feedback/NotificationCentre.vue';
+export { default as NotificationCentreList } from '@/components/Kit/Feedback/NotificationCentreList.vue';
+export { default as NotificationPreferences } from '@/components/Kit/Feedback/NotificationPreferences.vue';
+export { default as SettingsSection } from '@/components/Kit/Layout/SettingsSection.vue';
 // The notes composer's (notes.html).
 export { default as BulkDrop } from '@/components/Kit/Form/BulkDrop.vue';
 export { default as FormActions } from '@/components/Kit/Form/FormActions.vue';
@@ -33,12 +37,18 @@ export { default as Checklist } from '@/components/Kit/Feedback/Checklist.vue';
 export type { ChecklistItem } from '@/components/Kit/Feedback/checklist';
 // The Workspace shell's (shell.html): the Layout and its partials.
 export { default as Breadcrumbs } from '@/components/Kit/Layout/Breadcrumbs.vue';
+export { default as ShellNotices } from '@/components/Kit/Layout/ShellNotices.vue';
 export { default as PasskeyOffer } from '@/components/Kit/Feedback/PasskeyOffer.vue';
 export { default as Dialog } from '@/components/Kit/Overlay/Dialog.vue';
 export { default as SearchBox } from '@/components/Kit/Search/SearchBox.vue';
 export { opensSearch } from '@/components/Kit/Search/search';
-export { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-export { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { DropdownMenuContent as HostDropdownMenuContent } from '@/components/ui/dropdown-menu';
+import { SheetContent as HostSheetContent } from '@/components/ui/sheet';
+import { stillWhenReduced } from '@/components/Kit/Overlay/reducedMotion';
+export { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+export { Sheet, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+export const DropdownMenuContent = stillWhenReduced(HostDropdownMenuContent);
+export const SheetContent = stillWhenReduced(HostSheetContent);
 // The workspace list's (workspaces.html).
 export { default as Badge } from '@/components/Kit/Feedback/Badge.vue';
 export { default as CopyButton } from '@/components/Kit/Action/CopyButton.vue';

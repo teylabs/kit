@@ -25,8 +25,8 @@ const form = useSubmitForm({ title: '', summary: '' }, (data) => new Promise<voi
     <main class="mx-auto grid max-w-2xl gap-4 p-8">
         <h1 class="text-xl font-semibold">New post</h1>
         <FormCard :form="form" title="Post" :sticky="false">
-            <Field id="summary" label="Summary" :error="form.errors.summary"><Input id="summary" v-model="form.data.summary" name="summary" :invalid="!!form.errors.summary" /></Field>
-            <Field id="title" label="Title" :error="form.errors.title"><Input id="title" v-model="form.data.title" name="title" :invalid="!!form.errors.title" /></Field>
+            <Field id="summary" name="summary" label="Summary" :error="form.errors.summary"><Input id="summary" v-model="form.data.summary" name="summary" :invalid="!!form.errors.summary" /></Field>
+            <Field id="title" name="title" label="Title" :error="form.errors.title"><Input id="title" v-model="form.data.title" name="title" :invalid="!!form.errors.title" /></Field>
         </FormCard>
     </main>
 </template>

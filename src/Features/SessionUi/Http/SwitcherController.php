@@ -8,7 +8,8 @@ use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\PageShell;
 
 /**
- * `GET /me/switcher`: the page each of the signed-in person's workspaces opens on, which the shell's switcher (and the workspace list) loads when it opens.
+ * `GET /me/switcher`: the page each of the signed-in person's workspaces opens on, as JSON, for a switcher scaffolded before 0.147. The kit's own switcher
+ * (and the workspace list) asks for the same links as an Inertia partial reload of the `kitSwitcherLandings` prop (SessionUiProvider) when it opens.
  * The shell sends only the list (`switcher.choices`: id, name, slug); each workspace's page is decided here, inside that workspace, link by link, exactly as
  * the shell decides the one it names (PageShell::landings()). Only the person's own active memberships; `url` null where they may open nothing (unavailable).
  */

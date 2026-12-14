@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import Card from '@/components/Kit/Card/Card.vue';
+import PageSection from '@/components/Kit/Layout/PageSection.vue';
 import LineItems from '@/components/Kit/Table/LineItems.vue';
 
 if (new URLSearchParams(window.location.search).get('line-items') === 'dark') document.documentElement.classList.add('dark');
 
 // LineItems for run.mjs (?line-items): an invoice (5 columns, 3 lines, subtotal, tax and total, a cell slot) and a statement with a running balance and a
-// row header column, and a report with percent, empty cells, per-row currencies and sortable columns (`=dark` for the dark tokens), for the semantics, alignment, totals placement, axe and no page overflow at 390px.
+// row header column, the invoice again with `stack` (its phone layout under 32rem, its totals through #total-value), and a report with percent, empty cells, per-row currencies and sortable columns (`=dark` for the dark tokens), for the semantics, alignment, totals placement, axe and no page overflow at 390px.
 const invoiceColumns = [
     { key: 'item', label: 'Item' },
     { key: 'description', label: 'Description' },
@@ -44,6 +45,18 @@ const reportColumns = [
     { key: 'occupancy', label: 'Occupancy', kind: 'percent' as const, sortable: true },
     { key: 'note', label: 'Note', sortable: true },
 ];
+// Row-name links (?line-items): a row key (ReportTable's column(href:)) and a function of the row; Annex has no URL and an empty Garden note has nothing to link.
+const linkedColumns = [
+    { key: 'room', label: 'Room', href: 'url' },
+    { key: 'note', label: 'Note', href: (row: { room: string }) => (row.room === 'Loft' ? null : `/notes/${row.room.toLowerCase()}`) },
+    { key: 'nights', label: 'Nights', kind: 'number' as const, href: 'url' },
+];
+const linkedRows = [
+    { room: 'Harbour', url: '/rooms/harbour', note: 'Busy', nights: 12 },
+    { room: 'Garden', url: '/rooms/garden', note: null, nights: 3 },
+    { room: 'Loft', url: '/rooms/loft', note: 'Adjusted', nights: 20 },
+    { room: 'Annex', url: null, note: 'Closed', nights: null },
+];
 const reportRows = [
     { room: 'Harbour', nights: 12, revenue: '1840.50', currency: 'CAD', occupancy: 81.25, note: 'Busy' },
     { room: 'Garden', nights: 3, revenue: 420, currency: 'USD', occupancy: null, note: null },
@@ -57,6 +70,9 @@ const reportRows = [
         <LineItems :columns="invoiceColumns" :rows="invoiceRows" caption="Invoice 1042 lines" :totals="invoiceTotals" data-test-invoice>
             <template #cell-amount="{ value }"><output data-test-computed>{{ value }}</output></template>
             <template #footer><p class="text-muted-foreground text-xs">Due on receipt.</p></template>
+        </LineItems>
+        <LineItems :columns="invoiceColumns" :rows="invoiceRows" caption="Invoice 1043 lines" row-header="item" :totals="invoiceTotals" stack data-test-stacked>
+            <template #total-value="{ total }"><span data-test-stacked-total-slot>{{ total.value }}</span></template>
         </LineItems>
         <LineItems :columns="statementColumns" :rows="statementRows" caption="Member statement, September to October 2026" caption-hidden row-header="date" :totals="[{ label: 'Balance owing', value: '$0.00', emphasis: true }]" data-test-statement />
         <Card class="w-full max-w-96 p-4" data-test-narrow-card>
@@ -75,6 +91,16 @@ const reportRows = [
         <LineItems :columns="reportColumns" :rows="reportRows" caption="Revenue by room" row-header="room" :totals="[{ label: 'Total', value: '$2,225.00', emphasis: true }]" data-test-report />
         <LineItems :columns="reportColumns" :rows="[]" caption="Empty report" caption-hidden data-test-empty-slot>
             <template #empty><span data-test-empty-text>No stays in this period.</span></template>
+        </LineItems>
+        <!-- A report page's PageSection titled as its table's caption (one landmark with that name), and one titled otherwise (the table keeps its own region). -->
+        <PageSection title="Revenue by month" data-test-same-section>
+            <LineItems :columns="reportColumns" :rows="reportRows" caption="Revenue by month" caption-hidden row-header="room" />
+        </PageSection>
+        <PageSection title="Occupancy" data-test-other-section>
+            <LineItems :columns="reportColumns" :rows="reportRows" caption="Occupancy by room" caption-hidden row-header="room" />
+        </PageSection>
+        <LineItems :columns="linkedColumns" :rows="linkedRows" caption="Rooms" data-test-linked>
+            <template #cell-nights="{ value, href }"><span data-test-slot-href :data-href="href ?? ''">{{ value ?? '' }}</span></template>
         </LineItems>
     </main>
 </template>

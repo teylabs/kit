@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features;
 
+use Closure;
 use Glhd\Gretel\Support\GretelServiceProvider;
 use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Events\NoPendingMigrations;
@@ -10,13 +11,16 @@ use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Events\DiagnosingHealth;
+use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
+use Inertia\Inertia;
 use RuntimeException;
 use Tey\Kit\Brand;
 use Tey\Kit\BrandConfig;
@@ -28,6 +32,7 @@ use Tey\Kit\Features\Core\CoreProvider;
 use Tey\Kit\Features\Core\Deploy\CatalogSync;
 use Tey\Kit\Features\Core\Deploy\HealthChecks;
 use Tey\Kit\Features\Core\Deploy\PreflightCommand;
+use Tey\Kit\Features\Core\ErrorPage;
 use Tey\Kit\Features\Core\QueryReportCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
@@ -94,7 +99,7 @@ final class FeaturesServiceProvider extends ServiceProvider
      * The adopted features in canonical order. Unknown ids, duplicates and missing requirements are refused.
      *
      * One compatibility rule: session-ui owned the shell before shell was its own feature, so a `kit.features` list
-     * that names session-ui without shell carries shell with it. Shell's provider adds no routes; it shares the `shell` prop.
+     * that names session-ui without shell carries shell with it. Shell's provider shares the `shell` prop and adds no routes, except the notification centre's when the app turns it on.
      *
      * @param  list<string>|null  $ids
      * @return list<string>
@@ -212,6 +217,14 @@ final class FeaturesServiceProvider extends ServiceProvider
         }
         // Every page route declares a breadcrumb, so gretel's route macro must exist whether or not the host's package discovery found it.
         $this->app->register(GretelServiceProvider::class);
+        // gretel shares the route's trail as the `breadcrumbs` prop. An error page has none (ErrorPage): its route's models may never have bound, so a typed
+        // crumb closure would throw and turn a 404 into a 500.
+        $this->app->booted(function (): void {
+            $trail = class_exists(Inertia::class) ? Inertia::getShared('breadcrumbs') : null;
+            if ($trail instanceof Closure) {
+                Inertia::share('breadcrumbs', fn (Request $request): mixed => ErrorPage::is($request) ? [] : $this->app->call($trail, ['request' => $request]));
+            }
+        });
         $features = $this->features();
         if ($features === []) {
             return;
@@ -319,7 +332,14 @@ final class FeaturesServiceProvider extends ServiceProvider
             });
         }
         if ($features !== []) {
-            Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => (new HealthChecks($placeholderCheck ? Brand::placeholders(...) : static fn (): array => [], $features))->handle($event));
+            // With RLS on (workspaces), /up reads as the runtime role and checks its grants (Rls::ungranted), so a restore that left them out reports down.
+            $rls = in_array('workspaces', $features, true);
+            Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => (new HealthChecks(
+                $placeholderCheck ? Brand::placeholders(...) : static fn (): array => [],
+                $features,
+                $rls ? static fn (): ?string => Rls::enabled() ? Rls::connection() : null : null,
+                $rls ? static fn (string $connection): array => array_map(fn (object $row): string => $row->name, Rls::ungranted(DB::connection($connection))) : null,
+            ))->handle($event));
         }
         $this->commands([PreflightCommand::class, QueryReportCommand::class, FirstRunDemoCommand::class, CacheCommand::class, ClearCommand::class]);
         $this->optimizes('structure-scouts:cache', 'structure-scouts:clear', 'kit-structure-scouts');
@@ -336,6 +356,8 @@ final class FeaturesServiceProvider extends ServiceProvider
         $this->callAfterResolving(BladeCompiler::class, function (BladeCompiler $blade): void {
             $blade->component('kit::fonts', Fonts::class);
             $blade->component('kit::brand', BrandHead::class);
+            // The no-JavaScript components (docs/blade.md): <x-kit::button>, <x-kit::input>, <x-kit::field> and <x-kit::form-card>, anonymous Blade views.
+            $blade->anonymousComponentPath(dirname(__DIR__, 2).'/resources/views/components', 'kit');
         });
         if ($branded) {
             $this->bootBrand();

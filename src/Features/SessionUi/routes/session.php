@@ -21,9 +21,10 @@ use Tey\Kit\Features\SessionUi\Http\SwitcherController;
 use Tey\Kit\Features\SessionUi\Http\WelcomeController;
 use Tey\Kit\Features\SessionUi\Http\WelcomeSkipController;
 use Tey\Kit\Features\SessionUi\Http\WorkbenchPreferenceController;
+use Tey\Kit\Features\SessionUi\SecurityRoutes;
 use Tey\Kit\Features\SessionUi\SessionUiRoutes;
 
-// The sign-in side: Fortify serves the auth pages themselves (SessionUiProvider names their views). The workspace and account pages, the invitation
+// The sign-in side: Fortify serves the auth pages themselves (SessionUiProvider names their views). The workspace and account pages (except Security, below), the invitation
 // link and the first-run demo's sign-in are workspace-ui's (its routes/workspace.php). Their trails root at the kit's home, which is workspace-ui's too:
 // without it these pages are their own roots. Nothing here needs a workspace or Concierge: on a core and shell host it is the sign-in alone.
 $home = app(Registry::class)->adopts('workspace-ui') ? HomeRoute::parent() : null;
@@ -43,6 +44,10 @@ Route::middleware(app(Registry::class)->adopts('workspaces') ? ['auth:web', 'con
         Route::delete('', 'destroy')->name('me.avatar.destroy');
     });
 });
+// Security (two-factor, recovery codes, devices, passkeys) on an auth-only host, its own root. With workspace-ui it is one of the account pages there, loaded once.
+if (! app(Registry::class)->adopts('workspace-ui')) {
+    Route::middleware(app(Registry::class)->adopts('workspaces') ? ['auth:web', 'concierge.active'] : ['auth:web'])->group(fn () => SecurityRoutes::define(null));
+}
 // An avatar's image: public, by its random token, with no session or cookie so it can be cached by anything.
 Route::controller(AvatarImageController::class)->prefix('avatars')->group(function (): void {
     Route::get('{token}/{size?}', 'show')->where(['token' => '[A-Za-z0-9]{40}', 'size' => '2x'])->name('avatars.show')

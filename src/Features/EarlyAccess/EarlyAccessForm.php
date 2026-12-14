@@ -22,7 +22,7 @@ final class EarlyAccessForm
         return route($name, absolute: false);
     }
 
-    /** @return array{action: string, fields: list<array<string, mixed>>, siteKey: string, turnstileAction: string, updates: array{label: string, description: ?string}, submit: string, thanks: array{heading: string, body: string}, sent: bool} */
+    /** @return array{action: string, fields: list<array{key: string, label: string, type: 'text'|'email'|'textarea'|'select'|'phone', required: bool, options: list<array{value: string, label: string}>, max: int, placeholder: string|null, autocomplete: string|null}>, siteKey: string, turnstileAction: string, updates: array{label: string, description: ?string}, submit: string, thanks: array{heading: string, body: string}, sent: bool} */
     public static function props(): array
     {
         $config = (array) config('kit.early_access', []);
@@ -47,6 +47,15 @@ final class EarlyAccessForm
             'thanks' => ['heading' => (string) ($config['thanks']['heading'] ?? 'Thanks, you\'re on the list.'), 'body' => (string) ($config['thanks']['body'] ?? '')],
             'sent' => session(self::SENT) === true,
         ];
+    }
+
+    /** props() as a typed value, for a ViewModel prop whose generated type the EarlyAccessForm component takes. */
+    public static function view(): EarlyAccessFormView
+    {
+        $props = self::props();
+        $props['fields'] = array_map(fn (array $field): EarlyAccessFieldData => new EarlyAccessFieldData(...$field), $props['fields']);
+
+        return new EarlyAccessFormView(...$props);
     }
 
     /**

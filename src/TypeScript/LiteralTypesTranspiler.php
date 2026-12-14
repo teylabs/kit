@@ -35,4 +35,20 @@ final class LiteralTypesTranspiler extends TranspilePhpStanTypeToTypeScriptNodeA
 
         return parent::resolve($type, $phpClassNode);
     }
+
+    /**
+     * A short class name resolves as PHP does: the file's imports, then its namespace (if it has one). The parent tries `class_exists()` first, so a global alias of the
+     * same name (laravel-actions' `Action` facade, say) would win over `use Tey\Kit\…\Action;` and the reference would come out `undefined`.
+     */
+    protected function resolveClass(string $className, ?PhpClassNode $phpClassNode): ?string
+    {
+        if ($phpClassNode !== null && ! str_contains($className, '\\') && ! in_array($className, ['self', 'static', '$this'], true)) {
+            $resolved = $this->findClassNameFqcnAction->execute($phpClassNode, $className);
+            if ($resolved !== null && $resolved !== $className && (class_exists($resolved) || interface_exists($resolved))) {
+                return $resolved;
+            }
+        }
+
+        return parent::resolveClass($className, $phpClassNode);
+    }
 }

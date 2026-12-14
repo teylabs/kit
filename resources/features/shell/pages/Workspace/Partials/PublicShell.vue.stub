@@ -23,10 +23,10 @@ type Footer = { identity: string; credit: string; links: { label: string; url: s
 const props = withDefaults(defineProps<{
     width?: 'prose' | 'site' | 'wide' | 'full'; tone?: 'default' | 'brand' | 'bar'; cta?: boolean; signInUrl?: string | null; workspaceUrl?: string | null; appearance?: boolean;
     product?: Product | null; toaster?: boolean; alignBars?: boolean; pinFooter?: boolean; padded?: boolean; footerLinks?: { label: string; url: string }[] | null;
-    footerNote?: string | null; theme?: 'system' | 'light'; homeUrl?: string; homeLabel?: string;
+    footerNote?: string | null; theme?: 'system' | 'light'; homeUrl?: string; homeLabel?: string; footerLayout?: 'row' | 'split';
 }>(), {
     width: 'wide', tone: 'default', cta: true, signInUrl: null, workspaceUrl: null, appearance: true, product: null, toaster: true, alignBars: false, pinFooter: true,
-    padded: true, footerLinks: null, footerNote: null, theme: 'system', homeUrl: '/', homeLabel: 'Home',
+    padded: true, footerLinks: null, footerNote: null, theme: 'system', homeUrl: '/', homeLabel: 'Home', footerLayout: 'row',
 });
 const page = usePage<{ shell?: { kind?: string; product?: Product; footer?: Footer } }>();
 const product = computed(() => props.product ?? page.props.shell?.product ?? null);
@@ -41,9 +41,12 @@ const brand = computed(() => props.tone === 'brand');
 const bar = computed(() => props.tone === 'bar');
 // The header and footer rows: the wide measure, or main's own with align-bars.
 const rows = computed(() => (props.alignBars ? [measures[props.width], 'px-6'] : ['max-w-7xl', 'px-4 sm:px-6 lg:px-8']));
+// `footer-layout="split"`: the identity (©) and credit stacked at the start, the links and the `footer` slot at the end, stacked on phones, over a top rule.
+// The root clips sideways overflow, so a full-bleed section (w-screen, which counts a classic scrollbar) never scrolls the page sideways.
+const split = computed(() => props.footerLayout === 'split');
 </script>
 <template>
-    <div :class="['flex min-h-svh flex-col bg-background text-foreground', theme === 'light' && 'kit-theme-light']" :data-tone="tone" :data-theme="theme" data-public-shell>
+    <div :class="['flex min-h-svh flex-col overflow-x-clip bg-background text-foreground', theme === 'light' && 'kit-theme-light']" :data-tone="tone" :data-theme="theme" data-public-shell>
         <a href="#content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:text-foreground focus:ring-2 focus:ring-ring" data-public-skip>Skip to content</a>
         <header :class="[brand ? 'bg-primary text-primary-foreground' : bar ? 'border-b border-transparent bg-(--shell-bar) text-(--shell-bar-foreground)' : 'border-b border-border']" data-public-header>
             <div :class="['mx-auto flex min-h-16 w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-2 py-2', rows]">
@@ -62,8 +65,23 @@ const rows = computed(() => (props.alignBars ? [measures[props.width], 'px-6'] :
         <main id="content" tabindex="-1" :class="['mx-auto w-full min-w-0 focus-visible:outline-none', pinFooter && 'flex-1', padded && (alignBars ? 'px-6 pt-8 pb-10' : 'px-4 py-8 sm:px-6 sm:py-12 lg:px-8'), measures[width]]" data-public-main>
             <slot />
         </main>
-        <footer v-if="footer || $slots.footer || $slots['footer-mark']" :class="[brand ? 'bg-primary text-primary-foreground' : alignBars ? 'text-muted-foreground' : 'border-t border-border text-muted-foreground']" data-public-footer>
-            <div :class="['mx-auto flex w-full min-w-0 flex-col gap-3 py-6 text-sm sm:flex-row sm:flex-wrap sm:items-center', alignBars ? 'sm:justify-start sm:py-10' : 'sm:justify-between', rows]">
+        <footer v-if="footer || $slots.footer || $slots['footer-mark']" :class="[brand ? 'bg-primary text-primary-foreground' : alignBars && !split ? 'text-muted-foreground' : 'border-t border-border text-muted-foreground']" data-public-footer :data-footer-layout="footerLayout">
+            <div v-if="split" :class="['mx-auto flex w-full min-w-0 flex-col gap-4 py-6 text-sm sm:flex-row sm:items-start sm:justify-between', alignBars && 'sm:py-10', rows]">
+                <div class="grid min-w-0 gap-1" data-public-footer-start>
+                    <slot name="footer-mark" />
+                    <p v-if="footer?.identity" class="m-0">{{ footer.identity }}</p>
+                    <p v-if="footer?.credit" class="m-0 text-xs" data-public-credit>{{ footer.credit }}</p>
+                </div>
+                <div class="flex min-w-0 flex-col gap-2 sm:items-end" data-public-footer-end>
+                    <nav v-if="footer?.links?.length" aria-label="Footer" data-public-footer-links>
+                        <ul class="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
+                            <li v-for="link in footer.links" :key="link.url"><a :href="link.url" class="inline-flex min-h-11 items-center underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:min-h-0">{{ link.label }}</a></li>
+                        </ul>
+                    </nav>
+                    <slot name="footer" />
+                </div>
+            </div>
+            <div v-else :class="['mx-auto flex w-full min-w-0 flex-col gap-3 py-6 text-sm sm:flex-row sm:flex-wrap sm:items-center', alignBars ? 'sm:justify-start sm:py-10' : 'sm:justify-between', rows]">
                 <slot name="footer-mark" />
                 <p v-if="footer?.identity" class="m-0">{{ footer.identity }}</p>
                 <nav v-if="footer?.links?.length" aria-label="Footer" data-public-footer-links>

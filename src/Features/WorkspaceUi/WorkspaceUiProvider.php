@@ -5,7 +5,6 @@ namespace Tey\Kit\Features\WorkspaceUi;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\ServiceProvider;
-use Inertia\Inertia;
 use Laravel\Fortify\Contracts\LoginResponse;
 use Laravel\Fortify\Contracts\TwoFactorLoginResponse;
 use Laravel\Fortify\Http\Responses\LoginResponse as FortifyLoginResponse;
@@ -16,6 +15,7 @@ use Tey\Concierge\Concierge;
 use Tey\Kit\Features\Core\Contributes;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Resolved;
+use Tey\Kit\Features\Shell\NotificationCentre;
 use Tey\Kit\Features\SessionUi\Dashboard\ActivityWidget;
 use Tey\Kit\Features\SessionUi\Dashboard\PeopleWidget;
 use Tey\Kit\Features\SessionUi\Dashboard\SetupWidget;
@@ -23,19 +23,17 @@ use Tey\Kit\Features\SessionUi\Dashboard\YouWidget;
 use Tey\Kit\Features\SessionUi\HiddenGrants;
 use Tey\Kit\Features\SessionUi\Notifications\ReplaceConciergeInvitation;
 use Tey\Kit\Features\SessionUi\PageShell;
-use Tey\Kit\Features\SessionUi\PageTitle;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
 use Tey\Kit\Features\SessionUi\Search\PeopleSearch;
 use Tey\Kit\Features\SessionUi\Search\Searches;
 use Tey\Kit\Features\SessionUi\Search\SettingsSearch;
 use Tey\Kit\Features\SessionUi\SettingsHome;
-use Tey\Kit\Features\SessionUi\ViewModels\ErrorViewModel;
 use Tey\Kit\Features\WorkspaceUi\Fortify\PasskeySignedInResponse;
 use Tey\Kit\Features\WorkspaceUi\Fortify\SignedInResponse;
 
 /**
  * The workspace pages session-ui owned before the split: the kit's home and the dashboard, search, the settings and account landing pages, People,
- * the account pages (`/me`), the placeholders, the error page and the no-workspace page; and since 0.6.0 the invitation link (its page, acceptance,
+ * the account pages (`/me`), the placeholders and the no-workspace page (the error page is session-ui's again since 0.152.0); and since 0.6.0 the invitation link (its page, acceptance,
  * the branded invitation email and Concierge's invitation URL), the workspace-timezone welcome step and the first-run demo's sign-in. Their classes keep their `SessionUi` names, and their
  * routes keep session-ui's names and `kit.routes.session-ui` options (the composition root passes them), so a host that had them sees the same routes. Requires session-ui, which
  * is the sign-in alone without it.
@@ -62,6 +60,10 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
             // The danger zone, last in each list. Delete workspace is listed to those who manage members; only the owner may open it (an admin gets 403).
             ->settingsSection('workspace', 'delete', 'Delete workspace', 'Delete this workspace and everything in it, for everyone.', 'members.manage', 'Danger zone', 1000, keywords: ['remove', 'close', 'destroy', 'erase'])
             ->settingsSection('personal', 'delete', 'Delete account', 'Delete your account and leave every workspace.', null, 'Danger zone', 1000, keywords: ['remove', 'close', 'erase', 'gdpr']);
+        // The notification centre's preferences (`kit.notification_centre.preferences`, docs/notification-centre.md): what reaches you, and how, in your own settings.
+        if (NotificationCentre::preferences()) {
+            $registry->settingsSection('personal', 'notifications', 'Notification preferences', 'Which notifications reach you, where, and how often.', null, 'Account', -5, 'bell', link: 'notifications/preferences', keywords: ['alerts', 'email', 'digest', 'push', 'devices', 'preferences', 'inbox']);
+        }
         // The kit's generic widgets, each optional: `kit.dashboard.widgets` lists the ones the app keeps (all four by default). The setup banner is for everyone
         // who reads the dashboard, since it counts their own steps; SetupBanner adds the workspace's steps only for those who manage its settings.
         $kept = config('kit.dashboard.widgets', ['you', 'activity', 'people', 'setup']);
@@ -85,19 +87,6 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
             $reachable = array_values(array_filter(app(PageShell::class)->landings($request)));
 
             return count($reachable) === 1 ? $reachable[0] : null;
-        });
-        $registry->errorPages(function (string $code, int $status, ?string $message, Request $request) {
-            // The error names its page once: the heading and the document title are the same label.
-            $label = match ($status) {
-                404 => 'Page not found',
-                403 => 'Not allowed',
-                409 => 'Out of date',
-                422 => 'Check your input',
-                default => 'Something went wrong',
-            };
-            PageTitle::name($label, $request);
-
-            return Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message ?? 'This request is unavailable. Your access or the resource may have changed.', '/me/workspaces', 'Return to your workspaces'))->toResponse($request)->setStatusCode($status);
         });
     }
 

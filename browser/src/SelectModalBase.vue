@@ -7,7 +7,7 @@ import InputSelect from '@/components/Kit/Form/InputSelect.vue';
 
 // The page behind the modal (select-modal.html): an Input beside a one-value InputSelect on a white card over a grey ground (a tinted --background, as on a
 // kit app's page), read for height, fill and chevron inset at each width, a clearable one, a multiple one with one chip and a narrow one whose chips wrap;
-// the ModalLink opens Select/Modal.
+// the ModalLinks open Select/Modal and Note/Modal.
 const rooms = ['North', 'South', 'East', 'West', 'Attic', 'Cellar', 'Garden', 'Library'].map((label) => ({ value: label.toLowerCase(), label }));
 const room = ref<string | null>('north');
 const cleared = ref<string | null>('south');
@@ -27,5 +27,6 @@ const name = ref('Ada');
         <Field id="base-many" label="Rooms"><InputSelect id="base-many" v-model="many" :options="rooms" multiple /></Field>
         <div class="w-60"><Field id="base-wrapped" label="Every room"><InputSelect id="base-wrapped" v-model="wrapped" :options="rooms" multiple /></Field></div>
         <ModalLink href="/@acme/bookings/new">New booking</ModalLink>
+        <ModalLink href="/@acme/notes/new">New note</ModalLink>
     </div>
 </template>

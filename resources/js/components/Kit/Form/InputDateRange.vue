@@ -45,6 +45,7 @@ import {
     rangeError,
     type DateFormat,
     type DateRange,
+    type NullableDateRange,
 } from './dateInput';
 import { rowErrorsKey } from './repeaterState';
 import { useLocked } from './useLocked';
@@ -52,12 +53,15 @@ import { useLocked } from './useLocked';
 // A span of calendar dates as two plain `YYYY-MM-DD` values, submitted as `name[start]` and `name[end]`: typed segment by segment or chosen as two clicks on one calendar
 // (the APG date picker dialog keys). The ends are wall dates, never converted between zones; `kitTimezone` only decides which day is today. A half-filled or reversed range
 // is reported on the field and through the browser's validity. `format` shows both ends as InputDate's does (`numeric`, `short` or `long`). On phones the calendar opens as a bottom sheet; inside a locked LockedForm it does not open.
+// `v-model` is `{ start, end }`, either end a date, '' or null, or null for the whole range; it wins over `defaultValue`. The model changes only when the person edits,
+// to `{ start, end }` with '' for an empty end, so stored nulls stay null until then. A form reset puts back the value it mounted with, through the model.
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<{
         name: string;
         label: string;
         id?: string;
+        modelValue?: NullableDateRange | null;
         defaultValue?: DateRange;
         min?: string;
         max?: string;
@@ -69,7 +73,10 @@ const props = withDefaults(
     }>(),
     { defaultValue: () => ({ start: '', end: '' }), format: 'numeric' },
 );
-const emit = defineEmits<{ canonical: [value: DateRange] }>();
+const emit = defineEmits<{
+    canonical: [value: DateRange];
+    'update:modelValue': [value: DateRange];
+}>();
 const id = props.id ?? useId();
 const lock = useLocked();
 const locked = computed(() => lock.locked && !props.disabled);
@@ -82,14 +89,23 @@ const toRange = (range: DateRange) => ({
     start: toDate(range.start),
     end: toDate(range.end),
 });
+// A bound model (null included) is the value; otherwise defaultValue.
+const bound = () => props.modelValue !== undefined;
+const fromModel = (v: NullableDateRange | null | undefined): DateRange => ({
+    start: (v?.start ?? '').slice(0, 10),
+    end: (v?.end ?? '').slice(0, 10),
+});
+const mounted = bound() ? fromModel(props.modelValue) : props.defaultValue;
 const value = shallowRef<{
     start: DateValue | undefined;
     end: DateValue | undefined;
-}>(toRange(props.defaultValue));
+}>(toRange(mounted));
 const canonical = computed<DateRange>(() => ({
     start: value.value.start?.toString().slice(0, 10) ?? '',
     end: value.value.end?.toString().slice(0, 10) ?? '',
 }));
+const same = (a: DateRange, b: DateRange) =>
+    a.start === b.start && a.end === b.end;
 const hint = computed(() =>
     rangeError(canonical.value, isDate, {
         incomplete: 'Choose both dates.',
@@ -113,14 +129,24 @@ const root = ref<HTMLElement>();
 async function update(
     next: { start?: DateValue; end?: DateValue } | null | undefined,
 ) {
+    const before = canonical.value;
     value.value = { start: next?.start, end: next?.end };
     emit('canonical', canonical.value);
+    // reka-ui echoes a new model prop back; only a change is an edit.
+    if (bound() && !same(before, canonical.value))
+        emit('update:modelValue', canonical.value);
     await nextTick();
     hidden.value?.dispatchEvent(new Event('input', { bubbles: true }));
 }
 const reset = () =>
     nextTick(() => {
-        value.value = toRange(props.defaultValue);
+        if (!bound()) {
+            value.value = toRange(props.defaultValue);
+            return;
+        }
+        value.value = toRange(mounted);
+        if (!same(canonical.value, fromModel(props.modelValue)))
+            emit('update:modelValue', canonical.value);
     });
 onMounted(() => root.value?.closest('form')?.addEventListener('reset', reset));
 onBeforeUnmount(() =>
@@ -129,7 +155,15 @@ onBeforeUnmount(() =>
 watch(
     () => props.defaultValue,
     (v) => {
-        value.value = toRange(v);
+        if (!bound()) value.value = toRange(v);
+    },
+    { deep: true },
+);
+watch(
+    () => props.modelValue,
+    (v) => {
+        if (v !== undefined && !same(fromModel(v), canonical.value))
+            value.value = toRange(fromModel(v));
     },
     { deep: true },
 );
@@ -186,7 +220,7 @@ const segment =
                             .join(' ') || undefined
                     "
                     :class="[
-                        'focus-within:border-ring focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 flex h-9 w-full min-w-0 items-center gap-1 rounded-md border px-3 text-base transition-[color,box-shadow] focus-within:ring-[3px] data-disabled:cursor-not-allowed data-disabled:opacity-50 md:text-sm',
+                        'focus-within:ring-ring aria-invalid:border-destructive aria-invalid:ring-destructive flex h-9 w-full min-w-0 items-center gap-1 rounded-md border px-3 text-base transition-[color,box-shadow] focus-within:ring-2 data-disabled:cursor-not-allowed data-disabled:opacity-50 md:text-sm',
                         locked
                             ? 'border-border bg-muted shadow-none'
                             : 'border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) dark:bg-[var(--kit-field,var(--card))]',
@@ -260,7 +294,7 @@ const segment =
                     <DateRangePickerTrigger
                         v-if="!locked"
                         :aria-label="`Choose ${label}`"
-                        class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm focus-visible:ring-[3px] focus-visible:outline-none"
+                        class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:outline-none"
                     >
                         <CalendarDays class="size-4" aria-hidden="true" />
                     </DateRangePickerTrigger>
@@ -282,7 +316,7 @@ const segment =
                             class="flex items-center justify-between gap-2 pb-2"
                         >
                             <DateRangePickerPrev
-                                class="hover:bg-accent focus-visible:ring-ring/50 inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none"
+                                class="hover:bg-accent focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
                                 aria-label="Previous month"
                                 ><ChevronLeft class="size-4" aria-hidden="true"
                             /></DateRangePickerPrev>
@@ -290,7 +324,7 @@ const segment =
                                 class="text-sm font-medium"
                             />
                             <DateRangePickerNext
-                                class="hover:bg-accent focus-visible:ring-ring/50 inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none"
+                                class="hover:bg-accent focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
                                 aria-label="Next month"
                                 ><ChevronRight
                                     class="size-4"
@@ -327,7 +361,7 @@ const segment =
                                         <DateRangePickerCellTrigger
                                             :day="day"
                                             :month="month.value"
-                                            class="hover:bg-accent focus-visible:ring-ring/50 data-outside-view:text-muted-foreground data-highlighted:bg-accent data-selected:bg-primary/15 data-selection-start:bg-primary data-selection-start:text-primary-foreground data-selection-end:bg-primary data-selection-end:text-primary-foreground inline-flex size-9 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-[3px] data-disabled:pointer-events-none data-disabled:opacity-40 data-today:font-semibold data-today:underline data-unavailable:line-through"
+                                            class="hover:bg-accent focus-visible:ring-ring data-outside-view:text-muted-foreground data-highlighted:bg-accent data-selected:bg-primary/15 data-selection-start:bg-primary data-selection-start:text-primary-foreground data-selection-end:bg-primary data-selection-end:text-primary-foreground inline-flex size-9 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-2 data-disabled:pointer-events-none data-disabled:opacity-40 data-today:font-semibold data-today:underline data-unavailable:line-through"
                                         />
                                     </DateRangePickerCell>
                                 </DateRangePickerGridRow>

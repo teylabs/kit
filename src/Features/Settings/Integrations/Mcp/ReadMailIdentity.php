@@ -5,12 +5,14 @@ namespace Tey\Kit\Features\Settings\Integrations\Mcp;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Mcp\ConsentGate;
 use Tey\Kit\Features\Mcp\GatedByCapability;
 use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Throwable;
 
 /** Parity with Settings → Email sending: the sender name, from mode and address, the custom domain's status and DNS records, and the reply-to. */
+#[IsReadOnly]
 final class ReadMailIdentity extends Tool
 {
     use GatedByCapability;

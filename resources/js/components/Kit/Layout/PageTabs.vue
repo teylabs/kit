@@ -16,6 +16,7 @@ import SectionIcon from '@/components/Kit/Layout/SectionIcon.vue';
 // except a pill row of five or fewer, which stays pills.
 // For panes inside one page use PaneTabs instead. `current` is the href of the page shown; when it is omitted, the tab flagged `current` wins.
 // A tab with an `icon` (a SectionIcon name, a module page's Registry::modulePage() `icon`) draws it before its label; one without draws none.
+// A tab with a `count` (a number, 0 included) draws it after its label, small and muted ("Photos 12"); null or omitted draws none. The phone select shows it too.
 // `#actions` sits at the row's end (right-aligned, never squeezed; beside the select on phones): a page with no visible heading puts its header actions there.
 // Drawn inside a <Page>, these tabs are the page's: the <Page> then draws no `layout.navigation` tabs of its own, so there is one row.
 const release = inject<(() => () => void) | null>('kit.page.tabs', null)?.();
@@ -26,6 +27,7 @@ const props = defineProps<{
         label: string;
         current?: boolean;
         icon?: string | null;
+        count?: number | null;
     }[];
     label: string;
     current?: string;
@@ -43,7 +45,10 @@ const active = computed(
     () => props.current ?? props.tabs.find((tab) => tab.current)?.href ?? null,
 );
 const options = computed(() =>
-    props.tabs.map((tab) => ({ value: tab.href, label: tab.label })),
+    props.tabs.map((tab) => ({
+        value: tab.href,
+        label: tab.count == null ? tab.label : `${tab.label} ${tab.count}`,
+    })),
 );
 // A tab focused by keyboard is brought wholly into view: browsers leave a partly visible one where it is, cut off at the row's edge.
 const reveal = (event: FocusEvent) => {
@@ -119,7 +124,13 @@ const go = (href: unknown) => {
                             :name="tab.icon"
                             small
                             data-page-tab-icon
-                        />{{ tab.label }}</Link
+                        />{{ tab.label
+                        }}<span
+                            v-if="tab.count != null"
+                            class="text-muted-foreground text-xs tabular-nums"
+                            data-page-tab-count
+                            >{{ tab.count }}</span
+                        ></Link
                     >
                 </li>
             </ul>
@@ -169,7 +180,13 @@ const go = (href: unknown) => {
                         :name="tab.icon"
                         small
                         data-page-tab-icon
-                    />{{ tab.label }}</Link
+                    />{{ tab.label
+                    }}<span
+                        v-if="tab.count != null"
+                        class="text-muted-foreground text-xs tabular-nums"
+                        data-page-tab-count
+                        >{{ tab.count }}</span
+                    ></Link
                 >
             </li>
         </ul>

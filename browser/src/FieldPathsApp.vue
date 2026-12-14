@@ -7,7 +7,7 @@ import InputCalendarDate from '@/components/Kit/Form/InputCalendarDate.vue';
 import LockedForm from '@/components/Kit/Form/LockedForm.vue';
 import Repeater from '@/components/Kit/Form/Repeater.vue';
 
-// Field's error lookup, InputCalendarDate and FormActions' density (?field-paths, &dark). Inertia's <Form> context is stood in for by the Symbol Inertia
+// Field's error lookup, InputCalendarDate and FormActions' density (?field-paths, &dark); Field's labelHidden: from the viewport's `lg` up, from a narrow and a wide container's `@lg` up, and always. Inertia's <Form> context is stood in for by the Symbol Inertia
 // provides ("InertiaFormContext"), carrying Laravel's dot-path errors: Fields named with bracket, mixed and dot paths; a Repeater whose second row has an
 // error, read by a Field named with the row's `name()`; InputCalendarDate empty, filled, required, disabled, bound with v-model and locked, in a form with a
 // reset button; and FormActions at its default density and compact. Input events reaching the dates form are counted in window.kitDateInputs.
@@ -40,6 +40,10 @@ w.kitDateInputs = 0;
                 <Field id="name-1" name="contacts.1.name" label="Second name" data-field="dot"><Input id="name-1" /></Field>
                 <Field id="name-0" name="contacts[0][name]" label="First name" description="As on the card." data-field="clean"><Input id="name-0" /></Field>
                 <Field id="explicit" name="contacts[1][name]" label="Explicit" error="Passed in." data-field="explicit"><Input id="explicit" /></Field>
+                <Field id="cell" label="Quantity" label-hidden="lg" data-field="label-lg"><Input id="cell" /></Field>
+                <Field id="cell-always" label="Rate" label-hidden data-field="label-always"><Input id="cell-always" /></Field>
+                <div class="@container w-48"><Field id="cell-narrow" label="Narrow" label-hidden="@lg" data-field="label-container-narrow"><Input id="cell-narrow" /></Field></div>
+                <div class="@container w-full"><Field id="cell-wide" label="Wide" label-hidden="@lg" data-field="label-container-wide"><Input id="cell-wide" /></Field></div>
             </section>
             <form aria-label="Lines" class="grid gap-4" data-lines @submit.prevent>
                 <h2 class="font-medium">Lines</h2>

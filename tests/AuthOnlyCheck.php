@@ -313,10 +313,12 @@ try {
     httpCheck($page(null, '/register')[0] === 404 && array_key_exists('register', $props = $page(null, '/login')[1]['props'] ?? []) && $props['register'] === null, 'with registration off, /register is a 404 and sign in has no register link');
     $member = HttpUser::create(['name' => 'Member', 'email' => 'member@example.test', 'email_verified_at' => now(), 'password' => Hash::make('a long passphrase')]);
     (require __DIR__.'/fixtures/confirm-password.php')($app, $member, 'httpCheck', 'auth-only: ');
-    foreach (['/me', '/me/profile', '/me/security', '/no-workspace', '/@acme', '/@acme/settings'] as $path) {
+    foreach (['/me', '/me/profile', '/no-workspace', '/@acme', '/@acme/settings'] as $path) {
         // As the workspace's owner, so a 404 is the missing page, never a refused workspace.
         httpCheck($page($owner, $path)[0] === 404, 'GET '.$path.' is not there for the workspace\'s owner (404)');
     }
+    // Security is the one account page here (session-ui's since 0.137.0): two-factor, recovery codes and devices (SessionSecurityCheck enrols on it).
+    httpCheck(($page($owner, '/me/security')[1]['component'] ?? null) === 'Workspace/Account/Security/Page', 'GET /me/security is the Security page (session-ui\'s on an auth-only host)');
     httpCheck($app['router']->getRoutes()->getByName('home') === null && $page($owner, '/')[0] === 404, 'the kit has no home route: "/" is left to the app');
 
     // Sign-in lands on the app's own home: Fortify's home is kit.home ("/").

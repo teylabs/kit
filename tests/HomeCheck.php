@@ -9,6 +9,7 @@ use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
 use Illuminate\Auth\Passwords\PasswordResetServiceProvider;
 use Illuminate\Bus\BusServiceProvider;
 use Illuminate\Cache\CacheServiceProvider;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Config\Repository;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -37,6 +38,7 @@ use Illuminate\Session\SessionServiceProvider;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Translation\TranslationServiceProvider;
 use Illuminate\Validation\ValidationServiceProvider;
@@ -135,6 +137,8 @@ try {
     // The host's `web` group, with an Inertia middleware (the kit's plain one): session-ui's props are shared by its provider, not by a middleware.
     $app->make(Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, HandleInertiaRequests::class]]);
     $app->boot();
+    // This host signs the same people in more often than the kit's login limiter allows in a minute: its own limiter of that name wins.
+    RateLimiter::for('login', fn (): Limit => Limit::none());
     $app['router']->aliasMiddleware('auth', Authenticate::class);
     // The kit's lang, as KitServiceProvider loads it: the plain breach message comes from kit::validation.
     $app['translator']->addNamespace('kit', dirname(__DIR__).'/lang');
@@ -412,6 +416,21 @@ try {
         httpCheck($shellFor($many)['product']['logomark_bar'] === '/logomark-bar.svg' && $shellFor(null)['product']['logomark_bar'] === '/logomark-bar.svg', 'kit.brand.logomark_bar reaches the shell payload, signed in and as a guest');
     } finally {
         $config->set('kit.brand.logomark_bar', null);
+    }
+    // The kit's placeholder logomark (/logomark.svg) is a file the kit doesn't ship: while the app has no such file the shell sends no logomark (the Wordmark
+    // names the product instead of drawing a broken image), once it has one the mark is sent, and an app's own path is always sent as it is.
+    $placeholder = $config->get('kit.brand.logomark');
+    try {
+        $config->set('kit.brand.logomark', '/logomark.svg');
+        httpCheck($shellFor($many)['product']['logomark'] === null && $shellFor(null)['product']['logomark'] === null, 'the placeholder /logomark.svg with no such file sends no logomark, signed in and as a guest');
+        @mkdir(public_path(), 0777, true);
+        file_put_contents(public_path('logomark.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>');
+        httpCheck($shellFor(null)['product']['logomark'] === '/logomark.svg', 'once the app has public/logomark.svg it is sent');
+        unlink(public_path('logomark.svg'));
+        $config->set('kit.brand.logomark', '/brand/mark.svg');
+        httpCheck($shellFor(null)['product']['logomark'] === '/brand/mark.svg', 'an app\'s own logomark path is sent as it is');
+    } finally {
+        $config->set('kit.brand.logomark', $placeholder);
     }
     $config->set('kit.home', '/app');
     $shell = $shellFor($many);

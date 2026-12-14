@@ -908,6 +908,200 @@
       },
       "row": "hand-rolled",
       "why": "A FormLink of the app's own (a teleported hidden form) is a hand-rolled hidden-form download."
+    },
+    {
+      "app": "honeypot-hand-rolled",
+      "surface": "form.honeypot",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "hand-rolled",
+      "why": "A public contact form hides its own trap: an input out of the tab order with autocomplete off, beside a hand-made start time."
+    },
+    {
+      "app": "honeypot-adopted",
+      "surface": "form.honeypot",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "adopted",
+      "why": "The contact form places the kit Honeypot from the server's Honeypot::field()."
+    },
+    {
+      "app": "progress-hand-rolled",
+      "surface": "feedback.progress",
+      "facts": {},
+      "row": "hand-rolled",
+      "why": "An upload's own bar component, UploadProgress.vue (a div with role=\"progressbar\" and an inline width), as a front desk's photo upload draws it."
+    },
+    {
+      "app": "progress-adopted",
+      "surface": "feedback.progress",
+      "facts": {},
+      "row": "adopted",
+      "why": "The upload shows the kit ProgressBar, indeterminate until its first progress event."
+    },
+    {
+      "app": "calendar-hand-rolled",
+      "surface": "calendar.events",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "hand-rolled",
+      "why": "The bookings calendar wraps FullCalendar itself, InertiaCalendar.vue with the classic theme, as a hub's room bookings page draws it."
+    },
+    {
+      "app": "calendar-adopted",
+      "surface": "calendar.events",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "The page passes its FullCalendar to the kit Calendar."
+    },
+    {
+      "app": "resource-board-hand-rolled",
+      "surface": "calendar.resources",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "hand-rolled",
+      "why": "The crew schedule draws its own ResourceBoard.vue on FullCalendar, as a trades app's Scheduling page did before the kit had one."
+    },
+    {
+      "app": "resource-board-adopted",
+      "surface": "calendar.resources",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "The schedule page passes its FullCalendar to the kit ResourceBoard and saves the moves it emits."
+    },
+    {
+      "app": "resource-timeline-hand-rolled",
+      "surface": "calendar.timeline",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "hand-rolled",
+      "why": "A bookings module draws its own room timeline (RoomSchedule.vue: floors of rooms, an hour axis, bars dragged and resized), as a coworking app did before the kit had one."
+    },
+    {
+      "app": "resource-timeline-adopted",
+      "surface": "calendar.timeline",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "The rooms page passes its FullCalendar to the kit ResourceTimeline and saves the moves and bookings it emits."
+    },
+    {
+      "app": "blade-no-js-hand-rolled",
+      "surface": "form.blade",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "hand-rolled",
+      "why": "Two pages opened from an email, a customer's sign-in link and a menu owner's approval, draw their own buttons, label and input so they work with JavaScript off."
+    },
+    {
+      "app": "blade-no-js-adopted",
+      "surface": "form.blade",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "adopted",
+      "why": "The same two pages rebuilt on <x-kit::form-card>, field, input and button, with Sign out on <x-kit::action-form>, the lockup on <x-kit::guest-header> and Newer/Older on <x-kit::pager>, and no raw button, label or form left (tey/standards 0.33 reads <x-kit::…> tags in Blade views)."
+    },
+    {
+      "app": "blade-no-js-adopted",
+      "surface": "form.frame",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "adopted",
+      "why": "Its one-button Sign out is <x-kit::action-form> (0.138), so no raw <form> is left in its Blade views, and has-forms still holds from the kit's form tags."
+    },
+    {
+      "app": "slot-field-hand-rolled",
+      "surface": "form.slot",
+      "facts": {
+        "takes-times": true
+      },
+      "row": "hand-rolled",
+      "why": "A booking form draws its own slice of the room's day (SlotSlice.vue) beside its From and For inputs, as a coworking app did before the kit had one."
+    },
+    {
+      "app": "slot-field-adopted",
+      "surface": "form.slot",
+      "facts": {
+        "takes-times": true
+      },
+      "row": "adopted",
+      "why": "The booking form binds the kit SlotField to its From and For fields."
+    },
+    {
+      "app": "image-choice-hand-rolled",
+      "surface": "form.image-choice",
+      "facts": {
+        "has-file-uploads": true
+      },
+      "row": "hand-rolled",
+      "why": "A slide editor picks an uploaded image for the cover from its own ImagePicker.vue, a wrap of aria-pressed buttons, as a presentation app did before the kit had one."
+    },
+    {
+      "app": "image-choice-adopted",
+      "surface": "form.image-choice",
+      "facts": {
+        "has-file-uploads": true
+      },
+      "row": "adopted",
+      "why": "The slide editor's cover is the kit ImageChoice in a Field, beside a FileInput for a new upload."
+    },
+    {
+      "app": "calendar-schedule-not-calendar",
+      "surface": "calendar.events",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "An opening-hours form named OpeningSchedule.vue is not a calendar: only the kit Calendar page counts, so the row stays adopted, not hand-rolled."
+    },
+    {
+      "app": "notification-bell-hand-rolled",
+      "surface": "feedback.notification-centre",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "A NotificationBell component of the app's own, in its signed-in layout, is a hand-rolled notification centre."
+    },
+    {
+      "app": "notifications-page-hand-rolled",
+      "surface": "feedback.notifications-page",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "A Notifications page of the app's own, listing its notifications behind auth, is a hand-rolled notifications page."
+    },
+    {
+      "app": "notification-preferences-hand-rolled",
+      "surface": "feedback.notification-preferences",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "A PushNotificationToggle component of the app's own, asking the browser for permission itself, is a hand-rolled push control."
+    },
+    {
+      "app": "error-page-hand-rolled",
+      "surface": "errors.page",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "Blade views under resources/views/errors are the app's own error pages, in place of the kit's."
     }
   ]
 }

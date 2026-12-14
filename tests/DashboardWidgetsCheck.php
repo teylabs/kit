@@ -230,6 +230,11 @@ final class OwnHeightWidget extends Widget
         return true;
     }
 
+    public function lead(): bool
+    {
+        return true;
+    }
+
     public function loadingHeight(): string
     {
         self::$asked++;
@@ -623,6 +628,7 @@ try {
     check($widgets['app.oddkind']['state'] === 'error' && $widgets['app.oddkind']['component'] === 'error', 'a widget of no known kind becomes an error card (fail closed)');
     check($widgets['app.tall']['loadingHeight'] === '.5rem' && $widgets['app.tall']['state'] === 'ready', 'a widget\'s declared loading height is sent in its frame');
     check($widgets['app.queue']['headless'] === false && $widgets['kit.you']['headless'] === true && $widgets['app.ownheight']['headless'] === true, 'a card has its title bar unless it declares headless(): You does, and so can an app widget that opens with a Composer');
+    check($widgets['app.queue']['lead'] === false && $widgets['kit.activity']['lead'] === false && $widgets['kit.you']['lead'] === false && $widgets['app.ownheight']['lead'] === true, 'lead() is false by default and reaches the frame as `lead`, true where a widget leads on a phone');
     check(array_key_exists('loadingHeight', $widgets['app.queue']) && $widgets['app.queue']['loadingHeight'] === null, 'a widget that does not opt in sends a null loading height');
     check($widgets['app.ownheight']['state'] === 'ready' && $widgets['app.ownheight']['loadingHeight'] === null && OwnHeightWidget::$asked === 0, 'a host widget with its own loadingHeight() that does not implement DeclaresLoadingHeight is never asked for it and sends null, not its unvalidated value');
     check(! (new ReflectionClass(Widget::class))->hasMethod('loadingHeight'), 'the Widget base class declares no loadingHeight(), so a host widget\'s own method of that name still loads');
@@ -728,6 +734,19 @@ try {
     check(end($aside)['key'] === 'kit.setup', 'the setup frame is still last among the frames');
     [, $admin] = $page('admin');
     check(array_column($admin['props']['widgets'], null, 'key')['kit.setup']['banner']['total'] === 2, 'an admin, who manages the workspace settings, counts the workspace step too');
+    // The app's own workspace setup (Registry::workspaceSetupUsing): its steps replace the welcome flow's workspace ones, and a manager continues in its flow.
+    $registry = app(Tey\Kit\Features\Core\Registry::class);
+    $registry->workspaceSetupUsing(fn (Tey\Kit\Features\Core\Principal $principal, int $id): array => [
+        new Tey\Kit\Features\Core\Data\ChecklistItem('company', 'Company details', 'done'),
+        new Tey\Kit\Features\Core\Data\ChecklistItem('prices', 'Price list', 'pending', action: new Tey\Kit\Features\Core\Data\ChecklistAction('Set up', '/setup/prices', 'prices')),
+    ], fn (int $id): string => '/setup/start?w='.$id);
+    [, $appSetup] = $page('owner');
+    $appBanner = array_column($appSetup['props']['widgets'], null, 'key')['kit.setup']['banner'];
+    check($appBanner['total'] === 3 && $appBanner['done'] === 1 && $appBanner['next'] === 'Price list' && $appBanner['continue_url'] === '/setup/start?w='.$workspace->id, 'an app\'s own workspace steps replace the welcome flow\'s: counted with the person\'s, its open step next, Continue setup in its own flow');
+    [, $memberApp] = $page('member');
+    $memberAppBanner = array_column($memberApp['props']['widgets'], null, 'key')['kit.setup']['banner'] ?? null;
+    check(($memberAppBanner['total'] ?? null) === 1 && $memberAppBanner['continue_url'] === '/welcome/profile', 'a member still sees only their own steps, continuing at their first one');
+    (fn () => $this->workspaceSetup = null)->call($registry);
     SetupFlags::$workspace = true;
     [, $done] = $page('owner');
     $doneBanner = array_column($done['props']['widgets'], null, 'key')['kit.setup']['banner'];
@@ -828,6 +847,23 @@ try {
     [$bareStatus, $bareBody] = $request('owner', 'GET', '/settings/fix/blocker.bare?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm3']);
     $bare = json_decode($bareBody, true)['props'] ?? [];
     check($bareStatus === 200 && $bare['action'] === null && $bare['return'] === '/notes' && $bare['title'] === 'Set it', 'a form fix with no props renders with only its title, action and return');
+    $registry->setupRow('Mail', 'blocker.vm', fn () => Tey\Kit\Features\Settings\Setup\SetupRow::of('Days', 'failing', 'Days.'), 'workspace')->fix('blocker.vm', 'Confirm your days', 'Workspace/Days/Fix', fn ($w) => new class((string) $w->name) extends Tey\Kit\Features\Settings\ViewModels\SettingFixViewModel {
+        public function __construct(private string $workspace) {}
+
+        public function action(): ?string
+        {
+            return '/settings/days';
+        }
+
+        /** @return list<string> */
+        public function days(): array
+        {
+            return [$this->workspace.' Mon'];
+        }
+    }, 'settings.write');
+    [$vmStatus, $vmBody] = $request('owner', 'GET', '/settings/fix/blocker.vm?return=/notes', headers: ['HTTP_X_INERTIAUI_MODAL' => 'm4']);
+    $vm = json_decode($vmBody, true)['props'] ?? [];
+    check($vmStatus === 200 && array_keys(array_diff_key($vm, $bare)) === ['days'] && array_intersect_key($vm, array_flip(['title', 'action', 'return', 'days'])) === ['title' => 'Confirm your days', 'action' => '/settings/days', 'return' => '/notes', 'days' => ['Acme Mon']], 'a fix whose props are a SettingFixViewModel renders exactly its props, with the kit\'s title and return, and nothing the bare fix lacks but days ('.json_encode($vm).')');
     $ret = fn (array $input) => Tey\Kit\Features\Settings\Integrations\SessionUi\FixReturn::to(Request::create('https://kit.test/settings/email', 'PUT', $input), '/settings/email');
     check($ret(['return' => '/notes?x=1']) === '/notes?x=1' && $ret(['return' => 'https://kit.test/a']) === 'https://kit.test/a' && $ret(['return' => 'https://evil.test/a']) === '/settings/email' && $ret(['return' => '//evil.test']) === '/settings/email' && $ret([]) === '/settings/email', 'FixReturn::to accepts a same-origin return and falls back to the section\'s own redirect otherwise');
     // Dismiss a suggestion: per person, per workspace, per key; a blocker is never dismissed.

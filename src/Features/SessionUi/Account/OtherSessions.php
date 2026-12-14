@@ -5,7 +5,7 @@ namespace Tey\Kit\Features\SessionUi\Account;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Tey\Concierge\Support\UserSessions;
+use Illuminate\Support\Str;
 
 /** A user's signed-in devices, listed and ended on every session driver but `array` (tests only), from `signed_in_devices` (SignedInDevices). */
 final class OtherSessions
@@ -53,7 +53,9 @@ final class OtherSessions
     public static function end(Authenticatable $user): ?int
     {
         $ended = DB::transaction(function () use ($user): ?int {
-            UserSessions::cycleRememberToken($user);
+            if ($user->getRememberTokenName()) {
+                $user->setRememberToken(Str::random(60));
+            }
             if (method_exists($user, 'save')) {
                 $user->save();
             }

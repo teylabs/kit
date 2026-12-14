@@ -20,6 +20,7 @@ use Spatie\QueryBuilder\Exceptions\InvalidFilterQuery;
 use Spatie\QueryBuilder\Exceptions\InvalidQuery;
 use Spatie\QueryBuilder\Exceptions\InvalidSortQuery;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Tey\Kit\Features\Core\Http\McpRoute;
 use Tey\Kit\Features\Core\Http\Middleware\StartKitRequest;
 use Throwable;
 
@@ -126,7 +127,8 @@ final class CoreProvider extends ServiceProvider implements Contributes
             if ($status === null) {
                 return null;
             }
-            if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            // An MCP route (the kit's or an app's own Mcp::web route, at any path) is JSON whatever it accepts.
+            if (($request->expectsJson() && ! $request->header('X-Inertia')) || McpRoute::matches($request)) {
                 return response()->json(['error' => $e->getMessage()], $status);
             }
             // A conflict (any registered code answering 409) on an Inertia visit is answered like a validation failure: back, with errors[<code>] in the
@@ -137,17 +139,22 @@ final class CoreProvider extends ServiceProvider implements Contributes
                 return back()->withErrors([$code => $registry->message($code) ?? $code], (string) ($request->header('X-Inertia-Error-Bag') ?: 'default'));
             }
             $page = $registry->errorPage();
+            if ($page === null) {
+                return response($e->getMessage(), $status);
+            }
+            ErrorPage::mark($request);
 
-            return $page === null ? response($e->getMessage(), $status) : $page($e->getMessage(), $status, $registry->message($e->getMessage()), $request);
+            return $page($e->getMessage(), $status, $registry->message($e->getMessage()), $request);
         });
         // Any other HTTP error on a page request (a 400, a 404, a 405, an expired session) is the adopted error page, not the framework's bare default.
         $handler->renderable(function (HttpExceptionInterface $e, Request $request) {
             $registry = app(Registry::class);
             $page = $registry->errorPage();
-            if ($page === null || ($request->expectsJson() && ! $request->header('X-Inertia')) || $request->is('api/*', 'mcp/*', 'oauth/*', '.well-known/*')) {
+            if ($page === null || ($request->expectsJson() && ! $request->header('X-Inertia')) || $request->is('api/*', 'mcp/*', 'oauth/*', '.well-known/*') || McpRoute::matches($request)) {
                 return null;
             }
             $render = function (Request $request) use ($page, $e) {
+                ErrorPage::mark($request);
                 $response = $page('http_'.$e->getStatusCode(), $e->getStatusCode(), self::shownDenial($e), $request);
 
                 return method_exists($response, 'toResponse') ? tap($response->toResponse($request), fn ($rendered) => $rendered->setStatusCode($e->getStatusCode())) : $response;

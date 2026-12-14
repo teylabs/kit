@@ -4,9 +4,9 @@ namespace Tey\Kit\Features\Mcp\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use Laravel\Mcp\Server\Registrar;
 use Symfony\Component\HttpFoundation\Response;
+use Tey\Kit\Features\Core\Http\McpRoute;
 
 /**
  * The scope an assistant should ask for, on the 401 that starts its sign-in (RFC 6750 §3; the MCP spec's scope selection reads it before `scopes_supported`).
@@ -18,8 +18,7 @@ final class AdvertiseScope
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
-        $route = $request->route();
-        if ($response->getStatusCode() !== 401 || ! $route instanceof \Illuminate\Routing\Route || ! in_array(AddWwwAuthenticateHeader::class, app('router')->gatherRouteMiddleware($route), true)) {
+        if ($response->getStatusCode() !== 401 || ! McpRoute::matches($request)) {
             return $response;
         }
         $challenge = (string) $response->headers->get('WWW-Authenticate', '');

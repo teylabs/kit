@@ -221,4 +221,9 @@ tableCheck(count($survives('filter[initial][]=A&filter[role][]=admin', 'arrays i
 tableCheck($survives('sort[]=name', 'an array injected into sort') !== null, 'an array injected into sort is no 500');
 $comma->delete();
 
+// A column whose cell links the row's name: `href` names the row key holding the URL, sent as the column's `href`; other columns send null.
+$linked = TableQuery::for(TablePerson::query()->where('name', 'Ana'), Request::create('/people', 'GET'))->column('name', 'Name', 'name', href: 'url')->column('role', 'Role')
+    ->build(fn (TablePerson $person) => ['id' => $person->id, 'name' => $person->name, 'url' => '/people/'.$person->id]);
+tableCheck($linked->columns[0]->href === 'url' && $linked->columns[1]->href === null && $linked->rows[0]['url'] === '/people/'.$linked->rows[0]['id'], 'a column href names the row key holding its link; a column without one sends null');
+
 echo "TableQuery checks on SQLite memory; the HTTP and People behaviour are the starter's tests.\n";

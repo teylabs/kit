@@ -21,8 +21,8 @@ const props = withDefaults(defineProps<{ shell: FocusShellShape; toaster?: boole
                 <p v-if="props.shell.step" class="min-w-0 truncate text-sm opacity-80" data-focus-step>Step {{ props.shell.step.current }} of {{ props.shell.step.total }}<span class="max-sm:hidden"> · {{ props.shell.step.label }}</span></p>
                 <div class="ml-auto flex shrink-0 items-center gap-1 text-sm">
                     <span class="mr-2 max-w-48 truncate max-sm:hidden" :title="props.shell.user.email">{{ props.shell.user.name }}</span>
-                    <Link :href="props.shell.links.switch_account" class="inline-flex min-h-11 items-center rounded-md px-2 font-medium hover:underline focus-visible:ring-2 focus-visible:ring-shell-bar-foreground/40 focus-visible:outline-none" data-focus-switch>Switch account</Link>
-                    <Link :href="props.shell.links.sign_out" method="post" as="button" class="inline-flex min-h-11 items-center rounded-md px-2 font-medium hover:underline focus-visible:ring-2 focus-visible:ring-shell-bar-foreground/40 focus-visible:outline-none" data-focus-sign-out>Sign out</Link>
+                    <Link :href="props.shell.links.switch_account" class="inline-flex min-h-11 items-center rounded-md px-2 font-medium hover:underline focus-visible:ring-2 focus-visible:ring-shell-bar-foreground focus-visible:outline-none" data-focus-switch>Switch account</Link>
+                    <Link :href="props.shell.links.sign_out" method="post" as="button" class="inline-flex min-h-11 items-center rounded-md px-2 font-medium hover:underline focus-visible:ring-2 focus-visible:ring-shell-bar-foreground focus-visible:outline-none" data-focus-sign-out>Sign out</Link>
                 </div>
             </div>
         </header>

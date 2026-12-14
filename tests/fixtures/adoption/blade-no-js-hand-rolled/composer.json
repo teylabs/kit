@@ -1,0 +1,6 @@
+{
+    "name": "fixture/blade-no-js-hand-rolled",
+    "require": {
+        "tey/kit": "^0.133"
+    }
+}

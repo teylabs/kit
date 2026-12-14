@@ -1,0 +1,6 @@
+{
+    "name": "fixture/resource-timeline-hand-rolled",
+    "require": {
+        "tey/kit": "^0.131"
+    }
+}

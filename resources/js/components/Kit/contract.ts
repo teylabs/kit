@@ -321,6 +321,7 @@ export interface SectionProps {
 }
 
 // The menu and sheet primitives are the shadcn-vue ones (`DropdownMenu*`, `Sheet*`): Reka UI-shaped, with their usual props and slots.
+// The kit's `DropdownMenuContent`, `DropdownMenuSubContent` and `SheetContent` add no slide or zoom under prefers-reduced-motion (Overlay/reducedMotion.ts).
 
 /** A password input with a show/hide toggle; the other attributes pass to the input. */
 export interface PasswordInputProps {
@@ -368,7 +369,7 @@ export interface FileInputProps {
 
 /**
  * The bar at the foot of a form (status, Cancel, submit; right-aligned; sticky). It reads Inertia's <Form> context, or `form` (a useForm() or useSubmitForm() result). `submit` is the server's action descriptor (its label, and `disabled` with a `reason` shown in the status slot); `submitLabel` is the verb
- * for the action, never "Submit"; `busyLabel` follows it. `dirtyLabel`, `errorsLabel`, `upToDateLabel` and `savedLabel` replace the status lines. `warnOnLeave` false registers no leave guard at all. `density` compact drops the bar's top border and padding and tightens its gap, for a bar inside something small with its own edge (a comment composer). Slots: `status` (slot props `{ state }`), `actions` (before Cancel), `submit`. Delete never goes here.
+ * for the action, never "Submit"; `busyLabel` follows it. `dirtyLabel`, `errorsLabel`, `upToDateLabel` and `savedLabel` replace the status lines. `warnOnLeave` false registers no leave guard at all. `density` compact drops the bar's top border and padding and tightens its gap, for a bar inside something small with its own edge (a comment composer). `formErrorKeys` (default `['_form', 'lock_version', 'version']`) are the errors the bar shows on its form error line (a FormError: role="alert", `data-form-error`), before any error no Field on the form claims (`data-field-name`). Slots: `status` (slot props `{ state }`), `form-error` (`{ message, key }`, replaces the line), `actions` (before Cancel), `submit`. Cancel (without `cancelUrl`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way. Delete never goes here.
  */
 export interface FormActionsProps {
     form?: object;
@@ -384,12 +385,25 @@ export interface FormActionsProps {
     sticky?: boolean;
     warnOnLeave?: boolean;
     density?: 'default' | 'compact';
+    formErrorKeys?: string[];
 }
 
-/** A card for a form: a title, a six-column field grid, fieldsets, and the FormActions bar in its footer (same props, but its own density). Given a useSubmitForm() as `form`, it is the <form> itself. */
+/**
+ * An inline error that belongs to no input (a stale `lock_version`, a row action's refusal, a refund error): one line of `text-destructive-text`, role="alert",
+ * `data-form-error`. The text is `message` or the default slot; nothing renders while both are empty. A field's error is the Field's; a titled or actionable one is an Alert.
+ */
+export interface FormErrorProps {
+    message?: string | null;
+}
+
+/**
+ * A card for a form: a title, a six-column field grid, fieldsets, and the FormActions bar in its footer (same props, but its own density). Given a useSubmitForm() as `form`, it is the <form> itself.
+ * Given a useForm() as `form` and a `@submit` handler (`onSubmit`), it is the <form> too, and Enter and Save call the handler, which makes the visit. Either way a Field with a `name` shows the form's error. Emits `cancel` as FormActions does.
+ */
 export interface FormCardProps extends Omit<FormActionsProps, 'density'> {
     title?: string;
     description?: string;
+    onSubmit?: (event: SubmitEvent) => unknown;
 }
 
 /**
@@ -417,7 +431,7 @@ export interface FormStatusProps {
 
 /**
  * A titled group of fields inside a FormCard: a native fieldset whose legend holds `title` as a heading at `level` (2 to 6, default 2), `description` after the legend (aria-describedby),
- * `legendHidden` for screen readers only, `separator` (`rule`, default, or `space`) between sibling groups, `fullwidth` to stack the fields. Slots: `title`, `description`, default (the fields). `legend` is the old name of `title`, until 0.4.
+ * `legendHidden` for screen readers only, `separator` (`rule`, default, or `space`) between sibling groups, `fullwidth` to stack the fields, `error` the group's own error (a FormError line after the fields, describing the fieldset, aria-invalid). Slots: `title`, `description`, default (the fields). `legend` is the old name of `title`, until 0.4.
  */
 export interface FormFieldsetProps {
     title?: string;
@@ -427,6 +441,7 @@ export interface FormFieldsetProps {
     legendHidden?: boolean;
     separator?: 'rule' | 'space';
     fullwidth?: boolean;
+    error?: string | null;
 }
 
 /**
@@ -461,7 +476,8 @@ export interface DialogProps {
 /**
  * A server-driven index table (TanStack headless, Tailwind). `table` is the server's TableData: rows, columns, sort, search, filters, tabs, pagination and the empty state, with each
  * row's `actions` already decided, plus the filter `choices` the toolbar shows and the `bulkActions` that make rows selectable. Every change is an Inertia visit with the state in the URL.
- * Slots: `cell-<key>` ({ row, value }), `row-actions`, `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs itself
+ * A column's `href` (a row key holding the URL, or a function of the row) links that cell, the row's name, with a real <a>; the row itself is never a link.
+ * Slots: `cell-<key>` ({ row, value, href }), `row-actions`, `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs itself
  * (`@act`, `@bulk` with the selected ids). Nothing here checks a permission. `rowActions.variant` lays out each row's actions: `split` (the primary joined to a chevron
  * menu) or `overflow` (quiet inline actions plus "…"); it wins over the server's `table.rowActions`, and without either a row of one primary plus menu items is split.
  */
@@ -570,7 +586,7 @@ export interface ModalProps {
 }
 
 /**
- * A repeating group of rows posted as native bracket paths (`name[0][field]`). `rows` carry string ids and a server-supplied `template` (without an id) is cloned for each added row, which gets a `new:` id. Deletion is staged in the form, never a request. `removable` is `true`, `false` or a server descriptor `{ label, rowIds }` that decides which ids show a remove control (visibility only: save must re-authorize). `limits` bound the row count. `errors` default to the Inertia form's. Reordering is by move buttons. One nested Repeater is supported.
+ * A repeating group of rows posted as native bracket paths (`name[0][field]`). `rows` carry string ids and a server-supplied `template` (without an id) is cloned for each added row, which gets a `new:` id. Deletion is staged in the form, never a request. `removable` is `true`, `false` or a server descriptor `{ label, rowIds }` that decides which ids show a remove control (visibility only: save must re-authorize). `limits` bound the row count. `errors` default to the Inertia form's. The list's own error (the form's for `name`, or `error`, which wins) is a FormError line under the rows, describing the list's group (aria-invalid). Reordering is by move buttons. One nested Repeater is supported.
  * Slots: `row` ({ row, index, name(field), errors }), `row-title`, `row-actions`, `row-menu`, `before-rows`, `empty`. Event: `change` (the stable row ids in order). `columns` switches to an input-grid layout (one header row, one cell per column; narrow containers stack); `gridClass`, `headerClass` and `rowClass` shape it, `flush` removes the card padding. `actionsInMenu` moves row actions and Remove into a menu. `externalAdd` hides the built-in add button; the page calls the exposed `add(overrides?)` itself.
  */
 export interface RepeaterProps<T extends { id: string } = { id: string }> {
@@ -584,6 +600,7 @@ export interface RepeaterProps<T extends { id: string } = { id: string }> {
     actionsInMenu?: boolean;
     removable?: boolean | { label: string; rowIds: string[] };
     errors?: Record<string, string>;
+    error?: string | null;
     flush?: boolean;
     externalAdd?: boolean;
     columns?: string[];

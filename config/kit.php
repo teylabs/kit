@@ -90,7 +90,7 @@ return [
         // The default is a neutral zinc with no hue, so an unbranded build is plainly unbranded; the brand's accent overrides it. Set null, kit:brand draws in the
         // accent the theme resolves to (the light --primary in resources/css/app.css or its imports), and refuses when there is none.
         'accent' => '#52525b',
-        // The accent's companions, each a #rrggbb: the text on the accent, the accent as links and focus on white (it must pass 4.5:1 there),
+        // The accent's companions, each a #rrggbb: the text on the accent, the accent as links on white and focus where the accent misses 3:1 (it must pass 4.5:1 there),
         // the accent as fills in dark mode and the text on it. `style`: `fill` (the accent fills primary buttons) or `mono` (the header and primary
         // buttons are `ink`, and the accent is only a highlight: the active marker and focus).
         'accent_foreground' => '#ffffff',
@@ -149,7 +149,9 @@ return [
         'copyright' => true,
         'credit_for' => null,
         // A private app (an internal tool, a client's own workspace) has no public legal entity to name: with this on, the legal name, postal address, Terms and
-        // Privacy are left out of both footers and `Brand::placeholders()` does not ask for them. Anything left empty is omitted either way.
+        // Privacy are left out of both footers and `Brand::placeholders()` does not ask for them. Anything left empty is omitted either way. Outside private mode,
+        // null in config/brand.php hides one part on purpose, and is no placeholder: terms_url, privacy_url, privacy_email, legal_name, postal_address,
+        // support_email, hello_email. Left out of config/brand.php, each keeps the example value below, which is.
         'private' => false,
         'terms_url' => '/terms',
         'privacy_url' => '/privacy',
@@ -167,14 +169,35 @@ return [
     // fails either rule is not shown. `[]` turns it off everywhere. No product name belongs in a label.
     'environment_indicator' => ['staging' => ['label' => 'Staging', 'colour' => '#b45309']],
 
-    // Where the shell's Toaster sits: auto, top-center (just under the shell's header), top-right, bottom-right or bottom-center. Below `sm` it is always
-    // bottom-center, above any sticky bar and the safe-area inset. `auto` is then bottom-right, above any sticky bar, so a toast never covers page content. Controllers decide whether to toast (Tey\Kit\Features\Core\Toast); pages never do.
+    // Where the shell's Toaster sits, per app: auto (top-center), top-center, top-right, bottom-right or bottom-center. A top position sits just under the shell's
+    // top bar and any registered sticky top bar; a bottom one above the sticky bottom bars and the safe-area inset. Below `sm` each centres on its edge
+    // (docs/toasts.md). Controllers decide whether to toast (Tey\Kit\Features\Core\Toast); pages never do.
     'toasts' => [
         'position' => env('KIT_TOASTS_POSITION', 'auto'),
         // Milliseconds per type; null stays until dismissed. A toast with an action stays at least 8000 (docs/toasts.md).
         'durations' => ['success' => 4000, 'info' => 4000, 'warning' => null, 'error' => null],
         // 'inertiaui' (the default: inertiaui/notifications delivers and renders; the kit's calls stay as they are) or 'kit' (the kit's own Toaster), docs/toasts.md.
         'driver' => env('KIT_TOASTS_DRIVER', 'inertiaui'),
+    ],
+
+    // The shell's notification centre (docs/notification-centre.md): a bell in the top bar with the signed-in person's notifications from inertiaui/notifications'
+    // `inbox` channel. Off by default; an app turns it on, publishes and runs the package's migrations, and hands the package's NotificationCenter to the shell
+    // in app.ts. On, the kit registers the package's routes and scopes the inbox to the current workspace. Off, it registers and shares nothing.
+    'notification_centre' => [
+        'enabled' => (bool) env('KIT_NOTIFICATION_CENTRE', false),
+        // Real-time updates (docs/notification-centre.md#real-time-updates). `broadcast`: each inbox notification, and each change made in another session,
+        // reaches the bell over Laravel Echo on the person's private channel, which the kit authorizes for that person only. Needs a broadcast connection
+        // (Reverb) and the app's Echo handed to bridgeNotificationCentre. `poll`: seconds between count refreshes, for an app without broadcasting; null is off.
+        'broadcast' => (bool) env('KIT_NOTIFICATION_CENTRE_BROADCAST', false),
+        'poll' => env('KIT_NOTIFICATION_CENTRE_POLL'),
+        // A full-page list at /me/notifications, linked from the panel's "View all notifications" (docs/notification-centre.md#the-notifications-page).
+        'page' => (bool) env('KIT_NOTIFICATION_CENTRE_PAGE', false),
+        // With the centre on: a Notifications section in each person's account settings (/me/notifications/preferences, linked from the notifications page) with inertiaui/notifications' own preferences,
+        // per category and channel, and each category's digest frequency. The app declares its categories in the package's `preferences.categories`.
+        'preferences' => (bool) env('KIT_NOTIFICATION_PREFERENCES', false),
+        // With the centre on: web push, turned on per device in that section. Stays off (no endpoints, no control) until VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
+        // and VAPID_SUBJECT form a valid pair (php artisan inertia-notifications:vapid writes them).
+        'push' => (bool) env('KIT_NOTIFICATION_PUSH', false),
     ],
 
     // Where the bar shows the workspace's Settings link: 'primary' (among the pages), 'menu' (the account menu) or false (nowhere, for an app that places
@@ -185,6 +208,12 @@ return [
     // a search over the sections (the header palette finds the same ones), the sections recently opened on this device and `shortcuts`, a list of section
     // keys in the order offered. `title` names the landing, its crumb and its sidebar item. Off, the landing is the card grid.
     'settings' => ['home' => false, 'title' => 'Settings', 'shortcuts' => []],
+
+    // Workspace mail identity (Settings › Email). `shared_domain`: a sending domain the platform verified once at the mail provider (e.g. mail.example.com).
+    // Set, a workspace without a verified domain of its own sends from `<slug>@<shared_domain>` in place of mail.from; null keeps mail.from.
+    'mail_identity' => [
+        'shared_domain' => env('KIT_MAIL_SHARED_DOMAIN'),
+    ],
 
     // The kit's dashboard widgets to keep: you, activity, people and setup (docs/dashboard.md). An app registers its own with Registry::widget().
     // `aside` sizes the aside column from md: narrow (8 and 4 of 12, the default) or wide (7 and 5).
@@ -203,6 +232,12 @@ return [
     // elsewhere is cut off on its next request. `touch_minutes` is how often a device's last-seen time is written, and how soon a device is signed out
     // when the cache store can't be reached. `country_header` null stores no country; CF-IPCountry (only behind Cloudflare, whose proxy sets it) stores its code.
     'devices' => ['touch_minutes' => 5, 'country_header' => null, 'store' => null],
+
+    // Two-factor authentication for everyone who signs in (session-ui's RequireTwoFactor). On, a signed-in person without a confirmed authenticator is sent to
+    // Security (/me/security) from every page until they confirm one; Security's two-factor and recovery-code actions, signing out, switching account,
+    // password confirmation and Fortify's own two-factor and email routes still pass. Needs Fortify's twoFactorAuthentication feature and its trait on the user.
+    // A KIT_TWO_FACTOR_REQUIRED that isn't a boolean reads as null, which stops every request rather than turning it off.
+    'two_factor' => ['required' => filter_var(env('KIT_TWO_FACTOR_REQUIRED', false), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE)],
 
     // Concierge grants (roles) whose holders the people lists leave out, such as a support role: People, the People widget and people search (docs/dashboard.md).
     'people' => ['hide_grants' => []],
@@ -350,6 +385,10 @@ return [
     // Without workspace-ui (session-ui alone, the sign-in) the kit serves nothing here: it is the app's own page, where sign-in lands (fortify.home).
     'home' => env('KIT_HOME', '/'),
 
+    // The kit's error page (session-ui's, with or without workspace-ui). `home_url` is its way back for a signed-in viewer ("Go to the home page"), such as "/next".
+    // Null: "Return to your workspaces" (/me/workspaces) with workspace-ui, else the app's own home (fortify.home, which is kit.home by default).
+    'errors' => ['home_url' => null],
+
     // What a guest sees at the kit's home: the app's marketing page, as an invokable class (taking the Request) the container builds. Null sends a guest to sign in.
     // Anyone signed in is always redirected (302, no-store) to their workspace, else /me.
     'home_guest' => null,
@@ -386,8 +425,18 @@ return [
     // The hands-free deploy: the role and permission syncs run when migrations end. They skip under unit tests unless a test turns this on.
     'deploy' => ['sync_in_tests' => false],
 
+    // A public form's bot trap (docs/honeypot.md): a submission sooner than `min_seconds` after the page was built is a bot (Honeypot::caught()); one later
+    // than `max_seconds` (a day) is a person asked to send it again.
+    'honeypot' => ['min_seconds' => 3, 'max_seconds' => 86400],
+
     // MCP: the ability every connection must hold, the AI assistants settings page (hidden until the connection rework), the address the "add an assistant" cards use (default: this app's
-    // /mcp) and which cards it offers, in order (claude-ai, chatgpt, claude-code, cursor, vscode), and how long, in seconds, a call's result is replayed for a retry with its intent_key.
+    // /mcp) and which cards it offers, in order (claude-ai, chatgpt, claude-code, amp, cursor, vscode), and how long, in seconds, a call's result is replayed for a retry with its intent_key.
+    // Turnstile (docs/turnstile.md): teylabs.com's shared widget (`site_key`) and verify endpoint. The app holds no secret; each form names its own action.
+    'turnstile' => [
+        'site_key' => env('KIT_TURNSTILE_SITE_KEY', '0x4AAAAAAE8GJhB4mSxoxMpk'),
+        'verify_url' => env('KIT_TURNSTILE_VERIFY_URL', 'https://teylabs.com/api/turnstile/verify'),
+        'verify_timeout' => 5,
+    ],
     'mcp' => [
         'connection_ability' => 'settings.read',
         // Seeing and revoking other members' connections (the workspace.connections.manage permission: owners and admins); a person may always revoke their own.
@@ -396,14 +445,17 @@ return [
         // Who runs the OAuth consent: 'kit' (the kit's Authorize page and connection row) or 'host' (an app with its own consent page and grants; Passport's approve as shipped).
         'consent' => env('KIT_MCP_CONSENT', 'kit'),
         'server_url' => env('KIT_MCP_SERVER_URL'),
-        'assistants' => ['claude-ai', 'chatgpt', 'claude-code', 'cursor', 'vscode'],
+        'assistants' => ['claude-ai', 'chatgpt', 'claude-code', 'amp', 'cursor', 'vscode'],
         'intent_ttl' => 86400,
         // Queued runs (QueuedCapabilityTool, read back with runs_read): how long a run and its result can be read, and how long the assistant is told to wait between reads.
         'run_ttl' => 86400,
         'run_poll_after' => 5,
         // Turn off one of the kit's MCP tools by name, for an app that serves its own (an app-wide dashboard or search): `['workspace_dashboard' => false, 'workspace_search' => false]`.
         'tools' => [],
-        // The workspace MCP server's name and instructions as assistants see them; null keeps the kit's ("Workspace operations").
+        // Mixed-case brand words a CapabilityTool's default title keeps whole, beyond the kit's own (CapabilityTool::TITLE_WORDS): `['Xero', 'ShipStation']`.
+        'title_words' => [],
+        // The workspace MCP server's name and instructions as assistants see them. Null: the name is app.name, and the instructions name the app and the areas
+        // of its enabled tools (docs/mcp-tools.md); kit:preflight advises while the instructions are unset.
         // `page_size`: how many tools, resources or prompts one list answer carries (some assistants never follow nextCursor); clamped to laravel/mcp's maximum (50).
         'server' => ['name' => env('KIT_MCP_SERVER_NAME'), 'instructions' => null, 'page_size' => 50],
         // Dynamic client registration (RFC 7591): assistants such as Claude register themselves as public OAuth clients at POST /oauth/register. Off by default (the route

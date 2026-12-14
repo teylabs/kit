@@ -15,14 +15,22 @@ How an assistant gets its connection is in [MCP consent](mcp-consent.md): the co
 
 ## The server's name and instructions
 
-Assistants see the workspace server as "Workspace operations", with the kit's instructions. To name it for your app, set:
+An assistant picks a server by its name and instructions, so they say what the app is for. Unset, the workspace server is named for the app (`app.name`), and its instructions name the app and the areas its enabled tools cover:
+
+```text
+Tools for Acme Rota, covering its schedule, time off and settings. Use them for any question about Acme Rota. Writes require the current version and a stable intent key.
+```
+
+A tool's area is its `#[Capability]`, else the capability its `ABILITY` is gated by, as the capability's last segment in words (`workspace.time_off` is "time off"). Tools with neither, such as `workspaces_list`, add none. The list follows the tools the app serves: a tool turned off in `kit.mcp.tools` takes its area out. With no `app.name` either, the server is "Workspace operations".
+
+The default is better than a generic one, but only you can say what the app is for. Set your own:
 
 ```php
 // config/kit.php
-'mcp' => ['server' => ['name' => 'Acme workspace', 'instructions' => 'Manage Acme decks and their slides. Writes need the current version.']],
+'mcp' => ['server' => ['name' => 'Acme Rota', 'instructions' => 'Shifts, schedules and time off for Acme staff. Use it for who is working when. Writes need the current version.']],
 ```
 
-`KIT_MCP_SERVER_NAME` also sets the name. A null or blank value keeps the default.
+`KIT_MCP_SERVER_NAME` also sets the name. A null or blank value keeps the default. While the instructions are unset, `php artisan kit:preflight` prints an advisory with the default it is serving; it never fails the run.
 
 `kit.mcp.server.page_size` (default 50) is how many tools, resources or prompts one list answer carries. Some assistants read the first `tools/list` answer only and never follow `nextCursor`, so laravel/mcp's default of 15 would hide every tool past the fifteenth from them; 50 is laravel/mcp's maximum, and a larger value is clamped to it.
 
@@ -73,7 +81,11 @@ final class ReadReport extends CapabilityTool
 
 Any exception becomes a code through `ConsentGate::refusal()`.
 
-The tool's name defaults to its capability with `.` replaced by `_` (`workspace_reports` above). An explicit `$name` property or laravel/mcp's `#[Name]` always wins. Give each tool its own name when one capability has several tools. `summary(array $validated)` is what the person is asked to confirm, and defaults to the description.
+The tool's name defaults to its capability with `.` replaced by `_` (`workspace_reports` above). An explicit `$name` property or laravel/mcp's `#[Name]` always wins. Give each tool its own name when one capability has several tools.
+
+The tool's title, which assistants show people, defaults to its class name in words without a trailing "Tool": `ReadQBOCustomersTool` is "Read QBO Customers". A run of capitals stays one word, and a mixed-case brand word stays whole: QuickBooks, OAuth, GitHub, PayPal, HubSpot and LinkedIn, plus any your app lists in `kit.mcp.title_words`. An explicit `$title` property or laravel/mcp's `#[Title]` always wins. Mark a tool that changes nothing with laravel/mcp's `#[IsReadOnly]`: assistants such as Slack's treat a tool without `readOnlyHint` as a write and ask before every call.
+
+`summary(array $validated)` is what the person is asked to confirm, and defaults to the description.
 
 A tool with a permission, its own name, and the web form's rules:
 
@@ -271,6 +283,20 @@ The assistant reads the run back with **`runs_read`** (`{run}`). The kit serves 
 **Setup.** Run a queue worker. With the `sync` queue the run completes inside the call: the call still answers `queued`, and the first read is `done`. The `mcp_runs` migration loads from the package with the rest of the mcp feature's: run `php artisan migrate`.
 
 **Not covered:** protocol-level MCP tasks (`tasks/get`, `tasks/result`), which wait for `laravel/mcp` support; streaming progress notifications; cancelling a run.
+
+## Running a tool outside MCP
+
+A host's own agent (a chat bot on laravel/ai) can run the same tools for a person it has signed in, without re-wrapping each operation:
+
+```php
+$tools = CapabilityTool::availableTo(new Principal($user->id), $workspaceId); // what this person may run here
+$summary = $tool->confirmation($arguments);                                    // null, or what to put on the Approve card
+$result = $tool->operate(new Principal($user->id), $workspaceId, $arguments, approved: $summary !== null && $personApproved);
+```
+
+`operate()` runs the call the way an MCP call runs: unknown arguments are refused, `rules()` validates, `unavailable()` decides (capability, plan and role), and `call()` runs through the same path, so `ToolCalled` fires, with confirmation `'approval'` for an approved destructive call. The host does the consent: a destructive call without `approved` is refused as `confirmation_required` and runs nothing. A refusal is `ConsentGate::refusal()`'s array (`['error' => code]`, plus `errors` for validation), with the codes above.
+
+It fails closed, with the same admission as an MCP call. The principal carries no connection (one with a connection belongs on the MCP server: `connection_denied`); the tool must be registered, on in `kit.mcp.tools`, and name an ability or scope (`connection_denied`); Access admits the person as it does a connection (an active member, an active and verified account, an admitted workspace not being deleted: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `workspace_deleting`); an explicit-scope tool needs its grant named, which only a connection carries (`scope_required`); and a queued tool needs a connection for its run (`connection_denied`). `availableTo()` leaves those out, so it lists what `operate()` would run. `intent_key` still reaches `intentKey()`, but a retry is not replayed: replay is stored per connection.
 
 ## Moving a hand-written tool onto the attribute
 

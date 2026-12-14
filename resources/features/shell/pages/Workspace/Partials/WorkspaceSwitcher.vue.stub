@@ -21,7 +21,7 @@ const name = () => props.workspace?.name ?? props.switcher?.current?.name ?? pro
 // each decided on the server in its own workspace. Until then a workspace is listed by name alone, and one with nothing to open is unavailable.
 const landing = (id: number) => (id === props.workspace?.id ? props.workspace.url : workspaceLanding(id));
 const load = () => {
-    if ((props.switcher?.choices ?? []).some((choice) => choice.id !== props.workspace?.id)) loadWorkspaceLandings(props.switcher?.landings);
+    if ((props.switcher?.choices ?? []).some((choice) => choice.id !== props.workspace?.id)) loadWorkspaceLandings();
 };
 const opened = (open: boolean) => {
     if (open) load();
@@ -30,18 +30,18 @@ const opened = (open: boolean) => {
 <template>
     <!-- A split control: the name goes to the workspace's home (the server's URL), the caret opens the menu. Two focus targets in one group with no line between them: each half has its own hover background, so the split shows only on interaction; the name truncates, the caret never shrinks. -->
     <div v-bind="$attrs" class="flex max-w-full min-w-0 items-center rounded-md" data-shell-switcher-group>
-        <component :is="workspace?.url ? Link : 'span'" :href="workspace?.url ?? undefined" class="flex min-h-11 min-w-0 items-center rounded-l-md px-2 text-sm font-medium text-shell-bar-foreground focus-visible:ring-2 focus-visible:ring-shell-bar-foreground/40 focus-visible:outline-none" :class="workspace?.url ? 'hover:bg-shell-bar-foreground/10' : ''" :title="name()" data-shell-home>
+        <component :is="workspace?.url ? Link : 'span'" :href="workspace?.url ?? undefined" class="flex min-h-11 min-w-0 items-center rounded-l-md px-2 text-sm font-medium text-shell-bar-foreground focus-visible:ring-2 focus-visible:ring-shell-bar-foreground focus-visible:outline-none" :class="workspace?.url ? 'hover:bg-shell-bar-foreground/10' : ''" :title="name()" data-shell-home>
             <span class="min-w-0 truncate" data-shell-workspace>{{ name() }}</span>
         </component>
         <DropdownMenu :modal="false" @update:open="opened">
-            <DropdownMenuTrigger @pointerenter="load" @focus="load" class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-r-md text-shell-bar-foreground/70 hover:bg-shell-bar-foreground/10 hover:text-shell-bar-foreground focus-visible:ring-2 focus-visible:ring-shell-bar-foreground/40 focus-visible:outline-none" :aria-label="'Switch workspace'" aria-haspopup="menu" data-shell-switcher>
+            <DropdownMenuTrigger @pointerenter="load" @focus="load" class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-r-md text-shell-bar-foreground/70 hover:bg-shell-bar-foreground/10 hover:text-shell-bar-foreground focus-visible:ring-2 focus-visible:ring-shell-bar-foreground focus-visible:outline-none" :aria-label="'Switch workspace'" aria-haspopup="menu" data-shell-switcher>
                 <ChevronsUpDown class="size-3.5" aria-hidden="true" />
             </DropdownMenuTrigger>
         <DropdownMenuContent align="start" class="min-w-56">
             <!-- One list, always: the workspaces (the current one checked), then Workspace settings, then Your account (checked on an account page). All of it is the server's. -->
-            <!-- The "Workspaces" heading is a real menu item drawn as a text link (an underline on hover and focus, no chevron: nothing opens from it): it goes to the chooser (the server's `all` action), so the keyboard reaches it too. -->
+            <!-- The "Workspaces" heading is a real menu item drawn as a text link (an underline on hover and focus, with the solid focus outline, no chevron: nothing opens from it): it goes to the chooser (the server's `all` action), so the keyboard reaches it too. -->
             <DropdownMenuItem v-if="workspace?.all" as-child class="min-h-8 focus:bg-transparent data-[highlighted]:bg-transparent">
-                <Link :href="workspace.all.url" :aria-label="workspace.all.label" class="w-full text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline" data-shell-all-workspaces>Workspaces</Link>
+                <Link :href="workspace.all.url" :aria-label="workspace.all.label" class="w-full text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring" data-shell-all-workspaces>Workspaces</Link>
             </DropdownMenuItem>
             <DropdownMenuLabel v-else class="text-xs font-medium text-muted-foreground">Workspaces</DropdownMenuLabel>
             <template v-for="choice in switcher?.choices ?? []" :key="choice.id">

@@ -18,6 +18,7 @@ use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\Locks;
 use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Kit;
+use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\Workspaces\Contracts\DefersWorkspacePurge;
 use Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData;
 use Tey\Kit\Features\Workspaces\Events\WorkspaceDeleted;
@@ -168,6 +169,10 @@ class DeleteWorkspace
     {
         foreach (DB::table('mcp_connections')->where('workspace_id', $workspaceId)->get() as $connection) {
             $next = DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->where('workspace_id', '!=', $workspaceId)->whereNull('revoked_at')->orderBy('id')->first();
+            // "Every workspace" covers a workspace its person is an active member of without a row there: the oldest such one, not revoked, takes over the default.
+            if ($next === null && ($connection->all_workspaces ?? null) !== null) {
+                $next = self::coveredByMembership($connection, $workspaceId);
+            }
             if ($next !== null && $connection->revoked_at === null) {
                 DB::table('mcp_intents')->where('connection_id', $connection->id)->whereNull('workspace_id')->update(['workspace_id' => $workspaceId]);
                 DB::table('mcp_connections')->where('id', $connection->id)->update(['workspace_id' => $next->workspace_id, 'scopes' => $next->scopes, 'updated_at' => now()]);
@@ -179,6 +184,31 @@ class DeleteWorkspace
         }
         DB::table('mcp_intents')->where('workspace_id', $workspaceId)->delete();
         DB::table('mcp_connection_workspaces')->where('workspace_id', $workspaceId)->delete();
+    }
+
+    /**
+     * The oldest other workspace an "every workspace" connection covers by membership, as its new default: each candidate's row is locked, then the connection's
+     * (the order a revoke takes), and the candidate is checked again under those locks, so a deletion or revoke that ran meanwhile is seen, not overwritten.
+     */
+    private static function coveredByMembership(object $connection, int $workspaceId): ?object
+    {
+        $user = Users::model()::query()->find($connection->actor_id);
+        $revoked = fn () => DB::table('mcp_connection_workspaces')->where('connection_id', $connection->id)->whereNotNull('revoked_at')->select('workspace_id');
+        $candidates = $user === null ? [] : Workspaces::query()->memberOf($user)->whereKeyNot($workspaceId)->whereNotIn('id', $revoked())->orderBy('id')->pluck('id')->all();
+        foreach ($candidates as $id) {
+            if (Workspaces::query()->whereKey($id)->lockForUpdate()->first() === null) {
+                continue;
+            }
+            $locked = DB::table('mcp_connections')->where('id', $connection->id)->lockForUpdate()->first();
+            if ($locked === null || $locked->revoked_at !== null || (int) $locked->workspace_id !== $workspaceId || $locked->all_workspaces === null) {
+                return null;
+            }
+            if (Workspaces::query()->memberOf($user)->whereKey($id)->whereNotIn('id', $revoked())->exists()) {
+                return (object) ['workspace_id' => (int) $id, 'scopes' => $locked->all_workspaces];
+            }
+        }
+
+        return null;
     }
 
     /**

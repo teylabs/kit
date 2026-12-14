@@ -25,10 +25,13 @@ final class SetupBanner
     /** @return array{mode: 'progress'|'alert', done: int, total: int, next: string|null, continue_url: string, alert: array{label: string, detail: string|null, url: string, fix: \Tey\Kit\Features\Core\Data\Action|null}|null}|null */
     public static function for(Principal $principal, int $workspace): ?array
     {
-        // With the welcome flow off there is nowhere to continue: no banner, not even an alert (checked before anything else is read).
-        if (! SessionUiRoutes::on('welcome')) {
+        // The app's own workspace setup (Registry::workspaceSetupUsing), if any, replaces the welcome flow's workspace steps and its Continue.
+        $app = app(Registry::class)->workspaceSetup();
+        // With the welcome flow off and no setup of the app's, there is nowhere to continue: no banner, not even an alert (checked before anything else is read).
+        if ($app === null && ! SessionUiRoutes::on('welcome')) {
             return null;
         }
+        $continue = $app === null ? '/welcome' : (is_string($app['continue']) ? $app['continue'] : (string) ($app['continue'])($workspace));
         $manager = self::manager($principal);
         $state = UserState::get($principal->actorId, self::DISMISSED, $workspace);
         // The rows are run only after a dismiss, when only they can bring the banner back: each check runs in its own transaction, which empties the
@@ -37,17 +40,17 @@ final class SetupBanner
         $seen = $state === null ? [] : (array) json_decode($state, true);
         $alert = array_values(array_filter($failing, fn (object $row): bool => ! in_array($row->key, $seen, true)))[0] ?? null;
         if ($alert !== null) {
-            return ['mode' => 'alert', 'done' => 0, 'total' => 0, 'next' => null, 'continue_url' => '/welcome',
+            return ['mode' => 'alert', 'done' => 0, 'total' => 0, 'next' => null, 'continue_url' => $continue,
                 'alert' => ['label' => $alert->label, 'detail' => $alert->fix ?? $alert->detail, 'url' => $alert->link['url'] ?? WorkspaceUrl::to($workspace, 'settings/setup', 'settings'), 'fix' => self::fix($principal, $workspace, $alert)]];
         }
         if ($state !== null) {
             return null;
         }
-        $steps = $manager ? Onboarding::checklist($principal->actorId, $workspace, 'workspace') : [];
+        $steps = ! $manager ? [] : ($app === null ? Onboarding::checklist($principal->actorId, $workspace, 'workspace') : array_values(($app['steps'])($principal, $workspace)));
         $mine = Onboarding::checklist($principal->actorId, $workspace, 'person');
-        $url = fn ($item): string => $item->action?->url ?? '/welcome';
+        $url = fn ($item): string => $item->action?->url ?? $continue;
         // Open workspace steps first, then the person's own (open or skipped), then the workspace steps they skipped.
-        $left = [...array_map(fn ($item): array => [$item->label, $url($item)], array_filter($steps, fn ($item): bool => $item->state === 'pending')),
+        $left = [...array_map(fn ($item): array => [$item->label, $url($item)], array_filter($steps, fn ($item): bool => ! in_array($item->state, ['done', 'skipped'], true))),
             ...array_map(fn ($item): array => [$item->label, $url($item)], array_filter($mine, fn ($item): bool => $item->state !== 'done')),
             ...array_map(fn ($item): array => [$item->label, $url($item)], array_filter($steps, fn ($item): bool => $item->state === 'skipped'))];
         if ($left === []) {
@@ -55,8 +58,8 @@ final class SetupBanner
         }
         $total = count($steps) + count($mine);
 
-        // A manager continues in the welcome flow, which walks every open step; anyone else at their own first open step.
-        return ['mode' => 'progress', 'done' => $total - count($left), 'total' => $total, 'next' => $left[0][0], 'continue_url' => $manager ? '/welcome' : $left[0][1], 'alert' => null];
+        // A manager continues in the welcome flow, which walks every open step (or the app's own setup); anyone else at their own first open step.
+        return ['mode' => 'progress', 'done' => $total - count($left), 'total' => $total, 'next' => $left[0][0], 'continue_url' => $manager ? $continue : $left[0][1], 'alert' => null];
     }
 
     /** Dismiss: remember the rows failing now, so only a new failure brings the banner back. Authorises as the dashboard does (dashboard.read). */

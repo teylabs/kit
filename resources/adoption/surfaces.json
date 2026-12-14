@@ -207,7 +207,10 @@
               "form",
               "input",
               "select",
-              "textarea"
+              "textarea",
+              "x-kit::form-card",
+              "x-kit::action-form",
+              "x-kit::input"
             ],
             "in": [
               "vue",
@@ -264,6 +267,7 @@
             "kind": "import",
             "specifiers": [
               "@/components/Kit#Amount",
+              "@/components/Kit#InputMoney",
               "numeral",
               "vue-numerals"
             ]
@@ -509,6 +513,28 @@
               "min": 2
             },
             "scope": "signed-in"
+          }
+        ]
+      }
+    },
+    {
+      "id": "has-calendars",
+      "description": "An app-owned page shows events on a day, week or month calendar.",
+      "computed": {
+        "signals": [
+          {
+            "kind": "import",
+            "specifiers": [
+              "@/components/Kit#Calendar",
+              "@/components/Kit#ResourceBoard",
+              "@/components/Kit#ResourceTimeline",
+              "@fullcalendar/vue3",
+              "@fullcalendar/core",
+              "fullcalendar",
+              "vue-cal",
+              "v-calendar",
+              "@schedule-x/vue"
+            ]
           }
         ]
       }
@@ -904,6 +930,7 @@
             "specifiers": [
               "@/components/Kit#InputTime",
               "@/components/Kit#InputTimeRange",
+              "@/components/Kit#SlotField",
               "vue3-timepicker"
             ]
           },
@@ -1684,6 +1711,7 @@
           "@/components/Kit:InputSelect",
           "@/components/Kit:Textarea",
           "@/components/Kit:InputNumber",
+          "@/components/Kit:InputMoney",
           "@/components/Kit:NumberInput",
           "@/components/Kit:PasswordInput",
           "@/components/Kit:PasswordRules",
@@ -1882,6 +1910,45 @@
       "since": "0.7.15"
     },
     {
+      "id": "form.honeypot",
+      "layer": "ui",
+      "group": "form",
+      "label": "Bot trap on a public form: a hidden field and a minimum fill time",
+      "feature": "core",
+      "applies": "has-forms",
+      "uses": {
+        "imports": [
+          "@/components/Kit:Honeypot"
+        ],
+        "components": [
+          "Honeypot"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "input"
+          ],
+          "in": [
+            "vue",
+            "blade"
+          ],
+          "where": {
+            "tabindex": [
+              "-1"
+            ],
+            "autocomplete": [
+              "off"
+            ]
+          }
+        }
+      ],
+      "docs": "docs/honeypot.md",
+      "status": "new",
+      "since": "0.123.0"
+    },
+    {
       "id": "form.address",
       "layer": "ui",
       "group": "form",
@@ -1941,7 +2008,8 @@
       "uses": {
         "imports": [
           "@/components/Kit:Amount",
-          "@/components/Kit:InputNumber"
+          "@/components/Kit:InputNumber",
+          "@/components/Kit:InputMoney"
         ],
         "components": [
           "Amount"
@@ -2002,6 +2070,10 @@
           "@/components/Kit:EditOnly",
           "@/components/Kit:Repeater",
           "@/components/Kit:SettingsFrame"
+        ],
+        "components": [
+          "FormCard",
+          "ActionForm"
         ]
       },
       "handRolled": [
@@ -2293,6 +2365,8 @@
       "uses": {
         "imports": [
           "@/components/Kit:DataTable",
+          "@/components/Kit:useLocalTable",
+          "@/components/Kit:localTable",
           "@/components/Kit:LineItems",
           "@/components/Kit:RowActions",
           "@/components/Kit:IndexToolbar",
@@ -2523,7 +2597,9 @@
           "@/components/Kit:StageNotice",
           "@/components/Kit:EmptyState",
           "@/components/Kit:DoneState",
-          "@/components/Kit:FormStatus"
+          "@/components/Kit:FormStatus",
+          "@/components/Kit:FormError",
+          "@/components/Kit:ShellNotice"
         ]
       },
       "handRolled": [
@@ -2600,12 +2676,132 @@
           "notiwind",
           "@kyvg/vue3-notification",
           "vue3-toastify",
-          "toastr"
+          "toastr",
+          "@inertiaui/notifications-vue"
         ],
         "components": [
           "Toast*",
           "*Notification*",
           "*Flash*"
+        ]
+      }
+    },
+    {
+      "id": "feedback.notification-centre",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "A notification centre in the shell's top bar",
+      "feature": "shell",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "imports": [
+          "@/components/Kit:NotificationCentre",
+          "@/components/Kit:bridgeNotificationCentre"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*NotificationBell*.vue",
+            "resources/js/**/*NotificationCenter*.vue",
+            "resources/js/**/*NotificationCentre*.vue",
+            "resources/js/**/*NotificationDropdown*.vue",
+            "resources/js/**/*NotificationsMenu*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/notification-centre.md",
+      "status": "stable",
+      "replaces": {
+        "components": [
+          "*NotificationBell*",
+          "*NotificationDropdown*"
+        ]
+      }
+    },
+    {
+      "id": "feedback.notifications-page",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "A full-page list of the notification centre",
+      "feature": "shell",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "files": [
+          "resources/js/pages/Workspace/Notifications/Page.vue"
+        ],
+        "imports": [
+          "@/components/Kit:NotificationCentreList"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/pages/**/Notifications/**/*.vue",
+            "resources/js/pages/**/*Notifications*.vue",
+            "resources/js/pages/**/Inbox/**/*.vue"
+          ],
+          "except": [
+            "resources/js/pages/Workspace/Notifications/**",
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/notification-centre.md#the-notifications-page",
+      "status": "stable",
+      "replaces": {
+        "components": [
+          "*NotificationsPage*",
+          "*NotificationList*"
+        ]
+      }
+    },
+    {
+      "id": "feedback.notification-preferences",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "Notification preferences, digests and push on this device",
+      "feature": "workspace-ui",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "files": [
+          "resources/js/pages/Workspace/Account/Notifications/Page.vue"
+        ],
+        "imports": [
+          "@/components/Kit:NotificationPreferences"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*NotificationPreferences*.vue",
+            "resources/js/**/*NotificationSettings*.vue",
+            "resources/js/**/*PushNotification*.vue",
+            "resources/js/**/*PushSubscription*.vue",
+            "resources/js/**/*WebPush*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**",
+            "resources/js/pages/Workspace/Account/**"
+          ]
+        }
+      ],
+      "docs": "docs/notification-centre.md",
+      "status": "stable",
+      "replaces": {
+        "components": [
+          "*NotificationPreferences*",
+          "*NotificationSettings*",
+          "*PushNotification*"
         ]
       }
     },
@@ -2919,6 +3115,36 @@
       }
     },
     {
+      "id": "errors.page",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "Error page (404, 403, 405, 419 and refusals)",
+      "feature": "session-ui",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "files": [
+          "resources/js/pages/Workspace/Error/Page.vue"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/views/errors/*.blade.php",
+            "resources/js/pages/Error.vue",
+            "resources/js/pages/Error/**/*.vue",
+            "resources/js/pages/Errors/**/*.vue"
+          ],
+          "except": [
+            "resources/js/pages/Workspace/Error/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "README.md",
+      "status": "stable"
+    },
+    {
       "id": "account.pages",
       "layer": "ui",
       "group": "account",
@@ -3054,7 +3280,6 @@
           "resources/js/pages/Workspace/Search/Page.vue",
           "resources/js/pages/Workspace/Placeholder/Page.vue",
           "resources/js/pages/Workspace/Settings/Placeholder/Page.vue",
-          "resources/js/pages/Workspace/Error/Page.vue",
           "resources/js/pages/Provision/NoWorkspace/Page.vue"
         ]
       },
@@ -3547,6 +3772,328 @@
       }
     },
     {
+      "id": "feedback.progress",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "Progress of a task that finishes (an upload, an import), indeterminate while it starts",
+      "feature": "core",
+      "applies": true,
+      "uses": {
+        "imports": [
+          "@/components/Kit:ProgressBar"
+        ],
+        "components": [
+          "ProgressBar"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "div",
+            "span"
+          ],
+          "in": [
+            "vue",
+            "blade"
+          ],
+          "where": {
+            "role": [
+              "progressbar"
+            ]
+          }
+        },
+        {
+          "kind": "template-tag",
+          "tags": [
+            "progress"
+          ],
+          "in": [
+            "vue",
+            "blade"
+          ]
+        },
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*ProgressBar*.vue",
+            "resources/js/**/*UploadProgress*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/text.md",
+      "status": "new",
+      "since": "0.124.0",
+      "replaces": {
+        "components": [
+          "*ProgressBar*",
+          "*UploadProgress*"
+        ]
+      }
+    },
+    {
+      "id": "calendar.events",
+      "layer": "ui",
+      "group": "data",
+      "label": "A route-driven day, week or month calendar of events on the host's FullCalendar",
+      "feature": "core",
+      "applies": "has-calendars",
+      "uses": {
+        "imports": [
+          "@/components/Kit:Calendar",
+          "@/components/Kit:calendarClasses"
+        ],
+        "components": [
+          "Calendar"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "FullCalendar"
+          ],
+          "in": [
+            "vue"
+          ]
+        },
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*Calendar*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/calendar.md",
+      "status": "new",
+      "since": "0.128.0",
+      "replaces": {
+        "npm": [
+          "vue-cal",
+          "v-calendar",
+          "@schedule-x/vue"
+        ],
+        "components": [
+          "*InertiaCalendar*",
+          "*EventCalendar*"
+        ]
+      }
+    },
+    {
+      "id": "calendar.resources",
+      "layer": "ui",
+      "group": "data",
+      "label": "Resources down, days across: cards moved by drag or Move to…, asked of the host first",
+      "feature": "core",
+      "applies": "has-calendars",
+      "uses": {
+        "imports": [
+          "@/components/Kit:ResourceBoard",
+          "@/components/Kit:resourceBoardPlugin",
+          "@/components/Kit:cellKey"
+        ],
+        "components": [
+          "ResourceBoard"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*ResourceBoard*.vue",
+            "resources/js/**/*ResourceCalendar*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/calendar.md",
+      "status": "new",
+      "since": "0.129.0",
+      "replaces": {
+        "components": [
+          "*ResourceBoard*",
+          "*ResourceCalendar*"
+        ]
+      }
+    },
+    {
+      "id": "form.blade",
+      "layer": "ui",
+      "group": "form",
+      "label": "A Blade page that must work with JavaScript off: button, input, field, form card, one-button form, guest header and pager",
+      "feature": "core",
+      "applies": "has-forms",
+      "uses": {
+        "components": [
+          "Button",
+          "Input",
+          "Field",
+          "FormCard",
+          "ActionForm",
+          "GuestHeader",
+          "Pager"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "template-tag",
+          "tags": [
+            "button",
+            "label"
+          ],
+          "in": [
+            "blade"
+          ],
+          "min": 1
+        }
+      ],
+      "docs": "docs/blade.md",
+      "status": "new",
+      "since": "0.134.0"
+    },
+    {
+      "id": "form.slot",
+      "layer": "ui",
+      "group": "form",
+      "label": "A booking's time on a slice of the day: dragged, resized or stepped by keys, red over taken time",
+      "feature": "core",
+      "applies": "takes-times",
+      "uses": {
+        "imports": [
+          "@/components/Kit:SlotField"
+        ],
+        "components": [
+          "SlotField"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*SlotSlice*.vue",
+            "resources/js/**/*SlotPicker*.vue",
+            "resources/js/**/*SlotField*.vue",
+            "app/Modules/*/resources/js/**/*SlotSlice*.vue",
+            "app/Modules/*/resources/js/**/*SlotPicker*.vue",
+            "app/Modules/*/resources/js/**/*SlotField*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/form-fields.md",
+      "status": "new",
+      "since": "0.133.0",
+      "replaces": {
+        "components": [
+          "*SlotSlice*",
+          "*SlotPicker*"
+        ]
+      }
+    },
+    {
+      "id": "form.image-choice",
+      "layer": "ui",
+      "group": "form",
+      "label": "One image the page already has, chosen from a wrap of thumbnails, with an optional none",
+      "feature": "core",
+      "applies": "has-file-uploads",
+      "uses": {
+        "imports": [
+          "@/components/Kit:ImageChoice"
+        ],
+        "components": [
+          "ImageChoice"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*ImagePicker*.vue",
+            "resources/js/**/*ImageChooser*.vue",
+            "resources/js/**/*ThumbnailPicker*.vue",
+            "app/Modules/*/resources/js/**/*ImagePicker*.vue",
+            "app/Modules/*/resources/js/**/*ImageChooser*.vue",
+            "app/Modules/*/resources/js/**/*ThumbnailPicker*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/image-choice.md",
+      "status": "new",
+      "since": "0.150.0",
+      "replaces": {
+        "components": [
+          "*ImagePicker*",
+          "*ImageChooser*",
+          "*ThumbnailPicker*"
+        ]
+      }
+    },
+    {
+      "id": "calendar.timeline",
+      "layer": "ui",
+      "group": "data",
+      "label": "One day, rooms down and hours across: bars dragged, resized or moved by keyboard, asked of the host first, and a free stretch clicked to book",
+      "feature": "core",
+      "applies": "has-calendars",
+      "uses": {
+        "imports": [
+          "@/components/Kit:ResourceTimeline",
+          "@/components/Kit:resourceTimelinePlugin",
+          "@/components/Kit:minutesOf",
+          "@/components/Kit:timeOf"
+        ],
+        "components": [
+          "ResourceTimeline"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*RoomSchedule*.vue",
+            "resources/js/**/*RoomTimeline*.vue",
+            "resources/js/**/*ResourceTimeline*.vue",
+            "app/Modules/*/resources/js/**/*RoomSchedule*.vue",
+            "app/Modules/*/resources/js/**/*RoomTimeline*.vue",
+            "app/Modules/*/resources/js/**/*ResourceTimeline*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/calendar.md",
+      "status": "new",
+      "since": "0.132.0",
+      "replaces": {
+        "components": [
+          "*RoomSchedule*",
+          "*RoomTimeline*",
+          "*ResourceTimeline*"
+        ]
+      }
+    },
+    {
       "id": "layout.reveal",
       "layer": "ui",
       "group": "layout",
@@ -3582,6 +4129,14 @@
     }
   ],
   "nonSurfaces": [
+    {
+      "ref": "@/components/Kit:Meter",
+      "reason": "A labelled amount against a cap (role=meter), placed inside an app's own page such as a billing card; no page or shell of its own."
+    },
+    {
+      "ref": "@/components/Kit:Turnstile",
+      "reason": "A bot-check widget an app places inside its own public forms; no hand-rolled equivalent to detect."
+    },
     {
       "ref": "@/components/Kit:recentSettings",
       "reason": "The settings pages the viewer opened lately, newest first, read by the settings home."
@@ -3901,6 +4456,14 @@
     {
       "ref": "@/components/Kit:TextLong",
       "reason": "Text family display primitive: long text with Show more, rendered inside a host page."
+    },
+    {
+      "ref": "@/components/Kit:ShellNotices",
+      "reason": "The outlet the Workspace Layout renders its ShellNotice strips in; apps mount ShellNotice (feedback.alert), never this."
+    },
+    {
+      "ref": "@/components/Kit:TextLink",
+      "reason": "Text family display primitive: an inline link in the ink tone, rendered inside a host page."
     },
     {
       "ref": "@/components/Kit:TextTruncate",

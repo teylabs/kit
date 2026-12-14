@@ -16,10 +16,21 @@ use Tey\Kit\Features\Shell\Data\ShellKind;
  */
 final class PlainShell implements ShellSource
 {
+    /**
+     * The logomark the shells draw (`kit.brand.logomark`): null while it is still the kit's placeholder path, `/logomark.svg`, and the app has no such file, so
+     * the Wordmark names the product (its wordmark, else its name) instead of drawing a broken image whose request falls through to the app's routes.
+     */
+    public static function logomark(): ?string
+    {
+        $mark = config('kit.brand.logomark') ?: null;
+
+        return $mark === '/logomark.svg' && ! is_file(public_path('logomark.svg')) ? null : $mark;
+    }
+
     public function forRequest(Request $request): Data
     {
         $home = (string) config('kit.home', '/');
-        $product = ['name' => (string) config('app.name'), 'url' => $home, 'logomark' => config('kit.brand.logomark') ?: null, 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
+        $product = ['name' => (string) config('app.name'), 'url' => $home, 'logomark' => self::logomark(), 'logomark_dark' => config('kit.brand.logomark_dark') ?: null, 'logomark_bar' => config('kit.brand.logomark_bar') ?: null, 'wordmark' => config('kit.brand.wordmark') ?: null, 'wordmark_dark' => config('kit.brand.wordmark_dark') ?: null, 'lockup' => (bool) config('kit.brand.lockup'), 'lockup_image' => is_string($lockup = config('kit.brand.lockup')) && str_contains($lockup, '/') ? $lockup : null];
         $footer = app(Registry::class)->webFooter();
         $user = $request->user('web');
         $links = ['home' => $home, 'switcher' => $home, 'sign_in' => '/login', 'sign_out' => null];

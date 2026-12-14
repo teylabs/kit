@@ -66,34 +66,60 @@ Under `inertiaui`, the package announces each toast itself from its own regions,
 
 ## Where it renders
 
-The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout and the GuestShell. `kit.toasts.position` (`KIT_TOASTS_POSITION`, shared with every page as `kitToasts`) sets where it sits:
+The shell mounts one `Toaster` (Kit/Feedback/Toaster), in the Workspace Layout and the GuestShell. It sits at top-center unless the app chooses another place.
+
+### Choosing the app's position
+
+Each app chooses its own position with `kit.toasts.position` in `config/kit.php`, or `KIT_TOASTS_POSITION` in its environment. It's shared with every page as `kitToasts` and read by the Toaster under either driver. It's the supported way to move an app's toasts: a CSS rule on the toast list, or a second Toaster with its own `position` or `offset`, fights the kit's offsets and is lost on the next update.
+
+```php
+// config/kit.php
+'toasts' => [
+    'position' => env('KIT_TOASTS_POSITION', 'auto'), // auto (top-center), top-center, top-right, bottom-right or bottom-center
+],
+```
 
 | Position | Where |
 |---|---|
-| `auto` (default) | Resolved as described below |
-| `top-center` | Below whatever sits at the top of the screen when the toast shows: the shell's header and breadcrumb bar, a layout's own header bar (a public layout), and the page's title row while it's in the top third, so it never covers them |
-| `top-right` | Top right, below the header |
-| `bottom-right` | Bottom right |
-| `bottom-center` | Bottom centre, above the sticky bars |
+| `auto` (default) | `top-center` |
+| `top-center` | Top, centred, just below the top bars |
+| `top-right` | Top right, just below the top bars |
+| `bottom-right` | Bottom right, above the bottom bars |
+| `bottom-center` | Bottom, centred, above the bottom bars |
 
-`auto` resolves in this order:
+- **Top positions** start 16px below the lowest bar pinned at the top of the screen: the shell's top bar (its header, the main navigation, and any [ShellNotice](shell.md#notices) strips under it), a layout's own header bar at the top edge (a public layout), and any top bar registered with `useStickyBars` while it's stuck. The shell's breadcrumb bar doesn't count, though it's pinned with the header and inside `--shell-top`: a toast may cover the trail while it shows. Nothing further down counts, so the page's title row, a card's header, its controls or a tall hero never push toasts down the page ([Header controls](#header-controls)).
+- **Bottom positions** sit 16px above the screen's foot, lifted above every bottom bar registered with `useStickyBars` and the safe-area inset.
+- **Under `sm`** a position keeps its edge and centres: top positions show top-center and bottom ones bottom-center, with the same offsets.
 
-1. Under `sm`: `bottom-center`, above the registered sticky bars and the safe-area inset. This applies to every position, not only `auto`.
-2. Otherwise: `bottom-right`, above the registered sticky bars, so it never covers the page's title or its first card.
+The setting is per app, never per page. Products differ here: Sonner, Linear and Vercel use bottom-right, Stripe and Notion use top-right, and mobile apps use bottom-center. The kit defaults to top-center, the most neutral spot, clear of a page's own controls at either side and at the foot.
 
 ### One toast elsewhere
 
-`Toast::position()` sends one toast to another place on desktop: `Toast::success('Exported')->position('bottom-right')`. It takes `top-center`, `top-right`, `bottom-right` or `bottom-center` and refuses anything else, `auto` included (that is the app's). Toasts with different positions show as separate stacks at once, each with the same offsets: the top one below the shell's pinned stack, the bottom one above the sticky bars. On phones every toast is one bottom-center stack, whatever it asked for. Under the `inertiaui` driver the position is passed to the package's own per-toast position.
+`Toast::position()` sends one toast somewhere else: `Toast::success('Exported')->position('bottom-right')`. It takes `top-center`, `top-right`, `bottom-right` or `bottom-center` and refuses anything else, `auto` included (that is the app's). Toasts with different positions show as separate stacks at once, each with its edge's offsets. On phones each centres on its edge. Under the `inertiaui` driver the position is passed to the package's own per-toast position.
 
 While a Modal is open with its footer at the viewport's foot (a full-screen modal on a phone), bottom toasts also clear that footer. Its footer carries `data-modal-footer`. `toastPosition()` and `toastOffsets()` in Kit/Feedback/toastPlacement.ts implement this.
 
-`resolvePosition()` and `toastPlacement()` in Kit/Feedback/toastPlacement.ts return the resolved position, and tests/js/toast.test.mjs checks each branch.
-
-Products differ here. Sonner, Linear and Vercel use bottom-right; Stripe and Notion use top-right; mobile apps use bottom-center. The setting is per app, never per page.
+`resolvePosition()`, `toastPlacement()` and `topClearance()` in Kit/Feedback/toastPlacement.ts return the resolved position and offsets, and tests/js/toast.test.mjs checks each branch.
 
 ### Sticky bars
 
-Bars pinned to the viewport's foot register their height with `useStickyBars()`, so a toast never covers them. `FloatingToolbar` does this while it floats. A form's own Save bar can join with `useStickyBars().track(el)`, which measures the element while it is mounted, or with `register(px)`.
+Bars pinned to an edge of the viewport register with `useStickyBars()`, so a toast never covers them. At the foot, `FloatingToolbar`, `StickyBar`, a pinned FormCard Save bar and a filling Workbench's actions bar do this already. A page's own bar joins with `useStickyBars().track(el)`, which measures the element while it's mounted, or with `register(px)`.
+
+A bar pinned at the top, such as a page toolbar stuck under the shell (`sticky top-(--shell-top)`), registers with the `top` edge: `useStickyBars().track(el, () => true, 'top')` or `register(px, 'top')`. While it's stuck, top toasts start just below it. While it's still in the page's flow, it doesn't count.
+
+### Header controls
+
+Top toasts start 16px under the nav header, always: the shell's pinned top without the breadcrumb bar, plus any ShellNotice strips and a stuck `useStickyBars('top')` bar. A page's own controls never move them down. That covers a `<Page>` header's actions, `HeaderActions`, `PageTabs`, `PaneTabs`, `SegmentLinks`, a table's toolbar (`IndexToolbar`), SettingsFrame's controls, any other toolbar, and the breadcrumbs. While a top toast shows, it may cover them. A persistent warning or error stays until it's dismissed with its close button.
+
+**An app that wants toasts away from its header's buttons** moves them with `KIT_TOASTS_POSITION`, for example `bottom-right` ([Choosing the app's position](#choosing-the-apps-position)). The setting is per app, not per page.
+
+`data-header-controls` is a no-op. An app that marked a header with it can keep or drop the attribute; it changes nothing.
+
+### How a toast looks
+
+Every kit toast is a mostly opaque surface over a backdrop blur, so what it covers (the breadcrumb bar, the title row) shows through faintly: the kit's Toaster under each type's tone colours, an inertiaui/notifications toast on its surface token, and the anchored bubble. Two kit.css tokens set it: `--kit-toast-opacity` (94%, the surface's share) and `--kit-toast-blur` (12px). A theme overrides either on `:root`; `--kit-toast-opacity: 100%` makes toasts opaque. Toasts are opaque where the browser has no `backdrop-filter` and under `prefers-reduced-transparency: reduce`.
+
+At 94%, each toast's text, icons, close button and action keep at least 4.5:1 over pure black and pure white behind it, light and dark (`composer test:token-contrast`; the worst is 4.97:1, the inertiaui error icon in dark mode over white). Under inertiaui/notifications, a toast's type icon takes the kit's status text tokens (`--info-text`, `--success-text`, `--warning-text`, `--destructive-text`), since the package's own amber and blue miss 3:1 on a near-white surface and its shadcn error colour is near white.
 
 ## Anchored toasts
 
@@ -147,7 +173,7 @@ $this->get('/dashboard')->assertNoToasts();
 `kit.toasts.driver` (`KIT_TOASTS_DRIVER`) picks who delivers and renders toasts: `inertiaui` (the default, [inertiaui/notifications](https://inertiaui.com/inertia-notifications)) or `kit` (the Toaster above, kept for apps that haven't moved). Under `inertiaui`, nothing at a call site changes. `Toast::success(...)`, `$this->toast(...)->from('save')`, `->style()`, `kit:toast:show` and the shell's `<Toaster />` stay as they are, and every rule (types, one non-destructive action, durations) is still checked in `Toast`. Only the delivery moves:
 
 - **Server.** A kit toast flashes into the package's list (`flash.inertiaui.toasts`), so it shows beside toasts the package makes itself and passes its `Toast::fake()` / response assertions. Its `uuid` and `id` are the kit's id, so a re-flash replaces its own entry. Its duration is the kit's (null stays until dismissed). Its trigger and style travel as `data.kit`. An `anchored` toast stays on the kit's own `toast` key, because it is no corner toast.
-- **Client.** The shell's `<Toaster />` mounts the package's Toaster at the kit's resolved position (`kit.toasts.position`, `auto` included), moved under the shell's pinned top and above the sticky bars and the safe area. It still meets each kit toast's trigger: pulse and fly-out find the rendered toast by `data-toast-id`, and anchored shows the kit's bubble. It also dispatches `kit:toast` for each kit toast, renders `kit:toast:show` through the package's `toast()`, and shows the new-version notice there.
+- **Client.** The shell's `<Toaster />` mounts the package's Toaster at the kit's resolved position (`kit.toasts.position`, `auto` included), moved under the shell's pinned top and the registered top bars, and above the bottom bars and the safe area. It still meets each kit toast's trigger: pulse and fly-out find the rendered toast by `data-toast-id`, and anchored shows the kit's bubble. It also dispatches `kit:toast` for each kit toast, renders `kit:toast:show` through the package's `toast()`, and shows the new-version notice there.
 
 ### Moving an app
 
@@ -179,7 +205,7 @@ $this->get('/dashboard')->assertNoToasts();
 
 - `tests/ToastCheck.php` covers the PHP helper: the payload, the refusals, `from` and `style`, and the shared position and driver.
 - `tests/ToastDeliveryCheck.php` covers delivery over real requests under both drivers, with the real package booted. That includes the package's shape, one entry per re-flash, anchored on the kit's key, kit and package toasts in one list, and `assertToast()` / `assertNoToasts()` passing and failing.
-- `tests/js/toast.test.mjs` covers each `auto` branch, trigger resolution, the fallbacks, reduced motion, the shell's single mount, and reading a kit toast back out of the package's list.
+- `tests/js/toast.test.mjs` covers the default and each position on desktop and phones, the top and bottom offsets with registered bars, trigger resolution, the fallbacks, reduced motion, the shell's single mount, and reading a kit toast back out of the package's list.
 - `tests/js/new-version.test.mjs` covers the new-version decision (each hook, clean and unsaved), the handled error, the one persistent notice and its Reload. The browser job (`leave.html`, on the real `@inertiajs/vue3`) dispatches `vite:preloadError` with a clean form (the page reloads) and a dirty one (the notice shows, and the edit is kept), and answers a background reload with a version change (the page is kept, and the notice shows).
-- The kit has no browser harness, so the FLIP animation, the bubble's position and vue-sonner's rendering are not checked in a browser.
+- The browser job (`shell.html?module=1&toasts`, the real Workspace Layout) checks where toasts render at 1280px and 390px: the default is top-center just under the shell's top bar, over its breadcrumb bar and above the page's first card; every top position starts just under a stuck top bar registered with `useStickyBars`, and an unstuck one is ignored; bottom positions sit just above a sticky bottom bar. In light and dark, each toast type, the anchored bubble and a stand-in `.iui-toast` (the package isn't in that build) are 94% opaque with a 12px blur, keep 4.5:1 on their computed colours over black and white, and turn opaque without blur under emulated `prefers-reduced-transparency`. The FLIP animation and the bubble's position are not checked in a browser.
 - The kit's FocusShell (`@kit/shell`, which the Workspace Layout renders for a focus shell) mounts the Toaster, with `:toaster="false"` to leave it to the host's own root shell. A host that renders its own focus shell mounts `<Toaster />` there.

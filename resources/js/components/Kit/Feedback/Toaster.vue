@@ -7,11 +7,13 @@ import {
     onBeforeUnmount,
     onMounted,
     ref,
+    watch,
     watchEffect,
 } from 'vue';
 import { Toaster as Sonner, toast } from 'vue-sonner';
 import 'vue-sonner/style.css';
 import { pageUnsaved } from '@/components/Kit/Form/formFrame';
+import { shellNotices } from '@/components/Kit/Layout/shellNotices';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { useTopLayer } from '@/components/Kit/Overlay/layer';
 import { inertiaUIToasts } from './inertiaui';
@@ -37,8 +39,10 @@ import {
 
 /*
  * The app's one toast renderer, mounted once by the shell (Workspace Layout, GuestShell). It renders the `toast` a controller flashed (Tey\Kit\Features\Core\Toast) and decides
- * nothing: pages never call it, and there is no page-level toast API. Where it sits is the shell's (`kitToasts.position`, resolved by toastPlacement); below `sm`
- * it is bottom-center, above the registered sticky bars (useStickyBars) and the safe-area inset. An action is one link or request.
+ * nothing: pages never call it, and there is no page-level toast API. Where it sits is the app's (`kitToasts.position`, top-center by default, resolved by
+ * toastPlacement): a top stack just below the shell's top bar (its breadcrumb bar doesn't count, so a toast may cover it) and any top bar registered with
+ * useStickyBars while stuck, a bottom stack above the registered bottom bars and the safe-area inset; below `sm` each stack is centred. Nothing on the
+ * page moves a top stack down: it may cover a header's actions, tabs and toolbars while it shows. `data-header-controls` is a no-op. An action is one link or request.
  * A toast `from` an action key meets its trigger (the rendered descriptor's `data-action`): fly-out animates from the trigger into the resolved position, anchored
  * shows a short "✓ message" bubble on the trigger instead of a shell toast, pulse rings the trigger beside a shell toast. No trigger found: a plain toast.
  * Reduced motion never flies: a fly-out is a toast and a pulse, and the bubble appears without animating.
@@ -62,7 +66,11 @@ const small = ref(false);
 const headerActions = ref(false);
 const placement = computed(() =>
     toastPlacement(page.props.kitToasts?.position, {
-        bars: { count: bars.count.value, height: bars.height.value },
+        bars: {
+            count: bars.count.value,
+            height: bars.height.value,
+            top: bars.top.value,
+        },
         small: small.value,
         headerActions: headerActions.value,
     }),
@@ -70,8 +78,10 @@ const placement = computed(() =>
 // A toast may carry its own position (Toast::position()), so several stacks can show at once: every edge gets its offset, the bottom one clearing the sticky
 // bars and an open Modal's footer when it sits at the viewport's foot (a phone's full-screen modal).
 const modalFooter = ref(0);
-// The bottom of what sits at the top of the screen (shell top, a layout's header bar, the page's title row), measured as each toast shows.
-const topClear = ref(0);
+// The bottom of the bars pinned at the top of the screen (the shell's top bar, a layout's header bar), measured as each toast shows and on resize, and of the
+// registered top bars.
+const topBars = ref(0);
+const topClear = computed(() => Math.max(topBars.value, bars.top.value));
 const shellState = () => ({
     bars: { count: bars.count.value, height: bars.height.value },
     small: small.value,
@@ -79,7 +89,7 @@ const shellState = () => ({
 });
 const edges = computed(() => toastOffsets(shellState(), modalFooter.value));
 const offset = computed(() => ({
-    top: `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
+    top: `${topClear.value + edges.value.top}px`,
     bottom: `calc(${edges.value.bottom}px + env(safe-area-inset-bottom))`,
 }));
 const bubble = ref<{
@@ -124,31 +134,36 @@ function measureShell(): void {
         box && box.bottom >= window.innerHeight - 4
             ? Math.max(0, window.innerHeight - box.top)
             : 0;
-    topClear.value = topClearance(
+    // Only bars that start at the screen's top edge count (topClearance): a card's <header> lower down, or the page's title row, never does. The shell's
+    // pinned stack counts down to its breadcrumb bar, not past it: the trail is not a top bar, so a toast may cover it (not `--shell-top`, which includes it).
+    topBars.value = topClearance(
         [
             ...document.querySelectorAll<HTMLElement>(
-                '[data-shell-top], header, [role="banner"], [data-slot="page-header"]',
+                '[data-shell-top], header, [role="banner"]',
             ),
         ]
             .filter(
                 (el) =>
                     !el.closest(
-                        'dialog, [data-sonner-toaster], .iui-toast-list',
+                        'dialog, [data-sonner-toaster], .iui-toast-list, [data-shell-breadcrumbs]',
                     ),
             )
-            .map((el) => ({
-                el,
-                box: el.getBoundingClientRect(),
-            }))
-            // A bar counts only while it starts at the screen's top edge (a card's <header> lower down doesn't); the title row counts wherever it is.
-            .filter(
-                ({ el, box }) =>
-                    box.top <= 1 || el.dataset.slot === 'page-header',
-            )
-            .map(({ box }) => box),
+            .map((el) => {
+                const box = el.getBoundingClientRect();
+                const trail = el.matches('[data-shell-top]')
+                    ? el.querySelector('[data-shell-breadcrumbs]')
+                    : null;
+                return trail
+                    ? {
+                          top: box.top,
+                          bottom: trail.getBoundingClientRect().top,
+                      }
+                    : box;
+            }),
         window.innerHeight,
     );
 }
+let stopNavigate: (() => void) | undefined;
 
 function trigger(from: string | undefined): HTMLElement | null {
     return resolveTrigger(
@@ -248,8 +263,8 @@ async function show(value: unknown, added = false): Promise<void> {
     if (el && plan.pulse) pulse(el);
 }
 
-// The package's list sits `--toast-offset` from the edge, in a layer: one unlayered rule moves it to the kit's resolved offset (under the shell's pinned top,
-// above the sticky bars and the safe area), read from custom properties this keeps current. Its Toaster renders into its own host on <body>, out of reach of a prop.
+// The package's list sits `--toast-offset` from the edge, in a layer: one unlayered rule moves it to the kit's resolved offset (under the shell's pinned top
+// and the registered top bars, above the bottom bars and the safe area), read from custom properties this keeps current. Its Toaster renders into its own host on <body>, out of reach of a prop.
 function placeInertiaUI(): void {
     if (!document.getElementById('kit-iui-toasts')) {
         const rule = document.createElement('style');
@@ -264,7 +279,7 @@ watchEffect(() => {
     const root = document.documentElement.style;
     root.setProperty(
         '--kit-iui-toast-top',
-        `max(calc(var(--shell-top, 0px) + ${edges.value.top}px), ${topClear.value + edges.value.top}px)`,
+        `${topClear.value + edges.value.top}px`,
     );
     root.setProperty(
         '--kit-iui-toast-bottom',
@@ -296,8 +311,9 @@ onMounted(() => {
         unsaved: pageUnsaved,
         reload: () => window.location.reload(),
         toast: iui
-            ? (message, { id, action }) =>
-                  iui.toast(message, {
+            ? (message, { id, action }) => {
+                  measureShell();
+                  return iui.toast(message, {
                       id,
                       // Info, not the package's default (a grey dot), at the kit's resolved position under the shell's pinned top like every kit toast.
                       type: 'info',
@@ -310,14 +326,26 @@ onMounted(() => {
                       actions: [
                           { label: action.label, onClick: action.onClick },
                       ],
-                  })
-            : toast.info,
+                  });
+              }
+            : (message, options) => {
+                  measureShell();
+                  return toast.info(message, options);
+              },
     });
     if (iui) placeInertiaUI();
     window.addEventListener('kit:toast:show', onClientToast);
     media = window.matchMedia('(max-width: 39.99rem)');
     onMedia();
     media.addEventListener('change', onMedia);
+    window.addEventListener('resize', measureShell, { passive: true });
+    // A new page brings its own header: measured once it has rendered, for a toast that stays across the visit.
+    stopNavigate = router.on('navigate', () => void nextTick(measureShell));
+    // A ShellNotice coming or going moves the shell's pinned stack (the notices sit above its breadcrumb bar): measured again once it has rendered.
+    watch(
+        () => shellNotices.length,
+        () => void nextTick(measureShell),
+    );
     document.addEventListener('pointerdown', onActivate, true);
     document.addEventListener('keydown', onActivate, true);
     measureShell();
@@ -340,6 +368,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
     window.removeEventListener('kit:toast:show', onClientToast);
     media?.removeEventListener('change', onMedia);
+    window.removeEventListener('resize', measureShell);
+    stopNavigate?.();
     document.removeEventListener('pointerdown', onActivate, true);
     document.removeEventListener('keydown', onActivate, true);
     clearTimeout(bubbleTimer);

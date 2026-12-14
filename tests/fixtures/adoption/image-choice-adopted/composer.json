@@ -1,0 +1,6 @@
+{
+    "name": "fixture/image-choice-adopted",
+    "require": {
+        "tey/kit": "^0.150"
+    }
+}

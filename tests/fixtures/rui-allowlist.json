@@ -1,12 +1,6 @@
 {
-  "description": "Known exceptions to tests/RuiCheck.php. path is relative to the repository ('*' for every file), rule one of palette, px, destructive, empty, destructive-text, match a substring of the flagged text, reason one line.",
+  "description": "Known exceptions to tests/RuiCheck.php. path is relative to the repository ('*' for every file), rule one of palette, px, destructive, empty, destructive-text, focus-ring, match a substring of the flagged text, reason one line.",
   "allow": [
-    {
-      "path": "*",
-      "rule": "px",
-      "match": "ring-[3px]",
-      "reason": "shadcn-vue's focus ring width, the same on the host's own Button and Input, so a kit control's focus ring matches the host's."
-    },
     {
       "path": "resources/js/components/Kit/Data/MiddleTruncate.vue",
       "rule": "px",

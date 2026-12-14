@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
+import { ArrowUpRight } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { Alert, Badge, Button, checkedAtLabel, CopyButton, Field, FormCard, fromLine, fromPreview, fullRecordName, Input, Page, RadioCardGroup, recordKind, useClock, useTimezone } from '@kit/ui';
 
@@ -140,7 +141,7 @@ const lastChecked = computed(() => (props.identity.checked_at ? checkedAtLabel(p
                 <ol class="text-muted-foreground grid list-decimal gap-1 pl-5" data-dns-steps>
                     <li v-for="step in identity.guide.host.steps" :key="step">{{ step }}</li>
                 </ol>
-                <p v-if="identity.guide.host.help_url"><a :href="identity.guide.host.help_url" target="_blank" rel="noopener" class="underline underline-offset-4" data-dns-help>Where do I add DNS records?</a></p>
+                <p v-if="identity.guide.host.help_url"><a :href="identity.guide.host.help_url" target="_blank" rel="noopener noreferrer" class="underline underline-offset-4" data-dns-help>Where do I add DNS records?<ArrowUpRight class="ml-0.5 inline size-3.5 align-text-top opacity-70" aria-hidden="true" data-new-tab-arrow /><span class="sr-only"> (opens in new tab)</span></a></p>
             </div>
             <p v-if="records.length" class="text-muted-foreground mt-4 text-sm">Add these records at your domain's DNS host.</p>
             <ul v-if="records.length" class="mt-4 divide-y divide-border border-y border-border" aria-label="DNS records to add at your domain's DNS host" data-dns-records>

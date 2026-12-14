@@ -76,6 +76,15 @@ abstract class Widget extends ViewModel
         return false;
     }
 
+    /**
+     * Whether a main-column card leads the page on a phone: below `md` the aside (You, the counts, the status cards) stacks first, unless a widget in `main`
+     * returns true here, and then the main column comes first. It changes nothing from `md`, where main is on the left, and nothing for an aside widget.
+     */
+    public function lead(): bool
+    {
+        return false;
+    }
+
     /** Whether the card shows at all for this viewer, after its ability passed: false leaves it out (the setup card once every step is done). */
     public function visible(): bool
     {

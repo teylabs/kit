@@ -55,12 +55,15 @@ import { useLocked } from './useLocked';
 // `format` is how the date shows: `numeric` (the default, the locale's digits), or `short` / `long`, the locale's date style with the month by name, in DateTime's order
 // (en-GB "1 Oct 2026", en-US "Oct 1, 2026"). The month segment then takes the start of a name as well as digits; the submitted value is `YYYY-MM-DD` whatever it shows.
 // Inside a locked LockedForm the segments are read-only and the calendar does not open; the hidden canonical input stays.
+// `v-model` is the date, '' or null (a stored null); it wins over `defaultValue`. The model changes only when the person edits, to the date or '', so a null stays null
+// until then. A form reset puts back the value it mounted with, through the model.
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<{
         name: string;
         label: string;
         id?: string;
+        modelValue?: string | null;
         defaultValue?: string;
         min?: string;
         max?: string;
@@ -72,7 +75,10 @@ const props = withDefaults(
     }>(),
     { defaultValue: '', format: 'numeric' },
 );
-const emit = defineEmits<{ canonical: [value: string] }>();
+const emit = defineEmits<{
+    canonical: [value: string];
+    'update:modelValue': [value: string];
+}>();
 const id = props.id ?? useId();
 const lock = useLocked();
 const locked = computed(() => lock.locked && !props.disabled);
@@ -81,7 +87,11 @@ const locale = viewerLocale();
 const layerTarget = useLayerTarget();
 const toDate = (value: string | undefined) =>
     value && isDate(value) ? parseDate(value) : undefined;
-const value = shallowRef<CalendarDate | undefined>(toDate(props.defaultValue));
+// A bound model (null included) is the value; otherwise defaultValue.
+const bound = () => props.modelValue !== undefined;
+const fromModel = (v: string | null | undefined) => (v ?? '').slice(0, 10);
+const mounted = bound() ? fromModel(props.modelValue) : props.defaultValue;
+const value = shallowRef<CalendarDate | undefined>(toDate(mounted));
 const canonical = computed(() => value.value?.toString() ?? '');
 const today = computed(() => parseDate(todayIn(timezone.value)));
 const form = useOptionalFormContext();
@@ -95,14 +105,24 @@ const error = computed(() => props.error || serverError.value);
 const hidden = ref<HTMLInputElement>();
 const root = ref<HTMLElement>();
 async function update(next: DateValue | undefined) {
+    const before = canonical.value;
     value.value = next ? parseDate(next.toString().slice(0, 10)) : undefined;
     emit('canonical', canonical.value);
+    // reka-ui may echo a new model prop back; only a change is an edit.
+    if (bound() && before !== canonical.value)
+        emit('update:modelValue', canonical.value);
     await nextTick();
     hidden.value?.dispatchEvent(new Event('input', { bubbles: true }));
 }
 const reset = () =>
     nextTick(() => {
-        value.value = toDate(props.defaultValue);
+        if (!bound()) {
+            value.value = toDate(props.defaultValue);
+            return;
+        }
+        value.value = toDate(mounted);
+        if (canonical.value !== fromModel(props.modelValue))
+            emit('update:modelValue', canonical.value);
     });
 onMounted(() => root.value?.closest('form')?.addEventListener('reset', reset));
 onBeforeUnmount(() =>
@@ -111,7 +131,14 @@ onBeforeUnmount(() =>
 watch(
     () => props.defaultValue,
     (v) => {
-        value.value = toDate(v);
+        if (!bound()) value.value = toDate(v);
+    },
+);
+watch(
+    () => props.modelValue,
+    (v) => {
+        if (v !== undefined && fromModel(v) !== canonical.value)
+            value.value = toDate(fromModel(v));
     },
 );
 const onMonthKeydown = monthTypeahead(() =>
@@ -162,7 +189,7 @@ const segment =
                             .join(' ') || undefined
                     "
                     :class="[
-                        'focus-within:border-ring focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 flex h-9 w-full min-w-0 items-center gap-1 rounded-md border px-3 text-base transition-[color,box-shadow] focus-within:ring-[3px] data-disabled:cursor-not-allowed data-disabled:opacity-50 md:text-sm',
+                        'focus-within:ring-ring aria-invalid:border-destructive aria-invalid:ring-destructive flex h-9 w-full min-w-0 items-center gap-1 rounded-md border px-3 text-base transition-[color,box-shadow] focus-within:ring-2 data-disabled:cursor-not-allowed data-disabled:opacity-50 md:text-sm',
                         locked
                             ? 'border-border bg-muted shadow-none'
                             : 'border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) dark:bg-[var(--kit-field,var(--card))]',
@@ -202,7 +229,7 @@ const segment =
                     <DatePickerTrigger
                         v-if="!locked"
                         :aria-label="`Choose ${label}`"
-                        class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm focus-visible:ring-[3px] focus-visible:outline-none"
+                        class="text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:outline-none"
                     >
                         <CalendarDays class="size-4" aria-hidden="true" />
                     </DatePickerTrigger>
@@ -224,13 +251,13 @@ const segment =
                             class="flex items-center justify-between gap-2 pb-2"
                         >
                             <DatePickerPrev
-                                class="hover:bg-accent focus-visible:ring-ring/50 inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none"
+                                class="hover:bg-accent focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
                                 aria-label="Previous month"
                                 ><ChevronLeft class="size-4" aria-hidden="true"
                             /></DatePickerPrev>
                             <DatePickerHeading class="text-sm font-medium" />
                             <DatePickerNext
-                                class="hover:bg-accent focus-visible:ring-ring/50 inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none"
+                                class="hover:bg-accent focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
                                 aria-label="Next month"
                                 ><ChevronRight
                                     class="size-4"
@@ -267,7 +294,7 @@ const segment =
                                         <DatePickerCellTrigger
                                             :day="day"
                                             :month="month.value"
-                                            class="hover:bg-accent focus-visible:ring-ring/50 data-outside-view:text-muted-foreground data-selected:bg-primary data-selected:text-primary-foreground inline-flex size-9 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-[3px] data-disabled:pointer-events-none data-disabled:opacity-40 data-today:font-semibold data-today:underline data-unavailable:line-through"
+                                            class="hover:bg-accent focus-visible:ring-ring data-outside-view:text-muted-foreground data-selected:bg-primary data-selected:text-primary-foreground inline-flex size-9 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-2 data-disabled:pointer-events-none data-disabled:opacity-40 data-today:font-semibold data-today:underline data-unavailable:line-through"
                                         />
                                     </DatePickerCell>
                                 </DatePickerGridRow>

@@ -15,6 +15,7 @@ $registry->setupRow('Mail', 'mail.key', fn () => SetupRow::of('Sending key', $ke
 - `label` is a verb per setting: "Add a key", "Verify the domain", never "Fix" or "Settings".
 - `form` is an Inertia page that renders the section's fields inside the kit's `<Modal>` (its `title` prop, a description, and `:submit` with the section's save action, which gives it Cancel and Save), like People's modals. Null makes a link-only fix: its button goes to the row's link, and it has no separate "Open settings" (`link` is null), since the fix already is the link.
 - `props` is `fn (Workspace $w): array`, built per request inside the workspace, never at registration. Include `action`, the section's save URL.
+  To type the form, return a `SettingFixViewModel` (`Tey\Kit\Features\Settings\ViewModels`) instead: extend it with `#[TypeScript]` and the form's own props, override `action()`, and the page writes `defineProps<WorkingDaysFixViewModel>()`. The kit sets its `title` (the label) and `return` (the page to go back to), so the generated type has both: `fn (Workspace $w) => new WorkingDaysFixViewModel($w)`.
 - `ability` is who may fix it, checked inside the workspace on the principal's own grant.
 - `level` is `blocker` or `suggestion` (below).
 

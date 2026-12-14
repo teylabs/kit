@@ -218,8 +218,8 @@ test('TextTruncate: CSS truncation or a line clamp from whole class strings, the
     assert.deepEqual(Object.keys(CLAMP_LINES), ['1', '2', '3', '4', '5', '6']);
     assert.equal(CLAMP_LINES[1], 'truncate');
     assert.match(vue, /lines > 1 \? CLAMP_LINES\[lines\] : 'block truncate'/, 'a clamp never carries block, which would undo its display');
-    assert.match(vue, /import \{ contentWidth \} from '@\/components\/Kit\/Data\/middleTruncate'/, 'the measure MiddleTruncate uses, not a copy');
-    assert.match(read('Data/MiddleTruncate.vue'), /contentWidth,\n/, 'MiddleTruncate uses the same one');
+    assert.match(vue, /import \{ contentWidth, watchFonts \} from '@\/components\/Kit\/Data\/middleTruncate'/, 'the measure and the font watch MiddleTruncate uses, not copies');
+    assert.match(read('Data/MiddleTruncate.vue'), /contentWidth,\n[\s\S]*watchFonts,\n/, 'MiddleTruncate uses the same ones');
     const setup = vue.slice(vue.indexOf('<script'), vue.indexOf('onMounted('));
     assert.doesNotMatch(setup.replace(/function measure[\s\S]*?\n}\n/, ''), /new ResizeObserver|document\.|window\.|setTimeout|setInterval/, 'no observer, timer or DOM access outside onMounted');
     assert.match(vue, /:title="cut \? full : undefined"/, 'a title only once the end was cut');

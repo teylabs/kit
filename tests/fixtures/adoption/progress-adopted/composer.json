@@ -1,0 +1,6 @@
+{
+    "name": "fixture/progress-adopted",
+    "require": {
+        "tey/kit": "^0.124"
+    }
+}

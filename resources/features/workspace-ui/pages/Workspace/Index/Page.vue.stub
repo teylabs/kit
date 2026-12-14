@@ -9,12 +9,12 @@ const props = defineProps<Tey.Kit.Features.Workspaces.ViewModels.IndexWorkspaceV
 // Leave is there for everyone but the owner, who has to transfer ownership first; it asks before it acts. New workspace is a header action, sent only when
 // provisioning allows it (with no workspace, the empty state offers it instead, so it is there once). Open invitations come first: each is accepted from the
 // link in its email.
-// The link into each workspace is the switcher's: the one the bar names from the server, the others loaded as the page opens (the shell's
-// `switcher.landings`), each decided in its own workspace. A workspace is listed by name until its link arrives; no link means no page there the person may open.
+// The link into each workspace is the switcher's: the one the bar names from the server, the others loaded as the page opens (a partial reload for
+// `kitSwitcherLandings`, workspaceLandings.ts), each decided in its own workspace. A workspace is listed by name until its link arrives; no link means no page there the person may open.
 const page = usePage<{ shell?: Tey.Kit.Features.Shell.Data.ShellData }>();
 const landing = (id: number) => (id === page.props.shell?.workspace?.id ? page.props.shell.workspace.url : workspaceLanding(id));
 onMounted(() => {
-    if (props.workspaces.some((workspace) => workspace.id !== page.props.shell?.workspace?.id)) loadWorkspaceLandings(page.props.shell?.switcher?.landings);
+    if (props.workspaces.some((workspace) => workspace.id !== page.props.shell?.workspace?.id)) loadWorkspaceLandings();
 });
 const actions = computed(() => (props.create ? [props.create] : []));
 const members = (count: number) => `${count} ${count === 1 ? 'member' : 'members'}`;

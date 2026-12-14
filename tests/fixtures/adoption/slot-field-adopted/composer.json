@@ -1,0 +1,6 @@
+{
+    "name": "fixture/slot-field-adopted",
+    "require": {
+        "tey/kit": "^0.133"
+    }
+}

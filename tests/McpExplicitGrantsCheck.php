@@ -405,6 +405,11 @@ try {
     httpCheck($forged['status'] === 403, 'posting a scope that is not an explicit grant is refused (403) and issues nothing');
     $forgedExplicit = $connectOnce(['presentations:publish', 'nope']);
     httpCheck($forgedExplicit['status'] === 403, 'an unknown grant among valid ones refuses the whole approval');
+    // With the explicit tool turned off, the page offers no grant for it, and posting the grant anyway is refused like any forged grant.
+    $config->set('kit.mcp.tools', ['workspace_publish' => false]);
+    $offTool = $connectOnce(['presentations:publish']);
+    httpCheck($offTool['status'] === 403 && ($offTool['props']['grants'] ?? null) === [], 'with its tool off, an explicit grant is not offered and posting it is refused (403)');
+    $config->set('kit.mcp.tools', []);
     $asked = $connectOnce([], ['scope' => 'mcp:use presentations:publish']);
     httpCheck($asked['status'] === 'connected' && $asked['scopes'] === ['mcp:act'] && $viewTool($asked['token'], (int) $asked['connection']->id) === 'scope_required', 'a client that asks for the explicit scope in its OAuth request gets it only by the tick: unticked, the connection does not hold it');
     DB::table('mcp_connections')->where('id', $asked['connection']->id)->update(['revoked_at' => now()]);
@@ -489,4 +494,10 @@ try {
     fwrite(STDERR, get_class($error).': '.$error->getMessage().' in '.$error->getFile().':'.$error->getLine()."\n".implode("\n", array_slice(explode("\n", $error->getTraceAsString()), 0, 10))."\n");
     exit(1);
 }
+// Outside MCP (operate()), no connection names the explicit scope, so the tool is refused and never offered.
+$app->instance('request', Illuminate\Http\Request::create('https://kit.test/chat', 'POST'));
+$chat = new Tey\Kit\Features\Core\Principal((int) $people['owner']->id);
+httpCheck($app->make(PublishTool::class)->operate($chat, (int) $workspace->id, []) === ['error' => 'scope_required'], 'operate() refuses an explicit-scope tool: scope_required');
+httpCheck(! in_array(PublishTool::class, array_map(fn ($tool): string => $tool::class, Tey\Kit\Features\Mcp\CapabilityTool::availableTo($chat, (int) $workspace->id)), true), 'availableTo() leaves the explicit-scope tool out');
+
 echo "MCP explicit grant checks on SQLite memory through Passport's real authorize, approve and token routes, the kit's consent page as JSON, the MCP binding and tools/call; no browser render, no consumer app, no MCP transport.\n";

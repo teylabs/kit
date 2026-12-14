@@ -82,10 +82,13 @@ function repin(string $root, array $ids): Catalog
  * its owns and files added, its `moved` entries gone), session-ui requiring workspaces and access again, and notes requiring session-ui again.
  */
 // workspace-ui's files added after the split (transfer ownership, the deletions and the dashboard's setup card): never session-ui's, so neither its moved list nor the pre-split copy has them.
-const ADDED_SINCE_SPLIT = ['resources/js/pages/Workspace/Account/Delete/Page.vue', 'resources/js/pages/Workspace/Dashboard/Partials/SetupWidget.vue', 'resources/js/pages/Workspace/Settings/Delete/Page.vue', 'resources/js/pages/Workspace/Settings/People/Transfer/Page.vue'];
+const ADDED_SINCE_SPLIT = ['resources/js/pages/Workspace/Account/Delete/Page.vue', 'resources/js/pages/Workspace/Account/Notifications/Page.vue', 'resources/js/pages/Workspace/Dashboard/Partials/SetupWidget.vue', 'resources/js/pages/Workspace/Settings/Delete/Page.vue', 'resources/js/pages/Workspace/Settings/People/Transfer/Page.vue'];
 
 // The invitation page and the workspace-timezone welcome step moved from session-ui to workspace-ui in 0.6.0, after the first split.
 const MOVED_IN_060 = ['resources/js/pages/Auth/Invitation/Show/Page.vue', 'resources/js/pages/Welcome/WorkspaceTimezone/Page.vue'];
+
+// The error page went back to session-ui in 0.152.0, unchanged, so a host without workspace-ui has it too: workspace-ui lists it as moved there.
+const MOVED_BACK = ['resources/js/pages/Workspace/Error/Page.vue'];
 
 function preSplit(): Catalog
 {
@@ -136,13 +139,15 @@ try {
         return $keys;
     };
     $added = ADDED_SINCE_SPLIT;
-    check(count($moved) === 24 && $keys($moved) === array_values(array_diff($keys($workspace['files']), $added)) && count($workspace['files']) === 24 + count($added) && array_intersect_key($session['files'], $workspace['files']) === [] && array_values(array_intersect($keys($moved), MOVED_IN_060)) === MOVED_IN_060, 'session-ui lists each of the 24 files it moved to workspace-ui (22 in the first split, the invitation page and the workspace-timezone step in 0.6.0), generates none of workspace-ui\'s files, and workspace-ui\'s only others are the pages added since');
+    check(count($moved) === 23 && $keys($moved) === array_values(array_diff($keys($workspace['files']), $added)) && count($workspace['files']) === 23 + count($added) && array_intersect_key($session['files'], $workspace['files']) === [] && array_values(array_intersect($keys($moved), MOVED_IN_060)) === MOVED_IN_060, 'session-ui lists each of the 23 files it moved to workspace-ui and still there (22 in the first split, the invitation page and the workspace-timezone step in 0.6.0, less the error page), generates none of workspace-ui\'s files, and workspace-ui\'s only others are the pages added since');
+    $back = array_column($workspace['feature']['moved'] ?? [], 'to', 'path');
+    check($back === array_fill_keys(MOVED_BACK, 'session-ui') && array_keys(array_intersect_key($session['files'], $back)) === MOVED_BACK && in_array('resources/js/pages/Workspace/Error', $session['feature']['owns'], true), 'workspace-ui lists the error page as moved back to session-ui, which owns and generates it');
     $pages = fn (array $files, string $prefix): array => array_values(array_filter(array_keys($files), fn (string $path): bool => str_starts_with($path, $prefix)));
     $authPages = array_map(fn (string $path): string => dirname(substr($path, strlen('resources/js/pages/'))), $pages($session['files'], 'resources/js/pages/Auth/'));
     sort($authPages);
     $welcome = $pages($session['files'], 'resources/js/pages/Welcome/');
     sort($welcome);
-    check($pages($session['files'], 'resources/js/pages/Workspace/') === [] && $pages($session['files'], 'resources/js/pages/Provision/') === [] && $authPages === ['Auth/ConfirmPassword', 'Auth/ForgotPassword', 'Auth/Login', 'Auth/Register', 'Auth/ResetPassword', 'Auth/TwoFactor', 'Auth/VerifyEmail'] && $welcome === ['resources/js/pages/Welcome/Photo/Page.vue', 'resources/js/pages/Welcome/Timezone/Page.vue'], 'session-ui generates the seven Auth pages (ConfirmPassword, ForgotPassword, Login, Register, ResetPassword, TwoFactor, VerifyEmail) and the Photo and Timezone welcome steps, and no Workspace, Provision or invitation page');
+    check($pages($session['files'], 'resources/js/pages/Workspace/') === MOVED_BACK && $pages($session['files'], 'resources/js/pages/Provision/') === [] && $authPages === ['Auth/ConfirmPassword', 'Auth/ForgotPassword', 'Auth/Login', 'Auth/Register', 'Auth/ResetPassword', 'Auth/TwoFactor', 'Auth/VerifyEmail'] && $welcome === ['resources/js/pages/Welcome/Photo/Page.vue', 'resources/js/pages/Welcome/Timezone/Page.vue'], 'session-ui generates the seven Auth pages (ConfirmPassword, ForgotPassword, Login, Register, ResetPassword, TwoFactor, VerifyEmail) and the Photo and Timezone welcome steps, the error page, and no other Workspace page and no Provision or invitation page');
     $workspacePages = array_map(fn (string $path): string => dirname(substr($path, strlen('resources/js/pages/'))), [...$pages($workspace['files'], 'resources/js/pages/Auth/'), ...$pages($workspace['files'], 'resources/js/pages/Welcome/')]);
     sort($workspacePages);
     check($workspacePages === ['Auth/Invitation/Show', 'Welcome/WorkspaceTimezone'] && in_array('resources/js/pages/Auth/Invitation', $workspace['feature']['owns'], true) && in_array('resources/js/pages/Welcome/WorkspaceTimezone', $workspace['feature']['owns'], true), 'workspace-ui generates and owns the invitation page (Auth/Invitation/Show) and the workspace-timezone step (Welcome/WorkspaceTimezone)');
@@ -172,7 +177,7 @@ try {
     // The split released workspace-ui at session-ui's bytes; workspace-ui's own releases may change its files after that (the dashboard's ActivityWidget did).
     $split = array_key_first(array_filter($history, fn (array $release): bool => isset($release['workspace-ui'])));
     $hashes = $history[$split]['workspace-ui'];
-    check(count($hashes) === count($workspace['files']) - count($added) - count(MOVED_IN_060) && array_intersect_key($history[$released]['session-ui'], $hashes) == $hashes, 'workspace-ui\'s first-split files were the bytes session-ui generated in '.$released.' when '.$split.' split them out');
+    check(count($hashes) === count($workspace['files']) - count($added) - count(MOVED_IN_060) + count(MOVED_BACK) && array_intersect_key($history[$released]['session-ui'], $hashes) == $hashes, 'workspace-ui\'s first-split files were the bytes session-ui generated in '.$released.' when '.$split.' split them out');
     // 0.6.0's two pages: the bytes the last session-ui that had them generated (the newest release with them in session-ui), and workspace-ui's in the release
     // that took them over. Its later releases may change them (the field accessibility fix dropped a hard-coded aria-describedby), as with the split above.
     $moved060 = array_key_first(array_filter($history, fn (array $release): bool => isset($release['workspace-ui'][MOVED_IN_060[0]])));

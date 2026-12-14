@@ -1,0 +1,9 @@
+/* shell.html's styles: the suite's own, plus tw-animate-css, the animation utilities a shadcn-vue host loads, so the drawer's slide and the menus' zoom run as in
+   an app (and stop under prefers-reduced-motion). Only a page opened with `&animate` (<html data-animate>) plays them; every other shell check keeps no enter or
+   leave animation, so a closed menu or select leaves the page at once, as before. */
+@import './app.css';
+@import 'tw-animate-css';
+
+:root:not([data-animate]) :is([class*='animate-in'], [class*='animate-out'], [class*='animate-accordion'], [class*='animate-collapsible']) {
+    animation: none !important;
+}

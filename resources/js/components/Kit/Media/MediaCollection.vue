@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, Check, MoreHorizontal } from '@lucide/vue';
-import { computed, type Component } from 'vue';
+import { ArrowLeft, ArrowRight, Check, Eye, MoreHorizontal } from '@lucide/vue';
+import { computed, onBeforeUnmount, ref, watch, type Component } from 'vue';
 import type { MenuSubject } from '@/components/Kit/Menu/menuSubject';
 import { actionIcons } from '@/components/Kit/Action/actionIcons';
 import {
@@ -37,6 +37,11 @@ export type MediaItem = {
     label?: string | null;
     /** `tiles`: the caption under the file name in the ⋯ menu's subject header, e.g. "Photo 3 · in report". */
     caption?: string | null;
+    /** `tiles`: per-photo state; each wins over `selected-ids`, `dim-ids`, `badges` and `tile-actions` for this item. */
+    selected?: boolean;
+    dim?: boolean;
+    badge?: string | null;
+    actions?: MediaTileAction[];
 };
 /** A tile's own action, emitted as `action(key, item)` for the host to run. */
 export type MediaTileAction = {
@@ -47,6 +52,9 @@ export type MediaTileAction = {
     icon?: string | Component | null;
     /** Bound on the menu row, e.g. a test hook. */
     attrs?: Record<string, string | boolean>;
+    /** `toggle`: drawn in the tile's footer as a one-tap button (aria-pressed from `pressed`), not in the ⋯ menu. */
+    kind?: 'item' | 'toggle';
+    pressed?: boolean;
 };
 export type MediaCollectionData = {
     collection: string;
@@ -87,6 +95,7 @@ const props = withDefaults(
                 | 'remove'
                 | 'moveTo'
                 | 'selected'
+                | 'uploading'
                 | 'earlier'
                 | 'later',
                 string
@@ -97,6 +106,8 @@ const props = withDefaults(
         /** `tiles`: each photo a square (or 4/3) card with its name, a corner badge, a check when selected, dimmed, and its own actions. */
         tileAspect?: 'square' | '4/3';
         selectedIds?: string[];
+        /** `tiles`: the selected tile's corner mark; `eye` reads as "visible" (e.g. the customer sees it), named by `labels.selected`. */
+        selectedMark?: 'check' | 'eye';
         badges?: Record<string, string>;
         dimIds?: string[];
         tileActions?:
@@ -119,6 +130,7 @@ const props = withDefaults(
         layout: 'list',
         tileAspect: 'square',
         selectedIds: () => [],
+        selectedMark: 'check',
         badges: () => ({}),
         dimIds: () => [],
         tileActions: () => [],
@@ -152,6 +164,8 @@ const emit = defineEmits<{
 defineSlots<{
     /** `tiles`: the tile footer's text in place of `item.label` and the name. */
     'tile-label'?(props: { item: MediaItem; index: number }): unknown;
+    /** `tiles`: extra footer content before the ⋯ menu, e.g. a host's own control. */
+    'tile-footer'?(props: { item: MediaItem; index: number }): unknown;
 }>();
 const subjectFor = (item: MediaItem): MenuSubject => ({
     title: item.name,
@@ -168,10 +182,25 @@ const tiles = computed(() => props.layout === 'tiles');
 const listLayout = computed(() =>
     props.layout === 'tiles' ? 'grid' : props.layout,
 );
-const actionsFor = (item: MediaItem) =>
-    typeof props.tileActions === 'function'
+const isSelected = (item: MediaItem) =>
+    item.selected ?? props.selectedIds.includes(item.id);
+const isDim = (item: MediaItem) => item.dim ?? props.dimIds.includes(item.id);
+const badgeFor = (item: MediaItem) =>
+    item.badge !== undefined ? item.badge : props.badges[item.id];
+const selectable = computed(
+    () =>
+        props.selectedIds.length > 0 ||
+        items.value.some((item) => item.selected !== undefined),
+);
+const allActionsFor = (item: MediaItem) =>
+    item.actions ??
+    (typeof props.tileActions === 'function'
         ? props.tileActions(item)
-        : props.tileActions;
+        : props.tileActions);
+const actionsFor = (item: MediaItem) =>
+    allActionsFor(item).filter((action) => action.kind !== 'toggle');
+const togglesFor = (item: MediaItem) =>
+    allActionsFor(item).filter((action) => action.kind === 'toggle');
 const photoTile = computed(() => props.empty === 'photo-tile' || tiles.value);
 const text = computed(() => ({
     item: 'Photo',
@@ -180,11 +209,51 @@ const text = computed(() => ({
     remove: 'Remove',
     moveTo: 'Move to',
     selected: 'Selected',
+    uploading: 'Uploading',
     earlier: 'Move earlier',
     later: 'Move later',
     ...props.labels,
 }));
 const items = computed(() => props.collection.items);
+// Host uploads: each chosen image shows at once as a local preview tile until the host's fresh props bring its item;
+// an item that arrives after the first render gets a short ring, so the eye finds it.
+const previews = ref<{ key: number; url: string; name: string }[]>([]);
+const freshIds = ref<string[]>([]);
+let previewKey = 0;
+const dropPreviews = (count: number) => {
+    previews.value.splice(0, count).forEach((p) => URL.revokeObjectURL(p.url));
+};
+const onFiles = (files: File[]) => {
+    emit('files', files);
+    if (!props.hostUpload || !tiles.value) return;
+    for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        previews.value.push({
+            key: ++previewKey,
+            url: URL.createObjectURL(file),
+            name: file.name,
+        });
+    }
+};
+watch(
+    () => items.value.map((item) => item.id),
+    (ids, before) => {
+        const added = ids.filter((id) => !before.includes(id));
+        if (!added.length) return;
+        dropPreviews(added.length);
+        freshIds.value = [...freshIds.value, ...added];
+        setTimeout(() => {
+            freshIds.value = freshIds.value.filter((id) => !added.includes(id));
+        }, 1500);
+    },
+);
+watch(
+    () => props.busy,
+    (busy, was) => {
+        if (was && !busy) dropPreviews(previews.value.length);
+    },
+);
+onBeforeUnmount(() => dropPreviews(previews.value.length));
 const targets = computed(() =>
     props.moveTargets.filter(
         (target) => target.collection !== props.collection.collection,
@@ -221,6 +290,7 @@ const itemLabel = (item: MediaItem, index: number) =>
         <SortableList
             v-else-if="!single && items.length"
             :items="items"
+            after-cells
             :item-label="itemLabel"
             :label="label"
             :reorder="reorder"
@@ -244,12 +314,14 @@ const itemLabel = (item: MediaItem, index: number) =>
                             ? 'aspect-square'
                             : 'aspect-4/3',
                         'flex flex-col overflow-hidden',
-                        selectedIds.includes(item.id) && 'ring-primary ring-2',
+                        (isSelected(item) || freshIds.includes(item.id)) &&
+                            'ring-primary ring-2',
                     ]"
                     :data-media-item="item.id"
                     data-media-tile
-                    :data-selected="selectedIds.includes(item.id) || undefined"
-                    :data-dim="dimIds.includes(item.id) || undefined"
+                    :data-selected="isSelected(item) || undefined"
+                    :data-dim="isDim(item) || undefined"
+                    :data-fresh="freshIds.includes(item.id) || undefined"
                 >
                     <div class="relative isolate min-h-0 flex-1">
                         <button
@@ -257,9 +329,7 @@ const itemLabel = (item: MediaItem, index: number) =>
                             class="focus-visible:outline-ring block size-full focus-visible:outline-2 focus-visible:-outline-offset-2"
                             :aria-label="`View ${itemLabel(item, index)}`"
                             :aria-pressed="
-                                selectedIds.length
-                                    ? selectedIds.includes(item.id)
-                                    : undefined
+                                selectable ? isSelected(item) : undefined
                             "
                             data-media-view
                             @click="emit('show', item)"
@@ -269,9 +339,7 @@ const itemLabel = (item: MediaItem, index: number) =>
                                 :src="item.thumb"
                                 :alt="item.name"
                                 class="size-full object-cover"
-                                :class="
-                                    dimIds.includes(item.id) && 'opacity-60'
-                                "
+                                :class="isDim(item) && 'opacity-60'"
                                 loading="lazy"
                                 decoding="async"
                                 draggable="false"
@@ -283,23 +351,27 @@ const itemLabel = (item: MediaItem, index: number) =>
                             />
                         </button>
                         <span
-                            v-if="badges[item.id]"
+                            v-if="badgeFor(item)"
                             class="bg-primary text-primary-foreground pointer-events-none absolute top-1.5 left-1.5 z-10 rounded-sm px-1.5 text-xs leading-5 font-medium shadow-(--kit-elevation-1)"
                             data-media-badge
-                            >{{ badges[item.id] }}</span
+                            >{{ badgeFor(item) }}</span
                         >
                         <span
-                            v-if="selectedIds.includes(item.id)"
+                            v-if="isSelected(item)"
                             class="bg-primary text-primary-foreground pointer-events-none absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded-full shadow-(--kit-elevation-1)"
                             data-media-selected
-                            ><Check class="size-3.5" aria-hidden="true" /><span
-                                class="sr-only"
-                                >{{ text.selected }}</span
-                            ></span
+                            :data-mark="selectedMark"
+                            ><component
+                                :is="selectedMark === 'eye' ? Eye : Check"
+                                class="size-3.5"
+                                aria-hidden="true"
+                            /><span class="sr-only">{{
+                                text.selected
+                            }}</span></span
                         >
                     </div>
                     <CardFooter
-                        class="shrink-0 px-1! py-0.5!"
+                        class="shrink-0 flex-col! items-stretch! px-1! py-0.5!"
                         data-media-tile-footer
                     >
                         <div class="flex min-w-0 items-center gap-0.5">
@@ -404,6 +476,43 @@ const itemLabel = (item: MediaItem, index: number) =>
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </div>
+                        <div
+                            v-if="
+                                $slots['tile-footer'] ||
+                                (!disabled && togglesFor(item).length)
+                            "
+                            class="flex min-w-0 flex-wrap items-center gap-0.5"
+                            data-media-tile-extra
+                        >
+                            <slot
+                                name="tile-footer"
+                                :item="item"
+                                :index="index"
+                            />
+                            <template v-if="!disabled">
+                                <button
+                                    v-for="action in togglesFor(item)"
+                                    :key="action.key"
+                                    type="button"
+                                    :aria-pressed="!!action.pressed"
+                                    :aria-label="`${action.label}: ${itemLabel(item, index)}`"
+                                    :title="
+                                        action.icon ? action.label : undefined
+                                    "
+                                    v-bind="action.attrs ?? {}"
+                                    :data-media-toggle="action.key"
+                                    class="focus-visible:outline-ring text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-primary/10 aria-pressed:text-primary inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-xs focus-visible:outline-2"
+                                    @click="emit('action', action.key, item)"
+                                >
+                                    <component
+                                        :is="iconFor(action)!"
+                                        v-if="iconFor(action)"
+                                        class="size-4"
+                                        aria-hidden="true"
+                                    /><span v-else>{{ action.label }}</span>
+                                </button>
+                            </template>
+                        </div>
                     </CardFooter>
                 </Card>
                 <div
@@ -466,20 +575,39 @@ const itemLabel = (item: MediaItem, index: number) =>
                 </div>
             </template>
             <template v-if="inGrid" #after>
-                <PhotoTile
-                    :name="collection.collection"
-                    :label="items.length ? addLabel : label"
-                    :accept="accept"
-                    :max-bytes="maxBytes"
-                    :multiple="!single"
-                    :aspect="tileAspect"
-                    :max-files="maxFiles"
-                    :busy="busy"
-                    :disabled="!!busy"
-                    :direct="direct ?? undefined"
-                    @files="emit('files', $event)"
-                    @uploaded="emit('uploaded', $event)"
-                />
+                <div
+                    v-for="preview in previews"
+                    :key="preview.key"
+                    :class="[
+                        tileAspect === 'square'
+                            ? 'aspect-square'
+                            : 'aspect-4/3',
+                        'border-border min-w-0 overflow-hidden rounded-xl border',
+                    ]"
+                    data-media-preview
+                >
+                    <img
+                        :src="preview.url"
+                        :alt="`${text.uploading} ${preview.name}`"
+                        class="size-full animate-pulse object-cover opacity-70"
+                    />
+                </div>
+                <div class="min-w-0">
+                    <PhotoTile
+                        :name="collection.collection"
+                        :label="items.length ? addLabel : label"
+                        :accept="accept"
+                        :max-bytes="maxBytes"
+                        :multiple="!single"
+                        :aspect="tileAspect"
+                        :max-files="maxFiles"
+                        :busy="busy"
+                        :disabled="!!busy"
+                        :direct="direct ?? undefined"
+                        @files="onFiles"
+                        @uploaded="emit('uploaded', $event)"
+                    />
+                </div>
             </template>
         </SortableList>
         <div

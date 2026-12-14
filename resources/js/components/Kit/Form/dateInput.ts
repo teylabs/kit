@@ -3,6 +3,8 @@
 // A timed value is an instant: it is read and written only through the viewer's zone (`kitTimezone`), and the string it submits carries the offset.
 
 export type DateRange = { start: string; end: string };
+// InputDateRange's v-model: either end may be a stored null.
+export type NullableDateRange = { start: string | null; end: string | null };
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTH = /^(\d{4})-(\d{2})$/;

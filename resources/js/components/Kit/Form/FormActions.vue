@@ -9,10 +9,13 @@ import {
     ref,
     useAttrs,
     useId,
+    watch,
     type MaybeRefOrGetter,
 } from 'vue';
+import { fieldPath } from './repeaterState';
 import Spinner from '@/components/ui/spinner/Spinner.vue';
 import Button from './Button.vue';
+import FormError from './FormError.vue';
 import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import {
     useFormFrameStatus,
@@ -30,10 +33,16 @@ import {
  * formFrame.ts), and upload progress shows as a bar and a percentage. `warnOnLeave` false registers no guard at all (no router listener, no popstate or
  * navigate listener, no `beforeunload`), so a host that owns its own leave guard has it to itself. Every status line is
  * overridable: `dirtyLabel`, `errorsLabel`, `upToDateLabel` (empty by default) and `savedLabel`.
+ * Cancel (no `cancel-url`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way (reset() below).
  * Save is disabled, and Enter does not submit, while it cannot succeed (formFrame.ts's useSubmitGate): pending work in flight (an upload), an open stale-write
  * conflict (a useSubmitForm's `conflict`), or `canSubmit` false (this prop, a boolean, Ref or getter, or a useSubmitForm's option). The button is described by the reason.
  * It is the form's last child; delete never goes here (a separate danger zone). `density` compact is the bar inside something small that has its own edge and
  * padding (a comment composer, a card's footer row): no top border or padding of its own and an 8px gap; the default bar is unchanged.
+ * The form error line: an error that names no field on the form would otherwise show nowhere, so the bar shows it on one line above the buttons
+ * (role="alert", data-form-error). It shows the first of the `formErrorKeys` errors (`_form`, `lock_version`, `version` by default, in that order), else the
+ * first error no field on the form claims. A field claims a name with `data-field-name` (every kit Field with a `name`), read inside the closest <form>
+ * once mounted. The `form-error` slot ({ message, key }) replaces the whole line; an empty one turns it off for a form that lists its errors itself.
+ * While the line (or its slot) shows, the errors status (`errorsLabel`) is left out, so the bar holds one red message; ordinary field errors keep it.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press.
@@ -59,8 +68,10 @@ const props = withDefaults(
         warnOnLeave?: boolean;
         canSubmit?: MaybeRefOrGetter<boolean>;
         density?: 'default' | 'compact';
+        formErrorKeys?: string[];
     }>(),
     {
+        formErrorKeys: () => ['_form', 'lock_version', 'version'],
         canSubmit: true,
         density: 'default',
         dirtyLabel: 'Unsaved changes',
@@ -117,18 +128,67 @@ function holdSubmit(event: Event) {
     event.stopImmediatePropagation();
 }
 
+const emit = defineEmits<{ cancel: [] }>();
+// Cancel resets the form and clears its errors, then emits `cancel`. Inertia's <Form> fires `reset` on its form only when a field changed, so on an untouched
+// form the bar fires it itself: a host that closes on the form's reset closes either way, and only one reset reaches it.
 function reset() {
+    const form = bar.value?.closest('form');
+    let fired = false;
+    const seen = () => (fired = true);
+    form?.addEventListener('reset', seen);
     if (source.value?.resetAndClearErrors) source.value.resetAndClearErrors();
     else {
         source.value?.reset();
         source.value?.clearErrors?.();
     }
+    form?.removeEventListener('reset', seen);
+    if (!fired)
+        form?.dispatchEvent(
+            new Event('reset', { bubbles: true, cancelable: true }),
+        );
+    emit('cancel');
 }
 
 // Sticky: the bar is pinned while the sentinel after it (the form's end) is off-screen.
 const bar = ref<HTMLElement>();
 const sentinel = ref<HTMLElement>();
 const pinned = ref(false);
+
+// The names the form's fields claim, read once mounted and after each change of errors (post-flush, so a field the errors brought in counts). Until
+// then nothing counts as unclaimed: a page that loads with field errors never flashes them on the line.
+const claimed = ref<Set<string>>();
+function readClaimed() {
+    const scope =
+        bar.value?.closest('form') ?? bar.value?.closest('[data-form-card]');
+    claimed.value = new Set(
+        Array.from(
+            scope?.querySelectorAll<HTMLElement>('[data-field-name]') ?? [],
+            (field) => fieldPath(field.dataset.fieldName ?? ''),
+        ),
+    );
+}
+watch(() => source.value?.errors, readClaimed, { flush: 'post', deep: true });
+const formError = computed(() => {
+    const errors = Object.entries(source.value?.errors ?? {}).filter(
+        (entry): entry is [string, string] => Boolean(entry[1]),
+    );
+    const named = props.formErrorKeys
+        .map((key) => errors.find(([name]) => name === key))
+        .find(Boolean);
+    const unclaimed = claimed.value
+        ? errors.find(
+              ([name]) =>
+                  !props.formErrorKeys.includes(name) &&
+                  !claimed.value!.has(fieldPath(name)),
+          )
+        : undefined;
+    const [key, message] = named ?? unclaimed ?? [];
+    return key ? { key, message: message! } : undefined;
+});
+// The form error line already says what went wrong: the errors status would be a second red message beside it.
+const shownStatus = computed(() =>
+    formError.value && state.value === 'errors' ? '' : statusText.value,
+);
 // While pinned at the viewport's foot, the bar registers its inset so the shell's Toaster lifts bottom toasts clear of Save. Only at the foot: a bar still
 // marked pinned while the form reflows (a save that shrinks it) sits mid-page, and its inset would lift the toasts off-screen.
 const atFoot = () => {
@@ -180,6 +240,7 @@ let ownForm: HTMLFormElement | null | undefined;
 onMounted(() => {
     const form = bar.value?.closest('form');
     ownForm = form;
+    readClaimed();
     // Capture on the form itself: it runs before the form's own submit handlers (Inertia's <Form>, FormCard), so a blocked save never starts.
     form?.addEventListener('submit', holdSubmit, true);
     form?.addEventListener('focusin', revealFocus);
@@ -216,7 +277,7 @@ onBeforeUnmount(() => {
                 : 'gap-3 border-t px-6 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]',
             sticky && 'sticky bottom-0',
             sticky && pinned
-                ? 'border-border bg-background/95 shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.15)] dark:shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.6)]'
+                ? 'border-border bg-background shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.15)] dark:shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.6)]'
                 : 'border-transparent',
         ]"
     >
@@ -235,20 +296,34 @@ onBeforeUnmount(() => {
                 :style="{ '--kit-form-progress': `${progress}%` }"
             />
         </div>
+        <template v-if="formError">
+            <slot
+                v-if="$slots['form-error']"
+                name="form-error"
+                :message="formError.message"
+                :key="formError.key"
+            />
+            <FormError
+                v-else
+                :message="formError.message"
+                class="min-w-0 basis-full"
+                :data-form-error-key="formError.key"
+            />
+        </template>
         <slot name="status" :state="state">
             <span
                 :class="[
                     'min-h-5 min-w-0 flex-1 truncate text-right text-sm whitespace-nowrap',
-                    statusText && 'max-sm:basis-full',
+                    shownStatus && 'max-sm:basis-full',
                     statusClass,
                 ]"
                 data-form-status
                 :data-state="state"
-                >{{ statusText }}</span
+                >{{ shownStatus }}</span
             >
         </slot>
         <span class="sr-only" role="status" aria-live="polite">{{
-            statusText
+            shownStatus
         }}</span>
         <slot name="actions" />
         <template v-if="cancel">

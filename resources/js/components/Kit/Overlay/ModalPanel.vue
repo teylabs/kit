@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useModal } from '@inertiaui/modal-vue';
 import { X } from '@lucide/vue';
 import {
     computed,
@@ -60,6 +61,7 @@ function focusStart(target: HTMLElement) {
 // Every step is guarded: once the panel is closing (Close, Cancel, Escape, Discard) or has left the page, nothing here moves focus or starts listening again.
 let stopOpening = () => {};
 let closing = false;
+let discarded = false;
 const live = () =>
     !closing &&
     !!root.value?.isConnected &&
@@ -190,6 +192,8 @@ onBeforeUnmount(() => {
 });
 // Modal calls `settle` before any close it starts itself (a successful submit, `open` set to false, its exposed `close`), so the opening window ends as the leave begins.
 function settle() {
+    // A close the kit starts itself (a save, a clean Close or Cancel, Discard, `open` set to false) has nothing left to ask about: the guard stands down.
+    discarded = true;
     closing = true;
     stopOpening();
 }
@@ -207,13 +211,16 @@ onMounted(() => {
 });
 // The package's panel is a native <dialog> in the top layer: the overlays inside it (this confirmation, menus, selects, popovers) render into that <dialog>
 // rather than <body>, or they would paint under it and take no clicks (layer.ts). The package's role=dialog panel (useNativeDialog off) traps focus instead,
-// so they render into it too: from <body>, a press in a select's list moved focus outside the trap, which took it back and closed the list before the pick
-// landed. Escape in one of those overlays must close only the overlay: the trusted key
+// so they render inside it too: from anywhere else, a press in a select's list moved focus outside the trap, which took it back and closed the list before the
+// pick landed. v4's trap holds only its panel (.im-modal-content), not the dialog around it nor its own portal container, so they render into that panel; it
+// keeps no transform once in, so a fixed list still places against the viewport. The <dialog> or role=dialog element is the fallback. Escape in one of those overlays must close only the overlay: the trusted key
 // would also make the browser close the whole <dialog> (its `cancel`), so its default is prevented and the overlay gets an untrusted copy, which carries no
 // close request. (Preventing `cancel` instead is not reliable: browsers stop asking after repeated cancels and close the dialog outright.) Escape in the panel
 // itself is requestClose, below.
+const modalContext = useModal();
 const dialog = ref<HTMLElement | null>(null);
-provideLayer(dialog);
+const layer = ref<HTMLElement | null>(null);
+provideLayer(layer);
 function onEscape(event: KeyboardEvent) {
     const target = event.target;
     if (
@@ -243,27 +250,54 @@ function onEscape(event: KeyboardEvent) {
 onMounted(() => {
     dialog.value =
         root.value?.closest<HTMLElement>('dialog, [role="dialog"]') ?? null;
+    layer.value =
+        root.value?.closest<HTMLElement>(
+            '.im-modal-content, .im-slideover-content',
+        ) ?? dialog.value;
     window.addEventListener('keydown', onEscape, true);
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true));
 const unsaved = computed(
     () => props.dirty || [...props.checks].some((check) => check()),
 );
+// Escape, Close and Cancel ask through the kit's Dialog below. Back, a link away and a swipe on a sheet close through the package, which runs its before-close
+// callbacks in order: the kit's comes first and asks with the same Dialog, holding the close until the person answers (Keep editing keeps the modal open).
+// The package's guard comes after it, for the browser's own prompt on a reload; once the person discards, it stands down, so nothing asks twice.
+let answer: ((close: boolean) => void) | null = null;
+const stopAsking = modalContext?.onBeforeClose(({ cancelable }) => {
+    if (!cancelable || discarded || !unsaved.value) return;
+    stopOpening();
+    asking.value = true;
+    return new Promise<boolean>((resolve) => (answer = resolve));
+});
+const stopGuard = modalContext?.guard(
+    () => !discarded && unsaved.value,
+    props.confirmMessage,
+);
+onBeforeUnmount(() => {
+    stopAsking?.();
+    stopGuard?.();
+});
 function requestClose() {
     stopOpening();
     if (unsaved.value) asking.value = true;
     else close();
 }
 // Discard closes the confirmation first; the modal closes only once the confirmation has handed focus back inside it, so the modal's own trap returns focus to its opener.
+// A close the package started (Back, a swipe) is already under way: it goes on.
 let discarding = false;
 function discard() {
     discarding = true;
     asking.value = false;
 }
 function confirmationClosed() {
-    if (!discarding) return;
+    const pending = answer;
+    answer = null;
+    if (!discarding) return pending?.(false);
     discarding = false;
-    close();
+    if (!pending) return close();
+    settle();
+    pending(true);
 }
 const keep = ref<{ $el: HTMLElement }>();
 watch(asking, (now) => {

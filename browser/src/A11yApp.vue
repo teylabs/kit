@@ -42,7 +42,7 @@ const checklist = [
         <p data-steps>{{ steps.join(',') }}</p>
         <section data-emoji><EmojiTray :reactions="[{ emoji: '👍', label: 'Like' }, { emoji: '🎉', label: 'Celebrate' }, { emoji: '❤️', label: 'Love' }]" @react="r => reactions.push(r.label)" /></section>
         <p data-reactions>{{ reactions.join(',') }}</p>
-        <section data-buttons><Button href="/people">People</Button> <Button href="https://example.com" target="_blank" external>Site</Button> <Button href="/people/7/archive" method="post">Archive</Button></section>
+        <section data-buttons><Button href="/people">People</Button> <Button href="https://example.com" target="_blank" external>Site</Button> <Button href="/people/7/archive" method="post">Archive</Button> <Button href="https://docs.example.com/deploy.md#queues">Queues</Button></section>
         <section data-collapsible><Collapsible title="Advanced" :level="2"><p data-collapsible-body>Hidden detail</p></Collapsible></section>
         <section data-status><HeaderStatus :status="{ state: 'saved', label: 'Saved' }" /></section>
     </main>

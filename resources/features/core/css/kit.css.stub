@@ -58,7 +58,7 @@
     }
 
     @media (max-width: 639px) {
-        html:has(.im-modal-container) {
+        html:has(.im-modal-container, .im-slideover-container) {
             scrollbar-gutter: auto !important;
         }
 
@@ -104,7 +104,12 @@
     --kit-scrim: rgb(0 0 0 / 0.5);
 }
 
+/*
+ * Dark mode tells the browser too: with `color-scheme: dark` every native control under .dark (a checkbox, a radio, a select's list, a date input's picker,
+ * the scrollbars) paints in the browser's dark style instead of a white box on the dark card. .kit-theme-light (below) sets it back to light for its subtree.
+ */
 .dark {
+    color-scheme: dark;
     --kit-elevation-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.4);
     --kit-elevation-2: 0 1px 2px rgb(0 0 0 / 0.3), 0 3px 6px rgb(0 0 0 / 0.4);
     --kit-elevation-3: 0 3px 6px rgb(0 0 0 / 0.3), 0 10px 20px rgb(0 0 0 / 0.45);
@@ -134,12 +139,13 @@
 }
 
 /*
- * Overlay scrims: one kit token (`--kit-scrim`, deeper in dark mode) behind every overlay, the kit's Dialog (`bg-scrim`), Modal's sheets and drawers (the modal
- * package draws its own backdrop, hard-coded black, so this restyles it; a stacked modal's transparent backdrop is left alone) and the host's shadcn Sheet overlay.
- * Unlayered, so it outranks the package's utilities. The panels themselves are on the semantic tokens (bg-background, text-foreground, border-border).
+ * Overlay scrims: one kit token (`--kit-scrim`, deeper in dark mode) behind every overlay, the kit's Dialog (`bg-scrim`), Modal (the modal package's one shared
+ * backdrop reads `--color-iui-modal-backdrop`, set here) and the host's shadcn Sheet overlay. Unlayered, so it outranks the package's theme. The panels themselves are on the semantic tokens (bg-background, text-foreground, border-border).
  */
-.im-modal-dialog:not(.backdrop\:bg-transparent)::backdrop,
-.im-backdrop,
+:root {
+    --color-iui-modal-backdrop: var(--kit-scrim);
+}
+
 [data-slot='sheet-overlay'] {
     background-color: var(--kit-scrim);
 }
@@ -266,7 +272,8 @@
  * The stacking scale the kit's components use (`z-(--z-header)` on the workspace header, `z-(--z-dialog)` on Dialog, and the rest), lowest first: sticky bars, the
  * page header, dropdowns, dialogs, toasts. On `:where(:root)` rather than in @theme, so the values are always emitted (Tailwind drops @theme variables it doesn't see
  * used, and an arbitrary `z-(--z-*)` doesn't count) and any `:root` of the host overrides them whatever the import order. A host sticky bar should stay below
- * `--z-header`, and anything that must cover a dialog above `--z-dialog`.
+ * `--z-header`, and anything that must cover a dialog above `--z-dialog`. The modal package's modals sit at 50, level with `--z-dialog`: the kit's own overlays inside a
+ * modal (menus, selects, the unsaved-edits Dialog) render into the modal's dialog element (layer.ts), so they stay above it; toasts (60) stay above every modal.
  */
 :where(:root) {
     --z-sticky: 20;
@@ -294,6 +301,102 @@
     --error-bg: var(--kit-tone-error-bg);
     --error-border: var(--kit-tone-error-border);
     --error-text: var(--kit-tone-error-fg);
+}
+
+/*
+ * Toast translucency: every kit toast (the kit's Toaster, inertiaui/notifications' toasts and the anchored bubble) is a mostly opaque surface over a backdrop
+ * blur, so what it covers (the page's title row, the breadcrumb bar) shows through faintly. `--kit-toast-opacity` is the surface's share (94%) and
+ * `--kit-toast-blur` the blur; a theme overrides either, and 100% makes toasts opaque. At 94% every toast's text, icon and action keeps WCAG AA over pure
+ * black and pure white behind it, the worst a busy page can do (tests/KitTokenContrastCheck.php). The surface is opaque where backdrop-filter is unsupported
+ * (@supports) and under prefers-reduced-transparency. Under inertiaui/notifications a toast's type icon takes the kit's status text tokens: the package's
+ * amber and blue icons miss 3:1 on a near-white surface, and its shadcn error (`--destructive-foreground`) is near white.
+ */
+:where(:root) {
+    --kit-toast-opacity: 94%;
+    --kit-toast-blur: 12px;
+}
+
+.iui-toast {
+    --color-iui-toast-info: var(--info-text);
+    --color-iui-toast-success: var(--success-text);
+    --color-iui-toast-warning: var(--warning-text);
+    --color-iui-toast-error: var(--destructive-text);
+}
+
+/*
+ * The shell's notification centre (inertiaui/notifications' NotificationCenter, kit.notification_centre.enabled): its bell, panel, tabs, items and tooltips take
+ * the kit's tokens, whatever the package's theme or the host's shadcn map says. The panel is a popover surface; unread marks and the active tab are primary;
+ * the count badge is destructive with its foreground; the focus ring is the kit's `--ring` (3:1 on the popover, light and dark), not the package's blue.
+ */
+[data-inbox] {
+    --color-iui-inbox-surface: var(--popover);
+    --color-iui-inbox-foreground: var(--popover-foreground);
+    --color-iui-inbox-muted-foreground: var(--muted-foreground);
+    --color-iui-inbox-border: var(--border);
+    --color-iui-inbox-icon: var(--muted-foreground);
+    --color-iui-inbox-icon-hover: var(--foreground);
+    --color-iui-inbox-control-hover: var(--accent);
+    --color-iui-inbox-ring: var(--ring);
+    --color-iui-inbox-accent: var(--primary);
+    --color-iui-inbox-accent-subtle: var(--accent);
+    --color-iui-inbox-badge: var(--destructive);
+    --color-iui-inbox-badge-foreground: var(--destructive-foreground);
+    --color-iui-inbox-unread: var(--primary);
+    --color-iui-inbox-tooltip: var(--foreground);
+    --color-iui-inbox-tooltip-foreground: var(--background);
+    --radius-iui-inbox: var(--radius);
+}
+
+/*
+ * On a phone the package opens the panel as a fixed 85dvh sheet at the foot of the screen: mostly blank with one notification, and over the shell's notices.
+ * In the shell it drops from under the pinned top stack instead (`--shell-top`: the bar, any ShellNotices and the trail), sized to its content up to the
+ * rest of the screen, so the notices stay in view and the tabs stay put at its top while the list changes. The bell's footer adds a Close button here.
+ */
+@media (width < 40rem) {
+    [data-shell-notifications] .iui-inbox-panel {
+        --inbox-enter: translateY(-0.5rem);
+        top: var(--shell-top, 0px);
+        bottom: auto;
+        height: auto;
+        max-height: calc(100dvh - var(--shell-top, 0px) - env(safe-area-inset-bottom));
+        padding-bottom: 0;
+        border-top-width: 0;
+        border-bottom-width: 1px;
+        border-radius: 0 0 calc(var(--radius-iui-inbox) * 2) calc(var(--radius-iui-inbox) * 2);
+    }
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :is([data-kit-toaster][data-sonner-toaster], [data-kit-toaster] [data-sonner-toaster])[data-sonner-theme] {
+        --success-bg: color-mix(in srgb, var(--kit-tone-success-bg) var(--kit-toast-opacity), transparent);
+        --info-bg: color-mix(in srgb, var(--kit-tone-info-bg) var(--kit-toast-opacity), transparent);
+        --warning-bg: color-mix(in srgb, var(--kit-tone-warning-bg) var(--kit-toast-opacity), transparent);
+        --error-bg: color-mix(in srgb, var(--kit-tone-error-bg) var(--kit-toast-opacity), transparent);
+    }
+
+    .iui-toast {
+        background-color: color-mix(in srgb, var(--color-iui-toast-surface) var(--kit-toast-opacity), transparent);
+    }
+
+    [data-kit-toast-anchored] {
+        background-color: color-mix(in srgb, var(--foreground) var(--kit-toast-opacity), transparent);
+    }
+
+    :is([data-kit-toaster] [data-sonner-toast], .iui-toast, [data-kit-toast-anchored]) {
+        -webkit-backdrop-filter: blur(var(--kit-toast-blur));
+        backdrop-filter: blur(var(--kit-toast-blur));
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :is([data-kit-toaster][data-sonner-toaster], [data-kit-toaster] [data-sonner-toaster], .iui-toast, [data-kit-toast-anchored]) {
+        --kit-toast-opacity: 100%;
+    }
+
+    :is([data-kit-toaster] [data-sonner-toast], .iui-toast, [data-kit-toast-anchored]) {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
 }
 
 :where(:root) {

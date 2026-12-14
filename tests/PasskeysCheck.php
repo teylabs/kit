@@ -256,6 +256,8 @@ try {
     $cookie = 'alice-'.str_repeat('a', 34);
     [$status] = $send('alice', 'GET', '/user/passkeys/options');
     httpCheck($status === 423, 'unconfirmed, Fortify\'s passkey options are refused with a 423, as before ('.$status.')');
+    // Fortify 1.45 throttles the confirm POST (6 a minute, keyed by the person like every numeric throttle), and the requests above use them up: a fresh limiter.
+    $app['cache']->store()->flush();
     [$status, $body] = $send('alice', 'POST', '/user/confirm-password', ['password' => 'wrong']);
     httpCheck($status === 422 && isset($body['errors']['password']), 'a wrong password is a 422 on password, for the field ('.$status.')');
     [$status] = $send('alice', 'GET', '/user/passkeys/options');

@@ -31,7 +31,10 @@ final class AuthorizationView
         $current = WorkspaceUrl::currentMemberId($request);
         $ids = array_column($workspaces, 'id');
         $labels = Passport::$scopes;
-        $scopes = array_map(fn ($scope): array => ['key' => (string) $scope->id, 'label' => (string) ($labels[$scope->id] ?? $scope->id)], $parameters['scopes']);
+        // A scope whose tools are all off is not offered (consent drops it), and mcp:use already says "Act as you", so mcp:act beside it is not listed twice.
+        $requested = array_map(fn ($scope): string => (string) $scope->id, $parameters['scopes']);
+        $hidden = [...OAuthMetadata::unserved(), ...(in_array('mcp:use', $requested, true) ? [WorkspaceConnection::ACTS_AS_ME] : [])];
+        $scopes = array_values(array_map(fn (string $id): array => ['key' => $id, 'label' => (string) ($labels[$id] ?? $id)], array_diff($requested, $hidden)));
 
         $client = $parameters['client'];
         // The redirect host Passport verified for this request, else the client's first; a self-registered client (or one shaped like it, before the record existed) is an unverified app.
@@ -53,8 +56,9 @@ final class AuthorizationView
     public static function grants(int $userId, int $workspaceId): array
     {
         $grants = [];
+        $unserved = OAuthMetadata::unserved();
         foreach (app(Registry::class)->explicitScopes() as $scope => $grant) {
-            if (self::allows($userId, $workspaceId, $scope)) {
+            if (! in_array($scope, $unserved, true) && self::allows($userId, $workspaceId, $scope)) {
                 $grants[] = ['scope' => $scope, 'label' => $grant['label'], 'explains' => $grant['explains'], 'checked' => false];
             }
         }

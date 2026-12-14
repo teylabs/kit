@@ -96,6 +96,9 @@ final class Registry
     /** @var ?callable(string, int, ?string, Request): mixed */
     private $errorPage = null;
 
+    /** @var ?callable(string, int, ?string, Request): mixed */
+    private $defaultErrorPage = null;
+
     /** @var ?callable(Request): ?string */
     private $workspaceOpener = null;
 
@@ -107,6 +110,9 @@ final class Registry
 
     /** @var (callable(\Illuminate\Http\Request): bool)|null */
     private $workspaceCreate = null;
+
+    /** @var array{steps: callable, continue: string|callable}|null */
+    private ?array $workspaceSetup = null;
 
     /** @var list<callable> */
     private array $requestHooks = [];
@@ -467,7 +473,8 @@ final class Registry
      * with a breadcrumb under the landing page's. `icon` is a lucide icon name (kebab case, e.g. `sliders-horizontal`) shown on the landing
      * card and in the sidebar, one of ICONS (a name outside them warns at boot in local and testing and draws a generic icon). Group names never repeat a lone item's label.
      * A `link` (a path under the workspace, such as `billing`) lists a page that lives elsewhere, in its own layout, among the workspace's settings: the
-     * landing, the sidebar and search open it there, and no settings route is registered for it. `keywords` are extra words search finds the section by
+     * landing, the sidebar and search open it there, and no settings route is registered for it. A `personal` section's `link` is a path under `/me` in the
+ * same way (`notifications/preferences` for `/me/notifications/preferences`). `keywords` are extra words search finds the section by
      * ("mcp" for Agent Integration), beyond its label, description and group; they are lower-cased and de-duplicated, and never shown.
      *
      * @param  list<string>  $keywords
@@ -485,8 +492,8 @@ final class Registry
                 throw new RuntimeException('Settings section registered twice: '.$scope.'/'.$key);
             }
         }
-        if ($link !== null && ($scope !== 'workspace' || $placeholder || ! preg_match('#\A[a-z0-9]+(?:[-/][a-z0-9]+)*\z#', $link))) {
-            throw new RuntimeException('A settings link is a workspace section\'s path under the workspace, and never a placeholder: '.$scope.'/'.$key);
+        if ($link !== null && ($placeholder || ! preg_match('#\A[a-z0-9]+(?:[-/][a-z0-9]+)*\z#', $link))) {
+            throw new RuntimeException('A settings link is a path under the workspace (or /me for a personal section), and never a placeholder: '.$scope.'/'.$key);
         }
         $this->sections[] = ['scope' => $scope, 'key' => $key, 'label' => $label, 'description' => $description, 'ability' => $ability, 'group' => $group, 'order' => $order, 'icon' => $icon, 'placeholder' => $placeholder, 'link' => $link, 'keywords' => self::keywords($keywords)];
         // A planned section is a placeholder page at the section's own address, in the settings layout (which supplies the width).
@@ -626,10 +633,11 @@ final class Registry
     /**
      * The inline fix of a registered setup row (docs/settings-blockers.md). `label` is the verb on its button ("Add a key"); `form` an Inertia partial that
      * renders the section's own form without a card around it, opened in a modal at `settings/fix/<key>` (null: the fix is the row's link); `props` builds
-     * that form's props per request inside the workspace (`fn (Workspace $w): array`, with an `action` the section's save URL); `ability` who may fix it.
+     * that form's props per request inside the workspace (`fn (Workspace $w): array`, with an `action` the section's save URL, or a SettingFixViewModel the
+     * form page can name, whose `title` and `return` the kit sets); `ability` who may fix it.
      * `level` is `blocker` (work stops: an alert, and it may bring the dashboard's setup banner back) or `suggestion` (work goes on, less well: a quiet line).
      *
-     * @param  ?callable(\Tey\Concierge\Contracts\Workspace): array<string, mixed>  $props
+     * @param  ?callable(\Tey\Concierge\Contracts\Workspace): (array<string, mixed>|\Tey\Kit\Features\Settings\ViewModels\SettingFixViewModel)  $props
      */
     public function fix(string $key, string $label, ?string $form, ?callable $props, string $ability, string $level = 'blocker'): self
     {
@@ -938,6 +946,17 @@ final class Registry
         return $this;
     }
 
+    /** The kit's own error page (session-ui's), used while no renderer is registered with errorPages(): a host's own wins. One default only. */
+    public function defaultErrorPages(callable $render): self
+    {
+        if ($this->defaultErrorPage !== null) {
+            throw new RuntimeException('A default error page renderer is already registered.');
+        }
+        $this->defaultErrorPage = $render;
+
+        return $this;
+    }
+
     /** Routes (by name, `*` allowed) that render in the FocusShell for a signed-in viewer: the flows outside a workspace. A guest on them still gets the guest shell. */
     public function focusRoutes(string ...$patterns): self
     {
@@ -1010,6 +1029,24 @@ final class Registry
         $this->workspaceCreate = $rule;
 
         return $this;
+    }
+
+    /**
+     * The app's own workspace setup steps for the dashboard's setup banner (docs/dashboard.md), in place of the welcome flow's workspace steps: `$steps`
+     * is `fn (Principal $principal, int $workspaceId): list<ChecklistItem>` (each with its state and an action linking to the app's step), and `$continueUrl`
+     * (a string, or `fn (int $workspaceId): string`) is where a manager's Continue setup goes. The person's own steps still come from the welcome flow.
+     */
+    public function workspaceSetupUsing(callable $steps, string|callable $continueUrl): self
+    {
+        $this->workspaceSetup = ['steps' => $steps, 'continue' => $continueUrl];
+
+        return $this;
+    }
+
+    /** @return array{steps: callable, continue: string|callable}|null the app's workspace setup (workspaceSetupUsing), or null for the welcome flow's */
+    public function workspaceSetup(): ?array
+    {
+        return $this->workspaceSetup;
     }
 
     /** Whether the host's rule (workspaceCreateUsing) lets this request start a workspace; true without a rule. */
@@ -1246,7 +1283,7 @@ final class Registry
 
     public function errorPage(): ?callable
     {
-        return $this->errorPage;
+        return $this->errorPage ?? $this->defaultErrorPage;
     }
 
     public function loadRoutes(): void
@@ -1321,6 +1358,16 @@ final class Registry
         $configured = $this->configuredMcpTools();
 
         return array_values(array_filter($configured, fn (string $class): bool => ! is_subclass_of($class, ServedBeside::class) || $class::served(array_values(array_diff($configured, [$class])))));
+    }
+
+    /**
+     * Every registered MCP tool, on or off.
+     *
+     * @return list<class-string>
+     */
+    public function registeredTools(): array
+    {
+        return $this->tools;
     }
 
     /**

@@ -23,7 +23,7 @@ Characters are graphemes: an emoji sequence, a flag or a letter with its accents
 
 ## Width, not a character count
 
-It fits the width it is given. It measures the text with a canvas in the element's own font (size, weight, family and letter spacing), and measures again when the box resizes (a `ResizeObserver`) or a web font finishes loading. After it paints, any overflow left by the browser's own shaping (an Arabic letter's joining form at the cut, kerning across it) is taken off the width and the value is cut again. A new `value`, `kind` or `min-tail` starts again with no correction.
+It fits the width it is given. It measures the text with a canvas in the element's own font (size, weight, family and letter spacing), and measures again when its own box resizes (a `ResizeObserver` on the element, not the window) and when the fonts loading at mount settle or a web font later loads or fails to load (`document.fonts.ready`, `loadingdone`, `loadingerror`). After it paints, any overflow left by the browser's own shaping (an Arabic letter's joining form at the cut, kerning across it) is taken off the width and the value is cut again. A new `value`, `kind` or `min-tail` starts again with no correction.
 
 It is a block element: give it a bounded width, as a flex child with `min-w-0`, in a table cell, or in a box of fixed width.
 

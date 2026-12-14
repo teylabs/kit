@@ -18,8 +18,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use RuntimeException;
-use Tey\Concierge\Support\UserSessions;
 use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\UserState;
@@ -366,7 +366,7 @@ final class SignedInDevices
             // Laravel keeps one remember-me token per person: a remembered device can only be kept from signing back in by cycling it, which ends
             // remember-me on the person's other devices too (they stay signed in, and sign in again next time).
             if ($remembered && $user->getRememberTokenName()) {
-                UserSessions::cycleRememberToken($user);
+                $user->setRememberToken(Str::random(60));
                 if (method_exists($user, 'save')) {
                     $user->save();
                 }

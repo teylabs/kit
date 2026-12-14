@@ -93,8 +93,8 @@ const Ticker = defineComponent({
                 <TextProse size="base"><p>A paragraph with <a href="#prose">a link</a>.</p><ul><li>One</li><li>Two</li></ul></TextProse>
                 <TextTable label="Totals">
                     <table>
-                        <thead><tr><th>Item</th><th>Count</th></tr></thead>
-                        <tbody><tr><td>Exports</td><td>12</td></tr><tr><td>Imports</td><td>4</td></tr></tbody>
+                        <thead><tr><th>Item</th><th>Count</th><th class="text-end" data-money-header>Amount</th><th class="text-center">Status</th></tr></thead>
+                        <tbody><tr><td>Exports</td><td>12</td><td class="text-end tabular-nums">$1,240.00</td><td class="text-center">Paid</td></tr><tr><td>Imports</td><td>4</td><td class="text-end tabular-nums">$80.50</td><td class="text-center">Due</td></tr></tbody>
                     </table>
                 </TextTable>
             </section>

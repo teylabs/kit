@@ -23,9 +23,12 @@ final class Breakout
 {
     public const WITH_TRAIL = 'with-trail';
 
-    /** Whether the request's route declares the page a breakout. */
+    /** Whether the request's route declares the page a breakout. Never on an error page, which draws no trail to derive the strip from (ErrorPage). */
     public static function routeDeclares(Request $request): bool|string
     {
+        if (ErrorPage::is($request)) {
+            return false;
+        }
         $value = $request->route()?->defaults['kit.breakout'] ?? false;
 
         return $value === true || $value === self::WITH_TRAIL ? $value : false;

@@ -13,7 +13,8 @@ import {
 import Input from './Input.vue';
 import PasswordRules from './PasswordRules.vue';
 
-// A password input with a show/hide toggle (Reka's Toggle holds the pressed state); the other attributes pass to the input. `rules` (for a new password) shows
+// A password input with a show/hide toggle (Reka's Toggle holds the pressed state); the other attributes pass to the input. The toggle is a button in the Tab
+// order after the input, named "Show password" ("Show value" for a secret) with `aria-pressed` saying whether it is shown: its name stays put while it toggles. `rules` (for a new password) shows
 // the password rules under it (PasswordRules) and joins them to the input's description.
 // `secret` is for a value pasted in rather than remembered (an API key, a token, a signing secret): password managers are told to leave it alone
 // (autocomplete="new-password", data-1p-ignore, data-lpignore, data-bwignore), so a saved login is never filled into it and the form doesn't turn unsaved
@@ -71,9 +72,9 @@ onBeforeUnmount(() => owner?.removeEventListener('reset', followReset));
         />
         <Toggle
             v-model="shown"
-            :aria-label="shown ? `Hide ${noun}` : `Show ${noun}`"
-            class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center rounded-r-md px-3 focus-visible:ring-[3px] focus-visible:outline-none"
-            :tabindex="-1"
+            :aria-label="`Show ${noun}`"
+            class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center rounded-r-md px-3 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+            data-password-toggle
         >
             <EyeOff v-if="shown" class="size-4" aria-hidden="true" />
             <Eye v-else class="size-4" aria-hidden="true" />

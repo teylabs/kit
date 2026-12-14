@@ -12,6 +12,7 @@ use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\SafeRedirect;
 use Tey\Kit\Features\SessionUi\UserState;
 use Tey\Kit\Features\Settings\Integrations\SessionUi\SettingFixes;
+use Tey\Kit\Features\Settings\ViewModels\SettingFixViewModel;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
@@ -34,6 +35,10 @@ class SettingFixModalController
         $query = $request->query('return');
         $return = SafeRedirect::sameOrigin(is_string($query) ? $query : $request->headers->get('referer'), $setup, $request->getSchemeAndHttpHost());
         $props = $fix['props'] === null ? [] : ($fix['props'])(Workspaces::required());
+        // A SettingFixViewModel carries title, action and return in its own props, so its generated type is the form's whole payload.
+        if ($props instanceof SettingFixViewModel) {
+            return Inertia::modal($fix['form'], $props->forFix($fix['label'], $return)->toArray())->baseUrl($return);
+        }
 
         return Inertia::modal($fix['form'], [...$props, 'title' => $fix['label'], 'action' => $props['action'] ?? null, 'return' => $return])->baseUrl($return);
     }

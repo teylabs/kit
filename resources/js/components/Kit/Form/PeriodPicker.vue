@@ -141,12 +141,15 @@ const hidden = ref<HTMLInputElement>();
 const root = ref<HTMLElement>();
 const grid = ref<HTMLElement>();
 const step = props.mode === 'month' ? 1 : 12;
-function focusCell() {
-    nextTick(() =>
-        grid.value
-            ?.querySelector<HTMLElement>(`[data-index="${focused.value}"]`)
-            ?.focus(),
-    );
+// The grid mounts with the popover's content, which reka-ui 2.12 does a frame or more after opening: try within a few frames.
+function focusCell(frames = 10) {
+    nextTick(() => {
+        const cell = grid.value?.querySelector<HTMLElement>(
+            `[data-index="${focused.value}"]`,
+        );
+        if (cell) cell.focus();
+        else if (frames > 0) requestAnimationFrame(() => focusCell(frames - 1));
+    });
 }
 function turn(direction: -1 | 1) {
     page.value += direction * step;
@@ -201,7 +204,7 @@ watch(
     },
 );
 const navButton =
-    'inline-flex size-8 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';
+    'inline-flex size-8 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 </script>
 <template>
     <Field
@@ -235,7 +238,7 @@ const navButton =
                             .join(' ') || undefined
                     "
                     :class="[
-                        'focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border px-3 text-left text-base transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed md:text-sm',
+                        'focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:ring-destructive flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border px-3 text-left text-base transition-[color,box-shadow] outline-none focus-visible:ring-2 disabled:cursor-not-allowed md:text-sm',
                         locked
                             ? 'border-border bg-muted shadow-none disabled:cursor-default'
                             : 'border-[color:var(--kit-field-edge,var(--input))] bg-[var(--kit-field,var(--card))] shadow-(--kit-elevation-1) disabled:opacity-50 dark:bg-[var(--kit-field,var(--card))]',
@@ -350,7 +353,7 @@ const navButton =
                                             cell.selected || undefined
                                         "
                                         :data-today="cell.current || undefined"
-                                        class="hover:bg-accent focus-visible:ring-ring/50 data-selected:bg-primary data-selected:text-primary-foreground inline-flex h-9 w-20 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-[3px] aria-disabled:pointer-events-none aria-disabled:opacity-40 data-today:font-semibold data-today:underline"
+                                        class="hover:bg-accent focus-visible:ring-ring data-selected:bg-primary data-selected:text-primary-foreground inline-flex h-9 w-20 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-40 data-today:font-semibold data-today:underline"
                                         @click="
                                             focused = (row - 1) * 3 + column;
                                             choose(cell);
