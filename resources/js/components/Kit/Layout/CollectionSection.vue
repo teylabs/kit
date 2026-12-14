@@ -67,8 +67,9 @@ const headingId = `${id}-title`;
 const sortId = `${id}-sort`;
 const heading = computed(() => `h${props.level}`);
 const state = computed(() => props.section.state ?? 'ready');
+// An error or an empty section links to no list: an empty one would lead to nothing more.
 const seeAll = computed(() =>
-    state.value === 'error' ? null : (props.section.seeAll ?? null),
+    state.value === 'ready' ? (props.section.seeAll ?? null) : null,
 );
 const placement = computed(() => seeAllPlacement(seeAll.value));
 const titleSeeAll = computed(() =>
@@ -203,84 +204,100 @@ function choose(value: unknown): void {
         data-collection-section
         :data-state="state"
     >
+        <!-- The header is its own container: from 28rem wide the title column takes what the actions leave (flex 1 1 0) and wraps its description
+             beside them, the actions at the right with their top level with the title's (centred on a title with no description); narrower, the two
+             wrap as their content needs. -->
         <header
             v-if="!headless"
-            :class="
-                cn(
-                    'flex flex-wrap items-center justify-between gap-x-3 gap-y-2',
-                    frame?.header,
-                )
-            "
+            :class="cn('@container flex items-center', frame?.header)"
             data-collection-header
         >
-            <div class="grid min-w-0 gap-0.5">
-                <component
-                    :is="heading"
-                    :id="headingId"
-                    :class="cn('truncate text-sm font-semibold', frame?.title)"
-                    ><SeeAllLink
-                        v-if="titleSeeAll"
-                        :see-all="titleSeeAll"
-                        variant="title"
-                        >{{ section.title }}</SeeAllLink
-                    ><template v-else>{{ section.title }}</template></component
-                >
-                <p
-                    v-if="section.description"
-                    :class="
-                        cn('text-muted-foreground text-xs', frame?.description)
-                    "
-                    data-collection-description
-                >
-                    {{ section.description }}
-                </p>
-            </div>
             <div
-                v-if="
-                    state !== 'error' &&
-                    (sort ||
-                        $slots.actions ||
-                        links.length ||
-                        operations.length ||
-                        placement === 'header')
+                :class="
+                    cn(
+                        'flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-2 @md:flex-nowrap',
+                        section.description && '@md:items-start',
+                    )
                 "
-                class="flex min-w-0 flex-wrap items-center justify-end gap-2"
             >
+                <div class="grid min-w-0 gap-0.5 @md:flex-[1_1_0]">
+                    <component
+                        :is="heading"
+                        :id="headingId"
+                        :class="
+                            cn('truncate text-sm font-semibold', frame?.title)
+                        "
+                        ><SeeAllLink
+                            v-if="titleSeeAll"
+                            :see-all="titleSeeAll"
+                            variant="title"
+                            >{{ section.title }}</SeeAllLink
+                        ><template v-else>{{
+                            section.title
+                        }}</template></component
+                    >
+                    <p
+                        v-if="section.description"
+                        :class="
+                            cn(
+                                'text-muted-foreground text-xs',
+                                frame?.description,
+                            )
+                        "
+                        data-collection-description
+                    >
+                        {{ section.description }}
+                    </p>
+                </div>
                 <div
-                    v-if="sort"
-                    class="flex min-w-0 shrink-0 items-center"
-                    data-collection-sort
+                    v-if="
+                        state !== 'error' &&
+                        (sort ||
+                            $slots.actions ||
+                            links.length ||
+                            operations.length ||
+                            placement === 'header')
+                    "
+                    class="flex min-w-0 flex-wrap items-center justify-end gap-2 @md:max-w-2/3 @md:shrink-0"
+                    data-collection-actions
                 >
-                    <InlineDropdown
-                        :id="sortId"
-                        :model-value="current"
-                        :items="sortItems"
-                        :label="sort.label"
-                        :subject="sortSubject"
-                        :icon="ArrowDownUp"
-                        align="end"
-                        :disabled="saving"
-                        @select="choose"
+                    <div
+                        v-if="sort"
+                        class="flex min-w-0 shrink-0 items-center"
+                        data-collection-sort
+                    >
+                        <InlineDropdown
+                            :id="sortId"
+                            :model-value="current"
+                            :items="sortItems"
+                            :label="sort.label"
+                            :subject="sortSubject"
+                            :icon="ArrowDownUp"
+                            align="end"
+                            :disabled="saving"
+                            @select="choose"
+                        />
+                    </div>
+                    <slot name="actions" />
+                    <Button
+                        v-for="action in links"
+                        :key="action.key ?? action.url"
+                        :href="action.url"
+                        :aria-label="action.ariaLabel || undefined"
+                        variant="secondary"
+                        size="sm"
+                        >{{ action.label }}</Button
+                    >
+                    <ActionBar
+                        v-if="operations.length"
+                        :actions="operations"
+                        v-on="relay"
+                    />
+                    <SeeAllLink
+                        v-if="seeAll && placement === 'header'"
+                        :see-all="seeAll"
                     />
                 </div>
-                <slot name="actions" />
-                <Link
-                    v-for="action in links"
-                    :key="action.key ?? action.url"
-                    :href="action.url"
-                    :aria-label="action.ariaLabel || undefined"
-                    class="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring rounded-md px-2 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
-                    >{{ action.label }}</Link
-                >
-                <ActionBar
-                    v-if="operations.length"
-                    :actions="operations"
-                    v-on="relay"
-                />
-                <SeeAllLink
-                    v-if="seeAll && placement === 'header'"
-                    :see-all="seeAll"
-                />
             </div>
         </header>
         <div
@@ -366,7 +383,9 @@ function choose(value: unknown): void {
             >
                 <slot name="empty" :empty="section.empty"
                     ><template v-if="section.empty">
-                        <p class="font-medium">{{ section.empty.title }}</p>
+                        <p class="text-sm font-medium">
+                            {{ section.empty.title }}
+                        </p>
                         <p class="text-muted-foreground text-sm">
                             {{ section.empty.description }}
                         </p>

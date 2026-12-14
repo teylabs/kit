@@ -9804,11 +9804,9 @@ test('a see-all card\'s title links to the same URL as its see-all; with linkTit
         assert.deepEqual(await titleLinks(tab), [
             { card: 'list', title: 'Ongoing cases', link: { href: '/@acme/cases?status=ongoing', name: 'Ongoing cases', title: true }, seeAll: '/@acme/cases?status=ongoing' },
             { card: 'stat', title: 'Cases this week', link: null, seeAll: '/@acme/cases?week=current' },
-            { card: 'empty', title: 'Overdue cases', link: { href: '/@acme/cases?overdue=1', name: 'Overdue cases', title: true }, seeAll: '/@acme/cases?overdue=1' },
             { card: 'grid', title: 'Active projects', link: { href: '/@acme/projects?status=active', name: 'Active projects', title: true }, seeAll: '/@acme/projects?status=active' },
-            { card: 'grid-empty', title: 'Archived projects', link: { href: '/@acme/projects?status=archived', name: 'Archived projects', title: true }, seeAll: '/@acme/projects?status=archived' },
-        ], 'CollectionCard and bare CollectionSection: a list card, an empty card and both bare sections link their titles to the filtered index; the opted-out stat card\'s is plain text');
-        assert.equal(await tab.locator('[data-case="empty-slot"] h2 a').count(), 0, 'a card with no see-all keeps a plain title');
+        ], 'CollectionCard and bare CollectionSection: a list card and a ready bare section link their titles to the filtered index; the opted-out stat card\'s is plain text');
+        assert.equal(await tab.locator('[data-case="empty-slot"] h2 a, [data-case="empty"] h2 a, [data-case="grid-empty"] h2 a').count(), 0, 'a card with no see-all, and an empty one, keep a plain title');
     });
 });
 
@@ -9875,7 +9873,10 @@ test('CollectionSection: segment tabs are links named by the card, the current o
                 return { below: nav.top >= header.bottom - 0.5 && nav.bottom <= body.top + 0.5, distinct: on !== off };
             });
             assert.ok(tabs.below && tabs.distinct, `${mode}: between the header and the items, the current one drawn apart`);
-            assert.equal(await card.getByRole('link', { name: 'New case', exact: true }).count(), 1, `${mode}: the header action`);
+            const newCase = card.getByRole('link', { name: 'New case', exact: true });
+            assert.equal(await newCase.count(), 1, `${mode}: the header action`);
+            const look = await newCase.evaluate((el) => { const s = getComputedStyle(el); return { size: parseFloat(s.fontSize), height: el.getBoundingClientRect().height, edge: s.borderTopWidth !== '0px' || s.backgroundColor !== 'rgba(0, 0, 0, 0)' }; });
+            assert.ok(look.size >= 14 && look.height >= 32 && look.edge, `${mode}: the header action is a small button, not 12px text (${JSON.stringify(look)})`);
             const control = card.getByRole('button', { name: /^Sort by/ });
             assert.equal((await control.locator('[data-inline-dropdown-label]').innerText()).trim(), 'Last touched', `${mode}: the current order shows`);
             assert.equal(await tab.locator('[data-case="stat"] [data-collection-sort], [data-case="stat"] [data-collection-segments]').count(), 0, `${mode}: a card that sends neither has no menu and no tabs`);
@@ -9893,13 +9894,17 @@ test('CollectionSection: segment tabs are links named by the card, the current o
     }
 });
 
-test('CollectionSection: an empty card shows the descriptor\'s empty state, or its #empty slot, never the items; its see-all stays', async () => {
+test('CollectionSection: an empty card shows the descriptor\'s empty state, or its #empty slot, never the items, and no see-all; its empty title is one step below the card title', async () => {
     await collectionPage('', async (tab) => {
         const read = (key) => tab.evaluate((k) => {
             const card = document.querySelector(`[data-case="${k}"]`);
             return { state: card.dataset.state, empty: card.querySelector('[data-collection-empty]')?.innerText.replace(/\s+/g, ' ').trim() ?? null, items: card.textContent.includes('never shown'), footer: card.querySelector('[data-collection-footer] a[data-see-all]')?.textContent.trim() ?? null };
         }, key);
-        assert.deepEqual(await read('empty'), { state: 'empty', empty: 'Nothing overdue Cases past their due date show up here.', items: false, footer: 'All overdue cases' }, 'the descriptor\'s title and description, no items, the see-all still in the footer');
+        assert.deepEqual(await read('empty'), { state: 'empty', empty: 'Nothing overdue Cases past their due date show up here.', items: false, footer: null }, 'the descriptor\'s title and description, no items, no see-all');
+        const seeAlls = await tab.locator('[data-case="empty"] a[data-see-all], [data-case="empty"] a[data-see-all-title], [data-case="empty"] [data-collection-footer]').count();
+        assert.equal(seeAlls, 0, 'an empty card has no see-all link, no title link and no footer band');
+        const sizes = await tab.evaluate(() => { const card = document.querySelector('[data-case="empty"]'); return [card.querySelector('h2'), card.querySelector('[data-collection-empty] p')].map((el) => parseFloat(getComputedStyle(el).fontSize)); });
+        assert.ok(sizes[1] <= sizes[0], `the empty title (${sizes[1]}px) is no larger than the card title (${sizes[0]}px)`);
         assert.deepEqual(await read('empty-slot'), { state: 'empty', empty: 'Flag a case to keep it here.', items: false, footer: null }, 'the #empty slot in its place');
         assert.equal(await tab.locator('[data-case="list"] [data-collection-empty]').count(), 0, 'a ready card has none');
     });
@@ -10012,13 +10017,13 @@ test('CollectionSection, bare: no card, a grid of cards as its items, the linked
     }
 });
 
-test('CollectionSection, bare: an empty section shows its empty state in place of the grid, and keeps its see-all under it', async () => {
+test('CollectionSection, bare: an empty section shows its empty state in place of the grid, with no see-all under it', async () => {
     await collectionPage('', async (tab) => {
         const read = await tab.evaluate(() => {
             const section = document.querySelector('[data-case="grid-empty"]');
             return { border: getComputedStyle(section).borderTopWidth, empty: section.querySelector('[data-collection-empty]')?.innerText.replace(/\s+/g, ' ').trim() ?? null, items: section.textContent.includes('never shown'), footer: section.querySelector('[data-collection-footer] a[data-see-all]')?.textContent.trim() ?? null, last: section.querySelector('[data-collection-footer]') === section.lastElementChild };
         });
-        assert.deepEqual(read, { border: '0px', empty: 'Nothing archived Projects you archive show up here.', items: false, footer: 'All archived projects', last: true });
+        assert.deepEqual(read, { border: '0px', empty: 'Nothing archived Projects you archive show up here.', items: false, footer: null, last: false });
     });
 });
 
@@ -10129,7 +10134,7 @@ test('CollectionSection: header actions keep their descriptor: a confirmed POST 
             const card = document.querySelector('[data-case="bare-empty"]');
             return { state: card.querySelector('[data-collection-section]').dataset.state, items: card.textContent.includes('never shown'), body: card.querySelector('[data-collection-empty]') !== null, seeAll: card.querySelector('[data-collection-footer] a[data-see-all]')?.textContent.trim() ?? null };
         });
-        assert.deepEqual(empty, { state: 'empty', items: false, body: true, seeAll: 'All stalled cases' }, 'an empty card with no copy and no slot still never shows its items, and keeps its see-all');
+        assert.deepEqual(empty, { state: 'empty', items: false, body: true, seeAll: null }, 'an empty card with no copy and no slot still never shows its items, and has no see-all');
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -10168,6 +10173,90 @@ test('CollectionSection at 390px: a long item in the header\'s #actions slot shr
     } finally {
         await context.close();
     }
+});
+
+// ── Settings › Kiosks (?kiosks, `&empty`, `&pairing`, `&dark`): two section-size CollectionCards with an add button in #actions and ListRows whose Revoke is
+// in #control. The header's button stays level with the title beside a long description; Revoke shares the name's line at 390px and stays by the name in a
+// tall row; axe with contrast. On v0.154.3 the button drops under the description at 1280 and Revoke takes a line of its own at 390.
+async function kiosksPage(query, width, check) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?kiosks${query}`);
+        await tab.waitForSelector('[data-host-desks] [data-collection-header]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const headerLevel = (tab, card) => tab.evaluate((c) => {
+    const header = document.querySelector(`${c} [data-collection-header]`);
+    const title = header.querySelector('h2').getBoundingClientRect();
+    const description = header.querySelector('[data-collection-description]').getBoundingClientRect();
+    const button = header.querySelector('[data-collection-actions] button').getBoundingClientRect();
+    return { titleTop: Math.round(title.top), buttonTop: Math.round(button.top), buttonBelowDescription: button.top >= description.bottom - 0.5, besideRight: Math.round(header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight) - button.right), descriptionLines: Math.round(description.height / parseFloat(getComputedStyle(header.querySelector('[data-collection-description]')).lineHeight)) };
+}, card);
+
+test('CollectionCard header: at 1280px the action stays top right, level with the title, beside a long description that wraps; at 390px it wraps under it', async () => {
+    for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
+        await kiosksPage(dark, 1280, async (tab) => {
+            for (const card of ['[data-host-desks]', '[data-kiosks]']) {
+                const at = await headerLevel(tab, card);
+                assert.ok(Math.abs(at.buttonTop - at.titleTop) <= 8 && !at.buttonBelowDescription && Math.abs(at.besideRight) <= 1, `${mode} ${card}: the button's top is level with the title's and at the header's right (${JSON.stringify(at)})`);
+            }
+            assert.ok((await headerLevel(tab, '[data-host-desks]')).descriptionLines >= 2, `${mode}: the long description wraps beside the button`);
+            assert.deepEqual(await notesAxe(tab), [], `${mode} axe`);
+        });
+    }
+    await kiosksPage('', 390, async (tab) => {
+        const at = await headerLevel(tab, '[data-host-desks]');
+        assert.ok(at.buttonBelowDescription, `at 390px the button goes under the description (${JSON.stringify(at)})`);
+        assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+    });
+});
+
+test('ListRow: a row action shares the name\'s line at 390px and stays by the name in a tall row; Revoke asks, then folds the row away; axe light and dark', async () => {
+    const read = (tab) => tab.$$eval('[data-desk-row]', rows => rows.filter(r => r.querySelector('[data-revoke]')).map(r => {
+        const name = r.querySelector('[data-desk-name]').getBoundingClientRect();
+        const revoke = r.querySelector('[data-revoke]').getBoundingClientRect();
+        return { id: r.dataset.deskRow, sameLine: revoke.top < name.bottom && revoke.bottom > name.top, offset: Math.round(Math.abs((revoke.top + revoke.bottom) / 2 - (name.top + name.bottom) / 2)) };
+    }));
+    for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
+        await kiosksPage(`&pairing${dark}`, 390, async (tab) => {
+            const rows = await read(tab);
+            assert.ok(rows.length === 3 && rows.every(r => r.sameLine && r.offset <= 6), `${mode} 390: Revoke is on each desk name's line (${JSON.stringify(rows)})`);
+            assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+            assert.deepEqual(await notesAxe(tab), [], `${mode} axe 390`);
+        });
+    }
+    await kiosksPage('&pairing', 1280, async (tab) => {
+        const tall = (await read(tab)).find(r => r.id === '5');
+        assert.ok(tall.sameLine && tall.offset <= 6, `1280: in the tall row with its code, Revoke is by the name, not halfway down (${JSON.stringify(tall)})`);
+        await tab.getByRole('button', { name: 'Revoke Front desk Mac' }).click();
+        const dialog = tab.getByRole('alertdialog', { name: 'Revoke Front desk Mac?' });
+        await dialog.waitFor();
+        await dialog.getByRole('button', { name: 'Revoke', exact: true }).click();
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await tab.getByRole('button', { name: 'Revoke Front desk Mac' }).count(), 0, 'the revoked desk leaves the live list');
+        assert.equal((await tab.getByRole('button', { name: /^Revoked and expired/ }).innerText()).trim(), 'Revoked and expired (3)', 'and folds under the toggle');
+    });
+});
+
+test('CollectionCard empty: no see-all, the add button stays in the header, and pairing a desk from it fills the card', async () => {
+    await kiosksPage('&empty', 1280, async (tab) => {
+        const card = tab.locator('[data-host-desks]');
+        assert.equal(await card.locator('[data-collection-empty]').innerText().then(t => t.replace(/\s+/g, ' ').trim()), 'No host desks yet Pair the desk computer and it opens straight to the host desk.');
+        assert.equal(await card.locator('a[data-see-all], [data-collection-footer]').count(), 0, 'no see-all');
+        await card.getByRole('button', { name: 'Pair a host desk' }).click();
+        await tab.getByRole('textbox', { name: 'Name' }).fill('Reception iPad');
+        await tab.getByRole('button', { name: 'Get a code' }).click();
+        await card.locator('[data-desk-short-code]').waitFor();
+        assert.equal(await card.locator('[data-collection-empty]').count(), 0, 'the card is ready, with the new desk and its code');
+        assert.deepEqual(await notesAxe(tab), [], 'axe');
+    });
 });
 
 test('CollectionCard: changing `size` after it mounts restyles its section, compact to section and back: the padding of the header, body and footer, and the title\'s and description\'s type', async () => {
@@ -19147,25 +19236,26 @@ test('ListRow menu: an intercepted action emits act and makes no visit, another 
 });
 
 
-test('ListRow on a phone: the text takes at least 70% of the row; meta, switch and menu wrap under it at the end; a plain row is unchanged', async () => {
+test('ListRow on a phone: the switch and menu stay on the title\'s line at the end, the text keeps most of the row; a plain row is unchanged', async () => {
     const measure = (tab) => tab.$$eval('[data-list-row]', rows => rows.map(r => {
         const s = getComputedStyle(r); const inner = r.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
         const col = r.querySelector(':scope > :not([data-list-row-leading])'); const c = col.getBoundingClientRect();
+        const title = (col.querySelector('[data-list-row-title]') ?? col.firstElementChild).getBoundingClientRect();
         const ctl = r.querySelector('[data-list-row-control]')?.getBoundingClientRect();
-        return { share: c.width / inner, below: ctl ? ctl.top >= c.bottom - 1 : null, end: ctl ? Math.abs(r.getBoundingClientRect().right - parseFloat(s.paddingRight) - ctl.right) < 1 : null, plain: !ctl && r.children.length === 1 };
+        return { share: c.width / inner, sameLine: ctl ? ctl.top < title.top + title.height && ctl.bottom > title.top : null, end: ctl ? Math.abs(r.getBoundingClientRect().right - parseFloat(s.paddingRight) - ctl.right) < 1 : null, plain: !ctl && r.children.length === 1 };
     }));
     for (const [run, query] of [[listSwitch, 'list-switch'], [listSortable, 'list-sortable']]) {
         await run(false, async (tab) => {
             const rows = await measure(tab);
             const rich = rows.filter(r => !r.plain);
-            assert.ok(rich.length > 0 && rich.every(r => r.share >= 0.7), `${query}: the text column is at least 70% of the row at 390px: ${JSON.stringify(rows)}`);
-            assert.ok(rich.every(r => r.below && r.end), `${query}: the switch and menu sit under the text, at the end: ${JSON.stringify(rows)}`);
+            assert.ok(rich.length > 0 && rich.every(r => r.share >= 0.4), `${query}: the text column keeps at least 40% of the row at 390px: ${JSON.stringify(rows)}`);
+            assert.ok(rich.every(r => r.sameLine && r.end), `${query}: the switch and menu share the title's line, at the end: ${JSON.stringify(rows)}`);
             assert.ok(rows.filter(r => r.plain).every(r => Math.abs(r.share - 1) < 0.01), `${query}: a plain row's text fills it`);
         }, { width: 390, height: 1000 });
     }
     await listSwitch(false, async (tab) => {
         const rows = await measure(tab);
-        assert.ok(rows.filter(r => !r.plain).every(r => !r.below), 'at 1280 the switch and menu stay on the text\'s line');
+        assert.ok(rows.filter(r => !r.plain).every(r => r.sameLine), 'at 1280 the switch and menu stay on the text\'s line');
     });
 });
 test('ListRow in a SortableList passes axe with contrast (list markup), light and dark, at 1280 and 390px, without overflow', async () => {
