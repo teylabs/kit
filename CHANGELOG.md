@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.155.1
+
+Features affected: shell (re-pinned `sha256:ac2d61e1…53be3474` → `sha256:cc7b8735…68f95bb8`: `Workspace/Partials/GlobalSearch.vue` keeps its ⌘K hint off the placeholder). Config: none. No ViewModel changes shape.
+
+At 1280px a long workspace name leaves the bar's search field narrow (about 198px in an app), and the ⌘K hint, drawn over the field's right end from `xl`, sat on top of the placeholder ("Search <workspace name>"), which ran under it, with a clipped letter showing past it. It covered the end of a 288px field's placeholder too.
+
+### Fixed
+
+- **The search field's text stops short of the ⌘K hint.** While the hint shows, the field keeps 2.75rem free at its right end, so the placeholder, typed text and the clear button all end before it. The hint now sits 0.75rem from the field's edge, matching the field's own padding, rather than 2rem in, where it had left room for the clear button it now sits beside.
+- **A field too narrow for the hint hides it.** The field's box is a size container: the hint shows from `xl` only while the field is at least 15rem wide. A narrower field (a long name, many pages, the bell) gives the placeholder its whole width; ⌘K, Ctrl+K and `/` still focus it. A bar whose pages hold search at its 160px floor at 1280 now shows no hint.
+
+What apps do: take the partial (`php artisan kit:scaffold shell --diff --only=resources/js/pages/Workspace/Partials/GlobalSearch.vue`, or `--force` it if never edited). It needs Tailwind v4's container queries, which are in core.
+
+Checked by the browser job (`shell.html`, the real Workspace Layout, now with session-ui's "Search <name>" placeholder): at 1280 and 1440, with a long and a short name, with and without the bell, light and dark, the placeholder's text box (its run clipped to the field's content box) and the field's content box end left of a shown hint; a 288px and a 276px field show the hint and a field at its 160px floor does not. On v0.155.0 it fails at the first case (the placeholder runs from 869 to 1131px under a hint at 1088 to 1112px). The existing long-name, switcher-priority and field-contrast checks pass unchanged; the brand-preset contrast check now reads the hint on a four-page bar, since the default bar's field sits at its 160px floor and no longer shows it. By hand in a fresh browser at 1280, 1440 and 390px, light and dark, with a long name and the bell: the placeholder and typed text (with its clear button) stop about 12px short of the hint in a 276px and a 288px field, a field held at 198px and 239px shows no hint and one at 240px does, ⌘K focuses the field, and at 390px the search sheet is unchanged; axe (WCAG 2.2 AA, contrast on) is clean at 1280 and 1440 and reports only a `target-size` node at 390px that v0.155.0 reports too. Not covered: Safari and Firefox, a real app's bar (the 198px case was held by style in the browser job's shell), and a host whose own Tailwind build is older than v4.
 ## v0.155.0
 
 Features affected: none (library components `Kit/Layout/CollectionSection.vue`, and so `Kit/Card/CollectionCard.vue`, and `Kit/Layout/ListRow.vue`; docs/collection-section.md, docs/list.md and docs/see-all.md; no resource pins change). Config: none. No ViewModel changes shape.
