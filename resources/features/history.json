@@ -142224,7 +142224,7 @@
                 "resources/js/pages/Workspace/Partials/GuestShell.vue": "74d792fb8449b165c98b6732692228381a8218fb0728ab0951dddbe6e975a993",
                 "resources/js/pages/Workspace/Partials/PrimaryNav.vue": "cab42bc871d2cbd31cf60379f7c9ebd53b7191380eddf3bf9f3afd6cb8df63c5",
                 "resources/js/pages/Workspace/Partials/PublicMeta.vue": "39b1498a977e0c661f25c0f3bb3329ceda2c10c639c736d671f6ab02dd810d14",
-                "resources/js/pages/Workspace/Partials/PublicShell.vue": "a378c10b042fa86ac35d56308a32e141427cb3c96b070c7c69bfb80473defe3c",
+                "resources/js/pages/Workspace/Partials/PublicShell.vue": "c9d21e8b3a23c1ae68c961c21999b8bb641c93306920b85c2c169ab4a5ffcb66",
                 "resources/js/pages/Workspace/Partials/ShellDrawer.vue": "86623246ecab6961ea1d9568f73ff1057902a6a4db363b61eb628df55f9d6710",
                 "resources/js/pages/Workspace/Partials/SubNav.vue": "b1f6f955b9ebceaa32112209675a7b27ed688dbec4637d8ccd8b6d72ca2c99cf",
                 "resources/js/pages/Workspace/Partials/UserAvatar.vue": "f49f8ec87946d660b1d15b9893995787f7bd6b2b4b802dfa3792d1b63c9fa5ae",
@@ -142253,7 +142253,7 @@
                 "resources/js/pages/Auth/VerifyEmail/Page.vue": "b9fd5c5c6ee19eb40f4184cb90d34e6974dbe4a0161124ca2f319f6ef24a7225",
                 "resources/js/pages/Welcome/Photo/Page.vue": "60158287181845a876ba03a790e501cd606d8ccb7357e9954a21ec9ce3e8d9bd",
                 "resources/js/pages/Welcome/Timezone/Page.vue": "915d65b0272b02ebc3ca48df1255e5f3f0d45e1dea76c8e52685897e484dfe8b",
-                "resources/js/pages/Workspace/Error/Page.vue": "627985ae96000d6603d357a84260d6b639d6e40e62392ba08732e3411fbee3c0"
+                "resources/js/pages/Workspace/Error/Page.vue": "998ef89a7ed96879f1f1c4b1e996efc213efe5c097ded68e748a87ba1c89e1eb"
             },
             "workspace-ui": {
                 "resources/js/pages/Auth/Invitation/Show/Page.vue": "10798a50c92a624f1489feb8d77ac58c0a0f54a180f08de9db6330ff702a0545",

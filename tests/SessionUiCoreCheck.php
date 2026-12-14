@@ -388,6 +388,32 @@ try {
             check($got === $status && $component === null, 'without the error page in the Vite build, '.$call.' on a full page load is Laravel\'s own '.$status.' page, not a 500 (got '.$got.' '.$component.')');
         }
         check(app('kit.error-page-missing')() === true, 'kit:preflight\'s probe reports the error page missing from the app and its build');
+        // No build at all (public/ has no manifest and no hot file): ErrorPages::built() can't tell, so the kit's page renders and its root view's @vite
+        // throws. The error keeps its status as Laravel's own page (a registered code, its message), and the failure is reported, never a 500.
+        $publicPath = $app->publicPath();
+        mkdir($root.'/public-empty', 0700);
+        $app->usePublicPath($root.'/public-empty');
+        $reported = [];
+        $app->make(ExceptionHandler::class)->reportable(function (Throwable $thrown) use (&$reported) {
+            for (; $thrown !== null; $thrown = $thrown->getPrevious()) {
+                $reported[] = $thrown::class;
+            }
+        });
+        $app['router']->middleware('web')->get('gone', fn () => abort(404));
+        $app['router']->middleware('web')->get('closed', fn () => throw new RuntimeException('test.closed'));
+        $app['router']->getRoutes()->refreshNameLookups();
+        $app->make(Registry::class)->errors(['test.closed' => 410], ['test.closed' => 'This is closed.']);
+        try {
+            foreach (['GET /gone' => 404, 'GET /nowhere' => 404, 'POST /notes' => 419] as $call => $status) {
+                [$got, $component] = $statusOf(...explode(' ', $call));
+                check($got === $status && $component === null, 'with no Vite manifest and no hot file, '.$call.' on a full page load is Laravel\'s own '.$status.' page, not a 500 (got '.$got.' '.$component.')');
+            }
+            [$got, , , $body] = $error($user, 'GET', '/closed', $html);
+            check($got === 410 && $body === 'test.closed', 'with no Vite manifest, a registered code is its message at its status (got '.$got.' '.substr($body, 0, 60).')');
+            check(in_array(Illuminate\Foundation\ViteManifestNotFoundException::class, $reported, true), 'the error page\'s failure to render is reported');
+        } finally {
+            $app->usePublicPath($publicPath);
+        }
         mkdir($root.'/resources/js/pages/Workspace/Error', 0700, true);
         file_put_contents($root.'/'.Tey\Kit\Features\SessionUi\ErrorPages::PAGE, '<template><div /></template>');
         check(app('kit.error-page-missing')() === true, 'kit:preflight\'s probe still reports a scaffolded page the build lacks');

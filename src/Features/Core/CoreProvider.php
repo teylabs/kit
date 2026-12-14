@@ -6,6 +6,7 @@ use ErrorException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Exceptions\Handler as FrameworkHandler;
 use Illuminate\Foundation\Http\Events\RequestHandled;
@@ -143,8 +144,16 @@ final class CoreProvider extends ServiceProvider implements Contributes
                 return response($e->getMessage(), $status);
             }
             ErrorPage::mark($request);
+            // An error page that can't render (its root view's `@vite` finds no manifest) answers the code's message at its status, never a 500.
+            try {
+                $response = $page($e->getMessage(), $status, $registry->message($e->getMessage()), $request);
 
-            return $page($e->getMessage(), $status, $registry->message($e->getMessage()), $request);
+                return $response instanceof Responsable ? $response->toResponse($request) : $response;
+            } catch (Throwable $thrown) {
+                report($thrown);
+
+                return response($e->getMessage(), $status);
+            }
         });
         // Any other HTTP error on a page request (a 400, a 404, a 405, an expired session) is the adopted error page, not the framework's bare default.
         $handler->renderable(function (HttpExceptionInterface $e, Request $request) {
@@ -161,11 +170,19 @@ final class CoreProvider extends ServiceProvider implements Contributes
             };
             // A URL that matches no route (a 404, or a 405 for a method it doesn't take) fails in route matching, before the `web` group runs: no session, so a signed-in
             // viewer's page would look signed out ("Sign in"). Its page is rendered through the `web` group instead, so the session and the shell know who is there.
-            if ($request->route() === null && ! $request->hasSession()) {
-                return self::throughWebGroup($request, $render) ?? $render($request);
-            }
+            // An error page that can't render (its root view's `@vite` finds no manifest: no build and no hot file) leaves the error to Laravel's own page at
+            // its status, never a 500.
+            try {
+                if ($request->route() === null && ! $request->hasSession()) {
+                    return self::throughWebGroup($request, $render) ?? $render($request);
+                }
 
-            return $render($request);
+                return $render($request);
+            } catch (Throwable $thrown) {
+                report($thrown);
+
+                return null;
+            }
         });
     }
 

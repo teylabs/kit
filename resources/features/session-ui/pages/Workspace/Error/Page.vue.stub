@@ -9,6 +9,9 @@ const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.ErrorViewModel>(
 const inShell = inject('kit.shell', false);
 const shellTitled = inject<Ref<boolean> | null>('kit.shell.titled', null);
 const ownHeading = computed(() => !inShell && !shellTitled?.value);
+// A PublicShell with `padded` off (a branded site whose pages set their own spacing) hands its top padding over, so the heading keeps its gap under the header.
+const publicTop = inject<Ref<string | null> | null>('kit.public.top', null);
+const top = computed(() => publicTop?.value ?? undefined);
 // A guest (no app shell) can't use "your workspaces" yet: they are offered signing in, and the home page. Where the error could tell a guest that a page
 // exists (401, 403, 404) the copy says only that it may not, or may need signing in; any other status keeps the server's message. An expired page (419)
 // offers its reload first, to a guest too.
@@ -20,7 +23,7 @@ const primary = computed(() => (guest.value && props.status !== 419 ? { href: sh
 const heading = computed(() => (props.status === 404 ? 'We can’t show you this page' : props.status === 419 ? 'This page expired' : 'This is unavailable'));
 </script>
 <template>
-    <Page xs>
+    <Page xs :class="top">
         <h1 v-if="ownHeading" class="font-display text-3xl font-(weight:--font-display-weight) tracking-tight" data-error-heading>{{ title }}</h1>
         <EmptyState :title="heading" :level="2" :icon="SearchX" data-error-state :data-error-guest="guest || undefined">
             <p role="alert">{{ message }}</p>

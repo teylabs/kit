@@ -26,7 +26,8 @@ final class ErrorPages
     /**
      * Whether the app's build has the page. An app that took 0.152 without scaffolding it would answer every error with a page its root view can't load (the
      * Vite manifest refuses it, and the error becomes a 500), so core gets no error page and Laravel answers with the real status. True while Vite runs hot or
-     * no manifest is built or found (tests, local work), where the kit can't tell; false once a manifest exists that doesn't list the page.
+     * no manifest is built or found (tests, local work), where the kit can't tell (if the page then can't render, core falls back to Laravel's page at
+     * the error's status); false once a manifest exists that doesn't list the page.
      */
     public static function built(): bool
     {
