@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.150.5
+
+Features affected: none (library components `Kit/Data/MiddleTruncate.vue`, `Kit/Text/TextTruncate.vue` and `Kit/Calendar/ResourceTimeline.vue`, and `Kit/Data/middleTruncate.ts`; no resource pins change). Config: none. No ViewModel changes shape.
+
+Text fitted to a width is measured again when a web font arrives late or never (Fleet #8941).
+
+### Fixed
+
+- **TextTruncate measures again when a web font loads or fails.** It only measured on mount and on a resize of its box. A web font that arrived after mount, such as the default Instrument set from fonts.bunny.net on a slow network, widened the text without resizing the box, so a cut title had no `title` and no `data-truncated` until the next resize.
+- **ResourceTimeline measures its bars' text again when a web font loads or fails.** It kept the widths measured in the fallback font until the next resize, so a bar could keep its time when its text no longer fit.
+- **MiddleTruncate also measures again when a web font fails to load.** It already observed its own box and measured again when `document.fonts.ready` resolved and on `loadingdone`; it now listens for `loadingerror` too.
+
+The three share one helper, `watchFonts` in `Kit/Data/middleTruncate.ts`: it calls back when `document.fonts.ready` resolves and on `loadingdone` and `loadingerror`, and stops on unmount. Each ResizeObserver still reads no layout in its callback and measures once in the next frame.
+
+What apps do: nothing.
+
+Checked by the browser job: the page is set in a web font the test holds back, so each component mounts in the fallback font. A box resized without a window resize must re-cut. Then the font loads (DM Mono, wider than the fallback) or fails: MiddleTruncate's cut must still fit with its tail (and stay the fallback cut when the font fails), TextTruncate must be marked cut exactly when its painted text is cut, and ResourceTimeline's narrow bars must match a page whose font loaded at once. On v0.150.4 (whose text-fitting components are unchanged since v0.150.3) both new tests fail (TextTruncate stays unmarked while its text overflows, and ResourceTimeline keeps the fallback widths). The browser floor goes from 694 to 696. Not covered: a font family changed by CSS after mount with no box resize and no font load (MiddleTruncate still cuts for the old font until its box resizes), Safari and Firefox, and a consumer app's own pages.
 ## v0.150.4
 
 Features affected: core (`/up`'s health checks) and workspaces (`Rls::ungranted()`), and library components `Kit/Form/Repeater.vue` and `Kit/Form/FormFieldset.vue`; no resource pins change. Config: none. No ViewModel changes shape.

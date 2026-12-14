@@ -11,6 +11,7 @@ import {
 } from 'vue';
 import { DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import MiddleTruncate from '@/components/Kit/Data/MiddleTruncate.vue';
+import { watchFonts } from '@/components/Kit/Data/middleTruncate';
 import {
     useClock,
     useMinuteTicker,
@@ -236,6 +237,7 @@ const axisWidth = ref(0);
 const rem = ref(16);
 let observer: ResizeObserver | undefined;
 let measuring = 0;
+let stopFonts = () => {};
 const measure = () => {
     measuring = 0;
 
@@ -256,8 +258,14 @@ onMounted(() => {
         });
         observer.observe(axis.value);
     }
+    // A web font that loads or fails changes the text widths, not the axis: measure them again.
+    stopFonts = watchFonts(() => {
+        widths.clear();
+        fonts.value++;
+    });
 });
 onBeforeUnmount(() => {
+    stopFonts();
     observer?.disconnect();
     cancelAnimationFrame(measuring);
 });
@@ -270,11 +278,13 @@ const labels = computed(() => {
         .map((m, i) => ({ m, i }))
         .filter(({ i }) => i % every === 0);
 });
-/** A hidden span in the header, in the bar's type, that measures a text's width; widths are kept until the next resize. */
+/** A hidden span in the header, in the bar's type, that measures a text's width; widths are kept until the next resize or web font load. */
 const ruler = ref<HTMLElement | null>(null);
 const widths = new Map<string, number>();
+// Bumped when a web font loads or fails: it is in each key, so `narrow` measures its texts again.
+const fonts = ref(0);
 const textWidth = (text: string, weight: number) => {
-    const key = `${weight} ${text}`;
+    const key = `${fonts.value} ${weight} ${text}`;
     let width = widths.get(key);
 
     if (width === undefined && ruler.value) {

@@ -62,6 +62,26 @@ export function contentWidth(
     );
 }
 
+/**
+ * Calls `changed` when the fonts loading now settle (document.fonts.ready) and whenever a web font loads or fails to load later (loadingdone, loadingerror),
+ * any of which can change a text's width while its box keeps its size. Returns the function that stops it. Call it once mounted, never on the server.
+ */
+export function watchFonts(changed: () => void): () => void {
+    const fonts = document.fonts;
+    if (!fonts) return () => {};
+    let live = true;
+    void fonts.ready.then(() => {
+        if (live) changed();
+    });
+    fonts.addEventListener('loadingdone', changed);
+    fonts.addEventListener('loadingerror', changed);
+    return () => {
+        live = false;
+        fonts.removeEventListener('loadingdone', changed);
+        fonts.removeEventListener('loadingerror', changed);
+    };
+}
+
 /** `auto` reads a scheme (`https://`) or a leading `www.` as a URL, a value with a `/` or `\` as a path, and anything else as a file name. */
 export function truncationKind(
     value: string,
