@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.154.1
+
+Features affected: session-ui (re-pinned `sha256:aa60e5d9…8fc7ff` → `sha256:127cc60f…ccef5e`: `Workspace/Error/Page.vue` takes a guest's home from the server and words a 404 as not found). Config: `kit.errors.guest_home_url` (new, `"/"` by default). `ErrorViewModel` gains `home_url`; `types/kit.d.ts` regenerated.
+
+A real visitor on a public site, signed out, hit a 404 on 0.152.0 through 0.153.2, read "Your access or the resource may have changed" as if they had been refused, and pressed "Go to the home page" to land on the sign-in page.
+
+### Fixed
+
+- **A guest's "Go to the home page" goes to the public home.** The page hard-coded `/`, which on a host whose `/` is the kit's home with no `kit.home_guest` sends a guest to sign in, and `kit.errors.home_url` only ever applied to a signed-in viewer. The server now sends the way home: `kit.errors.guest_home_url` for a guest (`"/"` when unset, so nothing moves until an app sets it), and the signed-in way back (`home_url`, "your workspaces" or `fortify.home`) for everyone else. A guest's `recovery_url` and `recovery_label` are that public home too ("Go to the home page"), so a host's own page that reads them no longer sends a guest to `/me/workspaces`; the kit's page still offers a guest Sign in first. An empty or non-string `guest_home_url` stops the boot, as `home_url` does. One key beside `home_url`, rather than `home_url` for guests too: the signed-in home (`/next`, `/me/workspaces`) is usually behind sign-in.
+- **A 404 says the page isn't there.** Its message is "This page doesn't exist. It may have moved, or the link may be wrong." and its heading "We can't find this page", signed in or not; a guest's 404 no longer swaps in the sign-in copy. A 403 (and 401) keeps the refusal's copy: "This request is unavailable…" signed in, and for a guest "This page may not exist, or you may need to sign in to see it."
+
+What apps do: set `kit.errors.guest_home_url` to the public page a guest should land on (a marketing page, `/` when it is public) when `/` sends a guest to sign in. Take the page (`php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Workspace/Error/Page.vue`, or `--force` it if never edited) and regenerate the app's TypeScript types (`php artisan types:generate`, or the app's own command) so the page declares `home_url`; with stale types the link falls back to `/`. A test that reads a 404's message looks for the new copy.
+
+Checked by `composer test:session-ui-core` through the HTTP kernel, signed in and as a guest, on a full page load and an Inertia visit: a 404 carries the not-found message and a 403 the refusal's; a guest's `home_url` and recovery link are `/` with `guest_home_url` unset (with `home_url` `/next` too) and `/site` when set, while a signed-in viewer's stay `home_url`. On v0.153.2 the first check fails (no `home_url`). `composer test:host-boot` refuses a blank `guest_home_url`. The browser job's guest error tests (1280 and 390px, light and dark) read a 404's not-found copy and heading, a 403's guest copy, and "Go to the home page" to `&guest-home=/site`; on v0.153.2's page all four fail (the link is `/`). By hand in a consumer app (workspace-ui, `/` the kit's home with no `home_guest`) in a fresh signed-out browser at 1280 and 390px, light and dark: an unknown URL reads the not-found copy and "Go to the home page" lands on the app's public page (`guest_home_url` `/privacy`); on v0.153.2 it landed on `/login`. Signed in, the same URL reads the not-found copy and "Return to your workspaces" lands there. Not covered: a 403 in that app by hand (a guest is sent to sign in before one), a host's own `errorPages()` renderer, Safari and Firefox.
+
 ## v0.154.0
 
 Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.

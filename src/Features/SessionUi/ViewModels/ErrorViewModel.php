@@ -15,7 +15,7 @@ use Tey\Kit\Features\Core\ViewModels\PageViewModel;
 final class ErrorViewModel extends PageViewModel
 {
     /** Marks the request as an error page as soon as one is built, whoever renders it: no trail and no breakout strip (ErrorPage). */
-    public function __construct(private string $title, private int $status, private string $message, private string $recovery_url, private string $recovery_label)
+    public function __construct(private string $title, private int $status, private string $message, private string $recovery_url, private string $recovery_label, private string $home_url = '/')
     {
         ErrorPage::mark(request());
     }
@@ -43,5 +43,11 @@ final class ErrorViewModel extends PageViewModel
     public function recovery_label(): string
     {
         return $this->recovery_label;
+    }
+
+    /** The viewer's way home, for the guest page's "Go to the home page": `kit.errors.guest_home_url` for a guest. */
+    public function home_url(): string
+    {
+        return $this->home_url;
     }
 }

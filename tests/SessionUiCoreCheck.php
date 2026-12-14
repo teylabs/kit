@@ -296,6 +296,7 @@ try {
     // The kit's error page without workspace-ui (since 0.152.0; Laravel's bare views before): a 404, a 405 and an expired form (419), in production, for a
     // signed-in person and a guest, on a full page load and an Inertia visit. Through the HTTP kernel, so a URL no route matches goes through the `web` group.
     $app['router']->middleware(['web', Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->post('notes', fn () => 'saved');
+    $app['router']->middleware('web')->get('kit-forbidden', fn () => abort(403));
     $app['router']->getRoutes()->refreshNameLookups();
     file_put_contents($root.'/app.blade.php', '<div id="app" data-page="{{ json_encode($page) }}"></div>');
     Illuminate\Support\Facades\View::addLocation($root);
@@ -327,14 +328,34 @@ try {
                 foreach (['a full page load' => $html, 'an Inertia visit' => $inertia] as $how => $server) {
                     [$got, $page, $robots, $body] = $error($user, $method, $uri, $server);
                     $props = $page['props'] ?? [];
-                    check($got === $status && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($props['status'] ?? null) === $status && ($props['recovery_url'] ?? null) === $home && ($props['recovery_label'] ?? null) === 'Go to the home page'
+                    check($got === $status && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($props['status'] ?? null) === $status && ($props['recovery_url'] ?? null) === $home && ($props['recovery_label'] ?? null) === 'Go to the home page' && ($props['home_url'] ?? null) === $home
                         && str_contains($robots, 'noindex') && ($props['breadcrumbs'] ?? null) === [] && ($props['layout']['breadcrumbs'] ?? null) === [] && ($props['shell']['kind'] ?? null) === 'app',
                         'kit.errors.home_url '.json_encode($homeUrl).': '.$call.' as '.$how.', signed in, is the kit\'s error page ('.$status.') with noindex, no trail, the app shell and "Go to the home page" to '.$home.' (got '.$got.' '.($page['component'] ?? substr($body, 0, 60)).' '.json_encode(array_intersect_key($props, array_flip(['recovery_url', 'recovery_label']))).' robots '.json_encode($robots).')');
                 }
             }
         }
         [$got, $page, $robots] = $error(null, 'GET', '/nowhere', $html);
-        check($got === 404 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($page['props']['shell']['kind'] ?? null) === 'guest' && str_contains($robots, 'noindex'), 'a guest\'s 404 is the same page, with the guest shell (the page swaps in its sign-in copy) and noindex');
+        check($got === 404 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($page['props']['shell']['kind'] ?? null) === 'guest' && str_contains($robots, 'noindex'), 'a guest\'s 404 is the same page, with the guest shell and noindex');
+        // A 404 says the page isn't there; a 403 keeps the refusal's copy. A signed-in viewer and a guest get the same server message.
+        $notFound = 'This page doesn’t exist. It may have moved, or the link may be wrong.';
+        $refused = 'This request is unavailable. Your access or the resource may have changed.';
+        foreach (['signed in' => $user, 'a guest' => null] as $who => $viewer) {
+            foreach (['/nowhere' => [404, $notFound], '/kit-forbidden' => [403, $refused]] as $uri => [$status, $copy]) {
+                [$got, $page] = $error($viewer, 'GET', $uri, $inertia);
+                check($got === $status && ($page['props']['message'] ?? null) === $copy, $who.': a '.$status.' says '.json_encode($copy).' (got '.$got.' '.json_encode($page['props']['message'] ?? null).')');
+            }
+        }
+        // A guest's way home is the public home, kit.errors.guest_home_url ("/" when unset), never the signed-in home_url, which would send them to sign in.
+        foreach ([[null, null, '/'], ['/next', null, '/'], ['/next', '/site', '/site']] as [$homeUrl, $guestHome, $expected]) {
+            config(['kit.errors.home_url' => $homeUrl, 'kit.errors.guest_home_url' => $guestHome]);
+            foreach (['GET /nowhere' => 404, 'GET /kit-forbidden' => 403] as $call => $status) {
+                [, $uri] = explode(' ', $call);
+                [$got, $page] = $error(null, 'GET', $uri, $inertia);
+                check($got === $status && ($page['props']['home_url'] ?? null) === $expected && ($page['props']['recovery_url'] ?? null) === $expected,
+                    'home_url '.json_encode($homeUrl).', guest_home_url '.json_encode($guestHome).': a guest\'s '.$status.' goes home to '.$expected.' (got '.json_encode(array_intersect_key($page['props'] ?? [], array_flip(['home_url', 'recovery_url']))).')');
+            }
+        }
+        config(['kit.errors.home_url' => null, 'kit.errors.guest_home_url' => null]);
         // An expired form: a real CSRF mismatch (ValidateCsrfToken runs outside unit tests, so in production here) is the "Page expired" page with Reload the page.
         foreach (['signed in' => $user, 'a guest' => null] as $who => $viewer) {
             [$got, $page, $robots] = $error($viewer, 'POST', '/notes', $inertia);
@@ -351,7 +372,7 @@ try {
         }
     } finally {
         $app['env'] = $environment;
-        config(['kit.errors.home_url' => null]);
+        config(['kit.errors.home_url' => null, 'kit.errors.guest_home_url' => null]);
         Auth::guard('web')->logout();
     }
 

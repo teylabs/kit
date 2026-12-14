@@ -288,11 +288,12 @@ try {
     $expired = json_decode((string) $get('/kit-expired', $inertia)->getContent(), true)['props'] ?? [];
     check(($expired['status'] ?? null) === 419 && ($expired['title'] ?? null) === 'Page expired' && ($expired['message'] ?? null) === 'This page was open too long, so it expired. Reload it and try again.' && ($expired['recovery_label'] ?? null) === 'Reload the page' && ($expired['recovery_url'] ?? null) === '/', 'a 419 is the "Page expired" error page, saying the page was open too long, with Reload the page (got '.json_encode(array_intersect_key($expired, array_flip(['status', 'title', 'message', 'recovery_url', 'recovery_label']))).')');
 
-    // With workspace-ui the page is the one it always was (session-ui renders it since 0.152.0): "Return to your workspaces", now never indexed.
+    // With workspace-ui the page is the one it always was (session-ui renders it since 0.152.0), never indexed. This visit is a guest's, so its way back is the
+    // public home (kit.errors.guest_home_url, "/"), not "your workspaces"; a member's 403 keeps that (WorkspaceRefusalCheck).
     $missing = $get('/kit-no-such-route', $inertia);
     $props = json_decode((string) $missing->getContent(), true)['props'] ?? [];
-    check($missing->getStatusCode() === 404 && ($props['title'] ?? null) === 'Page not found' && ($props['message'] ?? null) === 'This request is unavailable. Your access or the resource may have changed.' && ($props['recovery_url'] ?? null) === '/me/workspaces' && ($props['recovery_label'] ?? null) === 'Return to your workspaces' && $missing->headers->get('X-Robots-Tag') === 'noindex, nofollow',
-        'with workspace-ui a 404 keeps its title, message and "Return to your workspaces" (/me/workspaces), and is sent with X-Robots-Tag: noindex, nofollow (got '.json_encode(array_intersect_key($props, array_flip(['recovery_url', 'recovery_label']))).' '.json_encode($missing->headers->get('X-Robots-Tag')).')');
+    check($missing->getStatusCode() === 404 && ($props['title'] ?? null) === 'Page not found' && ($props['message'] ?? null) === 'This page doesn’t exist. It may have moved, or the link may be wrong.' && ($props['recovery_url'] ?? null) === '/' && ($props['recovery_label'] ?? null) === 'Go to the home page' && ($props['home_url'] ?? null) === '/' && $missing->headers->get('X-Robots-Tag') === 'noindex, nofollow',
+        'with workspace-ui a guest\'s 404 keeps its title, says the page doesn\'t exist, goes home to the public home (/), and is sent with X-Robots-Tag: noindex, nofollow (got '.json_encode(array_intersect_key($props, array_flip(['recovery_url', 'recovery_label']))).' '.json_encode($missing->headers->get('X-Robots-Tag')).')');
     check($get('/kit-expired', $inertia)->headers->get('X-Robots-Tag') === 'noindex, nofollow', 'and so is the 419');
 
     // Route binding: outside any workspace there is nothing to bind (a 404), not workspace_required (a 500); inside one, another workspace's row is a 404 through

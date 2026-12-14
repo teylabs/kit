@@ -387,7 +387,8 @@ return [
 
     // The kit's error page (session-ui's, with or without workspace-ui). `home_url` is its way back for a signed-in viewer ("Go to the home page"), such as "/next".
     // Null: "Return to your workspaces" (/me/workspaces) with workspace-ui, else the app's own home (fortify.home, which is kit.home by default).
-    'errors' => ['home_url' => null],
+    // `guest_home_url` is a signed-out visitor's "Go to the home page": a public page ("/" by default, or when unset), never one that sends them to sign in.
+    'errors' => ['home_url' => null, 'guest_home_url' => '/'],
 
     // What a guest sees at the kit's home: the app's marketing page, as an invokable class (taking the Request) the container builds. Null sends a guest to sign in.
     // Anyone signed in is always redirected (302, no-store) to their workspace, else /me.

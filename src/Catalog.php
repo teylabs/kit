@@ -20,7 +20,7 @@ final readonly class Catalog
         'access' => 'sha256:98af2e26dd12f50c7e65dcf10e9692afdbc611248571e12d379e0cc7405a2de6',
         'settings' => 'sha256:3c1e24b1ef26ec6d19c8b33a84b0974f82ae2e041a5b0a57c853938bc743faf7',
         'shell' => 'sha256:ac2d61e1a0fc11719b14459b82ef9f02ad46ab0280c4e5e82df350da56be3474',
-        'session-ui' => 'sha256:aa60e5d986134c3abaaee58fa3579ed8b06dc092e1fe04f9777d8e73988fc7ff',
+        'session-ui' => 'sha256:127cc60fc94d7618eea07ae32db13f3c4970536aef3b4fe0aa34e78f16ccef5e',
         'workspace-ui' => 'sha256:c8d266ae90541f6e1dc9d12045a275bd0f42e485decde54626f079a093c9edfa',
         'mcp' => 'sha256:f94e9057e6575fa3c6f6496004dd2ddd1e370f48fb1d86e682badd8bad80e048',
         'notes' => 'sha256:9c1c18a6c967b6059b7281d803fae1fcd7614ddbabcf07974cd0f9f69c3ebe65',

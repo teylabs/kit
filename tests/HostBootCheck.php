@@ -313,6 +313,15 @@ try {
 
         return 'booted';
     })() === 'kit.errors.home_url must be a URL or path, or null for the default; string given.', 'an empty kit.errors.home_url stops the boot');
+    check((function (): string {
+        try {
+            host(['core', 'shell', 'session-ui'], ['errors' => ['guest_home_url' => ' ']]);
+        } catch (InvalidArgumentException $error) {
+            return $error->getMessage();
+        }
+
+        return 'booted';
+    })() === 'kit.errors.guest_home_url must be a URL or path, or null for "/"; string given.', 'an empty kit.errors.guest_home_url stops the boot');
     // The pages themselves over HTTP (sign-in, its redirect, an invitation, the missing account pages): composer test:auth-only.
     $branded = host(['core', 'workspaces', 'access', 'settings', 'session-ui'], ['brand_mail' => false]);
     check($branded['config']->get('mail.from.name') === 'Host Own Name', 'brand_mail => false keeps mail the host\'s even with session-ui');

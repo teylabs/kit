@@ -11328,7 +11328,7 @@ test('the first-deploy pages draw EmptyState for nothing-yet and a button for th
         await visit('error');
         assert.equal(await tab.locator('[data-error-state][data-empty-state]').count(), 1, 'the error page is an EmptyState');
         assert.equal(await tab.locator('[data-error-state]').getByRole('link', { name: 'Sign in' }).count(), 1, 'a guest is offered signing in');
-        assert.match(await tab.getByRole('alert').textContent(), /sign in/i, 'a guest gets guest copy');
+        assert.match(await tab.getByRole('alert').textContent(), /doesn’t exist/, 'a 404 says the page doesn\'t exist');
         await visit('error-app');
         assert.equal(await tab.getByRole('link', { name: 'Return to your workspaces' }).count(), 1, 'a member is offered their workspaces');
         await visit('search-blank');
@@ -20409,9 +20409,11 @@ const reducedMotionDrawer = (scheme) => async () => {
 test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, light)', reducedMotionDrawer('light'));
 test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, dark)', reducedMotionDrawer('dark'));
 
-// ── The error page as a guest (error.html, the PublicShell): the guest copy replaces the server's message only where the error could tell a guest that a
-// page exists (403, 404); an expired page (419) keeps its message, that it was open too long, and offers its reload first. With no logomark (`&mark=none`:
-// the kit's placeholder with no file) the header names the product instead of drawing a monogram or an image. `KIT_ERROR_GUEST_SCREENSHOT=<path prefix>`.
+// ── The error page as a guest (error.html, the PublicShell): the guest copy replaces the server's message only where a refusal could tell a guest that a
+// page exists (403); a 404 says the page doesn't exist (the server's message), and an expired page (419) keeps its message, that it was open too long, and
+// offers its reload first. "Go to the home page" is the public home the server sends (`kit.errors.guest_home_url`, here `/site`), never sign-in. With no
+// logomark (`&mark=none`: the kit's placeholder with no file) the header names the product instead of drawing a monogram or an image.
+// `KIT_ERROR_GUEST_SCREENSHOT=<path prefix>`.
 const guestError = (width, scheme) => async () => {
     const context = await browser.newContext({ viewport: { width, height: 800 } });
     try {
@@ -20419,12 +20421,13 @@ const guestError = (width, scheme) => async () => {
             const tab = await context.newPage();
             const errors = [];
             tab.on('pageerror', (error) => errors.push(error.message));
-            await tab.goto(`${authUrl}error.html?shell=public&status=${status}&mark=none${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.goto(`${authUrl}error.html?shell=public&status=${status}&mark=none&guest-home=%2Fsite${scheme === 'dark' ? '&dark' : ''}`);
             await tab.getByRole('alert').waitFor();
             const shown = await tab.evaluate(() => ({
                 message: document.querySelector('[role="alert"]').textContent.trim(),
                 heading: document.querySelector('[data-error-state] h2')?.textContent.trim(),
                 primary: [document.querySelector('[data-error-recovery]').textContent.trim(), document.querySelector('[data-error-recovery]').getAttribute('href')],
+                home: [document.querySelector('[data-error-home]')?.textContent.trim(), document.querySelector('[data-error-home]')?.getAttribute('href')],
                 mark: (() => {
                     const link = document.querySelector('[data-shell-wordmark]');
                     const named = link.querySelector('[data-shell-lockup]');
@@ -20435,13 +20438,19 @@ const guestError = (width, scheme) => async () => {
                 assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message, not the guest copy');
                 assert.equal(shown.heading, 'This page expired');
                 assert.deepEqual(shown.primary, ['Reload the page', '/invoices/42/edit'], '419: Reload the page comes first, to a guest too');
+            } else if (status === 404) {
+                assert.equal(shown.message, 'This page doesn’t exist. It may have moved, or the link may be wrong.', '404: the page isn\'t there, not a refusal');
+                assert.equal(shown.heading, 'We can’t find this page');
+                assert.deepEqual(shown.primary, ['Sign in', '/login'], '404: Sign in first');
             } else {
-                assert.equal(shown.message, 'This page may not exist, or you may need to sign in to see it.', `${status}: the guest copy hides whether the page exists`);
-                assert.deepEqual(shown.primary, ['Sign in', '/login'], `${status}: Sign in first`);
+                assert.equal(shown.message, 'This page may not exist, or you may need to sign in to see it.', '403: the guest copy hides whether the page exists');
+                assert.equal(shown.heading, 'This is unavailable');
+                assert.deepEqual(shown.primary, ['Sign in', '/login'], '403: Sign in first');
             }
+            assert.deepEqual(shown.home, ['Go to the home page', '/site'], `${status}: the home link is the public home, not sign-in`);
             assert.deepEqual(shown.mark, { images: 0, text: 'Example Product', named: true }, `${status}: no logomark, so the header names the product (no image, no monogram)`);
             const shots = process.env.KIT_ERROR_GUEST_SCREENSHOT;
-            if (shots && status === 419) await tab.screenshot({ path: `${shots}-419-${width}-${scheme}.png`, fullPage: true });
+            if (shots) await tab.screenshot({ path: `${shots}-${status}-${width}-${scheme}.png`, fullPage: true });
             await axeClean(tab, `error ${status} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
             assert.deepEqual(errors, []);
             await tab.close();
@@ -20450,10 +20459,10 @@ const guestError = (width, scheme) => async () => {
         await context.close();
     }
 };
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, light)', guestError(1280, 'light'));
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (1280px, light)', guestError(1280, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
 
 // ── The error page's gap under the PublicShell's header (error.html?shell=public): a branded site mounts the shell with `padded` false (its own pages set
 // their spacing), and the heading sat flush under the header. With `&unpadded` the shell hands its top padding to the page, so the heading starts the same
@@ -20526,7 +20535,7 @@ const soloError = (width, scheme) => async () => {
                 assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message');
                 assert.deepEqual(shown.actions, [['Reload the page', '/invoices/42/edit']], '419: Reload the page, and nothing else');
             } else {
-                assert.equal(shown.message, 'This request is unavailable. Your access or the resource may have changed.', `${status}: the server's message, not the guest copy`);
+                assert.equal(shown.message, status === 404 ? 'This page doesn’t exist. It may have moved, or the link may be wrong.' : 'This request is unavailable. Your access or the resource may have changed.', `${status}: the server's message, not the guest copy`);
                 assert.deepEqual(shown.actions, [['Go to the home page', '/next']], `${status}: the configured way back, and nothing else`);
             }
             assert.equal(shown.trail, 0, `${status}: no breadcrumb trail`);
