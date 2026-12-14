@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.150.4
+
+Features affected: core (`/up`'s health checks) and workspaces (`Rls::ungranted()`), and library components `Kit/Form/Repeater.vue` and `Kit/Form/FormFieldset.vue`; no resource pins change. Config: none. No ViewModel changes shape.
+
+Two gaps: a Repeater had nowhere to show an error on the list as a whole (Fleet #8938), and `/up` stayed 200 after a restore that left out the RLS runtime role's grants, while every page was a 500 (Fleet #8913).
+
+### Fixed
+
+- **A Repeater shows the list's own error.** Laravel keys an error about the whole list under the list's name ("The shares must add up to 100%." on `fee_instalments`). A Repeater now shows the form's error for its `name`, or the new `error` prop, which wins, as the kit FormError line under its rows. The Repeater's root is now a group named by its `add-label` (it carried the label with no role before), described by the error line and `aria-invalid` while it shows. It claims its `name` as a Field does, so FormActions doesn't repeat the error on its form error line. Rows' own errors are unchanged. docs/form-fields.md says so.
+- **FormFieldset takes `error`.** A group's error that belongs to no single field in it is the fieldset's last line, and the fieldset is described by its description and the error and is `aria-invalid` while it shows.
+- **`/up` reads its tables as the app's requests do.** It read only the catalogue (`Schema::hasTable`), which needs no grant, so a runtime role without its table grants still passed. It now reads each table it checks on the connection requests use: the RLS runtime connection (`kit.tenancy.rls.connection`) when RLS is on, the default otherwise. With RLS on, it also fails when the runtime role lacks `SELECT, INSERT, UPDATE, DELETE` on a table or `USAGE` on a sequence in the schema, through `Rls::ungranted()`, the query the preflight already ran. Without RLS, and on SQLite, a healthy app stays healthy. docs/rls.md says so.
+- **docs/rls.md covers backups.** Under `FORCE ROW LEVEL SECURITY` the table owner is held to the policy: its `pg_dump` fails, and with `--enable-row-security` it exits 0 with no tenant rows. Back up as a `BYPASSRLS` role, and run `migrate` on the admin connection after a restore to grant the runtime role again.
+
+What apps do: drop a list error the page drew beside its Repeater, or pass it as `error`. Back up as a `BYPASSRLS` role, not the table owner.
+
+Checked by `composer test:rls` on PostgreSQL: with the runtime role's table and sequence grants revoked, `/up` fails, also when the default connection is the owner, and passes again once they're granted back. On v0.150.3 it passed. `test:host-boot` and `test:signed-in-devices` cover `/up` on SQLite. The browser job's `?repeater-error` (a Repeater with the form's list error and a FormActions over the same errors, a table-layout one with `error`, one without, and a FormFieldset with `error`) runs in light and dark at 1280 and 390px with axe and contrast. On v0.150.3 it fails. The browser floor goes from 693 to 694. Not covered: Safari and Firefox, a consumer app's own pages, a real restore, and Neon or Laravel Cloud.
+
 ## v0.150.3
 
 Features affected: none (library components `Kit/Form/SwatchPicker.vue` and `Kit/Table/LineItems.vue`; no resource pins change). Config: none. No ViewModel changes shape.

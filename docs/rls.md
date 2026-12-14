@@ -63,6 +63,17 @@ It is opt-in (`kit.tenancy.rls.enabled`, off by default) and PostgreSQL only. **
 
    `Rls::unprotected()` returns the same list of unprotected tables, for an architecture test.
 
+6. **`/up`.** With RLS on, the health check reads its tables on the runtime connection and fails when the runtime role lacks `SELECT, INSERT, UPDATE, DELETE` on a table or `USAGE` on a sequence in the schema, the same grants the preflight checks. Without RLS (or on SQLite) it reads them on the default connection. A restore that leaves out the runtime role's grants makes every page a 500, so `/up` reports down too, until the next `migrate` grants them again.
+
+## Backups and restores
+
+Back up as a role with `BYPASSRLS` (on Neon, the injected owner, which has it through `neon_superuser`), never as a plain table owner. Under `FORCE ROW LEVEL SECURITY` the owner is held to the policy, and `pg_dump` sets no workspace:
+
+- Run as the owner, `pg_dump` fails: "query would be affected by row-level security policy".
+- Run as the owner with `--enable-row-security`, it **exits 0 and dumps no tenant row**. Each protected table's `COPY` is empty. Nothing in the output or the exit code says so.
+
+Restore as the owner, then run `php artisan migrate` on the admin connection (or `kit:rls:role`), which grants the runtime role every table and sequence again. A restore with `--no-acl` or `--no-privileges`, or into a database where the runtime role didn't exist yet, leaves those grants out.
+
 ## Shared tables (`except`)
 
 Some tables have a `workspace_id` column but are read before a workspace is chosen, or hold rows for no workspace. They stay unprotected and are listed in `kit.tenancy.rls.except`:
@@ -107,6 +118,7 @@ Laravel Cloud's Serverless Postgres is Neon. From the documentation (not verifie
 - a workspace request through `ResolveWorkspace`;
 - queued jobs on the database queue: a tenant-aware job in its workspace and one without, an undeclared job with and without a workspace, a `NotTenantAware` job, the default on and the `tenant_aware_jobs` list, and Concierge's invitation jobs;
 - the guard and `kit:preflight`'s RLS problems (superuser, `BYPASSRLS`, owner, unprotected table, admin as runtime, ungranted table and sequence);
+- `/up` with the runtime role's table and sequence grants revoked: down, also when the default connection is the owner, and healthy again once the grants are back;
 - the grants after every migrate: a table a second owner login created is granted by its next migrate (with nothing to run, then with a new table), and skipped when the runtime role is the migrating login or does not exist;
 - `workspace_secrets` (protected by its own migration): forced RLS with the policy, and refused reads, updates and inserts across workspaces;
 - the no-op on SQLite.

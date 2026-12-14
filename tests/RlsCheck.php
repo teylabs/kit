@@ -6,7 +6,7 @@
 // Covered: the runtime role command, the policy helper and guard, refusals with app scoping removed (select, update, delete, insert, move across workspaces),
 // a missing setting, SET LOCAL leaving nothing behind, a workspace request through ResolveWorkspace, queued jobs (in their workspace, without one, not
 // tenant-aware), the preflight problems (superuser, BYPASSRLS, owner, unprotected table, admin as runtime, ungranted table and sequence), the grants
-// after every migrate (a second owner login, skipped for the migrating login or a missing role), and the no-op on another driver.
+// after every migrate (a second owner login, skipped for the migrating login or a missing role), /up with the runtime role's grants revoked, and the no-op on another driver.
 // Not covered: a real pooler (PgBouncer), Octane, Horizon or a long-lived worker process, Laravel Cloud, Inertia pages.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -28,6 +28,7 @@ use Illuminate\Events\EventServiceProvider;
 use Illuminate\Filesystem\FilesystemServiceProvider;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Hashing\HashServiceProvider;
 use Illuminate\Http\Request;
@@ -504,6 +505,33 @@ try {
     $refused = rlsRefusal(fn () => DB::statement('truncate rls_notes'));
     rlsCheck($refused !== null && str_contains($refused, 'permission denied') && $admin->table('rls_notes')->count() === 4, 'nor TRUNCATE (which skips RLS): it has no TRUNCATE grant');
     rlsCheck(Rls::within($a, fn () => DB::table('rls_later')->insert(['workspace_id' => $a])) === true && $admin->table('rls_later')->count() === 1, 'a table created after kit:rls:role is granted to it by default privileges');
+
+    // /up reads as the runtime role. A restore that leaves out its grants (Fleet #8913) makes every page a 500, so /up must report down too, also when the
+    // default connection is the owner and the runtime one is named in kit.tenancy.rls.connection. The schema's USAGE stays (as `public`'s does for PUBLIC):
+    // without it the tables already read as missing. The migrate after the restore grants them again. Checked through the provider's own /up listener, with
+    // the remembered pass flushed each time.
+    $health = function () use ($app): string {
+        $app['cache']->store()->flush();
+        try {
+            $app['events']->dispatch(new DiagnosingHealth);
+        } catch (RuntimeException $error) {
+            return $error->getMessage();
+        }
+
+        return 'healthy';
+    };
+    rlsCheck($health() === 'healthy', '/up is healthy while the runtime role holds its grants ('.$health().')');
+    $admin->statement('revoke all on all tables in schema kit_rls from "'.$runtimeRole.'"');
+    $admin->statement('revoke all on all sequences in schema kit_rls from "'.$runtimeRole.'"');
+    $down = $health();
+    rlsCheck(str_contains($down, 'the table users cannot be read on the connection pgsql (SQLSTATE 42501)') && str_contains($down, 'the runtime role lacks grants on') && ! str_contains($down, 'is missing'), '/up reports down when the runtime role lacks its grants: '.$down);
+    $config->set('database.default', 'pgsql_admin');
+    $config->set('kit.tenancy.rls.connection', 'pgsql');
+    $down = $health();
+    $config->set('database.default', 'pgsql');
+    $config->set('kit.tenancy.rls.connection', null);
+    rlsCheck(str_contains($down, 'the table users cannot be read on the connection pgsql') && str_contains($down, 'the runtime role lacks grants on'), '/up reads as the runtime connection also when the default connection is the owner: '.$down);
+    rlsCheck(Rls::grantExisting($runtimeRole, $admin) && $health() === 'healthy', 'the grants back (as the next migrate gives them), /up is healthy again');
 
     // A second owner login migrates a table: kit:rls:role's default privileges were set for the admin, not for it, so nothing grants it yet.
     $admin->statement('create role "'.$ownerRole.'" login nosuperuser nobypassrls password '.$admin->getPdo()->quote($password));

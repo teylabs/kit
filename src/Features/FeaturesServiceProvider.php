@@ -16,6 +16,7 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
@@ -331,7 +332,14 @@ final class FeaturesServiceProvider extends ServiceProvider
             });
         }
         if ($features !== []) {
-            Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => (new HealthChecks($placeholderCheck ? Brand::placeholders(...) : static fn (): array => [], $features))->handle($event));
+            // With RLS on (workspaces), /up reads as the runtime role and checks its grants (Rls::ungranted), so a restore that left them out reports down.
+            $rls = in_array('workspaces', $features, true);
+            Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => (new HealthChecks(
+                $placeholderCheck ? Brand::placeholders(...) : static fn (): array => [],
+                $features,
+                $rls ? static fn (): ?string => Rls::enabled() ? Rls::connection() : null : null,
+                $rls ? static fn (string $connection): array => array_map(fn (object $row): string => $row->name, Rls::ungranted(DB::connection($connection))) : null,
+            ))->handle($event));
         }
         $this->commands([PreflightCommand::class, QueryReportCommand::class, FirstRunDemoCommand::class, CacheCommand::class, ClearCommand::class]);
         $this->optimizes('structure-scouts:cache', 'structure-scouts:clear', 'kit-structure-scouts');

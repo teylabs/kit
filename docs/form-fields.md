@@ -29,6 +29,19 @@ Inside a Repeater row, a Field named under that row (with the row slot's `name('
 
 You no longer pass `errors[name('amount')]` to the Field yourself. A Field in a row named outside the row (`title`) reads the form's errors, as anywhere else. `fieldError(errors, name)` is the lookup, in `Form/repeaterState.ts`.
 
+### The list's own error
+
+Laravel puts an error about the list as a whole under the list's own key: "The shares must add up to 100%." on `fee_instalments`, beside `fee_instalments.1.share` for one row. A Repeater shows the form's error for its `name` (or the outer row's, for a nested Repeater), or `error` when you pass one, which wins. It's the kit `FormError` line under the rows, above the Add button, with `role="alert"`.
+
+The Repeater is a group named by its `add-label`. While the list has an error, the group is described by that line and is `aria-invalid`, and it claims its `name` the way a Field does, so FormActions doesn't repeat the error on its form error line. The rows' own errors are unchanged: each row still shows "N problems in Item 2" and its Fields their own errors.
+
+A `FormFieldset` takes `error` too, for a group's error that belongs to no single field in it. It's the fieldset's last line, and the fieldset is described by its description and the error and is `aria-invalid` while it shows. It reads nothing from the form by itself.
+
+```vue
+<Repeater name="fee_instalments" :rows="instalments" :template="{ share: '' }" item-label="Instalment" add-label="Add instalment">…</Repeater>
+<FormFieldset title="Reminders" :error="form.errors.reminders">…</FormFieldset>
+```
+
 ## FormActions density
 
 `FormActions` is the bar at a form's foot: a top border, 24px side padding and 12px above and below, with a 12px gap. That stays the default. `density="compact"` is the bar inside something small that already has its own edge and padding, such as a comment composer or a card's footer row: no border or padding of its own and an 8px gap. Status, Cancel, the submit button, the leave guard and the submit gate are the same.
@@ -150,6 +163,7 @@ Hooks: `data-slot-field`, `data-slot-field-lane`, `data-slot-field-block`, `data
 - **Textarea bound one way (browser, `?textarea`):** a Textarea with `:model-value` saved on `@change`, and one bound to `null` with a `defaultValue`, are typed into and blurred; the change flags them invalid and they re-render with the old model, keeping the typed text. The `null` one starts empty. Fails on v0.120.0.
 - **Node:** `tests/js/number.test.mjs` covers `fieldError`: bracket, mixed and dot names against dot-keyed and bracket-keyed errors, another field of the same row, an index that is a prefix of another (`2` and `20`) and an exact key winning.
 - **Browser (`?field-paths`):** Fields named `title`, `contacts[0][email]`, `contacts[0].email` and `contacts.1.name` show Laravel's dot-path errors, are `aria-invalid` and described by the error; a Field with no error is described by its description only; the default Field's classes are unchanged. A Repeater row's error shows on its row's Field and follows the row when it moves up. The default FormActions bar keeps its border, padding and gap; the compact bar has none of its own and an 8px gap. axe with contrast, light and dark.
+- **Browser (`?repeater-error`):** a Repeater's list error from the form, and one passed as `error` in the table layout, is the FormError line under the rows, describing the list's group, which is `aria-invalid`; FormActions doesn't repeat it, and the row's own errors stay on its row. A Repeater without an error stays valid. A FormFieldset's `error` is its last line and describes it beside its description. axe with contrast, light and dark, 1280 and 390px.
 - **Browser (`?form-error`, light and dark, 1280 and 390px):** each named Field carries `data-field-name`; a FormCard over useSubmitForm shows `lock_version` and then `_form` (before `version`) on one alert line, nothing for errors its Fields claim (a dot key against a bracket name too), and an unclaimed `venue_id` once; a bare FormActions with `form-error-keys` `['stale']` renders its `form-error` slot with `{ message, key }` and no default line, and treats `_form` as unclaimed. The line sits above the buttons inside the bar; axe with contrast. Fails without the change.
 - **Browser (`?slot-field`, light and dark, 1280 and 390px):** From and For bound both ways; ← and → step From and Shift with them steps For, within the day and `max-minutes`; a drag and a right-edge resize land on the step; typing in From moves the block and the view follows it; over taken or blocked time it is red, `aria-invalid` and described by the named clash; a Field's label names it and its error marks it invalid; axe with contrast. Fails on v0.132.0. `&text` binds For to a text input's string: `'90'` is 90 minutes, a step writes `'105'` back, and `'abc'` is the shortest block, never NaN, kept as typed. A 15-minute block beside blocked time and at the view's right end shows its whole time under the lane, inside it and clear of the taken labels. The hint is one line. Each in light and dark at 1280 and 390px with axe contrast; each fails on v0.135.0. vue-tsc (`typecheck/fixtures/SlotFieldFor.vue`): For binds a number or a string model, each written back as its own type, and not a boolean.
 - **Not covered:** a host's real Inertia `<Form>` (the fixture provides the context Inertia does) and a screen-reader run.
