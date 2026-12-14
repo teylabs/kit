@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.154.2
+
+Features affected: none (library `Tey\Kit\Honeypot\Honeypot` and docs/honeypot.md; no resource pins change). Config: none. No ViewModel changes shape.
+
+A person on a public form with the kit's bot trap who got any validation error and sent again within `kit.honeypot.min_seconds` (3 by default) was taken for a bot: thanked, and nothing kept. The page's render after the error gave them a brand-new start time, so their clock restarted. The long-open message ("This form was open for a long time. Send it again.") asks for exactly that quick resend, so it always went this way.
+
+### Fixed
+
+- **Sending again after an error is kept.** `Honeypot::field()` reads the start time the person sent from Laravel's old input, flashed with the error. It keeps their clock running from the first page, but never starts it later than `min_seconds` ago, so a quick fix-and-send is not caught, and sending again at once after the long-open message is neither caught nor refused again. A send still inside the minimum keeps its own clock (still caught), and a tampered or missing start time gives a fresh one, as before. `field()` takes an optional `minSeconds`, for a form whose `caught()` uses its own.
+- **The `useForm()` recipe sends the new start time.** docs/honeypot.md now copies `props.honeypot.started` into the form's data on each render. Without it, a `useForm()` form kept its first start time and, once open too long, was refused with the same message on every send until the page was reloaded. `<Form>` posts the hidden field, which already follows the prop.
+
+What apps do: nothing for `<Form>`. A page that builds a `useForm()` with `form_started` adds the `watch` from docs/honeypot.md › The page. A form with `Honeypot::caught($request, minSeconds: n)` passes the same `minSeconds` to `Honeypot::field()`.
+
+Checked by `composer test:honeypot` on Laravel's real validator, encrypter and an array session with a frozen clock: a page rendered again after an error with the old input lets a send a second later through, a form open a day and a second is refused and then sent again at once is neither caught nor refused, a send inside the minimum is still caught, a tampered or absent start time gives a fresh one, and `field(minSeconds:)` matches `caught(minSeconds:)`. On v0.154.1 the first of these fails (caught). By hand in a minimal Laravel host (a public contact page with `Honeypot::field()`, `new Honeypot` and `caught()` as docs/honeypot.md shows, 3 s minimum, 10 s maximum) in a fresh signed-out browser at 1280 and 390px: a person who left out their name, typed it and sent at once, and one who left the form open past the limit and pressed Send again, were both kept; on v0.154.1 both were thanked and nothing was kept. Not covered: an Inertia `useForm()` page in a browser (the docs change), Safari and Firefox.
+
 ## v0.154.1
 
 Features affected: session-ui (re-pinned `sha256:aa60e5d9…8fc7ff` → `sha256:127cc60f…ccef5e`: `Workspace/Error/Page.vue` takes a guest's home from the server and words a 404 as not found). Config: `kit.errors.guest_home_url` (new, `"/"` by default). `ErrorViewModel` gains `home_url`; `types/kit.d.ts` regenerated.
