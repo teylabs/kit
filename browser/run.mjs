@@ -18830,6 +18830,47 @@ test('SwatchPicker: a Field\'s error and a standalone `error` (the FormError lin
     }
 });
 
+// ── A list's own error (?repeater-error, docs/form-fields.md): a Repeater shows the form's error on its own name, or its `error`, as the kit FormError line
+// under its rows, describing the list's group, which is aria-invalid; the form's FormActions doesn't repeat it. A FormFieldset's `error` is its last line and
+// describes it beside its description. Without an error a Repeater stays valid. Light and dark, 1280 and 390px, axe with contrast. KIT_REPEATER_ERROR_SCREENSHOT=<prefix>.
+test('Repeater and FormFieldset: the list\'s own error is a FormError line under the rows that describes the group and makes it aria-invalid', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'repeater-error&dark' : 'repeater-error', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const described = (locator) => locator.evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent.trim() ?? `missing #${id}`));
+                const underRows = (key) => tab.locator(`[data-case="${key}"] [data-repeater-error]`).evaluate((el) => {
+                    const rows = el.parentElement.querySelector(':scope > [data-repeater-rows]');
+                    const add = el.parentElement.querySelector(':scope > [data-repeater-add]');
+                    return Boolean(rows && rows.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && (!add || el.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING));
+                });
+                for (const [key, name, message] of [['context', 'Add instalment', 'The shares must add up to 100%.'], ['prop', 'Add tier', 'Add at least one tier above $500.']]) {
+                    const group = tab.getByRole('group', { name, exact: true });
+                    assert.equal(await group.count(), 1, `${where} ${key}: the list is a group named by its add label`);
+                    assert.equal(await group.getAttribute('aria-invalid'), 'true', `${where} ${key}: invalid while it has an error`);
+                    assert.deepEqual(await described(group), [message], `${where} ${key}: described by its error line`);
+                    assert.equal(await tab.locator(`[data-case="${key}"] [data-repeater-error]`).getAttribute('role'), 'alert');
+                    assert.equal(await underRows(key), true, `${where} ${key}: the error line is under the rows, above Add`);
+                    assert.equal(await tab.locator(`[data-case="${key}"] [data-repeater-error][error]`).count(), 0, `${where} ${key}: \`error\` is a prop, not an attribute`);
+                }
+                assert.deepEqual(await tab.locator('[data-case="context"] [data-form-error]').allInnerTexts(), ['The shares must add up to 100%.'], `${where}: FormActions doesn't repeat the list's error`);
+                assert.deepEqual(await tab.locator('[data-case="context"] [data-repeater-row] [role="alert"]').allInnerTexts(), ['1 problems in Instalment 2', 'Enter a share of at least 1%.'], `${where}: the row's own errors stay on its row`);
+                const valid = tab.getByRole('group', { name: 'Add contact', exact: true });
+                assert.equal(await valid.getAttribute('aria-invalid'), null, `${where}: valid without an error`);
+                assert.equal(await valid.getAttribute('aria-describedby'), null, `${where}: described by nothing without an error`);
+                assert.equal(await tab.locator('[data-case="valid"] [data-form-error]').count(), 0, `${where}: no error line without an error`);
+                const fieldset = tab.locator('fieldset[data-case="fieldset"]');
+                assert.equal(await fieldset.getAttribute('aria-invalid'), 'true', `${where}: the fieldset is invalid with \`error\``);
+                assert.deepEqual(await described(fieldset), ['We send them before each instalment is due.', 'Choose at least one way to remind payers.'], `${where}: the fieldset is described by its description and its error`);
+                assert.equal(await fieldset.evaluate((el) => el.lastElementChild.matches('[data-form-error][role="alert"]')), true, `${where}: the fieldset's error is its last line`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_REPEATER_ERROR_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_REPEATER_ERROR_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
 // ── LineItems cells (?line-items-cells, docs/line-items.md): stacked, a line's pair whose value is '' or null is left out, while the table keeps every cell;
 // RowActions in a cell follows the column's alignment (centred under `center`, at the end under `end`), and outside a table stays at its box's end. Light
 // and dark, 1280 and 390px, axe with contrast. KIT_LINE_ITEMS_CELLS_SCREENSHOT=<prefix>.

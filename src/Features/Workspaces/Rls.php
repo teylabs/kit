@@ -170,8 +170,7 @@ final class Rls
             $role = $db->selectOne('select current_user as name, rolsuper as super, rolbypassrls as bypass from pg_roles where rolname = current_user');
             $owned = $db->select('select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user order by tablename');
             $unprotected = self::unprotected($name);
-            // The tables and sequences it cannot use: has_table_privilege() with a list is true for any one of them, so each privilege is asked alone.
-            $ungranted = $db->select("select c.relname as name, c.relkind as kind from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = current_schema() and ((c.relkind in ('r', 'p') and not (has_table_privilege(c.oid, 'SELECT') and has_table_privilege(c.oid, 'INSERT') and has_table_privilege(c.oid, 'UPDATE') and has_table_privilege(c.oid, 'DELETE'))) or (c.relkind = 'S' and not has_sequence_privilege(c.oid, 'USAGE'))) order by c.relkind, c.relname");
+            $ungranted = self::ungranted($db);
         } catch (Throwable $error) {
             return ['the runtime connection '.$name.' cannot be checked ('.get_class($error).')'];
         }
@@ -197,6 +196,17 @@ final class Rls
         }
 
         return $problems;
+    }
+
+    /**
+     * The tables (kind `r` or `p`) and sequences (`S`) in the current schema that `$db`'s login cannot use: SELECT, INSERT, UPDATE and DELETE, or USAGE.
+     * has_table_privilege() with a list is true for any one of them, so each privilege is asked alone. For the preflight, and for /up (HealthChecks).
+     *
+     * @return list<object{name: string, kind: string}>
+     */
+    public static function ungranted(Connection $db): array
+    {
+        return array_values($db->select("select c.relname as name, c.relkind as kind from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = current_schema() and ((c.relkind in ('r', 'p') and not (has_table_privilege(c.oid, 'SELECT') and has_table_privilege(c.oid, 'INSERT') and has_table_privilege(c.oid, 'UPDATE') and has_table_privilege(c.oid, 'DELETE'))) or (c.relkind = 'S' and not has_sequence_privilege(c.oid, 'USAGE'))) order by c.relkind, c.relname"));
     }
 
     /**

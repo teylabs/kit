@@ -27,7 +27,9 @@ import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import RepeaterRowProvider from './RepeaterRow.vue';
 import SortableHandle from '@/components/Kit/Data/SortableHandle.vue';
 import { useSortable } from '@/components/Kit/Data/sortable';
+import FormError from './FormError.vue';
 import {
+    fieldError,
     fieldPath,
     mappedErrors,
     preserveNativeEdits,
@@ -49,6 +51,7 @@ const props = withDefaults(
         actionsInMenu?: boolean;
         removable?: boolean | { label: string; rowIds: string[] };
         errors?: Record<string, string>;
+        error?: string | null;
         flush?: boolean;
         externalAdd?: boolean;
         orderButtons?: boolean;
@@ -112,6 +115,13 @@ const errors = computed(
               )
             : (context?.errors ?? {})),
 );
+// The list's own error, which Laravel keys under the list's name ("the shares must add up to 100%" on `fee_instalments`): `error` (an empty one shows none),
+// else the form's (or the outer row's) error for `name`. It is the kit FormError line under the rows, and describes the list's group, which is aria-invalid while it shows. While it
+// shows, the root claims `name` (`data-field-name`, as a Field does), so FormActions doesn't repeat it on its form error line.
+const listError = computed(
+    () => (props.error ?? fieldError(errors.value, props.name)) || null,
+);
+const listErrorId = `${useId()}-error`;
 const limit = computed(() => ({
     min: props.limits?.min ?? 0,
     max: props.limits?.max ?? Infinity,
@@ -291,7 +301,11 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
     <div
         ref="root"
         :class="table ? '@container grid min-w-0 gap-2' : 'grid min-w-0 gap-4'"
+        role="group"
         :aria-label="addLabel"
+        :aria-describedby="listError ? listErrorId : undefined"
+        :aria-invalid="listError ? 'true' : undefined"
+        :data-field-name="listError ? name : undefined"
     >
         <div
             v-if="table && entries.length"
@@ -508,6 +522,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
             </section>
         </div>
         <slot v-if="!entries.length" name="empty" />
+        <FormError :id="listErrorId" :message="listError" data-repeater-error />
         <button
             v-if="
                 canEdit &&
