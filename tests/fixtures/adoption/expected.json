@@ -1041,6 +1041,24 @@
       "why": "The booking form binds the kit SlotField to its From and For fields."
     },
     {
+      "app": "image-choice-hand-rolled",
+      "surface": "form.image-choice",
+      "facts": {
+        "has-file-uploads": true
+      },
+      "row": "hand-rolled",
+      "why": "A slide editor picks an uploaded image for the cover from its own ImagePicker.vue, a wrap of aria-pressed buttons, as a presentation app did before the kit had one."
+    },
+    {
+      "app": "image-choice-adopted",
+      "surface": "form.image-choice",
+      "facts": {
+        "has-file-uploads": true
+      },
+      "row": "adopted",
+      "why": "The slide editor's cover is the kit ImageChoice in a Field, beside a FileInput for a new upload."
+    },
+    {
       "app": "calendar-schedule-not-calendar",
       "surface": "calendar.events",
       "facts": {

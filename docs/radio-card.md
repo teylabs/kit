@@ -37,6 +37,7 @@ const answer = ref<string | number | null>(null);
 
 - The `option` slot (`{ option, checked, disabled }`) replaces a card's body. The native radio, the `<label>` around it, the focus ring and the checked ring stay the kit's, so the group still has one tab stop, the arrow keys and form submission. The slot's content is the radio's accessible name; keep it short and put details in `description`.
 - An option with `image: { src, alt }` and no slot is an image tile: the image fills a square box (`aspect-square`, `object-cover`) with `loading="lazy"` and `decoding="async"`, so a grid of about 100 tiles loads as it scrolls without layout shift. A `label`, if given, shows under the image and names the radio (the image is then decorative, `alt=""`); without one, the image's `alt` names it.
+- To pick one of the images a page already has from a compact wrap of 56 or 64px thumbnails, with an optional "none", use [ImageChoice](image-choice.md).
 - Every option needs a `label` or an image `alt`. The option type requires one, and in development the component warns about an option with neither.
 - A checked image or slot tile shows the primary ring and a check mark in its corner, so the state isn't colour alone. The mark is `aria-hidden`: the radio carries the state.
 - `columns` lays the cards out in a grid: `2`, `3`, `4` or `6` (fewer on a phone), or `auto`, which fills each row with tiles at least 7rem wide. Without it the cards stack in one column.

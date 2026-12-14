@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.150.0
+
+Features affected: none (new library component `Kit/Form/ImageChoice.vue`, exported from the barrel with its `ImageChoiceImage` type; new adoption surface `form.image-choice`; no resource pins change). Config: none. No ViewModel changes shape.
+
+### Added
+
+- **ImageChoice: pick one image the page already has.** It replaces the raw `<button>` grids that standards' `ui.raw-controls` flags in an app's slide editor: a cover, a video poster, a timeline item's body and a feed image binding (Fleet #8789).
+  - `images` is `{ value, url, label }[]`, shown as a wrap of 64px tiles, or 56px with `size="small"`. `label` is each image's alt text and its tile's name. Thumbnails load lazily, with their size set.
+  - `v-model` is the chosen `value`, or null. `none-label` adds a first tile that chooses null. With `name`, a hidden input posts the value.
+  - It's a radiogroup with one tab stop. The arrow keys choose and wrap; Home and End go to the ends. Its Field names and describes it, and the Field's error marks it invalid.
+  - The chosen tile has a 2px primary border and a check mark, so the choice isn't shown by colour alone. Focus is the kit's control outline, 2px outside the border.
+
+RadioCardGroup's image tiles were the nearest fit, but they are padded cards at least 7rem wide with a 24px check badge, and have no "none" choice. Docs: `docs/image-choice.md`.
+
+What apps do: replace a hand-rolled image picker with `<ImageChoice>` inside a Field. Standards' `form.image-choice` row only catches a picker in its own file (`*ImagePicker*`, `*ImageChooser*`, `*ThumbnailPicker*`); an inline grid of buttons shows up through `ui.raw-controls`.
+
+Checked in the browser job (`?image-choice`, which fails on v0.149.0: the component doesn't exist). The first check covers the Field's name, description and error, one tab stop, the arrows, Home and End with wrapping, the none tile posting `''`, alt text and lazy loading, and the focus outline outside the 2px border. The second covers 56 and 64px tiles with no sideways scroll, plus axe with contrast, in light and dark at 1280 and 390px. Also checked by `composer test:adoption-fixtures`: `image-choice-hand-rolled`, an ImagePicker.vue of `aria-pressed` buttons, and `image-choice-adopted`.
+
 ## v0.149.0
 
 Features affected: none (library components `Kit/Feedback/Toaster.vue`, `Kit/Feedback/toastPlacement.ts` and `Kit/Action/HeaderActions.vue`; no resource pins change). Config: none. No ViewModel changes shape.
