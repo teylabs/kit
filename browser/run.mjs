@@ -4123,12 +4123,12 @@ test('InputMonth and InputYear: a 3×4 grid with the APG keys; PageUp turns the 
     try {
         await tab.click('[data-slot="input-month"] button');
         await tab.waitForSelector('[role="grid"]');
-        await tab.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'October 2026', null, { timeout: 2000 });
+        await tab.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Oct 2026', null, { timeout: 2000 });
         await tab.keyboard.press('ArrowDown');
-        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'January 2027', 'down from the last row turns the year, same column');
+        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Jan 2027', 'down from the last row turns the year, same column');
         await tab.keyboard.press('PageUp');
         await tab.keyboard.press('PageUp');
-        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'January 2025');
+        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Jan 2025');
         await tab.keyboard.press('End');
         await tab.keyboard.press('Enter');
         await tab.waitForSelector('[role="grid"]', { state: 'detached' });
@@ -4701,7 +4701,7 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
             assert.equal(await tab.getByRole('heading', { level: 2 }).textContent(), 'Thursday, Dec 10, 2026', 'FullCalendar names the day');
             assert.deepEqual(await share('studio', '[data-timeline-event]'), [10, 10], '9 to 10 am on an 8 am to 6 pm day');
             assert.deepEqual(await share('pod', '[data-timeline-event]'), [30, 15], '11 to 12:30');
-            assert.equal(plain(await tab.locator('[data-timeline-event="b3"] > button').getAttribute('aria-label')), 'Pending workshop, Loft, 1:00 PM – 3:00 PM, Held', 'a bar reads its room, time and state');
+            assert.equal(plain(await tab.locator('[data-timeline-event="b3"] > button').getAttribute('aria-label')), 'Pending workshop, 1:00 PM – 3:00 PM, Loft, Held', 'a bar reads its room, time and state');
             assert.equal(await tab.locator('[data-timeline-event="b3"]').evaluate((e) => getComputedStyle(e).backgroundImage.includes('repeating-linear-gradient')), true, 'held is hatched');
             assert.equal(await tab.locator('[data-timeline-event="b4"]').evaluate((e) => getComputedStyle(e).textDecorationLine), 'line-through', 'a no-show is struck through');
             assert.equal(plain(await tab.locator('[data-timeline-row="board"] [data-timeline-blocked]').textContent()), 'Blocked by Studio, 9:00 AM – 10:00 AM', 'a blocked span is read');
@@ -4746,7 +4746,7 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
                 await tab.locator('h1').click();
                 assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, 'leaving the lane drops the ghost');
                 const shortBar = tab.locator('[data-timeline-event="b4"] > button');
-                assert.equal(plain(await shortBar.getAttribute('title')), 'Missed call, Nook, 10:00 AM – 10:30 AM, No-show', 'a short bar shows its whole title and time on hover');
+                assert.equal(plain(await shortBar.getAttribute('title')), 'Missed call, 10:00 AM – 10:30 AM, Nook, No-show', 'a short bar shows its whole title and time on hover');
                 assert.equal(await shortBar.getAttribute('title'), await shortBar.getAttribute('aria-label'), 'as its name');
 
                 await tab.locator('[data-timeline-event="b2"] > button').click();
@@ -4939,13 +4939,13 @@ test('ResourceTimeline: a click after a drop on another row still books or opens
                     const gala = tab.locator('[data-timeline-event="b6"]');
                     const probe = await tab.evaluate(() => { const p = document.createElement('span'); p.className = 'bg-primary text-primary-foreground'; document.body.append(p); const s = getComputedStyle(p); const c = [s.backgroundColor, s.color]; p.remove(); return c; });
                     assert.deepEqual(await gala.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]), probe, `${scheme}: tone primary is the primary colour and its foreground`);
-                    assert.equal(plain(await gala.locator('> button').getAttribute('aria-label')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'a bar past day-ends reads its real times');
-                    assert.equal(plain(await gala.locator('> button').getAttribute('title')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'in its tooltip too');
+                    assert.equal(plain(await gala.locator('> button').getAttribute('aria-label')), 'Gala, 5:00 PM – 9:00 PM, Studio', 'a bar past day-ends reads its real times');
+                    assert.equal(plain(await gala.locator('> button').getAttribute('title')), 'Gala, 5:00 PM – 9:00 PM, Studio', 'in its tooltip too');
                     assert.equal(plain(await gala.locator('> button').innerText()), 'Gala', 'its hour in view is too narrow for the time, so its text is the title alone');
                     assert.deepEqual(await gala.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['end'], 'a chevron marks the clipped end');
                     assert.equal(await gala.evaluate((e) => getComputedStyle(e).borderTopRightRadius), '0px', 'square on that edge');
                     const setup = tab.locator('[data-timeline-event="b7"]');
-                    assert.equal(plain(await setup.locator('> button').getAttribute('aria-label')), 'Early setup, Phone pod, 7:00 AM – 8:30 AM', 'a bar before day-starts reads its real times');
+                    assert.equal(plain(await setup.locator('> button').getAttribute('aria-label')), 'Early setup, 7:00 AM – 8:30 AM, Phone pod', 'a bar before day-starts reads its real times');
                     assert.deepEqual(await setup.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['start'], 'a chevron marks the clipped start');
                     assert.equal(await tab.locator('[data-timeline-event="b1"] [data-timeline-continues]').count(), 0, 'a bar inside the day has none');
                     assert.equal(await gala.locator('[data-timeline-resize]').count(), 0, 'no resize handle on an edge that is past the day');
@@ -5010,7 +5010,7 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
                     assert.equal(plain(await pi.locator('> button').innerText()), 'Pi Reyes (Pi-Valencia Studio)', 'it shows the holder alone, no time');
                     const lines = await pi.locator('> button > span').evaluate((s) => Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)));
                     assert.equal(lines, 2, 'on two lines');
-                    assert.equal(plain(await pi.locator('> button').getAttribute('title')), 'Pi Reyes (Pi-Valencia Studio), Loft, 10:30 AM – 12:00 PM', 'its tooltip keeps the room and time');
+                    assert.equal(plain(await pi.locator('> button').getAttribute('title')), 'Pi Reyes (Pi-Valencia Studio), 10:30 AM – 12:00 PM, Loft', 'its tooltip keeps the room and time');
                     assert.equal(await pi.locator('> button').getAttribute('aria-label'), await pi.locator('> button').getAttribute('title'), 'and so does its name');
                     const lease = tab.locator('[data-timeline-event="b5"]');
                     assert.equal(await lease.getAttribute('data-timeline-narrow'), null, 'a 6-hour bar has room');
@@ -5081,7 +5081,7 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
         assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').boundingBox()).height), 32, 'compact rows are 2rem');
         assert.equal(await tab.locator('[data-timeline-row="studio"]').innerText().then((t) => t.includes('20 people')), false, 'without the room\'s detail');
         assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').innerText()), 'Lease', 'one line a bar, its title');
-        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').getAttribute('title')), 'Lease, Board room, 12:00 PM – 6:00 PM', 'the tooltip keeps the rest');
+        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').getAttribute('title')), 'Lease, 12:00 PM – 6:00 PM, Board room', 'the tooltip keeps the rest');
         assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'compact: no sideways scroll');
         assert.deepEqual(await axeWithContrast(tab), [], 'compact: axe with contrast');
         if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-compact-light-1280.png`, fullPage: true });
@@ -9799,7 +9799,7 @@ test('CollectionSection: segment tabs are links named by the card, the current o
                 ['/@acme/cases?status=ongoing&segment=new', null],
                 ['/@acme/cases?status=ongoing&segment=progress', null],
             ], `${mode}: one link per segment, to the same index filtered to it, only the current one marked`);
-            for (const name of ['All (30)', 'New (4)', 'In progress (26)']) assert.equal(await nav.getByRole('link', { name, exact: true }).count(), 1, `${mode}: a segment is named with its count, "${name}"`);
+            for (const name of ['All 30', 'New 4', 'In progress 26']) assert.equal(await nav.getByRole('link', { name, exact: true }).count(), 1, `${mode}: a segment is named with its count, "${name}"`);
             const tabs = await tab.evaluate(() => {
                 const header = document.querySelector('[data-case="list"] header').getBoundingClientRect();
                 const nav = document.querySelector('[data-case="list"] [data-collection-segments]').getBoundingClientRect();
@@ -10020,7 +10020,7 @@ test('CollectionSection: header actions keep their descriptor: a confirmed POST 
         // At rest, before any action runs (a running action is dimmed while its visit is in flight, and this page's router never finishes one).
         assert.deepEqual(await notesAxe(tab), [], 'axe');
         const card = tab.locator('[data-case="actions"]');
-        const plainLink = card.getByRole('link', { name: 'Add an open case', exact: true });
+        const plainLink = card.getByRole('link', { name: 'New case in Open cases', exact: true });
         assert.deepEqual([await plainLink.getAttribute('href'), (await plainLink.innerText()).trim()], ['/@acme/cases/new', 'New case'], 'a plain GET stays a link, named by its ariaLabel');
         // The ActionBar places it (inline or behind its More menu); either way it is a button or a menu item, never a link.
         assert.equal(await card.getByRole('link', { name: 'Close all' }).count(), 0, 'a confirmed POST is not a link');

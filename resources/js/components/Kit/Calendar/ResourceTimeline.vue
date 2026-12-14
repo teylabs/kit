@@ -816,8 +816,8 @@ const book = (start: number, end: number) =>
 const barLabel = (bar: Bar, resource: TimelineResource) =>
     [
         bar.event.title,
-        resource.title,
         range(bar.begins, bar.ends),
+        resource.title,
         bar.event.variant ? VARIANT[bar.event.variant] : null,
     ]
         .filter(Boolean)
@@ -1113,6 +1113,8 @@ const barClass = (bar: Bar) => [
                                                     class="truncate font-medium"
                                                     >{{ bar.event.title }}</span
                                                 >
+                                                <!-- A space between the lines, so the visible text reads as the name's opening words (WCAG 2.5.3). -->
+                                                {{ ' ' }}
                                                 <span class="truncate">{{
                                                     range(bar.begins, bar.ends)
                                                 }}</span>

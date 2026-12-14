@@ -40,7 +40,7 @@ const defaultsOnSuccess = (Form as unknown as { props: { setDefaultsOnSuccess: {
 };
 </script>
 <template>
-    <main class="grid max-w-xl gap-4 p-4">
+    <main class="bg-background text-foreground grid max-w-xl gap-4 p-4">
         <div class="flex items-center gap-2" data-chevron-row>
             <Button variant="secondary" chevron data-chevron-button>Filters</Button>
             <Button variant="secondary" size="sm" chevron data-chevron-small>Sort</Button>
