@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\Crypt;
  * people never see (`website`) and the time the page was built, encrypted. A bot is told nothing: the controller asks Honeypot::caught($request) and, when
  * it is true (the trap filled, the start time missing or not one Honeypot::field() made, or the form sent sooner than `kit.honeypot.min_seconds`), answers
  * with its usual success and keeps nothing. A person who left the form open longer than `kit.honeypot.max_seconds` gets a real validation error from this
- * rule on the trap's key (`'website' => [new Honeypot]`), which no Field claims, so FormActions' form error line shows it; the page's next render carries a
- * fresh start time. The rule passes everything else, bots included, so validation never tells a bot what it got wrong.
+ * rule on the trap's key (`'website' => [new Honeypot]`), which no Field claims, so FormActions' form error line shows it; the page's next render (field()) carries
+ * a start time that lets the person send again at once. The rule passes everything else, bots included, so validation never tells a bot what it got wrong.
  */
 final class Honeypot implements DataAwareRule, ValidationRule
 {
@@ -34,9 +34,18 @@ final class Honeypot implements DataAwareRule, ValidationRule
 
     public function __construct(private ?int $maxSeconds = null, private string $startedName = self::STARTED) {}
 
-    public static function field(string $name = self::NAME, string $startedName = self::STARTED): HoneypotField
+    /**
+     * The trap and a start time for the page. When the page renders again after a validation error, the start time the person sent (Laravel's old input)
+     * keeps their clock running, never past `minSeconds` ago, so sending again at once is not taken for a bot, nor refused again as open too long.
+     * `minSeconds` is the one the form's caught() uses.
+     */
+    public static function field(string $name = self::NAME, string $startedName = self::STARTED, ?int $minSeconds = null): HoneypotField
     {
-        return new HoneypotField($name, $startedName, Crypt::encryptString(self::PREFIX.now()->getTimestampMs()));
+        $now = now()->getTimestampMs();
+        $previous = app()->bound('request') ? self::started(request()->old($startedName)) : null;
+        $started = $previous === null ? $now : max(min($previous, $now), $now - ($minSeconds ?? (int) config('kit.honeypot.min_seconds', 3)) * 1000);
+
+        return new HoneypotField($name, $startedName, Crypt::encryptString(self::PREFIX.$started));
     }
 
     /** Whether a bot sent this request: answer it as a success and keep nothing. `minSeconds` overrides `kit.honeypot.min_seconds` for one form. */
