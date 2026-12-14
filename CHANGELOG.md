@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.150.6
+
+Features affected: deliver (library components `Kit/Deliver/DeliveryPreview.vue` and `Kit/Deliver/DeliverPanel.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+DeliveryPreview drew the email as a white frame under two unboxed rows, so in dark mode it was a bright white block on the page, and an empty `html` was an empty white box with nothing saying why (Fleet #8952).
+
+### Fixed
+
+- **DeliveryPreview is framed as EmailMessage frames a message.** A themed kit Card holds the header rows (Subject, and Document when there is one), then under a rule the email in its sandboxed frame (`sandbox=""`, no referrer, same height). The email body stays light, as real mail is.
+- **An empty preview says so.** With html that came back empty the card keeps its Subject row and shows an EmptyState, "Nothing to preview", which points to the app's mail setup. `preview` may now be null: the card shows "No preview yet".
+- **Loading has its own state.** With `loading` the card is `aria-busy` and shows "Making the preview" with a spinner. DeliverPanel passes it while a preview is being made, so the card now shows from the moment Preview is pressed (it used to appear only once the preview arrived).
+
+The card carries `data-deliver-preview="filled|empty|loading"`; `data-deliver-preview-subject`, `-attachment` and `-frame` are unchanged.
+
+What apps do: nothing. An app that draws DeliveryPreview itself can pass `loading` and a null `preview`.
+
+Checked by the browser job (`?delivery-preview`): a filled preview, one with empty html, none yet and one loading, in light and dark at 1280 and 390px. Each must be a kit Card whose background follows the scheme; the filled one has its Subject and Document rows above a rule, a frame still `sandbox=""` and `no-referrer`, white, inside the card; the empty, none and loading cases draw no frame and show their EmptyState inside the card, loading with `aria-busy` and a spinner; no sideways scroll; axe passes with contrast. On v0.150.4 (DeliveryPreview is unchanged in v0.150.5) it fails: the filled preview is no Card, and a null preview throws. The deliver panel's own checks pass unchanged. The browser floor goes from 696 to 697. Not covered: a consumer app's own pages, the To row (the preview view carries no recipients), and Safari and Firefox.
+
 ## v0.150.5
 
 Features affected: none (library components `Kit/Data/MiddleTruncate.vue`, `Kit/Text/TextTruncate.vue` and `Kit/Calendar/ResourceTimeline.vue`, and `Kit/Data/middleTruncate.ts`; no resource pins change). Config: none. No ViewModel changes shape.

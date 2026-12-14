@@ -540,9 +540,10 @@ defineExpose({ resend: startResend });
             </template>
         </Dialog>
         <DeliveryPreview
-            v-if="preview"
+            v-if="preview || busy === 'preview'"
             :preview="preview"
             :attachment-url="state.attachmentUrl"
+            :loading="busy === 'preview'"
         />
 
         <section v-if="history" class="grid gap-2" data-deliver-history>

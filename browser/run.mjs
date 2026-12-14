@@ -3005,6 +3005,64 @@ async function deliverPanel(width, scheme) {
 test('a deliver panel sends, schedules, previews safely and shows its history (390px, light)', () => deliverPanel(390, 'light'));
 test('a deliver panel sends, schedules, previews safely and shows its history (1440px, dark)', () => deliverPanel(1440, 'dark'));
 
+// ── DeliveryPreview's frame (?delivery-preview, docs/deliver.md): a filled preview is a themed card, its Subject and Document rows above a rule and the email
+// in a sandboxed frame below, the frame light on a dark page as real mail is; an empty html, no preview and a loading one show an EmptyState in the card, with
+// no frame. Light and dark, 1280 and 390px, axe with contrast. KIT_DELIVERY_PREVIEW_SCREENSHOT=<prefix>.
+test('DeliveryPreview: a themed card with header rows around a light, sandboxed email; an EmptyState when there is no html, and its own loading state', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'delivery-preview&dark' : 'delivery-preview', async (tab) => {
+                const where = `${scheme} ${width}`;
+                const cases = await tab.$$eval('[data-case]', (wrappers) => wrappers.map((wrapper) => {
+                    const card = wrapper.querySelector('[data-deliver-preview]');
+                    const frame = wrapper.querySelector('iframe');
+                    const rows = wrapper.querySelector('dl');
+                    const empty = wrapper.querySelector('[data-empty-state]');
+                    const box = card?.getBoundingClientRect();
+                    return {
+                        key: wrapper.dataset.case,
+                        card: card ? { isCard: card.matches('[data-card]'), background: getComputedStyle(card).backgroundColor, state: card.getAttribute('data-deliver-preview'), busy: card.getAttribute('aria-busy') } : null,
+                        rows: rows ? [...rows.querySelectorAll('dt')].map((dt) => dt.textContent.trim()) : [],
+                        frame: frame ? { sandbox: frame.getAttribute('sandbox'), referrer: frame.getAttribute('referrerpolicy'), background: getComputedStyle(frame).backgroundColor, below: frame.getBoundingClientRect().top >= rows.getBoundingClientRect().bottom, ruled: getComputedStyle(frame.parentElement).borderTopWidth !== '0px', inside: frame.getBoundingClientRect().left >= box.left && frame.getBoundingClientRect().right <= box.right && frame.getBoundingClientRect().bottom <= box.bottom } : null,
+                        empty: empty ? { title: empty.querySelector('h1, h2, h3, h4, h5, h6')?.textContent.trim(), body: empty.querySelector('[data-empty-state-body]')?.textContent.trim() ?? null, spinner: !!empty.querySelector('[data-busy-indicator]'), inside: card?.contains(empty) ?? false } : null,
+                    };
+                }));
+                const at = (key) => cases.find((c) => c.key === key);
+                const dark = (rgb) => rgb.match(/\d+/g).slice(0, 3).reduce((sum, n) => sum + Number(n), 0) < 200;
+                const themed = (key) => {
+                    const { card } = at(key);
+                    assert.equal(card?.isCard, true, `${where} ${key}: the preview is a kit Card`);
+                    assert.equal(dark(card.background), scheme === 'dark', `${where} ${key}: the card follows the theme (${card.background})`);
+                };
+                ['filled', 'empty'].forEach(themed);
+                const filled = at('filled');
+                assert.equal(filled.card.state, 'filled', `${where}: a preview with html is filled`);
+                assert.deepEqual(filled.rows, ['Subject', 'Document'], `${where}: the header rows`);
+                assert.deepEqual(filled.frame && [filled.frame.sandbox, filled.frame.referrer], ['', 'no-referrer'], `${where}: the frame stays fully sandboxed`);
+                assert.equal(filled.frame.background, 'rgb(255, 255, 255)', `${where}: the email body stays light, as real mail is`);
+                assert.equal(filled.frame.below && filled.frame.ruled && filled.frame.inside, true, `${where}: the frame sits inside the card, under a rule below the rows (${JSON.stringify(filled.frame)})`);
+                assert.equal(filled.empty, null, `${where}: a filled preview shows no empty state`);
+                assert.equal(await tab.textContent('[data-case="filled"] [data-deliver-preview-subject]').then((t) => t.trim()), 'Your report: Main St');
+                assert.match(await tab.textContent('[data-case="filled"] [data-deliver-preview-attachment]'), /report-7\.pdf.*20 KB.*attached/s);
+                const empty = at('empty');
+                assert.equal(empty.frame, null, `${where}: an empty html draws no frame`);
+                assert.deepEqual([empty.card.state, empty.rows, empty.empty?.title, empty.empty?.inside], ['empty', ['Subject'], 'Nothing to preview', true], `${where}: an empty html keeps its Subject row and shows an EmptyState in the card`);
+                assert.match(empty.empty.body, /no body/, `${where}: and says why`);
+                assert.deepEqual(await tab.evaluate(() => window.kitErrors), [], `${where}: no case throws`);
+                ['none', 'loading'].forEach(themed);
+                const none = at('none');
+                assert.deepEqual([none.frame, none.card.state, none.rows, none.empty?.title], [null, 'empty', [], 'No preview yet'], `${where}: no preview yet is an EmptyState`);
+                assert.match(none.empty.body, /once a preview is made/, `${where}: and says when it fills`);
+                const loading = at('loading');
+                assert.deepEqual([loading.frame, loading.card.state, loading.card.busy, loading.empty?.title, loading.empty?.spinner], [null, 'loading', 'true', 'Making the preview', true], `${where}: loading has its own state`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast`);
+                if (process.env.KIT_DELIVERY_PREVIEW_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_DELIVERY_PREVIEW_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 900 });
+        }
+    }
+});
+
 // ── SegmentedToggle and PaneTabs (?segmented): a neutral view switch, a radiogroup driven by the arrows, Home and End; axe with contrast, light and dark ──────
 
 const checked = (tab) => tab.evaluate(() => [...document.querySelectorAll('[data-segmented-toggle] [role="radio"]')].map(el => `${el.dataset.value}:${el.getAttribute('aria-checked')}:${el.tabIndex}`).join(' '));
