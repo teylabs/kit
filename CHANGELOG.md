@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.153.2
+
+Features affected: core (`CoreProvider`'s error rendering), shell (re-pinned `sha256:60d59430…232f00` → `sha256:ac2d61e1…be3474`: `Workspace/Partials/PublicShell.vue` provides `kit.public.top`) and session-ui (re-pinned `sha256:29407029…515770` → `sha256:aa60e5d9…8fc7ff`: `Workspace/Error/Page.vue` takes it). Config: none. No ViewModel changes shape.
+
+An app on core, shell and session-ui (no workspace-ui) on 0.152.2 through 0.153.1 still answered a 404 with a 500 when its public directory had no Vite build at all, and its guest error page's heading sat flush under a PublicShell header mounted with `:padded="false"`.
+
+### Fixed
+
+- **An error keeps its status when the error page can't render.** 0.152.2 renders the kit's page while no Vite manifest is found, for hot and test runs, so with no `public/build/manifest.json` and no `public/hot` its root view's `@vite` threw and `abort(404)` became a 500. Now, if rendering an error page throws (the kit's or a host's own `Registry::errorPages()` renderer), the failure is reported and the error falls back at its own status: Laravel's page for an HTTP error, the code's message for a registered code. ErrorPages::built() is unchanged, so tests and `npm run dev` keep the kit's page.
+  Features affected: core
+- **A guest's error page keeps its gap under the PublicShell's header.** A branded site mounts the shell with `:padded="false"` and spaces its own pages; the kit's error page relied on the shell's padding, so its heading sat flush under the header at every width. The shell now hands the top padding it dropped to its page (`pt-8 sm:pt-12`, `pt-8` with `align-bars`), and the error page takes it: the heading sits as far under the header as in a padded shell. Side padding stays the host's.
+  Features affected: shell, session-ui
+
+What apps do: nothing for the status fix. For the gap, take both stubs: `php artisan kit:scaffold shell --diff --only=resources/js/pages/Workspace/Partials/PublicShell.vue` and `php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Workspace/Error/Page.vue` (or `--force` either if never edited). Either one alone changes nothing; both keep working.
+
+Checked by `composer test:session-ui-core` with the public path swapped to an empty directory (no manifest, no hot file) on a host whose root view loads each page's Vite entry: `abort(404)` from a route, a URL no route matches, and a POST with no CSRF token are Laravel's own 404, 404 and 419, a registered code is its message at its status (410), and the Vite failure is reported. On v0.153.1 the `abort(404)` is a 500. The browser job's new error-gap tests put the guest error page in the PublicShell padded and with `:padded="false"` (with and without `align-bars`, in a host's `px-6 pb-10` wrapper) at 1280 and 390px, light and dark: the heading starts 48px under the header at 1280 (32px with `align-bars`) and 32px at 390 in both, with no sideways scroll and axe (contrast on) clean on the unpadded pages; on v0.153.1 the unpadded heading is 0px under it. Not covered: a consumer app's own root view and layout, Safari and Firefox.
+
 ## v0.153.1
 
 Features affected: none (library components `Kit/Calendar/ResourceTimeline.vue`, `Kit/Form/PeriodPicker.vue`, `Kit/Layout/CollectionSection.vue` and `Kit/Media/ItemStack.vue`; no resource pins change). Config: none. No ViewModel changes shape.

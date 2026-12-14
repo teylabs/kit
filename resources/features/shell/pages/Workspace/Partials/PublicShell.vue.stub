@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import { AppearanceToggle, Toaster } from '@kit/ui';
-import { computed } from 'vue';
+import { computed, provide } from 'vue';
 import Wordmark from './Wordmark.vue';
 
 /*
@@ -44,6 +44,8 @@ const rows = computed(() => (props.alignBars ? [measures[props.width], 'px-6'] :
 // `footer-layout="split"`: the identity (©) and credit stacked at the start, the links and the `footer` slot at the end, stacked on phones, over a top rule.
 // The root clips sideways overflow, so a full-bleed section (w-screen, which counts a classic scrollbar) never scrolls the page sideways.
 const split = computed(() => props.footerLayout === 'split');
+// With `padded` false main's top padding goes to the page instead: a hero takes the space, and a kit page that isn't one (the error page) puts it back.
+provide('kit.public.top', computed(() => (props.padded ? null : props.alignBars ? 'pt-8' : 'pt-8 sm:pt-12')));
 </script>
 <template>
     <div :class="['flex min-h-svh flex-col overflow-x-clip bg-background text-foreground', theme === 'light' && 'kit-theme-light']" :data-tone="tone" :data-theme="theme" data-public-shell>

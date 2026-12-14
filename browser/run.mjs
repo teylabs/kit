@@ -20388,6 +20388,49 @@ test('a guest\'s error page keeps an expired page\'s message and Reload, hides o
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
 
+// ── The error page's gap under the PublicShell's header (error.html?shell=public): a branded site mounts the shell with `padded` false (its own pages set
+// their spacing), and the heading sat flush under the header. With `&unpadded` the shell hands its top padding to the page, so the heading starts the same
+// distance below the header as in a padded shell: 48px at 1280 (32px with `&align-bars`) and 32px at 390. No sideways scroll, and axe with contrast on the
+// unpadded pages.
+// `KIT_ERROR_GAP_SCREENSHOT=<path prefix>`.
+const errorGap = (width, scheme) => async () => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    try {
+        for (const bars of ['', '&align-bars']) {
+            const gaps = {};
+            for (const padding of ['', '&unpadded']) {
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                await tab.goto(`${authUrl}error.html?shell=public${bars}${padding}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.getByRole('alert').waitFor();
+                const shown = await tab.evaluate(() => ({
+                    gap: Math.round(document.querySelector('[data-error-heading]').getBoundingClientRect().top - document.querySelector('[data-public-header]').getBoundingClientRect().bottom),
+                    overflow: document.documentElement.scrollWidth - window.innerWidth,
+                    dark: document.documentElement.classList.contains('dark'),
+                }));
+                gaps[padding || 'padded'] = shown.gap;
+                assert.equal(shown.dark, scheme === 'dark');
+                assert.ok(shown.overflow <= 0, `${bars}${padding}: no sideways scroll at ${width}px (${shown.overflow}px over)`);
+                const shots = process.env.KIT_ERROR_GAP_SCREENSHOT;
+                if (shots) await tab.screenshot({ path: `${shots}${(bars + padding).replaceAll('&', '-')}-${width}-${scheme}.png`, fullPage: true });
+                // The padded shell's error page already runs axe in the guest error tests above.
+                if (padding) await axeClean(tab, `error gap ${bars}${padding} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+                assert.deepEqual(errors, []);
+                await tab.close();
+            }
+            const expected = width >= 640 && !bars ? 48 : 32;
+            assert.deepEqual(gaps, { padded: expected, '&unpadded': expected }, `${bars || 'default bars'}: the heading starts ${expected}px under the header, padded or not`);
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (1280px, light)', errorGap(1280, 'light'));
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (1280px, dark)', errorGap(1280, 'dark'));
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (390px, light)', errorGap(390, 'light'));
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (390px, dark)', errorGap(390, 'dark'));
+
 // ── The error page on a host with session-ui and no workspace-ui (error.html?shell=app-solo, since 0.152.0): a signed-in person in the app shell with no
 // workspace, switcher or navigation. A 404 and a 405 offer `kit.errors.home_url` ("/next") as "Go to the home page"; a 419 keeps its message and offers its
 // Reload. One h1, no breadcrumb trail, no guest copy or second button, no sideways scroll, and axe with contrast. `KIT_ERROR_SOLO_SCREENSHOT=<path prefix>`.
