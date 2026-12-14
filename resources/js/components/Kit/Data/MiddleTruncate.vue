@@ -12,15 +12,16 @@ import {
     canvasFont,
     contentWidth,
     middleTruncate,
+    watchFonts,
 } from './middleTruncate';
 
 /*
  * A long file name, path or URL cut in the middle to fit its box, so its start and its tail stay visible: `paraframe-brand…final.pdf`, not
  * `paraframe-brand-guidel…` (docs/middle-truncate.md). A file name keeps its whole extension; a path or URL its last segment, a URL the start of its host.
  * `kind`: `file`, `path`, `url` or `auto` (the default, read from the value); `min-tail` keeps at least that many characters at the end. It fits the width
- * it is given, measured with a canvas in the element's own font and again on every resize, never a fixed character count. On the server and before it
- * mounts it is the whole value with a CSS end ellipsis. The cut middle stays in the text at zero size, so the accessible name, a selection and a copy are
- * the whole value; `title` shows it on hover. Only while it is cut, and not inside a link, button, menu, option or tab (whose click is theirs), a tap, click, Enter or Space
+ * it is given, measured with a canvas in the element's own font and again on every resize of its box and when a web font loads or fails, never a fixed
+ * character count. On the server and before it mounts it is the whole value with a CSS end ellipsis. The cut middle stays in the text at zero size,
+ * so the accessible name, a selection and a copy are the whole value; `title` shows it on hover. Only while it is cut, and not inside a link, button, menu, option or tab (whose click is theirs), a tap, click, Enter or Space
  * shows the whole value inline, wrapped, for touch screens; another tap, Escape or a tap elsewhere cuts it again. It is then a button with aria-expanded,
  * named by the whole value. A block element: put it where the width is bounded (a flex child with `min-w-0`, a table cell).
  */
@@ -52,8 +53,9 @@ const later = () => {
             update();
         });
 };
-// Bumped when a web font finishes loading, which changes every width.
+// Bumped when a web font loads or fails to load, which changes every width.
 let fontsLoaded = 0;
+let stopFonts = () => {};
 const fontsDone = () => {
     fontsLoaded++;
     update();
@@ -145,8 +147,7 @@ onMounted(() => {
         observer = new ResizeObserver(later);
         observer.observe(root.value);
     }
-    document.fonts?.ready.then(fontsDone);
-    document.fonts?.addEventListener('loadingdone', fontsDone);
+    stopFonts = watchFonts(fontsDone);
 });
 onUpdated(() => {
     const el = root.value;
@@ -165,7 +166,7 @@ onUpdated(() => {
 });
 onBeforeUnmount(() => {
     document.removeEventListener('pointerdown', away);
-    document.fonts?.removeEventListener('loadingdone', fontsDone);
+    stopFonts();
     observer?.disconnect();
     if (frame) cancelAnimationFrame(frame);
     observer = null;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, onUpdated, ref } from 'vue';
-import { contentWidth } from '@/components/Kit/Data/middleTruncate';
+import { contentWidth, watchFonts } from '@/components/Kit/Data/middleTruncate';
 import { CLAMP_LINES, type ClampLines } from './text';
 
 /*
@@ -8,7 +8,8 @@ import { CLAMP_LINES, type ClampLines } from './text';
  * file name, path or URL, whose end matters, use MiddleTruncate. `text` or the default slot; `maxWidth` (a CSS length, `16rem`) bounds it, else it takes the
  * width it is given (a flex child needs `min-w-0`). The whole text stays in the element, so the accessible name, a selection and a copy are all of it, and
  * once mounted it measures whether the end was cut, with the same content-box measure as MiddleTruncate, and only then puts the whole text in `title`,
- * marking `data-truncated`. It measures again when its box resizes. On the server it is the CSS truncation alone, with no title, observer or timer.
+ * marking `data-truncated`. It measures again when its box resizes and when a web font loads or fails. On the server it is the CSS truncation alone, with
+ * no title, observer or timer.
  */
 const props = withDefaults(
     defineProps<{
@@ -31,6 +32,8 @@ const later = () => {
             measure();
         });
 };
+// A web font that loads or fails after mount changes the text's width while the box keeps its size, so no resize says so.
+let stopFonts = () => {};
 
 function measure(): void {
     const el = root.value;
@@ -54,9 +57,11 @@ onMounted(() => {
         observer = new ResizeObserver(later);
         observer.observe(root.value);
     }
+    stopFonts = watchFonts(later);
 });
 onUpdated(measure);
 onBeforeUnmount(() => {
+    stopFonts();
     observer?.disconnect();
     observer = null;
     if (frame) cancelAnimationFrame(frame);

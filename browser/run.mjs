@@ -15982,6 +15982,98 @@ test('MiddleTruncate under Vue\'s server renderer: the whole value with a CSS en
     }
 });
 
+// ── A web font that arrives late or never (v0.150.5): the page is set in "Kit Late", a swap face the test holds back, so it mounts in the fallback font.
+// Then the font loads (DM Mono, far wider than the fallback) or fails, as a blocked fonts.bunny.net does. Neither resizes a box, so only the font events
+// make the text-fitting components measure again: what each shows must then fit what paints.
+async function lateFont(query, outcome, check, { ready, clock, width = 1024 } = {}) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        if (clock) await context.clock.install({ time: clock });
+        const tab = await context.newPage();
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        const font = readFileSync(path.join(here, '../resources/fonts/files/dm-mono-latin-400-normal.woff2'));
+        await tab.route('**/kit-late-font.woff2', async (route) => {
+            if (outcome !== 'now') await held;
+            if (outcome === 'fails') await route.abort();
+            else await route.fulfill({ body: font, contentType: 'font/woff2' });
+        });
+        await tab.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            style.textContent = '@font-face { font-family: "Kit Late"; src: url(/kit-late-font.woff2) format("woff2"); font-display: swap; } #app { font-family: "Kit Late", sans-serif; }';
+            document.head.append(style);
+        }));
+        // Not "load", which waits for the held font.
+        await tab.goto(`${url}?${query}`, { waitUntil: 'domcontentloaded' });
+        await tab.waitForSelector(ready, { state: 'attached' });
+        const settle = () => tab.evaluate(() => document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+        if (outcome === 'now') await settle();
+        await check(tab, async () => {
+            assert.equal(await tab.evaluate(() => document.fonts.check('16px "Kit Late"')), false, 'still in the fallback font');
+            release();
+            await settle();
+            assert.equal(await tab.evaluate(() => [...document.fonts].find((face) => face.family === '"Kit Late"' || face.family === 'Kit Late')?.status), outcome === 'fails' ? 'error' : 'loaded');
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+test('MiddleTruncate and TextTruncate re-cut when their box resizes without a window resize, and again when a late web font loads or fails to load (v0.150.5)', async () => {
+    for (const outcome of ['late', 'fails']) {
+        await lateFont('middle-truncate', outcome, async (tab, arrive) => {
+            await setBox(tab, 'file', 260);
+            const before = await truncateState(tab, 'file');
+            assert.deepEqual([before.truncated, before.overflows], [true, false], `${outcome}: cut to the narrower box in the fallback font: ${before.shown}`);
+            await arrive();
+            const after = await truncateState(tab, 'file');
+            assert.equal(after.overflows, false, `${outcome}: no tail clipped by the end ellipsis: ${after.shown}`);
+            assert.match(after.shown, /^par.*….*-final\.pdf$/, `${outcome}: ${after.shown}`);
+            assert.ok(after.fill > 0.85, `${outcome}: cut for the font that paints, not the one it mounted in (${after.fill})`);
+            if (outcome === 'fails') assert.equal(after.shown, before.shown, 'a font that never loads leaves the fallback cut');
+        }, { ready: `${truncateRow('url')}[data-truncated]` });
+        await lateFont('text', outcome, async (tab, arrive) => {
+            const one = '[data-truncate-box] [data-slot="text-truncate"]';
+            const state = () => tab.$eval(one, (el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return { truncated: el.hasAttribute('data-truncated'), title: el.title, overflows: range.getBoundingClientRect().width > el.getBoundingClientRect().width - 0.5 };
+            });
+            // Room for the whole title in the fallback font, set on the box alone.
+            await tab.$eval(one, (el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                el.parentElement.style.width = `${Math.ceil(range.getBoundingClientRect().width) + 40}px`;
+            });
+            await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            assert.deepEqual(await state(), { truncated: false, title: '', overflows: false }, `${outcome}: the box grew, so the text is whole`);
+            await arrive();
+            const after = await state();
+            assert.equal(after.truncated, after.overflows, `${outcome}: marked cut exactly when the painted text is cut (${JSON.stringify(after)})`);
+            assert.equal(after.overflows, outcome === 'late', `${outcome}: DM Mono no longer fits; the fallback still does`);
+            assert.equal(after.title, after.truncated ? 'Quarterly board report appendix with every table and the minutes of the meeting' : '');
+        }, { ready: '[data-truncate-box] [data-slot="text-truncate"]' });
+    }
+});
+
+test('ResourceTimeline measures its bars\' text again when a late web font loads, and keeps the fallback widths when it fails (v0.150.5)', async () => {
+    // At 1280px the Interview bar (11:00 to 12:30) fits its text in the fallback font and not in DM Mono.
+    const options = { ready: '[data-timeline-event]', clock: new Date('2026-12-10T19:30:00Z'), width: 1280 };
+    const narrow = (tab) => tab.$$eval('[data-timeline-event]', (bars) => bars.filter((bar) => bar.hasAttribute('data-timeline-narrow')).map((bar) => bar.dataset.timelineEvent).sort());
+    let loaded = [];
+    await lateFont('resource-timeline', 'now', async (tab) => {
+        loaded = await narrow(tab);
+    }, options);
+    for (const outcome of ['late', 'fails']) {
+        await lateFont('resource-timeline', outcome, async (tab, arrive) => {
+            const fallback = await narrow(tab);
+            assert.notDeepEqual(fallback, loaded, 'DM Mono makes more bars too narrow for their text than the fallback does');
+            await arrive();
+            assert.deepEqual(await narrow(tab), outcome === 'late' ? loaded : fallback, `${outcome}: the bars measured in the font that paints`);
+        }, options);
+    }
+});
+
 // ── The Text family (?text): copy, truncate and clamp, long text, a scrolling code block, number and address formats, axe, server render ─────────────────
 async function textPage(query, check, { clipboard = true, init } = {}) {
     const context = await browser.newContext({ viewport: { width: 1024, height: 900 }, permissions: clipboard ? ['clipboard-read', 'clipboard-write'] : [] });
