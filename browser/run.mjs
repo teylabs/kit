@@ -4984,7 +4984,13 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
         assert.equal(await at(767), true, 'on a full-width page, the list at 767px');
         assert.equal(await at(768), false, 'and the grid from 768px, as at md');
     }, { width: 1024, height: 900 });
-    await onTimeline('resource-timeline&long-day&modal&fit&compact', async (tab) => {
+    await onTimeline('resource-timeline&long-day&modal&fit&compact&long-names', async (tab) => {
+        // A long room name is cut in the middle, so two that differ only at the end stay apart; the whole name is its title and its text.
+        const name = (room) => tab.locator(`[data-timeline-row="${room}"] [data-timeline-resource-title]`);
+        const shown = (room) => name(room).evaluate((e) => [...e.querySelectorAll(':scope > span')].filter((c) => !c.hasAttribute('data-cut')).map((c) => c.getAttribute('data-ellipsis') ?? c.textContent).join(''));
+        await tab.waitForSelector('[data-timeline-row="pt3"] [data-timeline-resource-title][data-truncated]');
+        assert.deepEqual([(await shown('pt3')).endsWith('3'), (await shown('pt4')).endsWith('4'), (await shown('pt3')).includes('…')], [true, true, true], 'cut in the middle, the end kept');
+        assert.deepEqual([await name('pt4').getAttribute('title'), plain(await name('pt4').textContent())], ['Part-time Coworking Desk 4', 'Part-time Coworking Desk 4'], 'the whole name on hover and in the text');
         assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] > div').first().boundingBox()).width), 144, 'resource-width 9rem');
         assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').boundingBox()).height), 32, 'compact rows are 2rem');
         assert.equal(await tab.locator('[data-timeline-row="studio"]').innerText().then((t) => t.includes('20 people')), false, 'without the room\'s detail');
