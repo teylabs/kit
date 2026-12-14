@@ -8,7 +8,7 @@ import type { CalendarOpen } from '@/components/Kit/Calendar/calendar';
 // ResourceTimeline (?resource-timeline, &dark under .dark, &read-only, &hide-title, &toolbar for a page's own controls): two floors of rooms over Thu Dec 10, 2026, 8 am to 6 pm in America/Toronto, the
 // host's FullCalendar passed in. Studio's booking blocks the Board room, which is part of it. beforeMove refuses any move into the Board room and warns for a
 // move past 5 pm. &long-day runs it 7 am to 11 pm (16 hours) with a 90-minute booking whose holder has a long name; &modal puts it in an 80rem box with a
-// modal's padding (Modal size="full"), &slideover in a 40rem one; &fit, &compact (with a 9rem room column, read-only) pass those props; &long-names adds two rooms whose names differ only at the end. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
+// modal's padding (Modal size="full"), &slideover in a 40rem one; &fit, &compact (with a 9rem room column, read-only) pass those props; &long-names adds two rooms whose names differ only at the end. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. &overlaps adds two bookings over Studio's team sync (three at 9:45), one over the Loft's workshop at 2:30 pm, and a desk shift in the Nook, the last row, that runs past day-ends. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 type Logged = { move: TimelineMove } | { create: TimelineSlot } | { open: { id: string; button: number; ctrl: boolean } };
@@ -42,6 +42,12 @@ const events: TimelineEvent<{ holder: string }>[] = [
         { id: 'b6', title: 'Gala', start: '17:00', end: '21:00', resourceId: 'studio', tone: 'primary' as const, extendedProps: { holder: 'Fay' } },
         { id: 'b7', title: 'Early setup', start: '07:00', end: '08:30', resourceId: 'pod', tone: 'teal' as const, extendedProps: { holder: 'Gus' } },
         { id: 'b8', title: 'Missed demo', start: '15:00', end: '16:00', resourceId: 'nook', tone: 'primary' as const, variant: 'noShow' as const, extendedProps: { holder: 'Hal' } },
+    ] : []),
+    ...(query.has('overlaps') ? [
+        { id: 'o1', title: 'Walk-in', start: '09:30', end: '11:00', resourceId: 'studio', tone: 'teal' as const, extendedProps: { holder: 'Ivy' } },
+        { id: 'o2', title: 'Desk hold', start: '09:45', end: '10:15', resourceId: 'studio', tone: 'purple' as const, extendedProps: { holder: 'Jo' } },
+        { id: 'o3', title: 'Desk cover', start: '14:00', end: '16:00', resourceId: 'loft', tone: 'primary' as const, extendedProps: { holder: 'Kai' } },
+        { id: 'o4', title: 'Late desk shift', start: '17:30', end: '23:30', resourceId: 'nook', tone: 'primary' as const, extendedProps: { holder: 'Lu' } },
     ] : []),
 ];
 const blocked: TimelineBlock[] = [{ resourceId: 'board', start: '09:00', end: '10:00', label: 'Blocked by Studio' }];

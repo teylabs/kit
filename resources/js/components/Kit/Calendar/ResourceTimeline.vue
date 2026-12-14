@@ -151,7 +151,7 @@ const toggle = (group: TimelineGroup) => {
     collapsed.value = next;
 };
 
-/** `start` and `end` are what's drawn, cut to the day; `begins` and `ends` are the event's own times, which every move works from. */
+/** `start` and `end` are what's drawn, cut to the day; `begins` and `ends` are the event's own times, which every move works from. `line` is its line in the row, below any bar that overlaps it earlier. */
 type Bar = {
     event: TimelineEvent<Extra>;
     start: number;
@@ -159,6 +159,7 @@ type Bar = {
     begins: number;
     ends: number;
     movable: boolean;
+    line: number;
 };
 const VARIANT = { held: 'Held', noShow: 'No-show' } as const;
 const barsOf = computed(() => {
@@ -178,12 +179,33 @@ const barsOf = computed(() => {
                 begins,
                 ends,
                 movable: !props.readOnly && event.editable !== false,
+                line: 0,
             });
+        }
+    }
+
+    // Overlapping bars take lines in the row: each, by start, the first line free by then.
+    for (const row of Object.values(rows)) {
+        const ends: number[] = [];
+
+        for (const bar of [...row].sort(
+            (a, b) => a.start - b.start || a.end - b.end,
+        )) {
+            bar.line = ends.findIndex((end) => end <= bar.start);
+
+            if (bar.line === -1) {
+                bar.line = ends.length;
+            }
+
+            ends[bar.line] = bar.end;
         }
     }
 
     return rows;
 });
+/** How many lines a row's bars take: the row is one line's height for each. */
+const linesOf = (resourceId: string) =>
+    Math.max(1, ...(barsOf.value[resourceId] ?? []).map((bar) => bar.line + 1));
 const blocksOf = computed(() => {
     const rows: Record<string, (TimelineBlock & { s: number; e: number })[]> =
         {};
@@ -850,6 +872,7 @@ const barClass = (bar: Bar) => [
             :style="{
                 '--hours': hours.length,
                 '--resource-width': resourceWidth,
+                '--line': compact ? '2rem' : '3.5rem',
                 '--timeline-width': `calc(${resourceWidth} + ${hours.length} * ${fit ? 2.5 : 4.5}rem)`,
             }"
         >
@@ -887,7 +910,7 @@ const barClass = (bar: Bar) => [
             </div>
             <div
                 ref="body"
-                class="overflow-x-auto"
+                class="overflow-x-auto rounded-b-xl"
                 data-timeline-body
                 @scroll="scrolled = ($event.target as HTMLElement).scrollLeft"
             >
@@ -945,11 +968,11 @@ const barClass = (bar: Bar) => [
                                 </div>
                                 <div
                                     :class="[
-                                        'relative bg-[repeating-linear-gradient(to_right,var(--border)_0_1px,transparent_1px_calc(100%/var(--hours)))]',
-                                        compact ? 'h-8' : 'h-14',
+                                        'relative isolate h-[calc(var(--lines)*var(--line))] bg-[repeating-linear-gradient(to_right,var(--border)_0_1px,transparent_1px_calc(100%/var(--hours)))]',
                                         canCreate &&
                                             'focus-visible:outline-ring cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2',
                                     ]"
+                                    :style="{ '--lines': linesOf(resource.id) }"
                                     :tabindex="canCreate ? 0 : undefined"
                                     :role="canCreate ? 'group' : undefined"
                                     :aria-label="
@@ -1018,7 +1041,7 @@ const barClass = (bar: Bar) => [
                                         v-for="bar in barsOf[resource.id] ?? []"
                                         :key="bar.event.id"
                                         :class="[
-                                            'group absolute inset-y-1.5 left-(--left) w-(--width) min-w-0 rounded-sm border shadow-xs',
+                                            'group absolute top-(--top) left-(--left) z-10 h-[calc(var(--line)-0.75rem)] w-(--width) min-w-0 rounded-sm border shadow-xs',
                                             barClass(bar),
                                             drag?.bar.event.id ===
                                                 bar.event.id ||
@@ -1027,6 +1050,7 @@ const barClass = (bar: Bar) => [
                                                 : '',
                                         ]"
                                         :style="{
+                                            '--top': `calc(${bar.line} * var(--line) + 0.375rem)`,
                                             '--left': at(bar.start),
                                             '--width': length(
                                                 bar.start,
@@ -1096,13 +1120,13 @@ const barClass = (bar: Bar) => [
                                         </button>
                                         <ChevronLeft
                                             v-if="bar.begins < from"
-                                            class="pointer-events-none absolute top-1/2 -left-0.5 size-3.5 -translate-y-1/2"
+                                            class="pointer-events-none absolute top-1/2 left-0 size-3.5 -translate-y-1/2"
                                             aria-hidden="true"
                                             data-timeline-continues="start"
                                         />
                                         <ChevronRight
                                             v-if="bar.ends > to"
-                                            class="pointer-events-none absolute top-1/2 -right-0.5 size-3.5 -translate-y-1/2"
+                                            class="pointer-events-none absolute top-1/2 right-0 size-3.5 -translate-y-1/2"
                                             aria-hidden="true"
                                             data-timeline-continues="end"
                                         />
@@ -1181,7 +1205,7 @@ const barClass = (bar: Bar) => [
                                     >
                                     <span
                                         v-if="now !== null"
-                                        class="bg-destructive pointer-events-none absolute inset-y-0 left-(--at) z-20 w-0.5"
+                                        class="bg-destructive pointer-events-none absolute inset-y-0 left-(--at) z-0 w-0.5"
                                         :style="{ '--at': now }"
                                         aria-hidden="true"
                                         data-timeline-now
