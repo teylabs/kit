@@ -200,6 +200,32 @@ async function openFocusModal(query, { cpu, beforeTrap } = {}) {
     return focused;
 }
 
+// The body scrolls, so it clips what overflows it: the first field's focus ring (the kit Input's ring-2, a box-shadow outside the field) must sit inside its
+// scroll box, at the top as on the sides, at 1280 and 390px.
+test('a modal\'s focused first Input keeps its whole focus ring: the body\'s scroll box starts at least the ring\'s width above it', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?modal-focus=0&kit-input`);
+            await tab.click('[data-open]');
+            await tab.waitForFunction(() => window.trapFocused === true);
+            await tab.waitForTimeout(150);
+            const seen = await tab.evaluate(() => {
+                const field = document.activeElement, body = document.querySelector('[data-modal-body]');
+                const spread = Math.max(0, ...[...getComputedStyle(field).boxShadow.matchAll(/(-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px/g)].map(m => parseFloat(m[4])));
+                const f = field.getBoundingClientRect(), b = body.getBoundingClientRect();
+                return { first: field.hasAttribute('data-first-field'), visible: field.matches(':focus-visible'), spread, top: f.top - b.top, left: f.left - b.left, overflow: getComputedStyle(body).overflowY };
+            });
+            assert.equal(seen.first, true, 'the first Input has focus');
+            assert.ok(seen.visible && seen.spread >= 2, `its focus ring shows (${JSON.stringify(seen)})`);
+            assert.equal(seen.overflow, 'auto', 'the body is a scroll box, which clips');
+            assert.ok(seen.top >= seen.spread, `${width}: the ring's top edge is inside the body's scroll box (${JSON.stringify(seen)})`);
+            assert.ok(seen.left >= seen.spread, `${width}: and its left edge (${JSON.stringify(seen)})`);
+        } finally { await context.close(); }
+    }
+});
+
 test('a modal whose enter animation outlasts 400ms (2s, CPU throttled 6x) ends with focus on its first field, not the trap\'s Close button', async () => {
     assert.equal(await openFocusModal('modal-focus=2000', { cpu: 6 }), 'first');
 });
@@ -15623,6 +15649,90 @@ const cardNames = async (theme) => {
 };
 test('ActionCard panel (light): text left, actions right (centred, or pinned top), stacked at phone width; empty slots render nothing, SummaryCard has no empty body; axe with contrast on the danger tone', () => cardNames('light'));
 test('ActionCard panel (dark): the same under the dark tokens', () => cardNames('dark'));
+
+// ── ActionCard as a floating drawer (?card-drawer, `&dark`), at 1280 and 390px: `dismissible` and `#dismiss` put the close X in the header's top-right corner,
+// outside #actions, at the same spot in every card, with the title and actions kept clear of it; the X is named, and a click and Enter emit `dismiss`.
+// `body="scroll"` keeps a max-h-80 card within its cap with the header in view and the body scrolling; `--kit-card-title` sets a drawer's title size. A
+// confirm step holds the filled red button with tone unset. A Composer's `data-1p-ignore` and `autocomplete="off"` land on its field, its class and style on
+// the box. axe passes with contrast checked on the confirm step's buttons. SCREENSHOT_DIR saves each scheme and width. ─────────────────────────────────────
+const cardDrawer = async (theme) => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 1400 } });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.message));
+            await tab.goto(`${url}?card-drawer${theme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-composer-field]');
+            const seen = await tab.evaluate(() => Object.fromEntries(['scroll', 'long', 'slot', 'confirm'].map(name => {
+                const card = document.querySelector(`[data-case="${name}"]`);
+                const x = card.querySelector('[data-card-dismiss] button');
+                const rect = el => el?.getBoundingClientRect();
+                const c = rect(card), b = rect(x), title = card.querySelector('h3'), actions = card.querySelector('[data-action-card-actions]');
+                return [name, {
+                    found: !!x,
+                    name: x?.getAttribute('aria-label') ?? null,
+                    inActions: !!x?.closest('[data-action-card-actions]'),
+                    right: b && c.right - b.right,
+                    top: b && b.top - c.top,
+                    // The heading's box (a long title truncates inside it) and the actions' right edge, each against the X's left.
+                    titleClear: b && b.left - rect(title).right,
+                    actionsClear: b && actions ? b.left - rect(actions).right : null,
+                    titleSize: parseFloat(getComputedStyle(title).fontSize),
+                }];
+            })));
+            for (const [name, card] of Object.entries(seen)) {
+                assert.ok(card.found, `${theme} ${width}: ${name} has a dismiss button in the header's corner`);
+                assert.equal(card.inActions, false, `${name}: the dismiss is outside #actions`);
+                assert.ok(Math.abs(card.right - seen.scroll.right) < 1 && Math.abs(card.top - seen.scroll.top) < 1, `${theme} ${width}: ${name}'s X sits at the same spot as the others (${JSON.stringify(seen)})`);
+                assert.ok(card.right <= 10 && card.top <= 10, `${name}: the X is in the top-right corner (${card.right}, ${card.top})`);
+                assert.ok(card.titleClear >= 4, `${theme} ${width}: ${name}'s title stays clear of the X (${card.titleClear}px)`);
+                if (card.actionsClear !== null && width === 1280) assert.ok(card.actionsClear >= 4, `${name}'s actions stay clear of the X (${card.actionsClear}px)`);
+            }
+            assert.deepEqual([seen.scroll.name, seen.long.name, seen.slot.name, seen.confirm.name], ['Close booking details', 'Close', 'Hide filters', 'Cancel']);
+            assert.equal(seen.long.titleSize, 14, '--kit-card-title sets a drawer\'s title size');
+            assert.equal(seen.scroll.titleSize, 16, 'the default title is 16px');
+            // body="scroll": the card keeps its max-h-80 cap, its header whole, and only its body scrolls.
+            const scroll = await tab.$eval('[data-case="scroll"]', card => {
+                const body = card.querySelector('[data-action-card-body]'), header = card.querySelector('[data-card-header]');
+                const before = body.scrollTop; body.scrollTop = 1000;
+                return { height: card.getBoundingClientRect().height, cardScrolls: card.scrollHeight > card.clientHeight + 1, bodyOverflow: body.scrollHeight - body.clientHeight, moved: body.scrollTop > before, headerBottom: header.getBoundingClientRect().bottom, bodyBottom: body.getBoundingClientRect().bottom, cardBottom: card.getBoundingClientRect().bottom, tabindex: body.tabIndex };
+            });
+            assert.ok(scroll.height <= 320 + 0.5, `the card keeps its cap (${scroll.height}px)`);
+            assert.ok(scroll.bodyOverflow > 0 && scroll.moved, `the body scrolls (${JSON.stringify(scroll)})`);
+            assert.equal(scroll.cardScrolls, false, 'nothing below the body is clipped by the card');
+            assert.ok(scroll.headerBottom < scroll.cardBottom && Math.abs(scroll.bodyBottom - scroll.cardBottom) <= 1.5, `the header stays in view and the body ends at the card's edge (${JSON.stringify(scroll)})`);
+            assert.equal(scroll.tabindex, 0, 'the scrolling body takes focus, so it scrolls by keyboard');
+            // The X emits dismiss by click and by keyboard; a #dismiss of the page's own runs its handler.
+            await tab.getByRole('button', { name: 'Close booking details' }).click();
+            await tab.getByRole('button', { name: 'Close', exact: true }).focus();
+            await tab.keyboard.press('Enter');
+            await tab.getByRole('button', { name: 'Hide filters' }).click();
+            assert.deepEqual(await tab.evaluate(() => window.kitDismissed()), ['scroll', 'long', 'slot']);
+            // Composer: the caller's attributes are on the field, its class and style on the box.
+            const field = await tab.$eval('[data-composer-field]', f => ({ ignore: f.hasAttribute('data-1p-ignore'), autocomplete: f.getAttribute('autocomplete'), rootIgnore: f.closest('[data-composer]').hasAttribute('data-1p-ignore'), rootAutocomplete: f.closest('[data-composer]').getAttribute('autocomplete'), rootClass: f.closest('[data-composer]').classList.contains('max-w-md'), rootStyle: f.closest('[data-composer]').style.getPropertyValue('--composer-probe').trim(), fieldClass: f.classList.contains('max-w-md') }));
+            assert.deepEqual(field, { ignore: true, autocomplete: 'off', rootIgnore: false, rootAutocomplete: null, rootClass: true, rootStyle: '1', fieldClass: false }, JSON.stringify(field));
+            await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/card-drawer-${width}${theme === 'dark' ? '-dark' : ''}.png`, fullPage: true });
+            await tab.addScriptTag({ path: axeSource });
+            const result = await tab.evaluate(async () => {
+                const run = await window.axe.run(document, { elementRef: true });
+                return {
+                    violations: run.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })),
+                    details: run.violations.flatMap(v => v.nodes.map(n => `${n.target.join(' ')}: ${n.any.map(c => c.message).join('; ')}`)),
+                    confirm: run.passes.filter(p => p.id === 'color-contrast').flatMap(p => p.nodes).filter(n => n.element.matches('[data-case="confirm"] [data-action-card-actions] button')).length,
+                };
+            });
+            if (result.violations.length) console.log(theme, width, result.details.join('\n'));
+            assert.deepEqual(result.violations, []);
+            assert.equal(result.confirm, 2, `${theme}: axe checked the confirm step's buttons, the filled red one included`);
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+};
+test('ActionCard drawer (light): the dismiss X at one corner spot outside #actions, body="scroll" inside a height cap, a confirm step with the filled red; Composer attributes on its field; axe with contrast', () => cardDrawer('light'));
+test('ActionCard drawer (dark): the same under the dark tokens', () => cardDrawer('dark'));
 
 // ── ActionBar `item-class` (?item-class): each row of its More menu takes the host's classes (min-h-12, 48px), and Cancel keeps the destructive colour and the
 // disabled row its dimming ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

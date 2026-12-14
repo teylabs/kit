@@ -21,6 +21,12 @@
 
 Events: `submit` (the text), `cancel`, and `stop` (chat, Stop pressed).
 
+**Other attributes go to the field.** Anything that is not a prop (`data-1p-ignore`, `autocomplete="off"`, `spellcheck`, a `data-*` hook, a listener) lands on the `<textarea>` (`[data-composer-field]`), as on `Input`. `class` and `style`'s custom properties (`--*`, as on every kit component) stay on the box. Since 0.153.0; before, every attribute landed on the box.
+
+```vue
+<Composer v-model="draft" data-1p-ignore autocomplete="off" class="max-w-md" @submit="post" />
+```
+
 ## Chat: `mode="chat"`
 
 In chat mode **Enter sends** and **Shift+Enter adds a line**. An Enter that commits an IME composition (Japanese, Chinese or Korean input) only commits the text: the composer checks `isComposing`, and Safari's `keyCode` 229, which it fires just after the composition ends. ⌘/Ctrl+Enter still sends too.
@@ -52,4 +58,4 @@ final class PostWidget extends Widget
 
 Wrap it in a compact `BulkDrop` to take files dropped or pasted onto it, and call the slot's `browse` from an "Attach a file" button in `#tools` (as the notes composer does).
 
-Tests: the browser suite's seamless widget check (`dashboard.html?seamless`: no heading or title bar, the title as the card's name, at 1280 and 375px, light and dark, axe-clean) and its notes composer checks (`notes.html`): closed then open on focus, the named colour radios and Attach a file by keyboard, Remove, drop and paste, one save with exactly the listed files, then cleared; axe in light and dark, closed, open and with files.
+Tests: the browser suite's `?card-drawer` reads `data-1p-ignore` and `autocomplete` on the field and the class and style on the box; its seamless widget check (`dashboard.html?seamless`: no heading or title bar, the title as the card's name, at 1280 and 375px, light and dark, axe-clean) and its notes composer checks (`notes.html`): closed then open on focus, the named colour radios and Attach a file by keyboard, Remove, drop and paste, one save with exactly the listed files, then cleared; axe in light and dark, closed, open and with files.

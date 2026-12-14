@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, useAttrs } from 'vue';
+import { customProperties } from './inputSelect';
 
 /*
  * A seamless composer (docs/composer.md): one quiet field on the page, no card title and no boxed textarea inside a card. Closed it is a single line, with
@@ -10,7 +11,9 @@ import { computed, nextTick, ref } from 'vue';
  * the open field's height in lines; `rows=1` keeps it one line, with no empty space below the text.
  * `mode="chat"` is an assistant's message box: Enter sends and Shift+Enter adds a line (Enter that commits an IME composition sends nothing), and while
  * `streaming` (a reply is still arriving) a Stop button stands in Send's place and emits `stop`; Send and Enter wait until it ends.
+ * A caller's other attributes (`data-1p-ignore`, `autocomplete="off"`, listeners) land on the textarea, as on Input; `class` and `style`'s custom properties stay on the box.
  */
+defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<{
         placeholder?: string;
@@ -48,6 +51,13 @@ const props = withDefaults(
     },
 );
 const body = defineModel<string>({ default: '' });
+const attrs = useAttrs();
+const fieldAttrs = computed(() => {
+    const rest: Record<string, unknown> = { ...attrs };
+    delete rest.class;
+    delete rest.style;
+    return rest;
+});
 const emit = defineEmits<{ submit: [body: string]; cancel: []; stop: [] }>();
 const focused = ref(props.open);
 const field = ref<HTMLTextAreaElement | null>(null);
@@ -91,7 +101,9 @@ function enter(event: KeyboardEvent) {
         :class="[
             'bg-card text-card-foreground focus-within:ring-ring rounded-xl border shadow-(--kit-card-shadow) focus-within:ring-2',
             expanded ? 'grid gap-0' : '',
+            attrs.class as string | undefined,
         ]"
+        :style="customProperties(attrs.style)"
         :data-composer="expanded ? 'open' : 'closed'"
         @submit="as === 'form' && ($event.preventDefault(), submit())"
     >
@@ -105,6 +117,7 @@ function enter(event: KeyboardEvent) {
                 <slot name="avatar" />
             </div>
             <textarea
+                v-bind="fieldAttrs"
                 :id="id"
                 ref="field"
                 v-model="body"

@@ -18,8 +18,8 @@ const summary = read('Card/SummaryCard.vue');
 const vueDir = new URL('../../typecheck/node_modules/vue/', import.meta.url);
 
 test('ActionCard (the panel): title, optional description, level, tone and align, with their defaults', () => {
-    assert.match(action, /defineProps<\{title: string; description\?: string \| null; level\?: 1 \| 2 \| 3 \| 4 \| 5 \| 6; tone\?: 'default' \| 'danger'; align\?: 'center' \| 'top'\}>\(\)/);
-    assert.match(action, /\{description: null, level: 3, tone: 'default', align: 'center'\}/);
+    assert.match(action, /defineProps<\{title: string; description\?: string \| null; level\?: 1 \| 2 \| 3 \| 4 \| 5 \| 6; tone\?: 'default' \| 'danger'; align\?: 'center' \| 'top'; dismissible\?: boolean; dismissLabel\?: string; body\?: 'auto' \| 'scroll'\}>\(\)/);
+    assert.match(action, /\{description: null, level: 3, tone: 'default', align: 'center', dismissible: false, dismissLabel: 'Close', body: 'auto'\}/);
     assert.match(action, /<CardHeader :title="title" :level="level"/, 'the title is CardHeader\'s heading at level');
     assert.doesNotMatch(action, /tone="muted"/, 'no header band');
 });
@@ -37,11 +37,22 @@ test('ActionCard: description capped at max-w-xl; actions centred by default, pi
 });
 
 test('ActionCard: danger keeps the card background (no tint) and colours only the edge and the title', () => {
-    assert.match(action, /:class="tone === 'danger' && 'border-destructive\/50'"/);
+    assert.match(action, /:class="\[tone === 'danger' && 'border-destructive\/50'/);
     assert.match(action, /tone === 'danger' \? 'text-destructive-text' : 'text-foreground'/);
     assert.doesNotMatch(action, /bg-destructive/, 'no red fill behind the text or the actions');
     assert.match(action, /v-if="hasSlotContent\(\$slots\.actions\)"/);
     assert.match(action, /<CardBody v-if="hasSlotContent\(\$slots\.default\)"/);
+});
+
+test('ActionCard as a drawer: dismissible or #dismiss fills CardHeader\'s #dismiss (outside #actions), and body="scroll" scrolls the body inside a flex column', () => {
+    assert.match(action, /defineEmits<\{dismiss: \[\]\}>\(\)/);
+    assert.match(action, /<template v-if="\$slots\.dismiss \|\| dismissible" #dismiss><slot name="dismiss"><Button variant="ghost" :aria-label="dismissLabel"/);
+    assert.match(action, /@click="emit\('dismiss'\)"/);
+    assert.match(action, /body === 'scroll' && 'flex min-h-0 flex-col'/);
+    assert.match(action, /:class="body === 'scroll' && 'min-h-0 flex-1 overflow-y-auto'"/);
+    const header = read('Card/CardHeader.vue');
+    assert.match(header, /<div v-if="\$slots\.dismiss" class="absolute end-2 top-2" data-card-dismiss> ?<slot name="dismiss" \/> ?<\/div> ?<\/header>/, 'the dismiss sits in the header\'s corner, after and outside the actions group');
+    assert.match(header, /\$slots\.dismiss && \['relative', !unstyled && 'max-sm:pe-16 sm:pe-14'\]/, 'the header keeps room for it');
 });
 
 test('SummaryCard (the header band): a muted header with #icon and #actions, no CardBody when the default slot is empty, #body still replaces it', () => {

@@ -70,6 +70,20 @@ A new variant later is one token block in kit.css and one name in `CardVariant`;
 - **Layout:** the title (a heading at `level`, 3 by default) and description on the left, the description capped at `max-w-xl`; `#actions` on the right, centred on the text. `align="top"` pins them top-right instead. On a phone the actions stack under the text.
 - **Below:** the default slot renders under the text and actions. A slot that renders nothing (an empty `#actions`, a false `v-if`) leaves no wrapper or gap.
 - **`tone="danger"`:** a red edge and a red title (`text-destructive-text`). The card keeps its background, with no tint, so the description and the actions keep the contrast they have on any card, in light and dark. Put a quiet button with red text in `#actions` and keep the filled red for the confirm dialog.
+- **A confirm step** (the ActionCard that asks "Delete this booking?" after the first press) may hold the filled red button (`variant="destructive"`) with `tone` unset: the step is the confirmation, so the red belongs on its button, not its edge.
+
+### As a floating drawer
+
+```vue
+<ActionCard title="Booking details" class="max-h-[min(32rem,80svh)]" style="--kit-card-title: 0.875rem" dismissible dismiss-label="Close booking details" body="scroll" @dismiss="open = false">
+    <template #actions><Button variant="secondary" @click="edit">Edit</Button></template>
+    <BookingDetails :booking="booking" />
+</ActionCard>
+```
+
+- **`dismissible`** puts a ghost close X in the header's top-right corner and emits `dismiss`; `dismissLabel` (default `Close`) names it. `#dismiss` replaces that button with your own. It sits outside `#actions`, at the same spot in every card whatever the title and actions, and the header keeps room for it, so a long title truncates before it. No need to pin an X yourself or pad `[data-card-header]`. `CardHeader` takes the same `#dismiss` slot.
+- **`body="scroll"`** makes the card a flex column whose body takes `min-h-0 flex-1 overflow-y-auto` (and focus, so it scrolls by keyboard). Cap the card's height with a class; the header stays in view and the body scrolls.
+- **Title size:** set `--kit-card-title` on the card (`style="--kit-card-title: 0.875rem"`) for a smaller drawer title. It is the same token the variants use, scoped to that card.
 
 ## Upgrading to 0.16
 
@@ -90,4 +104,4 @@ A search on slots and props cannot catch a card that uses only `title` and the d
 
 Variants: the browser suite (`?card-variants`, `&theme=open`) checks the rules and the title against the body for the default, the theme's open and each per-card override, at 1280 and 390, axe in light and dark.
 
-Tests: the parts are typechecked with the other components. `tests/js/card-names.test.mjs` covers both cards' API and SummaryCard's empty body; the browser suite (`?card-names`, light and dark, 1280 and 390px) covers ActionCard's layout, its phone stack, SummaryCard's empty body and axe with colour contrast on the danger tone. The other parts have no rendered test yet.
+Tests: the parts are typechecked with the other components. `tests/js/card-names.test.mjs` covers both cards' API and SummaryCard's empty body; the browser suite (`?card-names`, light and dark, 1280 and 390px) covers ActionCard's layout, its phone stack, SummaryCard's empty body and axe with colour contrast on the danger tone; `?card-drawer` (the same schemes and widths) covers the dismiss X's spot, a long title kept clear of it, `body="scroll"` within a height cap, `--kit-card-title`, and axe with contrast on a confirm step's filled red button. The other parts have no rendered test yet.

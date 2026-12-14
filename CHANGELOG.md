@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.153.0
+
+Features affected: none (library components `Kit/Card/ActionCard.vue`, `Kit/Card/CardHeader.vue`, `Kit/Form/Composer.vue` and `Kit/Overlay/ModalPanel.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+An app using ActionCard as a floating drawer pinned its own ghost X and padded `[data-card-header]` for it, and couldn't make the card's body scroll under a height cap. Its Composer couldn't take `data-1p-ignore` or `autocomplete="off"` on the field. And a slideover Modal clipped the top of its first field's focus ring.
+
+### Added
+
+- **ActionCard closes like a drawer.** `dismissible` puts a ghost close X, named by `dismissLabel` (`Close` by default), in the header's top-right corner and emits `dismiss`; `#dismiss` replaces it with your own button. It sits outside `#actions`, at the same spot in every card, and the header keeps room for it (56px, 64px on a phone), so a long title truncates before it and the actions end left of it. `CardHeader` has the same `#dismiss` slot.
+- **`body="scroll"` on ActionCard.** The card becomes a flex column and its body takes `min-h-0 flex-1 overflow-y-auto`, so a card capped in height keeps its header in view and scrolls its body. The scrolling body takes focus, so it scrolls by keyboard.
+- **docs/cards.md** shows the drawer, sets a drawer's title size with the existing `--kit-card-title` token on the card, and says a confirm-step ActionCard may hold the filled red button with `tone` unset.
+
+### Changed
+
+- **Composer's attributes go to its field.** Anything not a prop (`data-1p-ignore`, `autocomplete`, `spellcheck`, a `data-*` hook, a listener) now lands on the `<textarea>` (`[data-composer-field]`), as on `Input`; `class` and `style`'s custom properties stay on the box. Before, all of them landed on the box.
+
+### Fixed
+
+- **A modal's first field keeps its whole focus ring.** ModalPanel's body had no top padding, so its scroll box clipped the top of the first field's ring (a kit Input in a slideover, say). The body now starts 4px higher with 4px of padding (`-mt-1 pt-1`), so the field stays where it was and its ring shows in full.
+
+What apps do: a drawer can drop its own X and header padding for `dismissible` (or `#dismiss`) and `body="scroll"`. An app that put a `data-*` attribute or a listener on `<Composer>` to reach the box, such as a test selector or a `@click`, now gets it on the field: wrap the Composer in an element of its own for the box, or select `[data-composer]`. The kit's own Composers (notes, comments, the dashboard's Post widget) pass none.
+
+Checked by the browser job: `?card-drawer`, light and dark at 1280 and 390px, reads three height-capped drawers' X at one corner spot outside `#actions`, a long title and the actions kept clear of it, a click and Enter emitting `dismiss`, `body="scroll"` keeping a `max-h-80` card within its cap with the header in view and the body scrolling, `--kit-card-title` at 14px, a Composer's `data-1p-ignore` and `autocomplete="off"` on its field and not its box, and axe with contrast, the confirm step's filled red button included. `?modal-focus=0&kit-input`, at 1280 and 390px, reads the focused first Input's 2px ring inside the body's scroll box. `tests/js/card-names.test.mjs` pins the new props, event and slot. On v0.152.2 the drawer and modal checks fail (no X; the ring's top 0px inside the box), and so do three of the source checks. Composer's chat fixture now wraps each Composer to find its buttons. Not covered: a consumer app's own drawer, the real `@inertiaui/modal` slideover (the check uses the panel in the kit's stand-in modal; the clipping is the panel body's own), Safari and Firefox.
+
 ## v0.152.2
 
 **Urgent:** production bug — error responses become 500 when the error page isn't scaffolded. v0.152.0 and v0.152.1 are affected: upgrade to v0.152.2.
