@@ -22,6 +22,8 @@ A setting row takes a switch. `v-model:on` draws an InputSwitch between the text
 </List>
 ```
 
+A row's text takes whatever its switch, `#control`, `menu` and `actions` leave, so they stay on the title's line at any width, at the end; at 390px a long title or description wraps beside them instead. They sit at the top of the row, level with the title's line, so in a tall row (a code panel under the name) they stay by the name. On a phone the `meta` slot goes onto a line of its own under the text, at the end, and `actions` take at most half the row (past that the ActionBar keeps its main action and puts the rest behind its ⌄).
+
 Inside a SortableList, which draws each row's `<li>` itself, give the ListRow `as="div"` so no list item sits inside another (`as` defaults to `li`). A `div` row has no side padding, only `py-3`, so its text keeps its width beside the grip and Move buttons.
 
 `intercept` names `menu` actions the page performs itself, as RowActions' `intercept` does: choosing one emits `act` with the action and makes no visit and asks no confirmation (an inline form, a move, the page's own Dialog). Other menu actions still visit. The `#leading` slot sits before the text, on its first line when the row wraps: a SortableList grip (with `grip-in-slot`) or an icon.

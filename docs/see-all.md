@@ -63,7 +63,7 @@ On the client it is the `SeeAll` type from `@kit/ui` (`{ label, url, count?, pla
 - **Lists: the footer** (the default). A list section or list widget draws it as a footer at the card's bottom right, after the list's end. It is always there while the card shows its content, and it sits outside the list's own scroll, so it stays in view while the list scrolls inside the card.
 - **Everything else: the header.** A summary, a stat or a chart has no list end to sit after, so `->inHeader()` puts the same link, with the same label and arrow, last in the card's header, after its actions.
 
-A card in an error state shows no see-all. A card that is empty still does: the whole list may have other rows the viewer can filter to.
+A card in an error or empty state shows no see-all, and its title is plain text: an empty card would link to an empty list.
 
 ## Where the kit draws it
 

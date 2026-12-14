@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.155.0
+
+Features affected: none (library components `Kit/Layout/CollectionSection.vue`, and so `Kit/Card/CollectionCard.vue`, and `Kit/Layout/ListRow.vue`; docs/collection-section.md, docs/list.md and docs/see-all.md; no resource pins change). Config: none. No ViewModel changes shape.
+
+On a settings page with two CollectionCards, such as Settings › Kiosks, the add button sat top right on one card and dropped under the description on the other. The title and description took their full one-line width in a wrapping row, so a 776px description beside a 146px button at 1280px pushed the button down, while a 738px one did not. On a phone each list row's Revoke fell onto a line of its own, and in a tall row it floated halfway down beside the row's code panel. A minor version, because every ListRow changes.
+
+### Changed
+
+- **The header action stays top right, level with the title.** From a 28rem header (a container query on the header, not the viewport), the title and description take what the actions leave (`flex: 1 1 0`, `min-width: 0`) and the description wraps beside them. The actions keep their size (`shrink-0`, at most two thirds of the header) with their top level with the title's, or centred on a title with no description. In a narrower header the actions wrap under the description, as before.
+- **A ListRow's controls stay on its title's line.** The text takes what the switch, `#control`, `menu` and `actions` leave, so at 390px those stay beside the title at the end, and a long title or description wraps beside them. They sit at the top of the row, so in a tall row they stay by the name, not halfway down. Next to a control the text is at least 32px tall and centred in it, so a one-line row looks as before. On a phone the `meta` slot goes onto a line of its own under the text, at the end, and `actions` take at most half the row: the ActionBar keeps its main action and puts the rest behind its ⌄. A `#leading` grip stays on the text's first line. This changes every ListRow, in cards or not.
+- **A small card's header action is a small button.** Plain GET navigation in the header ("New case") is a secondary `size="sm"` Button (14px, 32px tall) instead of 12px grey text, so it outranks the Sort by menu.
+- **The empty title is one step below the card title.** It is 14px (was 16px): under a `section` card's 16px title, and the size of a `compact` card's.
+- **An empty section has no see-all.** There is no footer link, no header see-all and no title link, because the list behind it is empty. Someone after older items reaches the index from the menu instead.
+
+What apps do: nothing. A page that put its own controls in a ListRow's default slot with `ml-auto` to push them right can move them to `#control`. Wide content that can't wrap in a row's default slot has less room on a phone beside a control: at 390px a `whitespace-nowrap` 36px code (a pairing code panel) runs past its own panel, so such a page lets it wrap or steps its size down below `sm`. A test that expected an empty card's see-all, or a row's control on its own line at 390px, expects the new layout.
+
+Checked by the browser job. The new `?kiosks` page (two `section` CollectionCards with ListRows, modelled on a host's Settings › Kiosks) passes at 1280px, where each card's button top is level with the title beside a description that wraps to two lines. At 390px Revoke shares each desk name's line, and at 1280px it stays by the name in the tall row with its pairing code. Revoke asks, then folds the row away. An empty card pairs a desk from its header. Axe passes with contrast, light and dark. On `?collection-section` an empty card has no see-all, title link or footer, its empty title is no larger than the card title, and the header's "New case" is a 14px button at least 32px tall. The existing ListRow checks (switch, sortable, intercepted menu, leading grip, axe at 1280 and 390px) pass with the controls on the title's line. On v0.154.3 the header, row and empty see-all checks fail (at 390px the centre of each Revoke sat 64px or more from its name's, and the empty card still linked "All overdue cases"). By hand in a fresh browser at 1280 and 390px, light and dark, on `?kiosks`, `&empty` and `&pairing`, the page was used as a person would use it: pair a desk, add a kiosk, revoke one, open the folded lists. Not covered: a consumer app (HC picks this up on its next kit update), the dashboard's widget cards by hand (their browser checks pass), Safari and Firefox.
+
 ## v0.154.3
 
 Features affected: none (library components `Kit/Feedback/Toaster.vue` and `Kit/Feedback/toastPlacement.ts`, and docs/toasts.md; no resource pins change). Config: none. No ViewModel changes shape.

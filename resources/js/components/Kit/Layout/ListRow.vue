@@ -55,13 +55,15 @@ const inCard = useInCard();
 const id = useId();
 const titleId = `${id}-title`;
 const hasSwitch = computed(() => props.on !== null);
-// Below sm a row with meta, a control or a menu gives its text at least 85% of the line, so those wrap onto a line of their own under it, at the end.
+// The text takes what the row's control and actions leave (flex 1 1 0), so they stay on its line at any width. Everything sits at the top: a tall row keeps
+// them by its title, not halfway down. Beside a control the text (and the meta, from sm) is at least as tall as a small button (h-8) and centred in it, so a
+// one-line row looks as it did centred. Below sm the meta goes onto a line of its own under the text, at the end.
 const slots = useSlots();
-const trailing = computed(
+const controlled = computed(
     () =>
         hasSwitch.value ||
         props.menu.length > 0 ||
-        !!slots.meta ||
+        props.actions.length > 0 ||
         !!slots.control,
 );
 </script>
@@ -69,7 +71,7 @@ const trailing = computed(
     <component
         :is="as"
         :class="[
-            'flex flex-wrap items-center justify-between gap-3 py-3',
+            'flex flex-wrap items-start justify-between gap-3 py-3',
             as === 'div'
                 ? 'px-0'
                 : inCard
@@ -87,8 +89,8 @@ const trailing = computed(
         </div>
         <div
             :class="[
-                'flex min-w-0 flex-1 flex-col gap-0.5',
-                trailing && 'max-sm:min-w-[85%]',
+                'flex min-w-0 flex-[1_1_0] flex-col gap-0.5',
+                controlled && 'min-h-8 justify-center',
             ]"
         >
             <slot>
@@ -116,14 +118,17 @@ const trailing = computed(
         </div>
         <div
             v-if="$slots.meta"
-            class="flex items-center gap-2 text-sm max-sm:ml-auto"
+            :class="[
+                'flex items-center gap-2 text-sm max-sm:order-last max-sm:basis-full max-sm:justify-end',
+                controlled && 'sm:min-h-8',
+            ]"
         >
             <slot name="meta" />
         </div>
-        <!-- The switch and the menu stay together at the end; at 390px they keep their line beside a short title and wrap under a long one. -->
+        <!-- The switch and the menu stay together at the end, level with the text's first line. -->
         <div
             v-if="hasSwitch || $slots.control || menu.length"
-            class="flex shrink-0 items-center gap-3 max-sm:ml-auto"
+            class="flex shrink-0 items-center gap-3"
             data-list-row-control
         >
             <slot name="control">
@@ -153,10 +158,10 @@ const trailing = computed(
                 @act="(action) => emit('act', action as ActionDescriptor)"
             />
         </div>
-        <!-- shrink-0 and a wrap on a phone: the split button takes its own line rather than crushing the title at 390px. -->
+        <!-- At most half the row on a phone: past that the bar keeps its main action and puts the rest behind its ⌄ (it fits its own width). -->
         <ActionBar
             v-if="actions.length"
-            class="shrink-0 max-sm:basis-full max-sm:justify-end"
+            class="min-w-0 max-sm:max-w-1/2"
             :actions="actions"
             v-bind="forward"
         />
