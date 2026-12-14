@@ -5062,6 +5062,75 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
     });
 });
 
+// ResourceTimeline overlaps (?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps): a read-only desk schedule. Bookings that overlap in one row
+// each get their own lane and the row grows to fit them (three at once in Studio), so no bar covers another; a row without overlaps keeps its height. The
+// now-line (2:30 pm) runs under the bars it crosses, a bar's label hit before it. The Nook's desk shift runs past day-ends in the last row: its chevron stays
+// inside the lane, so the body doesn't scroll sideways under fit and no scrollbar covers the bottom border, and the body clips the last row's room cell to
+// the card's rounded corners. At 390px the list holds every booking. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.
+test('ResourceTimeline overlaps: overlapping bars in their own lanes, the now-line under the bars, no sideways scroll or corner overdraw on a fit desk schedule', async () => {
+    for (const scheme of ['light', 'dark']) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+        const tab = await context.newPage();
+        try {
+            await tab.goto(`${url}?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+            for (const width of [1280, 390]) {
+                await tab.setViewportSize({ width, height: 900 });
+                await tab.waitForTimeout(300);
+                const sideways = await tab.evaluate(() => { const b = document.querySelector('[data-timeline-body]'); return { body: b.scrollWidth - b.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth }; });
+                assert.deepEqual(sideways, { body: 0, page: 0 }, `${scheme} ${width}px: nothing scrolls sideways, though a bar runs past day-ends`);
+                if (width === 1280) {
+                    const rows = await tab.$$eval('[data-timeline-row]', (rs) => rs.map((r) => {
+                        const lane = r.querySelector('[data-timeline-lane]').getBoundingClientRect();
+                        const bars = [...r.querySelectorAll('[data-timeline-event]')].map((b) => { const x = b.getBoundingClientRect(); return { id: b.dataset.timelineEvent, left: x.left, right: x.right, top: x.top, bottom: x.bottom }; });
+                        return { room: r.dataset.timelineRow, height: lane.height, top: lane.top, bottom: lane.bottom, bars };
+                    }));
+                    for (const row of rows) {
+                        for (const [i, a] of row.bars.entries()) {
+                            assert.equal(a.top >= row.top - 0.5 && a.bottom <= row.bottom + 0.5, true, `${scheme}: ${a.id} sits inside the ${row.room} row (${JSON.stringify([a, row.top, row.bottom])})`);
+                            for (const b of row.bars.slice(i + 1)) {
+                                const area = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+                                assert.equal(area, 0, `${scheme}: ${a.id} and ${b.id} don't cover each other in the ${row.room} row (${JSON.stringify([a, b])})`);
+                            }
+                        }
+                    }
+                    const room = (id) => rows.find((r) => r.room === id);
+                    assert.equal(new Set(room('studio').bars.map((b) => Math.round(b.top))).size, 3, `${scheme}: three bookings at once take three lanes`);
+                    assert.equal(room('studio').height > room('board').height * 2.5, true, `${scheme}: and the row grows to hold them (${room('studio').height} against ${room('board').height})`);
+                    assert.equal(Math.round(room('board').height), 56, `${scheme}: a row without overlaps keeps its height`);
+                    // The now-line ignores the pointer; let it take one here, so a hit test shows what paints on top where it crosses a bar.
+                    const under = await tab.evaluate(() => [...document.querySelectorAll('[data-timeline-now]')].flatMap((line) => {
+                        line.style.pointerEvents = 'auto';
+                        const x = line.getBoundingClientRect();
+                        const crossed = [...line.closest('[data-timeline-lane]').querySelectorAll('[data-timeline-event]')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < x.left && r.right > x.right; });
+                        const hits = crossed.map((b) => { const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(x.left + x.width / 2, r.top + r.height / 2); return `${b.dataset.timelineEvent}: ${b.contains(hit) ? 'bar' : hit?.hasAttribute('data-timeline-now') ? 'now-line' : hit?.tagName}`; });
+                        line.style.pointerEvents = '';
+                        return hits;
+                    }));
+                    assert.deepEqual(under.sort(), ['b3: bar', 'b5: bar', 'o3: bar'], `${scheme}: the now-line runs under every bar it crosses`);
+                    const corners = await tab.evaluate(() => {
+                        const s = document.querySelector('[data-timeline-body]').closest('section').getBoundingClientRect();
+                        return [[s.left + 1.5, s.bottom - 1.5], [s.right - 1.5, s.bottom - 1.5]].map(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-timeline-body]')));
+                    });
+                    assert.deepEqual(corners, [false, false], `${scheme}: nothing in the body paints over the card's rounded bottom corners`);
+                    const shift = tab.locator('[data-timeline-event="o4"]');
+                    assert.deepEqual(await shift.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['end'], 'the desk shift still marks its clipped end');
+                    const [chevron, lane] = await Promise.all([shift.locator('[data-timeline-continues]').boundingBox(), tab.locator('[data-timeline-row="nook"] [data-timeline-lane]').boundingBox()]);
+                    assert.equal(chevron.x + chevron.width <= lane.x + lane.width, true, `${scheme}: inside the lane (${chevron.x + chevron.width} ≤ ${lane.x + lane.width})`);
+                } else {
+                    const items = await tab.$$eval('[data-timeline-item="event"]', (is) => is.filter((i) => i.offsetParent).map((i) => i.innerText.replace(/\s+/g, ' ').trim()));
+                    assert.deepEqual(items, ['9:00 AM – 10:00 AM Team sync', '9:30 AM – 11:00 AM Walk-in', '9:45 AM – 10:15 AM Desk hold'], `${scheme} 390px: the list holds every overlapping booking`);
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-overlaps-${scheme}-${width}.png`, fullPage: true });
+            }
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // SlotField (?slot-field): a booking's From ('HH:mm') and For (minutes) bound two ways to one control over a 6-hour view of an 8 am to 8 pm day (docs/form-fields.md).
 // ← and → step From, Shift with them steps For; a drag moves it and its right edge resizes it, on the step; typing in From moves it, and the view follows
 // once it leaves. Over taken time it is red, aria-invalid and names the clash. KIT_SLOT_FIELD_SCREENSHOT=<path prefix> saves each scheme at 1280 and 390px.

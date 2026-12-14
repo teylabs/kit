@@ -155,6 +155,8 @@ Every time is the location's wall clock as `'HH:mm'` on the shown day, and is sh
 - `compact`: 2rem rows, the room's name without its `detail`, and one line per bar (its title), for a read-only miniature beside other content. Pair it with `read-only` and a narrower `resource-width`.
 - `hide-title`: no visible day name, for a page whose own toolbar already names the day. `caption` still names the grid for a screen reader, and the floor headings become `h2`. With no `#toolbar` either, the row isn't drawn.
 
+Bookings that overlap in one room, such as two desk holds at once, each take their own line in its row, and the row grows a line for each, so no bar covers another. The now-line runs under the bars, so it never crosses a bar's text.
+
 A bar that starts before `day-starts` or ends after `day-ends` is cut at the edge of the day. That edge is square with a chevron, and its text (when it has room for the time), tooltip, accessible name and the phone list give its real times. A drag or a step key keeps the part outside the day; its right edge can't be resized past `day-ends`.
 
 `minutesOf('HH:mm')` and `timeOf(minutes)` are exported for a page's own time arithmetic, such as checking a move in `before-move`.

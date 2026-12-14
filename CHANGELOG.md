@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.152.1
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+An app's read-only, `fit`, `hide-title` desk schedule drew overlapping bookings on top of each other, the now-line over bar labels, and a clipped bottom border.
+
+### Fixed
+
+- **Overlapping bookings in one room each take their own line.** Bars that overlap in a row are packed greedily into lines (each, by start, into the first line free by then), and the row grows one line's height (3.5rem, 2rem with `compact`) for each. A row without overlaps keeps its height.
+- **The now-line runs under the bars.** It drew at `z-20`, over the bars' text. It now sits under them, so a bar it crosses keeps its label readable.
+- **The card's bottom border is no longer clipped.** A bar running past `day-ends` drew its chevron half a unit past the lane, so the body scrolled 1px sideways and its scrollbar covered the bottom border. The chevron now stays inside the bar. The body is rounded with the card, so the last row's room cell no longer paints over the bottom-left corner.
+
+What apps do: nothing. A page that offset or hid overlapping bookings itself can stop.
+
+Checked by the browser job (`?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps`), in light and dark at 1280 and 390px. Three bookings at once in Studio, one over the Loft's workshop and a desk shift past `day-ends` in the last row. No two bars in a row may overlap, and each must sit inside its row. Studio takes three lines and grows, and the Board room stays 56px. A hit test where the now-line crosses each bar must land on the bar. The body's `scrollWidth` must not exceed its `clientWidth`, with the chevron inside the lane. Nothing in the body may paint at the card's bottom corners. The 390px list holds every booking, and axe passes with contrast. On v0.152.0 the test fails on each of the three bugs, and each check fails alone when its own fix is undone. The browser floor goes from 703 to 704. Not covered: a consumer app's own pages, Safari and Firefox.
+
 ## v0.152.0
 
 Features affected: session-ui (re-pinned `sha256:3fd2fcbd…3249d9` → `sha256:b7b95458…aaf6cf`: owns and generates `Workspace/Error/Page.vue`, byte for byte as before), workspace-ui (re-pinned `sha256:17a893c6…532684` → `sha256:c8d266ae…c9edfa`: lists `Workspace/Error/Page.vue` as moved to session-ui), and core (`Registry::defaultErrorPages()`). Config: new `kit.errors.home_url` (default null). No ViewModel changes shape.
