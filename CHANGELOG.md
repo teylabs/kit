@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.154.3
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue` and `Kit/Feedback/toastPlacement.ts`, and docs/toasts.md; no resource pins change). Config: none. No ViewModel changes shape.
+
+An `anchored` toast's bubble was centred on its trigger and never held inside the screen, so a trigger near a screen edge drew part of it off screen. An app saw its bubble start at x = -21px on a 390px phone, for a button at a drawer's left edge, over the drawer's description.
+
+### Fixed
+
+- **The anchored bubble stays on screen.** It is still centred 8px above its trigger, but its centre is held between half its width plus 8px and the screen's width less that, so the whole bubble sits at least 8px inside each edge and still over the trigger. The Toaster renders it unseen first to read its size, then places it (`bubblePlace()`, internal to the Toaster). The bubble has no arrow, so nothing else moves.
+- **A bubble that can't fit beside its trigger is a list toast.** When it is wider than the screen less both gaps, has no room above the trigger, or would be held off the trigger's centre, the toast shows in its list at the shell position, like a toast with no trigger. The bubble's text no longer wraps.
+
+What apps do: nothing.
+
+Checked by `tests/js/toast.test.mjs` (centred with room, held 8px in at the left and right edges at 390px, the exact fit, too wide, no room above, a trigger whose centre is off screen) and the browser job (`shell.html?module=1&toasts`, the real Workspace Layout): a trigger flush with the left and right edges at 1280 and 390px keeps the whole bubble on screen and over the trigger, with no list toast, and a message too long for 390px shows as one list toast. On v0.154.2 it fails at the first case (the bubble spans x = -60 to 104px at 1280). By hand in a fresh browser at 1280 and 390px, light and dark: a drawer flush with the left edge whose Copy link button was clicked, and a Save button at the right edge, each drew the bubble 8px inside the edge, with axe (contrast on) clean and no page errors. Not covered: the bubble's place after a scroll or resize while it shows (it stays where it was drawn, as before), the inertiaui driver's bubble (the same code path), Safari and Firefox.
+
 ## v0.154.2
 
 Features affected: none (library `Tey\Kit\Honeypot\Honeypot` and docs/honeypot.md; no resource pins change). Config: none. No ViewModel changes shape.

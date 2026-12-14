@@ -10773,6 +10773,58 @@ const translucency = async (scheme) => {
 test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (light)', () => translucency('light'));
 test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (dark)', () => translucency('dark'));
 
+// ── The anchored bubble at a screen edge (shell.html?module=1&toasts): a trigger flush with the left or right edge, at 1280 and 390px, keeps the whole bubble
+// on screen and over the trigger; a message too long to fit beside the trigger shows as a list toast instead. KIT_ANCHORED_SCREENSHOT=<path prefix> saves each.
+const anchoredAt = async (tab, viewport, edge, message) => {
+    await tab.setViewportSize(viewport);
+    await tab.goto(`${authUrl}shell.html?module=1&toasts`);
+    await tab.waitForSelector('[data-first-card]');
+    await tab.evaluate(({ edge, message }) => {
+        const trigger = document.createElement('button');
+        trigger.dataset.action = 'copy-link';
+        trigger.textContent = 'Copy';
+        trigger.style.cssText = `position:fixed;${edge}:0;top:320px;width:44px;height:36px`;
+        document.body.append(trigger);
+        window.kitToastShow({ id: `edge-${edge}`, type: 'success', message, from: 'copy-link', style: 'anchored', duration: null });
+    }, { edge, message });
+    await tab.waitForTimeout(500);
+    return tab.evaluate(() => {
+        const bubble = document.querySelector('[data-kit-toast-anchored]')?.getBoundingClientRect();
+        const trigger = document.querySelector('[data-action="copy-link"]').getBoundingClientRect();
+        return {
+            bubble: bubble && { left: bubble.left, right: bubble.right, top: bubble.top, bottom: bubble.bottom },
+            triggerCentre: trigger.left + trigger.width / 2, triggerTop: trigger.top,
+            width: document.documentElement.clientWidth,
+            listToasts: document.querySelectorAll('[data-kit-toaster] [data-sonner-toast]').length,
+        };
+    });
+};
+test('an anchored bubble on a trigger at the screen\'s left or right edge stays fully on screen over its trigger at 1280 and 390px, and one too long to fit there is a list toast', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone])
+            for (const edge of ['left', 'right']) {
+                const at = await anchoredAt(tab, viewport, edge, 'Link copied to clipboard');
+                const where = `${viewport.width}px, ${edge} edge`;
+                assert.ok(at.bubble, `${where}: the bubble shows`);
+                assert.ok(at.bubble.left >= 0 && at.bubble.right <= at.width, `${where}: the bubble (${at.bubble.left}–${at.bubble.right}) is inside 0–${at.width}`);
+                assert.ok(at.bubble.left <= at.triggerCentre && at.bubble.right >= at.triggerCentre, `${where}: the bubble sits over the trigger's centre (${at.triggerCentre})`);
+                assert.ok(at.bubble.bottom <= at.triggerTop, `${where}: above the trigger`);
+                assert.equal(at.listToasts, 0, `${where}: no list toast`);
+                if (process.env.KIT_ANCHORED_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_ANCHORED_SCREENSHOT}-${viewport.width}-${edge}.png`, clip: { x: 0, y: 240, width: viewport.width, height: 140 } });
+            }
+        const long = await anchoredAt(tab, phone, 'left', 'This link has been copied to your clipboard and is ready to paste anywhere');
+        assert.equal(long.bubble, undefined, 'too long for a 390px screen: no bubble');
+        assert.equal(long.listToasts, 1, 'too long for a 390px screen: a list toast');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 // ── DataTable's sticky header (shell.html?module=1&table, #2092): one page scroll; the header sticks under the shell's bar and nothing inside scrolls ──
 for (const scheme of ['light', 'dark'])
     test(`a DataTable's header sticks under the bar as the window scrolls, with no scroll box of its own (${scheme})`, async () => {
