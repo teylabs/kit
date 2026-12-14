@@ -355,6 +355,57 @@ try {
         Auth::guard('web')->logout();
     }
 
+    // An app that took 0.152 without scaffolding the error page: its root view loads each page's own Vite entry, and the build has no Workspace/Error/Page.vue.
+    // Rendering the kit's page there would throw (the manifest refuses the entry) and turn every error into a 500; instead the error keeps its status as
+    // Laravel's own page, and kit:preflight's probe says the page is missing. Once the page is scaffolded and built, the kit's page is back.
+    mkdir($root.'/vite', 0700);
+    file_put_contents($root.'/vite/app.blade.php', '@vite([\'resources/js/app.ts\', "resources/js/pages/{$page[\'component\']}.vue"])<div id="app" data-page="{{ json_encode($page) }}"></div>');
+    $entry = fn (string $src): array => [$src => ['file' => 'assets/'.basename($src, '.'.pathinfo($src, PATHINFO_EXTENSION)).'.js', 'src' => $src, 'isEntry' => true]];
+    foreach (['build-bare' => $entry('resources/js/app.ts'), 'build-page' => $entry('resources/js/app.ts') + $entry('resources/js/pages/Workspace/Error/Page.vue')] as $directory => $manifest) {
+        mkdir($root.'/public/'.$directory, 0700, true);
+        file_put_contents($root.'/public/'.$directory.'/manifest.json', json_encode($manifest));
+    }
+    $vite = $app->make(Illuminate\Foundation\Vite::class);
+    $app['env'] = 'production';
+    $finder = Illuminate\Support\Facades\View::getFinder();
+    $paths = $finder->getPaths();
+    $finder->setPaths([$root.'/vite', ...$paths]);
+    $finder->flush();
+    // An exception out of the exception handler is a 500 in a real app (its HandleExceptions answers it).
+    $statusOf = function (string $method, string $uri) use ($error, $user, $html): array {
+        try {
+            [$got, $page] = $error($user, $method, $uri, $html);
+
+            return [$got, $page['component'] ?? null];
+        } catch (Throwable $thrown) {
+            return [500, get_class($thrown).': '.$thrown->getMessage()];
+        }
+    };
+    try {
+        $vite->useBuildDirectory('build-bare');
+        foreach (['GET /nowhere' => 404, 'POST /notes' => 419] as $call => $status) {
+            [$got, $component] = $statusOf(...explode(' ', $call));
+            check($got === $status && $component === null, 'without the error page in the Vite build, '.$call.' on a full page load is Laravel\'s own '.$status.' page, not a 500 (got '.$got.' '.$component.')');
+        }
+        check(app('kit.error-page-missing')() === true, 'kit:preflight\'s probe reports the error page missing from the app and its build');
+        mkdir($root.'/resources/js/pages/Workspace/Error', 0700, true);
+        file_put_contents($root.'/'.Tey\Kit\Features\SessionUi\ErrorPages::PAGE, '<template><div /></template>');
+        check(app('kit.error-page-missing')() === true, 'kit:preflight\'s probe still reports a scaffolded page the build lacks');
+        $vite->useBuildDirectory('build-page');
+        check(app('kit.error-page-missing')() === false, 'with the page scaffolded and built, the probe is quiet');
+        [$got, $component] = $statusOf('GET', '/nowhere');
+        check($got === 404 && $component === 'Workspace/Error/Page', 'with the page in the Vite build, a 404 is the kit\'s error page again (got '.$got.' '.$component.')');
+        unlink($root.'/'.Tey\Kit\Features\SessionUi\ErrorPages::PAGE);
+        $app->make(Registry::class)->errorPages(fn () => null);
+        check(app('kit.error-page-missing')() === false, 'with the host\'s own errorPages() renderer, the probe is quiet though the kit\'s page is missing');
+    } finally {
+        $app['env'] = $environment;
+        $finder->setPaths($paths);
+        $finder->flush();
+        $vite->useBuildDirectory('build');
+        Auth::guard('web')->logout();
+    }
+
     $loaded = forbidden();
     check($loaded === [], 'no workspace, access, workspace-ui, settings, Concierge, Pennant, multitenancy, spatie permission or tey/mod maintenance class was loaded'.($loaded === [] ? '' : ': '.implode(', ', $loaded)));
     echo "session-ui on a core and shell host: a synthetic host app, then HTTP on SQLite memory with real Fortify and Inertia. No browser or consumer acceptance.\n";

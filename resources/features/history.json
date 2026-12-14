@@ -142253,7 +142253,7 @@
                 "resources/js/pages/Auth/VerifyEmail/Page.vue": "b9fd5c5c6ee19eb40f4184cb90d34e6974dbe4a0161124ca2f319f6ef24a7225",
                 "resources/js/pages/Welcome/Photo/Page.vue": "60158287181845a876ba03a790e501cd606d8ccb7357e9954a21ec9ce3e8d9bd",
                 "resources/js/pages/Welcome/Timezone/Page.vue": "915d65b0272b02ebc3ca48df1255e5f3f0d45e1dea76c8e52685897e484dfe8b",
-                "resources/js/pages/Workspace/Error/Page.vue": "b18595b2ec13458a89cbbb0feac748618b7d8aca92813f61e0d7fc049cec80e0"
+                "resources/js/pages/Workspace/Error/Page.vue": "627985ae96000d6603d357a84260d6b639d6e40e62392ba08732e3411fbee3c0"
             },
             "workspace-ui": {
                 "resources/js/pages/Auth/Invitation/Show/Page.vue": "10798a50c92a624f1489feb8d77ac58c0a0f54a180f08de9db6330ff702a0545",

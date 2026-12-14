@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.152.2
+
+**Urgent:** production bug — error responses become 500 when the error page isn't scaffolded. v0.152.0 and v0.152.1 are affected: upgrade to v0.152.2.
+
+Features affected: session-ui (re-pinned `sha256:b7b95458…aaf6cf` → `sha256:29407029…515770`: `Workspace/Error/Page.vue` groups its actions in an ActionGroup) and core (`Registry::defaultErrorPages()` takes a readiness check; `Registry::hasOwnErrorPage()`). Config: none. No ViewModel changes shape.
+
+From v0.152.0 session-ui renders `Workspace/Error/Page` for every error. An app that took 0.152 without running `kit:scaffold session-ui` for that page (any app without workspace-ui, which scaffolded it before) has no Vite entry for it, so on a full page load its root view's `@vite` refused the entry and every 404, 405, 419 and registered refusal became a 500.
+
+### Fixed
+
+- **An error keeps its status while the error page isn't built.** session-ui's error page is the default only while the app's Vite manifest lists `resources/js/pages/Workspace/Error/Page.vue`. Without it, core has no error page, as before 0.152.0: an HTTP error is Laravel's own page at its real status, and a registered code its message at its status. While Vite runs hot, or no manifest is built (tests, local work), the kit can't tell and renders its page as before. A host's own `Registry::errorPages()` renderer is unchanged.
+  Features affected: core, session-ui
+- **The error page's actions are one group.** A guest's Sign in (or Reload the page) and Go to the home page sit in an `ActionGroup`, centred, so tey/standards' `ui.action-group` advisory passes on the scaffolded page. They look as before, 12px apart, and wrap centred at phone width.
+  Features affected: session-ui
+
+### Added
+
+- **`kit:preflight` warns when the error page is missing.** It names `kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue` when the page is missing from the app or from its Vite build, unless the app registers its own renderer. A warning, never a failure, as the errors keep their status. `kit:status` and `kit:update`, which 0.18 removed, are not back: `kit:preflight` is the check a deploy runs.
+  Features affected: session-ui
+
+What apps do: an app without workspace-ui that has not scaffolded the page runs `php artisan kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue` and rebuilds; until then its errors are Laravel's plain pages. An app that has the page can take the new stub with `kit:scaffold session-ui --diff --only=resources/js/pages/Workspace/Error/Page.vue` (or `--force` it if never edited); the old one keeps working.
+
+Checked by `composer test:session-ui-core` on a core, shell and session-ui host in production mode, whose root view loads each page's Vite entry: with a built manifest that lacks the page, a signed-in full page load of a URL no route matches is a 404 and a POST with no CSRF token a 419, both Laravel's own page; once the page is built, the 404 is the kit's page again. Its probe reports the page missing with no file and no build entry, and with the file but no build entry; it is quiet once built, and when the host registers its own renderer. On v0.152.1 the 404 is a 500. `composer test:preflight-exit` checks the warning's wording, that it never fails the run, and that a probe that throws stays quiet. `tests/js/error-page.test.mjs` checks the ActionGroup, and the browser job's error pages (guest and app-solo, light and dark, 1280 and 390px) pass unchanged. Not covered: a consumer app's own root view, an Inertia visit to an unbuilt page (it gets Laravel's page, which Inertia shows in its error modal), Safari and Firefox.
+
 ## v0.152.1
 
 Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.

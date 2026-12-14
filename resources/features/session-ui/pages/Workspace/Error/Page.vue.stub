@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePage } from '@inertiajs/vue3';
 import { SearchX } from '@lucide/vue';
-import { Button, EmptyState, Page } from '@kit/ui';
+import { ActionGroup, Button, EmptyState, Page } from '@kit/ui';
 import { computed, inject, type Ref } from 'vue';
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.ErrorViewModel>();
 // The title is the page's one h1. In the app shell <Page> draws it (the layout's title); in a GuestShell given the title it is the shell's. Anywhere else
@@ -25,8 +25,10 @@ const heading = computed(() => (props.status === 404 ? 'We can’t show you this
         <EmptyState :title="heading" :level="2" :icon="SearchX" data-error-state :data-error-guest="guest || undefined">
             <p role="alert">{{ message }}</p>
             <template #action>
-                <Button :href="primary.href" data-error-recovery>{{ primary.label }}</Button>
-                <Button v-if="guest" :href="shell.links?.home ?? '/'" variant="ghost" data-error-home>Go to the home page</Button>
+                <ActionGroup class="justify-center">
+                    <Button :href="primary.href" data-error-recovery>{{ primary.label }}</Button>
+                    <Button v-if="guest" :href="shell.links?.home ?? '/'" variant="ghost" data-error-home>Go to the home page</Button>
+                </ActionGroup>
             </template>
         </EmptyState>
     </Page>

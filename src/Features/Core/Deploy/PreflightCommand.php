@@ -58,6 +58,12 @@ final class PreflightCommand extends Command
             $this->newLine();
             $this->warn('kit.fonts_source is self but the font files are not published: pages use the system fonts. Deploy `php artisan vendor:publish --tag=kit-fonts --force`, or commit public/vendor/kit/fonts.');
         }
+        // The kit's error page (session-ui's) missing from the app or its build: errors are Laravel's plain pages, at their real status, until it is scaffolded. A warning, as
+        // it changes the look, not the app.
+        if ($this->laravel->bound('kit.error-page-missing') && rescue(fn (): bool => ($this->laravel->make('kit.error-page-missing'))(), false, false) === true) {
+            $this->newLine();
+            $this->warn('The kit\'s error page (resources/js/pages/Workspace/Error/Page.vue) is missing from the app or its Vite build, so errors render as Laravel\'s plain pages. Run `php artisan kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue` and rebuild, or register your own renderer with Registry::errorPages().');
+        }
         // The MCP server with no instructions of the app's own: assistants get the kit's, written from the app's name and its tools' areas. Advice, never a failure.
         $instructions = $this->laravel->bound('kit.mcp-default-instructions') ? rescue(fn (): ?string => ($this->laravel->make('kit.mcp-default-instructions'))(), null, false) : null;
         if (is_string($instructions)) {
