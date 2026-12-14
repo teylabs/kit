@@ -10005,7 +10005,7 @@ test('shell toasts default to top-center, just under the shell\'s top bar and ov
         const errors = [];
         tab.on('pageerror', error => errors.push(error.message));
         for (const viewport of [desktop, phone]) {
-            // No module tabs: a tab row is a control row (the toast would clear it), and this is the nav-only offset.
+            // No module tabs: the plain page, its header right under the trail.
             const at = await shellToast(tab, '&no-tabs', viewport);
             if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/toast-default-${viewport.width}.png` });
             assert.equal(at.where, 'top-center', `${viewport.width}px: no kit.toasts.position shared is top-center`);
@@ -10031,7 +10031,7 @@ test('ShellNotice: notices from the page and from a separate mount stack under t
                 const tab = await context.newPage();
                 const errors = [];
                 tab.on('pageerror', (error) => errors.push(error.message));
-                // No module tabs: a tab row may be a control row, and this is the notices' own offset.
+                // No module tabs: the notices' own offset.
                 const at = await shellToast(tab, `&notices&no-tabs${scheme === 'dark' ? '&dark' : ''}`, viewport);
                 const read = () => tab.evaluate(() => {
                     const box = (el) => el.getBoundingClientRect();
@@ -10078,9 +10078,8 @@ test('ShellNotice: notices from the page and from a separate mount stack under t
         }
     }
 });
-// Notices push a Page header's actions down: on a phone two of them take ~100px, so the actions start below the screen's top third. The top third that
-// decides which control rows count starts below the notices (checked on a 390×667 phone, where they push the actions past it), so a persistent toast still clears the actions instead of covering them.
-test('ShellNotice: with notices pinned, a persistent top toast still clears a Page header\'s actions, at 1280 and 390px, light and dark', async () => {
+// Notices sit in the shell's pinned stack, so top toasts start under them; a Page header's actions below the notices never move the toast lower (v0.149.0).
+test('ShellNotice: with notices pinned, a persistent top toast sits 16px under the last notice, never lower for a Page header\'s actions, at 1280 and 390px, light and dark', async () => {
     for (const scheme of ['light', 'dark']) {
         for (const viewport of [desktop, { width: 390, height: 667 }]) {
             const context = await browser.newContext({ viewport });
@@ -10088,20 +10087,12 @@ test('ShellNotice: with notices pinned, a persistent top toast still clears a Pa
                 const tab = await context.newPage();
                 const label = `${scheme} ${viewport.width}px`;
                 await shellToast(tab, `&notices&header-actions&no-tabs${scheme === 'dark' ? '&dark' : ''}`, viewport, 0, { id: 'notice-warning', type: 'warning', message: 'Invoice saved, but the PDF is still being made', description: 'Use Retry PDF if it does not appear.', duration: null });
-                const at = await tab.evaluate(() => {
-                    const toast = document.querySelector('[data-sonner-toast]').getBoundingClientRect();
-                    const actions = [...document.querySelectorAll('[data-slot="page-header-actions"] button, [data-slot="page-header-actions"] a[href]')].filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.bottom > 0 && b.top < window.innerHeight; });
-                    return {
-                        toastTop: Math.round(toast.top),
-                        lastNotice: Math.round([...document.querySelectorAll('[data-shell-notice]')].at(-1).getBoundingClientRect().bottom),
-                        actions: actions.map((el) => { const b = el.getBoundingClientRect(); const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); return { label: el.textContent.trim() || el.getAttribute('aria-label'), top: Math.round(b.top), bottom: Math.round(b.bottom), clickable: !!hit && (hit === el || el.contains(hit)) }; }),
-                    };
-                });
-                assert.ok(at.actions.length >= 1, `${label}: the header's actions are on screen`);
-                for (const action of at.actions) assert.ok(action.clickable, `${label}: ${action.label} (${action.top} to ${action.bottom}) is not under the toast (top ${at.toastTop})`);
-                const lowest = Math.max(...at.actions.map((action) => action.bottom));
-                assert.ok(at.toastTop >= lowest && at.toastTop <= lowest + 24, `${label}: the toast (${at.toastTop}) starts just under the actions (${lowest}), below the notices (${at.lastNotice})`);
+                const at = await tab.evaluate(plainNavTop);
+                const lastNotice = await tab.evaluate(() => [...document.querySelectorAll('[data-shell-notice]')].at(-1).getBoundingClientRect().bottom);
                 if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-actions-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, 520) } });
+                assert.ok(at.controls > 0, `${label}: the header's actions are on screen`);
+                assert.ok(Math.abs(at.nav - lastNotice) <= 1, `${label}: the nav header ends at the last notice (${at.nav}, ${lastNotice})`);
+                assertPlainNav(at, label);
                 assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
             } finally {
                 await context.close();
@@ -10156,128 +10147,96 @@ test('an app\'s bottom toast position stays above a sticky bottom bar, on deskto
     }
 });
 
-// ── Top toasts never cover a header's controls (an editor's Publish on a phone, an invoice's Retry PDF under a persistent warning): a Page header with four actions (HeaderActions: Retry PDF,
-// two secondaries, More) and a hand-built editor bar whose Publish and More sit in a `data-header-controls` row, under a persistent warning toast at 1280
-// and 390px, with no top bar and with a stuck one. Each control's centre must be the control itself (elementFromPoint), not the toast; titles and the trail
-// may still be covered. KIT_TOAST_HEADER_SCREENSHOT=<dir> saves each case. ──
-const headerControlsClear = () => {
-    const toasts = [...document.querySelectorAll('[data-kit-toaster] [data-sonner-toast]')].map((t) => t.getBoundingClientRect());
-    const rows = [...document.querySelectorAll('[data-slot="page-header-actions"], [data-header-controls]')];
-    const controls = rows.flatMap((row) => [...row.querySelectorAll('button, a[href]')]).filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > 0 && b.top < window.innerHeight; });
-    return {
-        toasts: toasts.map((t) => ({ top: Math.round(t.top), bottom: Math.round(t.bottom) })),
-        controls: controls.map((el) => {
-            const b = el.getBoundingClientRect();
-            const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
-            const covered = toasts.some((t) => t.left < b.right && t.right > b.left && t.top < b.bottom && t.bottom > b.top);
-            return { label: el.textContent.trim() || el.getAttribute('aria-label'), top: Math.round(b.top), bottom: Math.round(b.bottom), clickable: !!hit && (hit === el || el.contains(hit)), covered };
-        }),
-        barBottom: document.querySelector('[data-shell-bar]').getBoundingClientRect().bottom,
-        trailBottom: document.querySelector('[data-shell-breadcrumbs]')?.getBoundingClientRect().bottom ?? null,
-        stickyTop: document.querySelector('[data-sticky-top]')?.getBoundingClientRect().bottom ?? null,
-    };
-};
-const warning = { id: 'pdf-warning', type: 'warning', message: 'Invoice TL-0007 issued, but its PDF could not be archived yet', description: 'Use Retry PDF to try again.', duration: null };
-const assertControlsClear = (at, label) => {
-    assert.ok(at.controls.length > 0, `${label}: the header's controls are on screen`);
-    for (const control of at.controls) {
-        assert.ok(!control.covered, `${label}: the toast (${JSON.stringify(at.toasts)}) covers ${control.label} (${control.top} to ${control.bottom})`);
-        assert.ok(control.clickable, `${label}: ${control.label} is the element at its own centre`);
-    }
-};
-const headerToast = async (fixture) => {
-        const context = await browser.newContext({ viewport: desktop });
-        try {
-            const tab = await context.newPage();
-            const errors = [];
-            tab.on('pageerror', error => errors.push(error.message));
-            for (const viewport of [desktop, phone]) {
-                const shot = async (name) => { if (process.env.KIT_TOAST_HEADER_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_HEADER_SCREENSHOT}/toast-${fixture.slice(1).split('&')[0]}-${name}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(360, viewport.height) } }); };
-                // No top bar of the page's own: the toast starts below the controls (not under the shell's bar, where it would sit on them).
-                await shellToast(tab, fixture, viewport, 0, warning);
-                const plain = await tab.evaluate(headerControlsClear);
-                await shot('top');
-                assertControlsClear(plain, `${viewport.width}px`);
-                assert.ok(plain.toasts[0].top < 360, `${viewport.width}px: the toast stays near the top (${plain.toasts[0].top})`);
-                // With a sticky toolbar, unscrolled (still in the flow) and then stuck: scrolled, the controls are gone under the bars, so the toast sits
-                // just under the stuck toolbar, not down where the controls were.
-                await shellToast(tab, `${fixture}&sticky-top`, viewport, 0, warning);
-                assertControlsClear(await tab.evaluate(headerControlsClear), `${viewport.width}px, sticky toolbar in the flow`);
-                await shot('sticky');
-                await tab.evaluate(() => window.scrollTo(0, 400));
-                await tab.waitForTimeout(400);
-                const stuck = await tab.evaluate(headerControlsClear);
-                await shot('stuck');
-                assert.ok(stuck.toasts[0].top >= stuck.stickyTop && stuck.toasts[0].top <= stuck.stickyTop + 24, `${viewport.width}px: scrolled, the toast (${stuck.toasts[0].top}) sits just under the stuck toolbar (${stuck.stickyTop})`);
-                // Back at the top, the persistent toast moves back below the controls, which are clickable again.
-                await tab.evaluate(() => window.scrollTo(0, 0));
-                await tab.waitForTimeout(400);
-                assertControlsClear(await tab.evaluate(headerControlsClear), `${viewport.width}px, scrolled back`);
-            }
-            assert.deepEqual(errors, []);
-        } finally {
-            await context.close();
-        }
-};
-test('a persistent top toast never covers a Page header\'s actions, at 1280 and 390px, with and without a stuck top bar', () => headerToast('&header-actions&no-tabs'));
-test('a persistent top toast never covers a hand-built editor bar\'s controls marked data-header-controls, at 1280 and 390px, with and without a stuck top bar', () => headerToast('&editor-bar&no-tabs'));
-
-// ── Top toasts never cover a stack of control rows (Fleet #8463): a deck editor whose Page header has actions (Save slide, Present, Duplicate) over a Workbench,
-// whose phone tabs (PaneTabs, drawn by the kit inside the Workbench: Slides, Slide, Settings) are the next row down below `lg`, with and without the module's
-// PageTabs above, under a persistent warning at 1280 and 390px. Every tab, header action and module tab on screen must be the element at its own centre; scrolled
-// away, the toast goes back under the main navigation. KIT_TOAST_PANE_TABS_SCREENSHOT=<dir> saves each case. ──
-const controlRowsClear = () => {
-    const toasts = [...document.querySelectorAll('[data-kit-toaster] [data-sonner-toast]')].map((t) => t.getBoundingClientRect());
-    const controls = [...document.querySelectorAll('[data-pane-tabs] button, [data-slot="page-header-actions"] button, [data-slot="page-header-actions"] a[href], [data-page-tabs] a[href], [data-page-tabs] button')]
+// ── Top toasts sit 16px under the nav header, always (the owner's ruling, Fleet #8769): the shell's pinned top without its breadcrumb bar, plus ShellNotice
+// strips and a stuck useStickyBars('top') bar. A Page header's actions, PageTabs, a hand-built editor bar (its `data-header-controls`, now a no-op) and a
+// Workbench's PaneTabs never move them down, so a persistent warning may cover those controls while it shows. Checked at 1280 and 390px, with and without a
+// stuck top bar, and on Hubcommons' dashboard shape (PageTabs and header actions at 1440×900), where v0.148.0 put the toast at 250px over the first card.
+// KIT_TOAST_HEADER_SCREENSHOT=<dir> saves each case. ──
+const plainNavTop = () => {
+    const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+    const toast = box('[data-kit-toaster] [data-sonner-toast]');
+    const controls = [...document.querySelectorAll('[data-slot="page-header-actions"] button, [data-slot="page-header-actions"] a[href], [data-header-controls] button, [data-page-tabs] a[href], [data-pane-tabs] button')]
         .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > 0 && b.top < window.innerHeight; });
     return {
-        toasts: toasts.map((t) => ({ top: Math.round(t.top), bottom: Math.round(t.bottom) })),
+        listTop: Math.round(box('[data-sonner-toaster]').top),
+        toastTop: Math.round(toast.top),
+        // The nav header: the shell's pinned stack down to the breadcrumb bar (the bar and any ShellNotice strips).
+        nav: Math.round(box('[data-shell-breadcrumbs]')?.top ?? box('[data-shell-top]').bottom),
+        barBottom: Math.round(box('[data-shell-bar]').bottom),
+        stickyTop: box('[data-sticky-top]') ? Math.round(box('[data-sticky-top]').bottom) : null,
+        card: Math.round(box('[data-first-card]').top),
+        controls: controls.length,
         paneTabs: document.querySelectorAll('[data-pane-tabs] button').length,
-        barBottom: document.querySelector('[data-shell-bar]').getBoundingClientRect().bottom,
-        controls: controls.map((el) => {
-            const b = el.getBoundingClientRect();
-            const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
-            return { label: el.textContent.trim() || el.getAttribute('aria-label'), top: Math.round(b.top), bottom: Math.round(b.bottom), pane: !!el.closest('[data-pane-tabs]'), clickable: !!hit && (hit === el || el.contains(hit)) };
-        }),
+        pageTabs: document.querySelectorAll('[data-page-tabs] a[href]').length,
     };
 };
-test('a persistent top toast clears a Page header\'s actions and the Workbench\'s PaneTabs under them, at 1280 and 390px, and goes back under the bar when they scroll away', async () => {
+const assertPlainNav = (at, label, under = at.nav) => {
+    assert.equal(at.listTop, under + 16, `${label}: the toasts start at ${at.listTop}px, 16px under ${under}`);
+    assert.ok(Math.abs(at.toastTop - at.listTop) <= 2, `${label}: the toast (${at.toastTop}) sits at the list's top (${at.listTop})`);
+};
+const warning = { id: 'pdf-warning', type: 'warning', message: 'Invoice TL-0007 issued, but its PDF could not be archived yet', description: 'Use Retry PDF to try again.', duration: null };
+const plainNavToast = async (fixtures, sticky = true) => {
     const context = await browser.newContext({ viewport: desktop });
     try {
         const tab = await context.newPage();
         const errors = [];
         tab.on('pageerror', error => errors.push(error.message));
-        const deckWarning = { id: 'thumb-warning', type: 'warning', message: 'Slide saved, but its thumbnail could not be made yet', description: 'Use Save slide to try again.', duration: null };
-        for (const fixture of ['&workbench&no-tabs', '&workbench'])
+        for (const fixture of fixtures)
             for (const viewport of [desktop, phone]) {
                 const label = `${fixture} ${viewport.width}px`;
-                await shellToast(tab, fixture, viewport, 0, deckWarning);
-                const at = await tab.evaluate(controlRowsClear);
-                if (process.env.KIT_TOAST_PANE_TABS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_PANE_TABS_SCREENSHOT}/toast-pane-tabs${fixture.includes('no-tabs') ? '' : '-module-tabs'}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(440, viewport.height) } });
-                // Below lg the Workbench shows one pane behind PaneTabs; at 1280 it shows its panes side by side and draws none.
-                assert.equal(at.paneTabs, viewport.width < 1024 ? 3 : 0, `${label}: PaneTabs ${viewport.width < 1024 ? 'shows' : 'is not drawn'}`);
-                assert.ok(at.controls.length >= (viewport.width < 1024 ? 4 : 1), `${label}: the controls are on screen (${JSON.stringify(at.controls)})`);
-                for (const control of at.controls) assert.ok(control.clickable, `${label}: ${control.label} (${control.top} to ${control.bottom}) is the element at its own centre, not under the toast (${JSON.stringify(at.toasts)})`);
-                const lowest = Math.max(...at.controls.map((control) => control.bottom));
-                assert.ok(at.toasts[0].top >= lowest && at.toasts[0].top <= lowest + 24, `${label}: the toast (${at.toasts[0].top}) starts just under the lowest control row (${lowest})`);
-                // Scrolled away under the bars, the rows no longer count: the persistent toast moves back under the main navigation.
-                await tab.evaluate(() => window.scrollTo(0, 600));
+                const shot = async (name) => { if (process.env.KIT_TOAST_HEADER_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_HEADER_SCREENSHOT}/toast-${fixture.slice(1).replaceAll('&', '-')}-${name}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(440, viewport.height) } }); };
+                await shellToast(tab, fixture, viewport, 0, warning);
+                const plain = await tab.evaluate(plainNavTop);
+                await shot('top');
+                assert.ok(plain.controls > 0, `${label}: the page's controls are on screen`);
+                if (fixture.includes('workbench')) assert.equal(plain.paneTabs, viewport.width < 1024 ? 3 : 0, `${label}: PaneTabs ${viewport.width < 1024 ? 'shows' : 'is not drawn'}`);
+                assert.equal(plain.nav, plain.barBottom, `${label}: with no notices the nav header is the shell's bar`);
+                assertPlainNav(plain, label);
+                // A Workbench fills the page, so its toolbar below never sticks: the stuck case runs on the other pages.
+                if (!sticky) continue;
+                // A sticky toolbar still in the flow leaves the toast under the nav; stuck after a scroll, the toast sits 16px under it; scrolled back, under the nav again.
+                await shellToast(tab, `${fixture}&sticky-top`, viewport, 0, warning);
+                assertPlainNav(await tab.evaluate(plainNavTop), `${label}, sticky toolbar in the flow`);
+                await tab.evaluate(() => window.scrollTo(0, 400));
                 await tab.waitForTimeout(400);
-                const away = await tab.evaluate(controlRowsClear);
-                assert.ok(away.toasts[0].top >= away.barBottom && away.toasts[0].top <= away.barBottom + 24, `${label}: scrolled, the toast (${away.toasts[0].top}) is back under the bar (${away.barBottom})`);
+                const stuck = await tab.evaluate(plainNavTop);
+                await shot('stuck');
+                assertPlainNav(stuck, `${label}, toolbar stuck`, stuck.stickyTop);
                 await tab.evaluate(() => window.scrollTo(0, 0));
                 await tab.waitForTimeout(400);
-                for (const control of (await tab.evaluate(controlRowsClear)).controls) assert.ok(control.clickable, `${label}, scrolled back: ${control.label} is the element at its own centre`);
+                assertPlainNav(await tab.evaluate(plainNavTop), `${label}, scrolled back`);
             }
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
     }
+};
+test('a persistent top toast sits 16px under the nav header over a Page header\'s actions, with and without module tabs, at 1280 and 390px, with and without a stuck top bar', () => plainNavToast(['&header-actions&no-tabs', '&header-actions']));
+test('a persistent top toast sits 16px under the nav header over a hand-built editor bar marked data-header-controls (a no-op), at 1280 and 390px, with and without a stuck top bar', () => plainNavToast(['&editor-bar&no-tabs']));
+test('a persistent top toast sits 16px under the nav header over a Page header\'s actions and a Workbench\'s PaneTabs, with and without module tabs, at 1280 and 390px', () => plainNavToast(['&workbench&no-tabs', '&workbench'], false));
+// Hubcommons' dashboard (Fleet #8769): PageTabs and a Page header's actions at 1440×900. v0.148.0 put the new-version toast at 250px, under every control row
+// and over the first card; the plain rule puts it at 81px, 16px under the 65px bar, as on its settings page.
+test('Hubcommons\' dashboard shape (PageTabs and header actions at 1440×900): a persistent top toast starts at 81px, not under the control rows', async () => {
+    const viewport = { width: 1440, height: 900 };
+    const context = await browser.newContext({ viewport });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await shellToast(tab, '&header-actions', viewport, 0, { id: 'kit-new-version', type: 'info', message: 'A new version is available.', duration: null });
+        const at = await tab.evaluate(plainNavTop);
+        if (process.env.KIT_TOAST_HEADER_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_HEADER_SCREENSHOT}/toast-dashboard-1440.png`, clip: { x: 0, y: 0, width: 1440, height: 440 } });
+        assert.ok(at.pageTabs > 0 && at.controls > at.pageTabs, `the page has PageTabs (${at.pageTabs}) and header actions (${at.controls - at.pageTabs})`);
+        assert.equal(at.listTop, 81, `the toasts start at ${at.listTop}px, 16px under the nav header (${at.nav})`);
+        assertPlainNav(at, '1440px');
+        assert.ok(at.toastTop < at.card, `the toast (${at.toastTop}) stays above the first card (${at.card})`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
 });
-
-// ShellNotices with the stacked control rows (v0.144.2's rule): two notices push a deck editor's header actions and PaneTabs down, past the screen's top
-// third on a phone; the top third starts below the notices, so a persistent toast still clears every row, with and without the module's tabs, in each scheme.
-test('ShellNotice with stacked control rows: under two notices, a persistent top toast clears the header\'s actions and the PaneTabs, at 1280 and 390px, light and dark', async () => {
+// ShellNotices with stacked control rows: two notices over a deck editor's header actions and PaneTabs. The toast sits 16px under the last notice, never under the rows.
+test('ShellNotice with stacked control rows: under two notices, a persistent top toast sits 16px under the last notice, over the header\'s actions and PaneTabs, at 1280 and 390px, light and dark', async () => {
     const deckWarning = { id: 'thumb-warning', type: 'warning', message: 'Slide saved, but its thumbnail could not be made yet', description: 'Use Save slide to try again.', duration: null };
     for (const scheme of ['light', 'dark']) {
         const context = await browser.newContext({ viewport: desktop });
@@ -10289,14 +10248,12 @@ test('ShellNotice with stacked control rows: under two notices, a persistent top
                 for (const viewport of [desktop, phone]) {
                     const label = `${scheme} ${fixture} ${viewport.width}px`;
                     await shellToast(tab, `&notices${fixture}${scheme === 'dark' ? '&dark' : ''}`, viewport, 0, deckWarning);
-                    const at = await tab.evaluate(controlRowsClear);
+                    const at = await tab.evaluate(plainNavTop);
                     const lastNotice = await tab.evaluate(() => Math.round([...document.querySelectorAll('[data-shell-notice]')].at(-1).getBoundingClientRect().bottom));
+                    if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-rows${fixture.includes('no-tabs') ? '' : '-module-tabs'}-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, 440) } });
                     assert.equal(at.paneTabs, viewport.width < 1024 ? 3 : 0, `${label}: PaneTabs ${viewport.width < 1024 ? 'shows' : 'is not drawn'}`);
-                    for (const control of at.controls) assert.ok(control.clickable, `${label}: ${control.label} (${control.top} to ${control.bottom}) is not under the toast (${JSON.stringify(at.toasts)})`);
-                    const lowest = Math.max(...at.controls.map((control) => control.bottom));
-                    assert.ok(lowest > lastNotice, `${label}: the rows (to ${lowest}) sit below the notices (${lastNotice})`);
-                    assert.ok(at.toasts[0].top >= lowest && at.toasts[0].top <= lowest + 24, `${label}: the toast (${at.toasts[0].top}) starts just under the lowest control row (${lowest})`);
-                    if (process.env.KIT_SHELL_NOTICE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SHELL_NOTICE_SCREENSHOT}-rows${fixture.includes('no-tabs') ? '' : '-module-tabs'}-${scheme}-${viewport.width}.png`, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, at.toasts[0].bottom + 24) } });
+                    assert.ok(Math.abs(at.nav - lastNotice) <= 1, `${label}: the nav header ends at the last notice (${at.nav}, ${lastNotice})`);
+                    assertPlainNav(at, label);
                 }
             assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
             assert.deepEqual(errors, []);

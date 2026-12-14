@@ -5,9 +5,10 @@
  * are top-center, the most neutral spot. A toast may carry its own position (Toast::position()), which wins over the app's. Below `sm` a position keeps its
  * edge and centres, so a phone shows at most a top-center and a bottom-center stack.
  * Offsets: a top stack starts just below what is pinned at the screen's top: the shell's top bar (its pinned stack down to the breadcrumb bar, which doesn't
- * count, so a toast may cover the trail), a layout's own header bar at the top edge, and any top bar registered with useStickyBars. Nothing lower on the page
- * counts, so a toast never drops onto the page's title or first card, with one exception: a toast never covers a header's controls (controlsClearance), so
- * while a header's action row is visible near the top and in a stack's columns, that stack starts below it. A bottom stack is lifted above the registered bottom bars (the safe-area inset is added in CSS).
+ * count, so a toast may cover the trail; its ShellNotice strips do count), a layout's own header bar at the top edge, and any top bar registered with
+ * useStickyBars while it is stuck there. Nothing lower on the page counts: not a Page header's actions, HeaderActions, PageTabs, PaneTabs, SegmentLinks,
+ * a table's toolbar or SettingsFrame's controls, so a top toast may cover them while it shows (an app that wants toasts away from its header's buttons
+ * sets a bottom position), and never drops onto the page's title or first card. A bottom stack is lifted above the registered bottom bars (the safe-area inset is added in CSS).
  *
  * Trigger: the server names it by action-descriptor key (`from`), and rendered descriptor buttons carry that key as `data-action`. The last activated
  * element with that key wins (a row's own button among many rows), else the only one on the page. Anything else, a gone or offscreen element, is no trigger.
@@ -82,41 +83,6 @@ export function topClearance(
                 : clear,
         Math.max(0, stickyTop),
     );
-}
-
-/** Control rows at most this far apart are stacked: one run (a Page header's actions over a Workbench's PaneTabs are 33px apart). */
-export const CONTROL_ROW_GAP = 40;
-
-/** How far down the top stacks start so they never cover a control row: `base` (topClearance's bars), or the bottom of the lowest control row in a run near
- * the top. Control rows are a header's (a Page header's actions, HeaderActions, PageTabs' actions, an element marked `data-header-controls`) and the kit's
- * own tab and control rows (PageTabs, PaneTabs, SegmentLinks, a table's toolbar, SettingsFrame's phone select). A run starts with a drawn row that shows below
- * the bars and starts in the top third; each row stacked under it (within CONTROL_ROW_GAP) joins it, even one that starts lower, so a Workbench's tabs under
- * a phone's tall header still count. A row scrolled under the bars, or alone lower on the page, doesn't count; titles and breadcrumbs may still be covered.
- * `notices` is the height of the shell's ShellNotice strips: they push the page down, so the top third starts that much lower, and with none the rule is unchanged. */
-export function controlsClearance(
-    controls: { top: number; bottom: number; left: number; right: number }[],
-    base: number,
-    viewportHeight: number,
-    notices = 0,
-): number {
-    const cap = viewportHeight / 3 + Math.max(0, notices);
-    let clear = Math.max(0, base);
-    let run: number | null = null;
-    for (const box of controls
-        .filter(
-            (box) =>
-                box.bottom > box.top &&
-                box.right > box.left &&
-                box.bottom > base,
-        )
-        .sort((a, b) => a.top - b.top)) {
-        if (run !== null && box.top <= run + CONTROL_ROW_GAP)
-            run = Math.max(run, box.bottom);
-        else if (box.top < cap) run = box.bottom;
-        else break;
-        clear = Math.max(clear, run);
-    }
-    return clear;
 }
 
 export function toastPlacement(
