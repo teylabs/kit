@@ -142252,7 +142252,8 @@
                 "resources/js/pages/Auth/TwoFactor/Page.vue": "014f818f324cf8e4857098dfa67eb0412c5fbf563ad7487308fce727480159b3",
                 "resources/js/pages/Auth/VerifyEmail/Page.vue": "b9fd5c5c6ee19eb40f4184cb90d34e6974dbe4a0161124ca2f319f6ef24a7225",
                 "resources/js/pages/Welcome/Photo/Page.vue": "60158287181845a876ba03a790e501cd606d8ccb7357e9954a21ec9ce3e8d9bd",
-                "resources/js/pages/Welcome/Timezone/Page.vue": "915d65b0272b02ebc3ca48df1255e5f3f0d45e1dea76c8e52685897e484dfe8b"
+                "resources/js/pages/Welcome/Timezone/Page.vue": "915d65b0272b02ebc3ca48df1255e5f3f0d45e1dea76c8e52685897e484dfe8b",
+                "resources/js/pages/Workspace/Error/Page.vue": "b18595b2ec13458a89cbbb0feac748618b7d8aca92813f61e0d7fc049cec80e0"
             },
             "workspace-ui": {
                 "resources/js/pages/Auth/Invitation/Show/Page.vue": "10798a50c92a624f1489feb8d77ac58c0a0f54a180f08de9db6330ff702a0545",
@@ -142272,7 +142273,6 @@
                 "resources/js/pages/Workspace/Dashboard/Partials/WidgetGrid.vue": "ce51585a9e4a9c3160cb01874657807ea1dfc1b2277dbec25f5b4495522eedee",
                 "resources/js/pages/Workspace/Dashboard/Partials/YouWidget.vue": "fa1bd686d74220ebfbf1e22d221d22b414db0b455f11cdda7d346144e91d4dd0",
                 "resources/js/pages/Workspace/Dashboard/Partials/types.ts": "a8f23f2a7d9869ea3a5cc6b154ec84062b7df849b36a7f1c709f7e377ddffef1",
-                "resources/js/pages/Workspace/Error/Page.vue": "b18595b2ec13458a89cbbb0feac748618b7d8aca92813f61e0d7fc049cec80e0",
                 "resources/js/pages/Workspace/Index/Page.vue": "68164da23db3461c665256fcd0cf4af5f49822144865f5aba2106aad09fd818f",
                 "resources/js/pages/Workspace/Placeholder/Page.vue": "301b835b3194a5aa4ae954060103a9b08bbdf471846bb55e08b1e11f6cf810a7",
                 "resources/js/pages/Workspace/Search/Page.vue": "a107415b960568b9436af0d6f7217055de6f3c4af7118600b9d0fa4ae7a3fa96",

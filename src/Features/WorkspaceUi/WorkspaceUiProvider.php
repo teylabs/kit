@@ -5,7 +5,6 @@ namespace Tey\Kit\Features\WorkspaceUi;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\ServiceProvider;
-use Inertia\Inertia;
 use Laravel\Fortify\Contracts\LoginResponse;
 use Laravel\Fortify\Contracts\TwoFactorLoginResponse;
 use Laravel\Fortify\Http\Responses\LoginResponse as FortifyLoginResponse;
@@ -24,19 +23,17 @@ use Tey\Kit\Features\SessionUi\Dashboard\YouWidget;
 use Tey\Kit\Features\SessionUi\HiddenGrants;
 use Tey\Kit\Features\SessionUi\Notifications\ReplaceConciergeInvitation;
 use Tey\Kit\Features\SessionUi\PageShell;
-use Tey\Kit\Features\SessionUi\PageTitle;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
 use Tey\Kit\Features\SessionUi\Search\PeopleSearch;
 use Tey\Kit\Features\SessionUi\Search\Searches;
 use Tey\Kit\Features\SessionUi\Search\SettingsSearch;
 use Tey\Kit\Features\SessionUi\SettingsHome;
-use Tey\Kit\Features\SessionUi\ViewModels\ErrorViewModel;
 use Tey\Kit\Features\WorkspaceUi\Fortify\PasskeySignedInResponse;
 use Tey\Kit\Features\WorkspaceUi\Fortify\SignedInResponse;
 
 /**
  * The workspace pages session-ui owned before the split: the kit's home and the dashboard, search, the settings and account landing pages, People,
- * the account pages (`/me`), the placeholders, the error page and the no-workspace page; and since 0.6.0 the invitation link (its page, acceptance,
+ * the account pages (`/me`), the placeholders and the no-workspace page (the error page is session-ui's again since 0.152.0); and since 0.6.0 the invitation link (its page, acceptance,
  * the branded invitation email and Concierge's invitation URL), the workspace-timezone welcome step and the first-run demo's sign-in. Their classes keep their `SessionUi` names, and their
  * routes keep session-ui's names and `kit.routes.session-ui` options (the composition root passes them), so a host that had them sees the same routes. Requires session-ui, which
  * is the sign-in alone without it.
@@ -90,25 +87,6 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
             $reachable = array_values(array_filter(app(PageShell::class)->landings($request)));
 
             return count($reachable) === 1 ? $reachable[0] : null;
-        });
-        $registry->errorPages(function (string $code, int $status, ?string $message, Request $request) {
-            // The error names its page once: the heading and the document title are the same label.
-            $label = match ($status) {
-                404 => 'Page not found',
-                403 => 'Not allowed',
-                409 => 'Out of date',
-                419 => 'Page expired',
-                422 => 'Check your input',
-                default => 'Something went wrong',
-            };
-            PageTitle::name($label, $request);
-            // An expired page (a form left open past its session's CSRF token) is fixed by reloading the page it was sent from: the session's previous page,
-            // never the Referer, so the link can't point off the site.
-            [$message, $url, $action] = $status === 419
-                ? [$message ?? 'This page was open too long, so it expired. Reload it and try again.', ($request->hasSession() ? $request->session()->previousUrl() : null) ?? '/', 'Reload the page']
-                : [$message ?? 'This request is unavailable. Your access or the resource may have changed.', '/me/workspaces', 'Return to your workspaces'];
-
-            return Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message, $url, $action))->toResponse($request)->setStatusCode($status);
         });
     }
 

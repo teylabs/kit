@@ -1,0 +1,6 @@
+{
+    "name": "fixture/error-page-hand-rolled",
+    "require": {
+        "tey/kit": "^0.152"
+    }
+}

@@ -107,6 +107,9 @@ try {
     foreach (['bootstrap/cache', 'config', 'storage/framework/views'] as $dir) {
         mkdir($root.'/'.$dir, 0700, true);
     }
+    // The app's Inertia root view: a refused POST (a 429) renders the kit's error page, session-ui's since 0.152.0, as a full page.
+    mkdir($root.'/resources/views', 0700, true);
+    file_put_contents($root.'/resources/views/app.blade.php', '<div id="app" data-page="{{ json_encode($page) }}"></div>');
     // The app's config/fortify.php, as the app wrote it (none for `none`): the kit's own defaults are skipped beside it.
     $fortify = match ($host) {
         'none' => null,
@@ -127,7 +130,7 @@ try {
         'auth' => ['defaults' => ['guard' => 'web', 'passwords' => 'users'], 'guards' => ['web' => ['driver' => 'session', 'provider' => 'users']], 'providers' => ['users' => ['driver' => 'eloquent', 'model' => SignInUser::class]], 'passwords' => ['users' => ['provider' => 'users', 'table' => 'password_reset_tokens', 'expire' => 60, 'throttle' => 60]]],
         'cache' => ['default' => 'array', 'stores' => ['array' => ['driver' => 'array']], 'prefix' => ''],
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false],
-        'view' => ['paths' => [], 'compiled' => $root.'/storage/framework/views'],
+        'view' => ['paths' => [$root.'/resources/views'], 'compiled' => $root.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]]],
         'kit' => ['features' => ['core', 'shell', 'session-ui'], 'models' => ['user' => SignInUser::class]],
         'queue' => ['default' => 'sync', 'connections' => ['sync' => ['driver' => 'sync']]], 'mail' => ['default' => 'array', 'mailers' => ['array' => ['transport' => 'array']], 'from' => ['address' => 'kit@example.test', 'name' => 'Kit']],

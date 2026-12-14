@@ -3115,6 +3115,36 @@
       }
     },
     {
+      "id": "errors.page",
+      "layer": "ui",
+      "group": "feedback",
+      "label": "Error page (404, 403, 405, 419 and refusals)",
+      "feature": "session-ui",
+      "applies": "has-signed-in-pages",
+      "uses": {
+        "files": [
+          "resources/js/pages/Workspace/Error/Page.vue"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/views/errors/*.blade.php",
+            "resources/js/pages/Error.vue",
+            "resources/js/pages/Error/**/*.vue",
+            "resources/js/pages/Errors/**/*.vue"
+          ],
+          "except": [
+            "resources/js/pages/Workspace/Error/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "README.md",
+      "status": "stable"
+    },
+    {
       "id": "account.pages",
       "layer": "ui",
       "group": "account",
@@ -3250,7 +3280,6 @@
           "resources/js/pages/Workspace/Search/Page.vue",
           "resources/js/pages/Workspace/Placeholder/Page.vue",
           "resources/js/pages/Workspace/Settings/Placeholder/Page.vue",
-          "resources/js/pages/Workspace/Error/Page.vue",
           "resources/js/pages/Provision/NoWorkspace/Page.vue"
         ]
       },

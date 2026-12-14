@@ -5,7 +5,6 @@
     "resources/js/pages/Workspace/Sections",
     "resources/js/pages/Workspace/Dashboard",
     "resources/js/pages/Workspace/Index",
-    "resources/js/pages/Workspace/Error",
     "resources/js/pages/Workspace/Settings/People",
     "resources/js/pages/Workspace/Settings/Delete",
     "resources/js/pages/Workspace/Settings/Layout.vue",
@@ -16,6 +15,12 @@
     "resources/js/pages/Workspace/Settings/Placeholder",
     "resources/js/pages/Auth/Invitation",
     "resources/js/pages/Welcome/WorkspaceTimezone"
+  ],
+  "moved": [
+    {
+      "path": "resources/js/pages/Workspace/Error/Page.vue",
+      "to": "session-ui"
+    }
   ],
   "files": {
     "resources/js/pages/Workspace/Account/Layout.vue": {
@@ -40,11 +45,6 @@
     },
     "resources/js/pages/Workspace/Dashboard/Page.vue": {
       "stub": "pages/Workspace/Dashboard/Page.vue.stub",
-      "scaffold": "kit",
-      "ownership": "generated"
-    },
-    "resources/js/pages/Workspace/Error/Page.vue": {
-      "stub": "pages/Workspace/Error/Page.vue.stub",
       "scaffold": "kit",
       "ownership": "generated"
     },
