@@ -143,6 +143,18 @@ Both variants keep the same contract: the menu trigger is named "Actions for <ro
 
 One page shows one DataTable. When a page has several lists (members and invitations, open and closed), make each list a **tab** (`TableData` `tabs`, or separate routes behind PaneTabs), not several tables stacked on one page. Each tab keeps its own URL state, search, sort and pagination, and the page keeps one toolbar and one bulk bar.
 
+## The first-use empty state: `empty`
+
+`emptyState: 'first-use'` (nothing exists yet) shows a compact EmptyState in the table's place. Word it with `empty`, the same fields as a `ListEmptyData` (`title`, `description`, `action`) plus an `icon` name, instead of filling the `empty-first-use` slot with your own EmptyState:
+
+```vue
+<DataTable :table="table" :empty="{ title: 'No invitations yet', description: 'Invite someone and they show up here until they join.', icon: 'mail' }" />
+```
+
+- Pass the server's `ListEmptyData` straight through (`:empty="invitations_empty"`); its `variant` is ignored, since the table's own `emptyState` says which state shows.
+- `action` is a descriptor drawn under the text, as EmptyState's `actions` are (a dialog intent opens its modal).
+- Without `empty` the state reads "Nothing here yet", as before. The `empty-first-use` slot still wins over both. The `no-results` state (a search or filter matched nothing) keeps its own wording and Clear search.
+
 ## Coverage
 
 - `composer test:tables`: TableQuery (sorting, the key-to-column default sort, the past-the-last-page redirect and its toast, filters, selection, and the generic docblocks).

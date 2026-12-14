@@ -2,12 +2,13 @@
 import { Form, http, router } from '@inertiajs/vue3';
 import { KeyRound } from '@lucide/vue';
 import { onMounted, ref } from 'vue';
-import { Alert, Button, CollectionCard, DateTime, Dialog, EmptyState, Field, FormCard, Input, Page, PasswordInput, ScriptForm, Section, confirmPasskeyPassword, passkeyName, passkeysSupported, registerPasskey } from '@kit/ui';
+import { Alert, Button, CollectionCard, DateTime, Dialog, EmptyState, Field, FormCard, Input, List, ListRow, Modal, Page, PasswordInput, ScriptForm, Section, SettingsSection, confirmPasskeyPassword, passkeyName, passkeysSupported, registerPasskey } from '@kit/ui';
 
 // Security: passkeys, two-factor authentication (Fortify's actions; the password is asked for again, and a code from the authenticator app turns it on), the devices
 // you are signed in on (each but this one signed out on its own, with the password), and your own security log. Turning two-factor off, regenerating the
 // recovery codes, signing out a device and signing out other sessions each ask first. The buttons on the page are quiet (secondary); the destructive one is only
-// the dialog's confirm.
+// the dialog's or the modal's confirm. Passkeys and devices are SettingsSections of List rows: a row's Rename, Remove and Sign out open a Modal that holds the
+// field (the new name, or the password) and sends it, so no field sits beside a button in a row.
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.SecurityViewModel>();
 
 // Passkeys (`passkeys`, null without Fortify's passkeys feature): add one with the password (confirmed with Fortify first, as its registration requires, then
@@ -40,6 +41,17 @@ async function addPasskey(): Promise<void> {
         adding.value = false;
     }
 }
+
+// The row being renamed, removed or signed out: one Modal each, mounted with the section and opened from the row's button (a Modal opens on a change of
+// `open`, so it is never mounted already open). The row stays chosen while its Modal closes; a save that succeeds closes it.
+type Passkey = NonNullable<typeof props.passkeys>['items'][number];
+type Device = (typeof props.sessions.items)[number];
+const renaming = ref<Passkey | null>(null);
+const removing = ref<Passkey | null>(null);
+const signingOut = ref<Device | null>(null);
+const renameOpen = ref(false);
+const removeOpen = ref(false);
+const signOutOpen = ref(false);
 </script>
 <template>
     <Page md>
@@ -105,61 +117,58 @@ async function addPasskey(): Promise<void> {
                 </Form>
             </template>
 
-            <Section v-if="passkeys" title="Passkeys" description="Sign in with your fingerprint, face or device PIN instead of your password." data-passkeys>
-                <EmptyState v-if="!passkeys.items.length" compact align="start" :level="3" :icon="KeyRound" title="No passkeys yet" body="Add one below to sign in without typing your password." data-passkeys-empty />
-                <ul v-else class="grid divide-y divide-border">
-                    <li v-for="passkey in passkeys.items" :key="passkey.id" class="grid gap-3 py-4 text-sm" :data-passkey="passkey.id">
-                        <span class="flex flex-col"><span class="font-medium">{{ passkey.name }}</span><span class="text-muted-foreground">Added <DateTime :value="passkey.created" /> · <template v-if="passkey.last_used">Last used <DateTime :value="passkey.last_used" /></template><template v-else>Not used yet</template></span></span>
-                        <Form v-slot="{ errors, processing }" :action="`${passkeys.url}/${passkey.id}`" method="patch" :options="{ preserveScroll: true }" class="flex flex-wrap items-end gap-2" data-passkey-rename>
-                            <Field :id="`passkey-name-${passkey.id}`" name="name" label="Name" class="min-w-48 flex-1"><Input :id="`passkey-name-${passkey.id}`" name="name" :model-value="passkey.name" required maxlength="60" :invalid="Boolean(errors.name)" /></Field>
-                            <Button type="submit" variant="secondary" :disabled="processing">Rename</Button>
-                        </Form>
-                        <Form v-slot="{ submit, processing }" :action="`${passkeys.url}/${passkey.id}`" method="delete" :options="{ preserveScroll: true }" reset-on-success class="flex flex-wrap items-end gap-2" data-passkey-remove>
-                            <Field :id="`passkey-password-${passkey.id}`" name="password" label="Your password" class="min-w-48 flex-1"><PasswordInput :id="`passkey-password-${passkey.id}`" name="password" required autocomplete="current-password" /></Field>
-                            <Dialog variant="danger" :title="`Remove ${passkey.name}?`" description="You can't sign in with it any more. Your password and other passkeys still work." confirm-label="Remove passkey" @confirm="submit()">
-                                <Button variant="secondary" type="button" :disabled="processing">Remove</Button>
-                            </Dialog>
-                        </Form>
-                    </li>
-                </ul>
-                <div v-if="canAdd" class="grid gap-2 pt-2">
-                    <ScriptForm class="flex flex-wrap items-end gap-2" data-passkey-add-form :busy="adding" @submit="addPasskey">
-                        <Field v-if="passkeys?.confirm_url" id="passkey-add-password" name="password" label="Your password" class="min-w-48 flex-1" :error="addError ?? undefined"><PasswordInput id="passkey-add-password" v-model="addPassword" name="password" required autocomplete="current-password" /></Field>
-                        <Button type="submit" variant="secondary" :disabled="adding" data-passkey-add>{{ adding ? 'Waiting for your device…' : 'Add a passkey' }}</Button>
-                    </ScriptForm>
-                    <Alert v-if="addFailed" variant="danger" live="alert" data-passkey-add-failed>No passkey was added. Try again, or check that your device supports passkeys.</Alert>
-                </div>
-            </Section>
-
-            <Section title="Signed-in devices" description="Where you are signed in now. Sign out a device you don't recognise, or that you no longer use.">
-                <p v-if="!sessions.supported" class="text-sm text-muted-foreground" data-sessions-unsupported>Signed-in devices can't be listed with the array session driver, which is for tests.</p>
-                <template v-else>
-                    <ul class="grid divide-y divide-border" data-sessions>
-                        <li v-for="session in sessions.items" :key="session.id" class="grid gap-3 py-4 text-sm" :data-device="session.id">
-                            <div class="flex flex-wrap items-start justify-between gap-2">
-                                <span class="flex flex-col"><span class="font-medium">{{ session.agent }}<span v-if="session.current" class="font-normal text-muted-foreground" data-this-device> · this device</span></span><span class="text-muted-foreground">{{ session.ip ?? 'Unknown network' }}<template v-if="session.country"> · {{ session.country }}</template> · Signed in <DateTime :value="session.signed_in_at" /></span></span>
-                                <span class="text-muted-foreground">Last active <DateTime :value="session.last_active" /></span>
-                            </div>
-                            <Form v-if="session.url" v-slot="{ submit, processing }" :action="session.url" method="delete" :options="{ preserveScroll: true }" reset-on-success class="flex flex-wrap items-end gap-2" data-device-sign-out>
-                                <Field :id="`device-password-${session.id}`" name="password" label="Your password" class="min-w-48 flex-1"><PasswordInput :id="`device-password-${session.id}`" name="password" required autocomplete="current-password" /></Field>
-                                <Dialog variant="danger" :title="`Sign out ${session.agent}?`" :description="session.remembered ? 'It is signed out straight away. It was remembered, so your other devices will ask you to sign in again next time.' : 'It is signed out straight away. Your other devices stay signed in.'" confirm-label="Sign out device" @confirm="submit()">
-                                    <Button variant="secondary" type="button" :disabled="processing">Sign out</Button>
-                                </Dialog>
-                            </Form>
-                        </li>
-                    </ul>
-                    <Form v-slot="{ submit }" :action="sessions_url" method="delete" :options="{ preserveScroll: true }" reset-on-success>
-                        <FormCard title="Sign out other sessions" description="Every other device is signed out. This one stays." submit-label="Sign out other sessions" :cancel="false" :sticky="false">
-                            <Field id="sessions-password" name="password" label="Your password" :span="3"><PasswordInput id="sessions-password" name="password" required autocomplete="current-password" /></Field>
-                            <template #submit>
-                                <Dialog variant="danger" title="Sign out your other sessions?" description="Every other device is signed out straight away, and asked to sign in again next time. This one stays." confirm-label="Sign out other sessions" @confirm="submit()">
-                                    <Button variant="secondary" type="button">Sign out other sessions</Button>
-                                </Dialog>
+            <ScriptForm v-if="passkeys" data-passkey-add-form :busy="adding" @submit="addPasskey">
+                <SettingsSection title="Passkeys" description="Sign in with your fingerprint, face or device PIN instead of your password." data-passkeys>
+                    <EmptyState v-if="!passkeys.items.length" compact align="start" :level="3" :icon="KeyRound" title="No passkeys yet" body="Add one to sign in without typing your password." class="p-0" data-passkeys-empty />
+                    <List v-else label="Passkeys">
+                        <ListRow v-for="passkey in passkeys.items" :key="passkey.id" :data-passkey="passkey.id">
+                            <span class="text-sm font-medium" data-passkey-name>{{ passkey.name }}</span>
+                            <span class="text-muted-foreground text-sm">Added <DateTime :value="passkey.created" /> · <template v-if="passkey.last_used">Last used <DateTime :value="passkey.last_used" /></template><template v-else>Not used yet</template></span>
+                            <template #control>
+                                <Button type="button" variant="secondary" size="sm" :aria-label="`Rename ${passkey.name}`" data-passkey-rename @click="renaming = passkey; renameOpen = true">Rename</Button>
+                                <Button type="button" variant="secondary" size="sm" :aria-label="`Remove ${passkey.name}`" data-passkey-remove @click="removing = passkey; removeOpen = true">Remove</Button>
                             </template>
-                        </FormCard>
-                    </Form>
-                </template>
-            </Section>
+                        </ListRow>
+                    </List>
+                    <Field v-if="canAdd && passkeys.confirm_url" id="passkey-add-password" name="password" label="Your password" description="Asked again before your device makes the passkey." :error="addError ?? undefined"><PasswordInput id="passkey-add-password" v-model="addPassword" name="password" required autocomplete="current-password" /></Field>
+                    <Alert v-if="addFailed" variant="danger" live="alert" data-passkey-add-failed>No passkey was added. Try again, or check that your device supports passkeys.</Alert>
+                    <template v-if="canAdd" #footer>
+                        <Button type="submit" variant="secondary" :disabled="adding" data-passkey-add>{{ adding ? 'Waiting for your device…' : 'Add a passkey' }}</Button>
+                    </template>
+                </SettingsSection>
+            </ScriptForm>
+            <Modal v-if="passkeys" v-model:open="renameOpen" title="Rename passkey" size="sm" :submit="{ label: 'Rename', url: `${passkeys.url}/${renaming?.id}`, method: 'patch' }" busy-label="Renaming…">
+                <Field v-if="renaming" :id="`passkey-name-${renaming.id}`" name="name" label="Name"><Input :id="`passkey-name-${renaming.id}`" name="name" :model-value="renaming.name" required maxlength="60" /></Field>
+            </Modal>
+            <Modal v-if="passkeys" v-model:open="removeOpen" :title="`Remove ${removing?.name ?? 'passkey'}?`" description="You can't sign in with it any more. Your password and other passkeys still work." size="sm" :submit="{ label: 'Remove passkey', url: `${passkeys.url}/${removing?.id}`, method: 'delete', destructive: true }" busy-label="Removing…">
+                <Field v-if="removing" :id="`passkey-password-${removing.id}`" name="password" label="Your password"><PasswordInput :id="`passkey-password-${removing.id}`" name="password" required autocomplete="current-password" /></Field>
+            </Modal>
+
+            <SettingsSection title="Signed-in devices" description="Where you are signed in now. Sign out a device you don't recognise, or that you no longer use.">
+                <p v-if="!sessions.supported" class="text-sm text-muted-foreground" data-sessions-unsupported>Signed-in devices can't be listed with the array session driver, which is for tests.</p>
+                <List v-else label="Signed-in devices" data-sessions>
+                    <ListRow v-for="session in sessions.items" :key="session.id" :data-device="session.id">
+                        <span class="text-sm font-medium">{{ session.agent }}<span v-if="session.current" class="font-normal text-muted-foreground" data-this-device> · this device</span></span>
+                        <span class="text-muted-foreground text-sm">{{ session.ip ?? 'Unknown network' }}<template v-if="session.country"> · {{ session.country }}</template> · Signed in <DateTime :value="session.signed_in_at" /> · Last active <DateTime :value="session.last_active" /></span>
+                        <template v-if="session.url" #control>
+                            <Button type="button" variant="secondary" size="sm" :aria-label="`Sign out ${session.agent}`" data-device-sign-out @click="signingOut = session; signOutOpen = true">Sign out</Button>
+                        </template>
+                    </ListRow>
+                </List>
+            </SettingsSection>
+            <Modal v-if="sessions.supported" v-model:open="signOutOpen" :title="`Sign out ${signingOut?.agent ?? 'device'}?`" :description="signingOut?.remembered ? 'It is signed out straight away. It was remembered, so your other devices will ask you to sign in again next time.' : 'It is signed out straight away. Your other devices stay signed in.'" size="sm" :submit="{ label: 'Sign out device', url: signingOut?.url ?? sessions_url, method: 'delete', destructive: true }" busy-label="Signing out…">
+                <Field v-if="signingOut" :id="`device-password-${signingOut.id}`" name="password" label="Your password"><PasswordInput :id="`device-password-${signingOut.id}`" name="password" required autocomplete="current-password" /></Field>
+            </Modal>
+            <Form v-if="sessions.supported" v-slot="{ submit }" :action="sessions_url" method="delete" :options="{ preserveScroll: true }" reset-on-success>
+                <FormCard title="Sign out other sessions" description="Every other device is signed out. This one stays." submit-label="Sign out other sessions" :cancel="false" :sticky="false">
+                    <Field id="sessions-password" name="password" label="Your password" :span="3"><PasswordInput id="sessions-password" name="password" required autocomplete="current-password" /></Field>
+                    <template #submit>
+                        <Dialog variant="danger" title="Sign out your other sessions?" description="Every other device is signed out straight away, and asked to sign in again next time. This one stays." confirm-label="Sign out other sessions" @confirm="submit()">
+                            <Button variant="secondary" type="button">Sign out other sessions</Button>
+                        </Dialog>
+                    </template>
+                </FormCard>
+            </Form>
 
             <CollectionCard :section="log" :level="2" size="section" data-security-log-card>
                 <ul class="grid divide-y divide-border" data-security-log>

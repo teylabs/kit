@@ -45,12 +45,14 @@ import {
  * While the line (or its slot) shows, the errors status (`errorsLabel`) is left out, so the bar holds one red message; ordinary field errors keep it.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
-// slot and disables the button; a form the viewer cannot use is never a form with nothing to press.
+// slot and disables the button; a form the viewer cannot use is never a form with nothing to press. `destructive` draws it as the destructive button (a Modal
+// that removes something), as the descriptor's own flag says.
 type SubmitAction = {
     key?: string;
     label: string;
     disabled?: boolean;
     reason?: string | null;
+    destructive?: boolean;
 };
 const props = withDefaults(
     defineProps<{
@@ -347,6 +349,7 @@ onBeforeUnmount(() => {
         <slot name="submit">
             <Button
                 type="submit"
+                :variant="submit?.destructive ? 'destructive' : 'primary'"
                 :disabled="processing || locked || !!gate.blocked.value"
                 :aria-busy="processing || undefined"
                 data-form-submit
