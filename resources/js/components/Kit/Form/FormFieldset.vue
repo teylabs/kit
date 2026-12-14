@@ -41,10 +41,16 @@ if (!named.value && import.meta.env?.DEV)
         '<FormFieldset> has no title: a group without a name should not be a fieldset.',
     );
 const id = useId();
-const describedBy = computed(() =>
+const descriptionId = computed(() =>
     props.description || slots.description ? `${id}-description` : undefined,
 );
 const errorId = `${id}-error`;
+const describedBy = computed(
+    () =>
+        [descriptionId.value, props.error && errorId]
+            .filter(Boolean)
+            .join(' ') || undefined,
+);
 // Whole class strings (Tailwind scans the source): the separator applies only to a fieldset preceded by a sibling fieldset.
 const separators = {
     rule: '[fieldset~&]:mt-8 [fieldset~&]:border-t [fieldset~&]:border-border [fieldset~&]:pt-8',
@@ -57,10 +63,7 @@ const notice = computed(() => lock.shown && !owned);
 <template>
     <fieldset
         :class="['m-0 min-w-0 border-0 p-0', separators[separator]]"
-        :aria-describedby="
-            [describedBy, error && errorId].filter(Boolean).join(' ') ||
-            undefined
-        "
+        :aria-describedby="describedBy"
         :aria-invalid="error ? 'true' : undefined"
         data-form-fieldset
         :data-separator="separator"
@@ -69,7 +72,11 @@ const notice = computed(() => lock.shown && !owned);
             v-if="named"
             :class="[
                 'float-left w-full p-0',
-                legendHidden ? 'sr-only' : notice || describedBy ? '' : 'mb-6',
+                legendHidden
+                    ? 'sr-only'
+                    : notice || descriptionId
+                      ? ''
+                      : 'mb-6',
             ]"
             data-form-legend
         >
@@ -80,8 +87,8 @@ const notice = computed(() => lock.shown && !owned);
             >
         </legend>
         <p
-            v-if="describedBy"
-            :id="describedBy"
+            v-if="descriptionId"
+            :id="descriptionId"
             :class="[
                 'text-muted-foreground clear-both text-sm leading-6',
                 legendHidden ? 'sr-only' : notice ? 'mt-1' : 'mt-1 mb-6',
@@ -94,7 +101,7 @@ const notice = computed(() => lock.shown && !owned);
             v-if="notice"
             :id="lock.id"
             class="text-muted-foreground clear-both mb-6 text-sm"
-            :class="describedBy && !legendHidden ? 'mt-3' : ''"
+            :class="descriptionId && !legendHidden ? 'mt-3' : ''"
             data-form-notice
         >
             <p>{{ lock.notice }}</p>

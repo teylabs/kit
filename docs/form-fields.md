@@ -31,7 +31,7 @@ You no longer pass `errors[name('amount')]` to the Field yourself. A Field in a 
 
 ### The list's own error
 
-Laravel puts an error about the list as a whole under the list's own key: "The shares must add up to 100%." on `fee_instalments`, beside `fee_instalments.1.share` for one row. A Repeater shows the form's error for its `name` (or the outer row's, for a nested Repeater), or `error` when you pass one, which wins. It's the kit `FormError` line under the rows, above the Add button, with `role="alert"`.
+Laravel puts an error about the list as a whole under the list's own key: "The shares must add up to 100%." on `fee_instalments`, beside `fee_instalments.1.share` for one row. A Repeater shows the form's error for its `name` (or the outer row's, for a nested Repeater), or `error` when you pass one, which wins: an empty `error` shows none. It's the kit `FormError` line under the rows, above the Add button, with `role="alert"`.
 
 The Repeater is a group named by its `add-label`. While the list has an error, the group is described by that line and is `aria-invalid`, and it claims its `name` the way a Field does, so FormActions doesn't repeat the error on its form error line. The rows' own errors are unchanged: each row still shows "N problems in Item 2" and its Fields their own errors.
 

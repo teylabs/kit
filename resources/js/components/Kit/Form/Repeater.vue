@@ -115,11 +115,11 @@ const errors = computed(
               )
             : (context?.errors ?? {})),
 );
-// The list's own error, which Laravel keys under the list's name ("the shares must add up to 100%" on `fee_instalments`): `error`, else the form's (or the
-// outer row's) error for `name`. It is the kit FormError line under the rows, and describes the list's group, which is aria-invalid while it shows. While it
+// The list's own error, which Laravel keys under the list's name ("the shares must add up to 100%" on `fee_instalments`): `error` (an empty one shows none),
+// else the form's (or the outer row's) error for `name`. It is the kit FormError line under the rows, and describes the list's group, which is aria-invalid while it shows. While it
 // shows, the root claims `name` (`data-field-name`, as a Field does), so FormActions doesn't repeat it on its form error line.
 const listError = computed(
-    () => props.error || fieldError(errors.value, props.name) || null,
+    () => (props.error ?? fieldError(errors.value, props.name)) || null,
 );
 const listErrorId = `${useId()}-error`;
 const limit = computed(() => ({
