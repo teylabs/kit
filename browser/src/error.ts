@@ -14,7 +14,8 @@ import PublicShell from '@/pages/Workspace/Partials/PublicShell.vue';
 // message and its Reload action (session-ui's ErrorPages); `&status=403` a refusal, `&status=405` a method the URL doesn't take. `?shell=app-solo` is a
 // signed-in person on a host with session-ui and no workspace-ui or workspaces (the app shell with no workspace, switcher or navigation), whose way back is
 // `kit.errors.home_url` (`&home=`, else "/") with "Go to the home page". `&unpadded` mounts the PublicShell with `padded` false, the page in the host's
-// own `px-6 pb-10` wrapper, and `&align-bars` with `align-bars` on the site measure, as a branded site does. Invented names only.
+// own `px-6 pb-10` wrapper, and `&align-bars` with `align-bars` on the site measure, as a branded site does. A guest's way home is `home_url`, the server's
+// `kit.errors.guest_home_url` (`&guest-home=`, else "/"). A 404's message says the page doesn't exist; any other, the refusal's copy. Invented names only.
 const query = new URLSearchParams(window.location.search);
 const kind = query.get('shell') ?? 'public';
 // `&dark` paints the dark tokens.
@@ -38,8 +39,10 @@ const app = {
 };
 const solo = { ...app, workspace: null, switcher: null, navigation: [] };
 const shell = kind === 'app' ? app : kind === 'app-solo' ? solo : { kind: 'guest', product, footer: { identity: 'Example Product', credit: '', links: [] } };
-const home = kind === 'app-solo' ? { recovery_url: query.get('home') ?? '/', recovery_label: 'Go to the home page' } : { recovery_url: '/me/workspaces', recovery_label: 'Return to your workspaces' };
-const props = { errors: {}, shell, layout: { documentTitle: title, title, breadcrumbs: [] }, title, status, ...(status === 419 ? { message: 'This page was open too long, so it expired. Reload it and try again.', recovery_url: '/invoices/42/edit', recovery_label: 'Reload the page' } : { message: 'This request is unavailable. Your access or the resource may have changed.', ...home }) };
+const guestHome = query.get('guest-home') ?? '/';
+const home = kind === 'app-solo' ? { recovery_url: query.get('home') ?? '/', recovery_label: 'Go to the home page' } : kind === 'app' ? { recovery_url: '/me/workspaces', recovery_label: 'Return to your workspaces' } : { recovery_url: guestHome, recovery_label: 'Go to the home page' };
+const message = status === 404 ? 'This page doesn’t exist. It may have moved, or the link may be wrong.' : 'This request is unavailable. Your access or the resource may have changed.';
+const props = { errors: {}, shell, layout: { documentTitle: title, title, breadcrumbs: [] }, title, status, home_url: kind.startsWith('app') ? home.recovery_url : guestHome, ...(status === 419 ? { message: 'This page was open too long, so it expired. Reload it and try again.', recovery_url: '/invoices/42/edit', recovery_label: 'Reload the page' } : { message, ...home }) };
 const wrap = (page: object) => (kind === 'app' || kind === 'app-solo' ? h(Layout, { shell }, () => page) : kind === 'public' ? h(PublicShell, { signInUrl: '/login', padded: !query.has('unpadded'), ...(query.has('align-bars') ? { alignBars: true, width: 'site' } : {}) }, () => (query.has('unpadded') ? h('div', { class: 'px-6 pb-10' }, page) : page)) : h(GuestShell, { title: kind === 'guest-titled' ? title : undefined }, () => page));
 createInertiaApp({
     page: { component: 'Workspace/Error/Page', props, url: '/invitations/not.a.token', version: null, flash: {}, clearHistory: false, encryptHistory: false } as never,

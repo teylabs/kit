@@ -8,6 +8,7 @@ use Inertia\Inertia;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\ViewModels\ErrorViewModel;
 use Throwable;
 
@@ -15,8 +16,9 @@ use Throwable;
  * The kit's error page (`Workspace/Error/Page`), registered by session-ui as core's default renderer (Registry::defaultErrorPages()), with or without
  * workspace-ui; a host's own Registry::errorPages() wins. Its response is never indexed.
  *
- * The way back is `kit.errors.home_url` when set. Otherwise, with workspace-ui, "your workspaces" (`/me/workspaces`); without it, the app's own home
- * (`fortify.home`, which is `kit.home` unless the app's config/fortify.php says otherwise), where sign-in lands.
+ * A signed-in viewer's way back is `kit.errors.home_url` when set. Otherwise, with workspace-ui, "your workspaces" (`/me/workspaces`); without it, the app's
+ * own home (`fortify.home`, which is `kit.home` unless the app's config/fortify.php says otherwise), where sign-in lands. A guest's is the public home,
+ * `kit.errors.guest_home_url` ("/" when unset): the signed-in home would send them to sign in.
  */
 final class ErrorPages
 {
@@ -66,12 +68,14 @@ final class ErrorPages
             default => 'Something went wrong',
         };
         PageTitle::name($label, $request);
+        // The viewer's way home: a guest's is the public home, never the signed-in one (which sends them to sign in).
+        $home = Users::is($request->user('web')) ? self::home() : [self::guestHomeUrl(), 'Go to the home page'];
         // An expired page (a form left open past its session's CSRF token) is fixed by reloading the page it was sent from: the session's previous page,
-        // never the Referer, so the link can't point off the site.
+        // never the Referer, so the link can't point off the site. A 404 says the page isn't there; any other error keeps the refusal's copy.
         [$message, $url, $action] = $status === 419
             ? [$message ?? 'This page was open too long, so it expired. Reload it and try again.', ($request->hasSession() ? $request->session()->previousUrl() : null) ?? '/', 'Reload the page']
-            : [$message ?? 'This request is unavailable. Your access or the resource may have changed.', ...self::home()];
-        $response = Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message, $url, $action))->toResponse($request)->setStatusCode($status);
+            : [$message ?? ($status === 404 ? 'This page doesn’t exist. It may have moved, or the link may be wrong.' : 'This request is unavailable. Your access or the resource may have changed.'), ...$home];
+        $response = Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message, $url, $action, $home[0]))->toResponse($request)->setStatusCode($status);
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
 
         return $response;
@@ -83,6 +87,17 @@ final class ErrorPages
         $url = config('kit.errors.home_url');
         if ($url !== null && (! is_string($url) || trim($url) === '')) {
             throw new InvalidArgumentException('kit.errors.home_url must be a URL or path, or null for the default; '.get_debug_type($url).' given.');
+        }
+
+        return $url;
+    }
+
+    /** `kit.errors.guest_home_url`: a guest's way home, "/" when unset; a non-empty URL or path. Anything else stops the boot. */
+    public static function guestHomeUrl(): string
+    {
+        $url = config('kit.errors.guest_home_url') ?? '/';
+        if (! is_string($url) || trim($url) === '') {
+            throw new InvalidArgumentException('kit.errors.guest_home_url must be a URL or path, or null for "/"; '.get_debug_type($url).' given.');
         }
 
         return $url;

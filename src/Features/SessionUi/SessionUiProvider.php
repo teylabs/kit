@@ -71,9 +71,10 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         SessionUiRoutes::validate();
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
         $registry->focusRoutes('account.switch', 'verification.*', 'focus.*');
-        // The kit's error page, with or without workspace-ui (ErrorPages): a host's own errorPages() renderer wins. A bad kit.errors.home_url stops the boot here.
+        // The kit's error page, with or without workspace-ui (ErrorPages): a host's own errorPages() renderer wins. A bad kit.errors.home_url or guest_home_url stops the boot here.
         // Only while the app's build has the page: without it, errors keep their status as Laravel's own response rather than becoming a 500.
         ErrorPages::homeUrl();
+        ErrorPages::guestHomeUrl();
         $registry->defaultErrorPages(ErrorPages::render(...), ErrorPages::built(...));
         // A person's own 12- or 24-hour clock, for core's Clock (the `kitClock` share core makes on every page, and server-built times).
         $registry->userClockUsing(fn (int $userId): ?string => ClientClock::own($userId));
