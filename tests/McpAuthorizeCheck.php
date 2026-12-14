@@ -545,7 +545,7 @@ try {
     httpCheck(is_string($query($send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], 'workspace' => $workspace->id]))['code'] ?? null), 'consent into an allowed workspace still issues a code');
     $closed = $allowedProps();
     httpCheck($closed['allowed'] === false && $closed['approve'] === null && in_array($pending->id, array_column($closed['table']['rows'], 'id'), true), 'a disallowed workspace\'s page still renders and lists its connections to revoke, with allowed false and no Approve');
-    httpCheck(str_contains((string) file_get_contents(dirname(__DIR__).'/resources/features/mcp/pages/Workspace/Settings/Connections/Page.vue.stub'), '<Section v-else'), 'the page hides the address and cards when agents cannot connect');
+    httpCheck(str_contains((string) file_get_contents(dirname(__DIR__).'/resources/features/mcp/pages/Workspace/Settings/Connections/Page.vue.stub'), '<SettingsSection v-else-if="cards"'), 'the page hides the address and cards when agents cannot connect');
     httpCheck(Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(WorkspaceConnection::class)->revoke(new Principal((int) $people['owner']->id), (int) $pending->id)) !== null && DB::table('mcp_connections')->where('id', $pending->id)->value('revoked_at') !== null, 'a connection in a disallowed workspace can still be revoked');
     $config->set('kit.mcp.allowed', KitAllowNone::class);
     httpCheck($mcp($people['member'], $acmeToken, null) === 403, 'an invokable class-string is resolved and asked on each request');

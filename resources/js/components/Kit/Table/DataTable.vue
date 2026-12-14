@@ -50,7 +50,8 @@ import {
  * at the viewport's foot while anything is selected (the selection survives pages, sorts and filters until cleared or acted on).
  * A column with `href` links each row's cell (the row's name) to that row: a real <a> (an Inertia Link) in that cell only, never a clickable row, since rows
  * already carry selection and RowActions. `href` names the row key holding the URL (what a server's TableColumn sends) or is a function of the row.
- * Slots: `cell-<key>` ({ row, value, href }), `row-actions` ({ row }), `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `intercept` names row and bulk actions the page performs
+ * Slots: `cell-<key>` ({ row, value, href }), `row-actions` ({ row }), `toolbar`, `toolbar-end`, `empty-first-use`, `empty-no-results`. `empty` words the first-use state
+ * (a ListEmptyData's `title`, `description` and `action`, and an `icon` name) without a slot; the `empty-first-use` slot still wins. `intercept` names row and bulk actions the page performs
  * itself (it listens to `act` and `bulk`), such as one that opens a dialog. Nothing here checks a permission: an action that is not in the row or the table is not shown.
  * On a tinted page ground (README, "Tinted page grounds") the whole table, its tabs, toolbar, filters, rows and pages, is one card, unless it already sits on
  * one. Its rows and empty states are then flat, and flat too in a card it sits in there (a PageSection's), so no card is nested. On a white ground nothing
@@ -143,6 +144,12 @@ const props = withDefaults(
                   | import('@/components/Kit/Menu/menuSubject').MenuSubject
                   | null)
             | null;
+        empty?: {
+            title: string;
+            description?: string | null;
+            action?: ActionDescriptor | null;
+            icon?: string | null;
+        } | null;
     }>(),
     {
         itemKey: 'id',
@@ -153,6 +160,7 @@ const props = withDefaults(
         rowLabel: null,
         rowActions: null,
         rowSubject: null,
+        empty: null,
     },
 );
 // `rowSubject` heads each row's action menu with the row (README, "Menu subject"): `true` uses its name (`rowLabel`), a function returns a title and caption.
@@ -475,8 +483,10 @@ const showToolbar = computed(
                 ><EmptyState
                     compact
                     align="start"
-                    icon="list"
-                    title="Nothing here yet"
+                    :icon="empty?.icon ?? 'list'"
+                    :title="empty?.title ?? 'Nothing here yet'"
+                    :body="empty?.description ?? null"
+                    :actions="empty?.action ? [empty.action] : []"
                     class="p-0"
             /></slot>
         </div>

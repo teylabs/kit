@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.156.0
+
+Features affected: settings (re-pinned `sha256:3c1e24b1…43faf7` → `sha256:c975e82c…c14c0e`: General, Email sending and Setup), workspace-ui (re-pinned `sha256:c8d266ae…09edfa` → `sha256:82812752…66a9d3`: Security and People), mcp (re-pinned `sha256:f94e9057…80e048` → `sha256:d2141697…42708a`: Agent Integration). Config: none. No ViewModel changes shape. Form payload: unchanged (every form posts the same fields to the same routes).
+
+An app's Settings audit on 0.154 found the kit's own settings pages breaking the kit's build rules (hand-drawn cards, headings and margins, a card nested in a card, button classes on a link, a field inline in a row), and apps hand-rolling a Badge, a label and muted text for a viewer who may not flip a switch.
+
+### Added
+
+- **A read-only switch states the setting in words.** `InputSwitch`'s `readonly` drops the control and keeps the label and description, with the state as a Badge: "On" (success, with a dot) or "Off". It submits nothing and takes no focus. `ListRow`'s `switch-readonly` does the same in a row (docs/list.md › Read-only switches). A locked `LockedForm` is unchanged: use it for a whole form, and `readonly` for a switch on its own.
+- **DataTable words its first-use empty state with `empty`.** The same fields as a `ListEmptyData` (`title`, `description`, `action`) plus an `icon` name, so a page passes the server's empty state instead of filling the `empty-first-use` slot with its own EmptyState. The slot still wins; `no-results` is unchanged (docs/data-table.md).
+- **A Modal's or FormActions' submit can be destructive.** `submit.destructive` draws it as the destructive button, as the descriptor's own flag says.
+
+### Changed
+
+- **General** is a `LockedForm` round its FormCard: a viewer who may only read sees every control read-only and the kit's notice where Save was, in place of a disabled fieldset and a hand-padded line. Date & time is a `FormFieldset` (an `<h3>` in its legend) rather than a hand-drawn section.
+- **Email sending** reads the same way to a viewer (`LockedForm`). The "Mail will show as" tile is a `DescriptionList` in the FormCard, and the domain is a `SettingsSection` of its own, its DNS records a `List`, with no hand-drawn card, `<h2>` or margins.
+- **Setup** is one `SettingsSection` per group, its rows a `List` with the state Badge on each row's title line; Send a test mail is the Mail section's footer.
+- **Agent Integration**'s "Connect an agent" is a `SettingsSection` with a `List` row per agent; a one-click install is a kit `Button` (secondary) at the row's end, not a primary-coloured `<a>`. With no connection and no way to add one, the table's empty state says "No agents are connected".
+- **Security**'s passkeys and signed-in devices are `SettingsSection`s of `List` rows. Rename, Remove and Sign out open a `Modal` that asks for the name or the password and sends it (Remove and Sign out with a destructive confirm), so no field sits beside a button in a row. Add a passkey is the Passkeys section's footer. "Sign out other sessions" is its own FormCard after the devices, no longer nested in a section.
+- **People**'s Invite is the page's header action and the only-owner EmptyState's action (a `dialog` descriptor, which the kit opens as its modal), with no hand-rolled button classes; the invitations empty state is DataTable's `empty`.
+
+What apps do: nothing for the components. Take the pages (`php artisan kit:scaffold settings --diff`, `workspace-ui --diff --only=resources/js/pages/Workspace/Account/Security/Page.vue,resources/js/pages/Workspace/Settings/People/Page.vue`, `mcp --diff`), or `--force` those never edited. A browser test that typed into a passkey's or device's row field now opens its row's Modal first.
+
+Checked by `tests/js/settings-stubs.test.mjs` (`composer test:js`): each of the six stubs is free of the audit's patterns (a hand-written heading, a hand-drawn card, an outer margin, a hand-padded footer, a bordered list, button classes on a link, a stripped EmptyState, the bare "none" line, a disabled fieldset, a field inline in a row); on v0.154.3 all six fail. The browser job's `?settings-pieces` (light and dark, 1280 and 390px, axe with contrast): read-only switches and rows have no `role=switch`, read On and Off beside their label and description, and submit nothing; DataTable's `empty` shows its title, description and action, and the slot wins. On v0.154.3 it fails at the first check. The passkey, device, Email sending and AI assistants tests read the new pages; the recorded form payloads are unchanged. By hand in a fresh browser at 1280 and 390px, light and dark, with axe and before/after screenshots: General and Email sending as an admin and as a viewer, Setup, Security, Agent Integration, and People (members, only the owner, no invitations); axe reported nothing new and no page errors. Not covered: the pages in a real Laravel host (the browser job's harness only), the real inertiaui Modal for Security's local modals (the auth build uses its stand-in), Safari and Firefox.
+
 ## v0.155.1
 
 Features affected: shell (re-pinned `sha256:ac2d61e1…53be3474` → `sha256:cc7b8735…68f95bb8`: `Workspace/Partials/GlobalSearch.vue` keeps its ⌘K hint off the placeholder). Config: none. No ViewModel changes shape.

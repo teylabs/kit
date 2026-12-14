@@ -11,7 +11,8 @@ import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 // One row of a List: a title with an optional description (or the default slot), a `meta` slot beside it (a Badge, a date) and descriptor `actions` at the end.
 // `url` links the title to its record (an Inertia Link in the ink tone, underlined on hover), as WidgetRow's does.
 // A setting row takes a switch: `on` (v-model:on) draws an InputSwitch with its visible On/Off, named by the row's title (aria-labelledby), and `switchDisabled`
-// leaves it unchangeable. A `control` slot takes any other control in the same place, between the text and the actions. `menu` is a row's server actions as
+// leaves it unchangeable, and `switchReadonly` draws the state in words instead (InputSwitch's `readonly`: an On or Off Badge, no control) for a viewer who may not
+// switch it. A `control` slot takes any other control in the same place, between the text and the actions. `menu` is a row's server actions as
 // RowActions (a ⋮ menu, its trigger "Actions for <title>", `noun` naming the record in a confirmation), drawn last.
 // `as` is the row's element: an <li> in a List; `div` where the host already draws the <li>, as SortableList does for each row. A `div` row has no side
 // padding of its own (the host's row already sits beside its grip and buttons), only the vertical.
@@ -25,6 +26,7 @@ const props = withDefaults(
         actions?: ActionDescriptor[];
         on?: boolean | null;
         switchDisabled?: boolean;
+        switchReadonly?: boolean;
         menu?: ActionDescriptor[];
         noun?: string | null;
         as?: 'li' | 'div';
@@ -37,6 +39,7 @@ const props = withDefaults(
         actions: () => [],
         on: null,
         switchDisabled: false,
+        switchReadonly: false,
         menu: () => [],
         noun: null,
         as: 'li',
@@ -137,13 +140,16 @@ const controlled = computed(
                     :id="`${id}-switch`"
                     :model-value="Boolean(on)"
                     :disabled="switchDisabled"
+                    :readonly="switchReadonly"
                     :aria-labelledby="title ? titleId : undefined"
                     @update:model-value="
                         (value: boolean) => emit('update:on', value)
                     "
-                    ><span class="text-muted-foreground text-sm">{{
-                        on ? 'On' : 'Off'
-                    }}</span></InputSwitch
+                    ><template v-if="!switchReadonly" #default
+                        ><span class="text-muted-foreground text-sm">{{
+                            on ? 'On' : 'Off'
+                        }}</span></template
+                    ></InputSwitch
                 >
             </slot>
             <RowActions

@@ -4495,7 +4495,7 @@ test('AI assistants page: the Amp card sits after Claude Code with its amp mcp r
         await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections`);
         await tab.waitForSelector('[data-assistant="amp"]');
         assert.deepEqual(await tab.$$eval('[data-assistant]', (cards) => cards.map((card) => card.dataset.assistant)), ['claude-ai', 'chatgpt', 'claude-code', 'amp', 'cursor', 'vscode']);
-        assert.deepEqual(await tab.$eval('[data-assistant="amp"]', (card) => ({ title: card.querySelector('h3').textContent, command: card.querySelector('code').textContent, install: card.querySelectorAll('[data-install]').length, steps: card.querySelectorAll('ol li').length })), { title: 'Amp', command: 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', install: 0, steps: 3 }, 'the Amp card is a command to copy and three steps');
+        assert.deepEqual(await tab.$eval('[data-assistant="amp"]', (card) => ({ title: card.querySelector('[data-assistant-name]').textContent, command: card.querySelector('code').textContent, install: card.querySelectorAll('[data-install]').length, steps: card.querySelectorAll('ol li').length })), { title: 'Amp', command: 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', install: 0, steps: 3 }, 'the Amp card is a command to copy and three steps');
         await tab.click('[data-copy="amp"]');
         await tab.waitForFunction(() => document.querySelector('[data-copy="amp"]').textContent.trim() === 'Copied');
         assert.equal(await tab.evaluate(() => navigator.clipboard.readText()), 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', 'Copy command copies the command');
@@ -12717,7 +12717,9 @@ function emailForm({ domain = null, status = 'none', checkedAt = null, guide = f
 }
 const checkedRadio = (tab, name) => tab.locator(`input[type=radio][name=${name}]:checked`).inputValue();
 const fromLineText = async (tab) => (await tab.textContent('[data-from-line]')).trim();
-const currentText = async (tab) => (await tab.textContent('[data-current-sender]')).replace(/\s+/g, ' ').trim();
+// A summary line as read: its term and its value (DescriptionList's <dt> and <dd>), one space between.
+const pairText = (tab, selector) => tab.$eval(selector, (el) => el.closest('[data-description-item]').innerText.replace(/\s+/g, ' ').trim());
+const currentText = (tab) => pairText(tab, '[data-current-sender]');
 
 test('Email sending: a person picks Your own domain (recommended), fills the domain inline under it, sends replies to another address and presses Save; the domain itself is posted as root and every value comes back', async () => {
     const email = emailForm();
@@ -12742,7 +12744,7 @@ test('Email sending: a person picks Your own domain (recommended), fills the dom
             assert.equal(await tab.inputValue('#from-local'), 'news', when);
             assert.equal(await checkedRadio(tab, 'reply_to_mode'), 'custom', when);
             assert.equal(await tab.inputValue('#reply-to-address'), 'help@northwind.example', when);
-            assert.equal(await tab.textContent('#domain-heading'), 'northwind.example', when);
+            assert.equal(await tab.textContent('[data-domain] h2'), 'northwind.example', when);
             assert.equal((await tab.textContent('[data-domain-status]')).trim(), 'Waiting for DNS', when);
             assert.equal(await currentText(tab), 'Until northwind.example is verified, mail goes from Northwind Support <acme@mail.example.com>', `${when}: the server's effective_from`);
             if (when === 'after the redirect') await reload();
@@ -12767,13 +12769,13 @@ test('Email sending, Mail will show as: the From and Replies-to lines follow the
         await tab.getByRole('radiogroup', { name: 'A send. subdomain of your domain' }).getByText('A send. subdomain of your domain').click();
         assert.equal(await fromLineText(tab), 'Northwind Support <news@send.northwind.example>', 'the send. subdomain once chosen');
         assert.equal(await tab.inputValue('#domain'), 'Northwind.Example', 'the typed domain moves with the choice');
-        assert.match(await tab.textContent('[data-replies-line]'), /Replies go to the member who sent it/);
+        assert.match(await pairText(tab, '[data-replies-line]'), /^Replies go to the member who sent it$/);
         await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('The fixed address', { exact: true }).click();
-        assert.match(await tab.textContent('[data-replies-line]'), /Replies go to support@example\.com/);
+        assert.match(await pairText(tab, '[data-replies-line]'), /^Replies go to support@example\.com$/);
         await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('Another address').click();
         assert.equal(await tab.locator('[data-custom-reply] #reply-to-address').count(), 1, 'the custom reply-to field is indented under its choice');
         await tab.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('desk@northwind.example');
-        assert.match(await tab.textContent('[data-replies-line]'), /Replies go to desk@northwind\.example/);
+        assert.match(await pairText(tab, '[data-replies-line]'), /^Replies go to desk@northwind\.example$/);
         assert.equal(await currentText(tab), 'Right now, mail goes from Acme Workshop <acme@mail.example.com>', 'the Right now line never follows the form');
         assert.equal(posts.length, 0, 'nothing is posted while typing');
     });
@@ -12815,7 +12817,7 @@ test('Email sending: Advanced, the send. subdomain choice posts domain, as recor
         await tab.getByRole('button', { name: 'Save' }).click();
         assert.equal(await toast('Email sending saved.'), 1);
         payloadFixture('email', posts[0].body);
-        assert.equal(await tab.textContent('#domain-heading'), 'send.northwind.example');
+        assert.equal(await tab.textContent('[data-domain] h2'), 'send.northwind.example');
     });
 });
 
@@ -13799,23 +13801,26 @@ test('Passkeys: Add a passkey asks for the options, hands them to the browser (n
         payloadFixture('passkey-add', posts[2].body);
         assert.equal(await tab.locator('[data-passkey-add-failed]').count(), 0);
         await reload();
-        assert.deepEqual(await tab.locator('[data-passkey] > span > .font-medium').allTextContents(), ['MacBook passkey', 'macOS passkey']);
+        assert.deepEqual(await tab.locator('[data-passkey] [data-passkey-name]').allTextContents(), ['MacBook passkey', 'macOS passkey']);
     });
 });
 
 test('Passkeys: Rename posts the new name for that passkey only, and the list shows it after the redirect and a reload', async () => {
     const security = securityAccount({ passkeys: [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }, { id: 9, name: 'Phone passkey', created: '2026-10-02T09:00:00+00:00', last_used: '2026-11-01T09:00:00+00:00' }] });
     await accountPage(security, async ({ tab, posts, reload, settle }) => {
-        const row = tab.locator('[data-passkey="9"]');
-        await row.getByRole('textbox', { name: 'Name', exact: true }).fill('Work phone');
-        await row.getByRole('button', { name: 'Rename', exact: true }).click();
+        await tab.locator('[data-passkey="9"]').getByRole('button', { name: 'Rename Phone passkey', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Rename passkey' });
+        assert.equal(await modal.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Phone passkey', 'the modal starts from the passkey\'s name');
+        await modal.getByRole('textbox', { name: 'Name', exact: true }).fill('Work phone');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
         await settle(1);
+        await modal.waitFor({ state: 'detached' });
         assert.deepEqual([posts.length, posts[0].method, posts[0].url], [1, 'PATCH', '/me/security/passkeys/9']);
         assert.deepEqual({ ...posts[0].body }, { name: 'Work phone' });
         payloadFixture('passkey-rename', posts[0].body);
         for (const when of ['after the redirect', 'after a reload']) {
-            await tab.locator('[data-passkey="9"] > span > .font-medium', { hasText: 'Work phone' }).waitFor();
-            assert.deepEqual(await tab.locator('[data-passkey] > span > .font-medium').allTextContents(), ['MacBook passkey', 'Work phone'], when);
+            await tab.locator('[data-passkey="9"] [data-passkey-name]', { hasText: 'Work phone' }).waitFor();
+            assert.deepEqual(await tab.locator('[data-passkey] [data-passkey-name]').allTextContents(), ['MacBook passkey', 'Work phone'], when);
             if (when === 'after the redirect') await reload();
         }
     });
@@ -13824,14 +13829,16 @@ test('Passkeys: Rename posts the new name for that passkey only, and the list sh
 test('Passkeys: Remove asks first, posts the password, and the passkey is gone after a reload; a wrong password is refused inline first', async () => {
     const security = securityAccount();
     await accountPage(security, async ({ tab, posts, reload, confirm, settle }) => {
-        const row = tab.locator('[data-passkey="7"]');
-        await row.locator('#passkey-password-7').fill('not it at all');
-        await confirm(row, 'Remove', 'Remove passkey');
+        await tab.locator('[data-passkey="7"]').getByRole('button', { name: 'Remove MacBook passkey', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Remove MacBook passkey?' });
+        assert.equal(await modal.getByRole('button', { name: 'Remove passkey', exact: true }).evaluate((b) => b.className.includes('bg-destructive')), true, 'the confirm is the destructive button');
+        await modal.locator('#passkey-password-7').fill('not it at all');
+        await modal.getByRole('button', { name: 'Remove passkey', exact: true }).click();
         await tab.waitForSelector('#passkey-password-7-error');
-        assert.equal(await tab.textContent('#passkey-password-7-error'), 'That password is not right.');
+        assert.equal(await tab.textContent('#passkey-password-7-error'), 'That password is not right.', 'refused in the modal, which stays open');
         assert.equal(security.store.passkeys.length, 1, 'not removed');
-        await row.locator('#passkey-password-7').fill(PASSWORD);
-        await confirm(row, 'Remove', 'Remove passkey');
+        await modal.locator('#passkey-password-7').fill(PASSWORD);
+        await modal.getByRole('button', { name: 'Remove passkey', exact: true }).click();
         await settle(2);
         await tab.waitForSelector('[data-passkeys-empty]');
         assert.deepEqual(posts.map(({ method, url }) => [method, url]), [['DELETE', '/me/security/passkeys/7'], ['DELETE', '/me/security/passkeys/7']]);
@@ -13870,7 +13877,7 @@ test('Signed-in devices: each other device has a Sign out with the password and 
             await tab.setViewportSize({ width, height: 900 });
             await tab.locator('[data-sessions] [data-device]').first().waitFor();
             const rows = await tab.$$eval('[data-sessions] [data-device]', (items) => items.map((li) => ({ id: li.dataset.device, current: Boolean(li.querySelector('[data-this-device]')), button: [...li.querySelectorAll('button')].map((b) => b.textContent.trim()).filter(Boolean), password: Boolean(li.querySelector('input[type=password]')) })));
-            assert.deepEqual(rows, [{ id: '1', current: true, button: [], password: false }, { id: '2', current: false, button: ['Sign out'], password: true }, { id: '3', current: false, button: ['Sign out'], password: true }], `${width}: this device without a button, each other with its own`);
+            assert.deepEqual(rows, [{ id: '1', current: true, button: [], password: false }, { id: '2', current: false, button: ['Sign out'], password: false }, { id: '3', current: false, button: ['Sign out'], password: false }], `${width}: this device without a button, each other with its own, and no field in the row (the password is asked in the modal)`);
             assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false, `${width}: no sideways scroll`);
             const text = await tab.textContent('[data-device="2"]');
             assert.match(text, /198\.51\.100\.0\/24 · CA · Signed in/, `${width}: the network's prefix, the country and when it signed in`);
@@ -13880,13 +13887,11 @@ test('Signed-in devices: each other device has a Sign out with the password and 
             if (accountShots) await tab.locator('[data-sessions]').locator('xpath=ancestor::section[1]').screenshot({ path: `${accountShots}/security-devices-section-${width}.png` });
         }
         await tab.setViewportSize({ width: 1280, height: 900 });
-        const row = tab.locator('[data-device="2"]');
-        await row.locator('#device-password-2').fill(PASSWORD);
-        await row.getByRole('button', { name: 'Sign out', exact: true }).click();
-        const dialog = tab.getByRole('alertdialog');
-        assert.equal(await dialog.getByRole('heading').textContent(), 'Sign out Safari on iOS?');
+        await tab.locator('[data-device="2"]').getByRole('button', { name: 'Sign out Safari on iOS', exact: true }).click();
+        const dialog = tab.getByRole('dialog', { name: 'Sign out Safari on iOS?' });
+        await dialog.locator('#device-password-2').fill(PASSWORD);
         assert.match(await dialog.textContent(), /your other devices will ask you to sign in again next time/, 'a remembered device: the dialog says the other devices sign in again next time');
-        const dialogAxe = await axeScopedContrast(tab, '[role=alertdialog]');
+        const dialogAxe = await axeScopedContrast(tab, '[role=dialog], dialog[open]');
         assert.deepEqual(dialogAxe.violations, [], 'the dialog passes axe');
         if (accountShots) await tab.screenshot({ path: `${accountShots}/security-devices-dialog.png` });
         await dialog.getByRole('button', { name: 'Sign out device', exact: true }).click();
@@ -13899,11 +13904,15 @@ test('Signed-in devices: each other device has a Sign out with the password and 
         await reload();
         assert.deepEqual(await tab.$$eval('[data-sessions] [data-device]', (items) => items.map((li) => li.dataset.device)), ['1', '3'], 'after a reload the list keeps this device and the other one');
         // A wrong password is refused inline on that device's field, and nothing is signed out.
-        await tab.locator('#device-password-3').fill('not it at all');
-        await confirm(tab.locator('[data-device="3"]'), 'Sign out', 'Sign out device');
+        await tab.locator('[data-device="3"]').getByRole('button', { name: 'Sign out Firefox on Windows', exact: true }).click();
+        const second = tab.getByRole('dialog', { name: 'Sign out Firefox on Windows?' });
+        await second.locator('#device-password-3').fill('not it at all');
+        await second.getByRole('button', { name: 'Sign out device', exact: true }).click();
         await tab.waitForSelector('#device-password-3-error');
         assert.equal(await tab.textContent('#device-password-3-error'), 'That password is not right.');
         assert.equal(security.store.devices.length, 1, 'not signed out');
+        await tab.keyboard.press('Escape');
+        await second.waitFor({ state: 'detached' });
         if (accountShots) await accountShot(tab, 'security-devices');
     });
 });
@@ -15308,7 +15317,7 @@ async function securityPasskeys(run, { confirmation = true, page: auth = 'Worksp
         await context.close();
     }
 }
-const passkeyNames = (tab) => tab.locator('[data-passkey] > span > .font-medium').allTextContents();
+const passkeyNames = (tab) => tab.locator('[data-passkey] [data-passkey-name]').allTextContents();
 
 test('Security, Add a passkey: the password is asked for inline and confirmed with Fortify first; then the browser creates the passkey, it is stored and listed', async () => {
     await securityPasskeys(async ({ tab, requests }) => {
@@ -20914,5 +20923,42 @@ test('Account › Notifications follows the browser and the server at 1280 and 3
             await tab.locator('[data-kit-notification-preferences-unavailable]').waitFor();
             assert.equal(await tab.locator('[data-inbox-preferences]').count(), 0, `${viewport.width}px unbridged: no preferences`);
         });
+    }
+});
+
+// ── Settings pieces (?settings-pieces, `&dark`; docs/list.md, docs/data-table.md): InputSwitch `readonly` and ListRow `switch-readonly` show the state in words (an On or
+// Off Badge) beside the same label and description, with no switch to press and nothing submitted; DataTable's `empty` words its first-use state (title, body, an
+// action) and the `empty-first-use` slot still wins. axe with contrast at 1280 and 390px, light and dark. On v0.154.3 the first assertion fails (a role=switch).
+test('Settings pieces: read-only switches state On or Off in words with no control and submit nothing; DataTable `empty` words its first-use state; axe at 1280 and 390px, light and dark', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            const context = await browser.newContext({ viewport: { width, height: 1000 } });
+            try {
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                await tab.goto(`${url}?settings-pieces${dark ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-case="switches"]');
+                const when = `${dark ? 'dark' : 'light'} ${width}px`;
+                assert.deepEqual(await tab.$$eval('[data-case="switches"] [role="switch"]', (els) => els.map((el) => el.id)), ['editable'], `${when}: only the editable switch is a control`);
+                assert.deepEqual(await tab.$$eval('[data-case="switches"] [data-slot="switch-readonly"]', (els) => els.map((el) => [el.id, el.dataset.state, el.querySelector('[data-switch-state]').textContent.trim(), el.textContent.includes(el.id === 'digest' ? 'Weekly digest' : 'Booking reminders')])), [['digest', 'on', 'On', true], ['reminders', 'off', 'Off', true]], `${when}: the label and the state in words`);
+                assert.match(await tab.textContent('#digest-hint'), /A summary of the week's bookings each Monday\./, `${when}: the description stays`);
+                await tab.click('[data-submit]');
+                assert.equal(await tab.textContent('[data-sent]'), 'editable', `${when}: a read-only switch submits nothing`);
+                assert.equal(await tab.locator('[data-case="rows"] [role="switch"]').count(), 0, `${when}: a read-only row has no switch`);
+                assert.deepEqual(await tab.$$eval('[data-case="rows"] [data-list-row]', (rows) => rows.map((row) => row.querySelector('[data-switch-state]')?.textContent.trim())), ['On', 'Off'], `${when}: each row states its setting`);
+                const empty = tab.locator('[data-case="empty-prop"] [data-empty="first-use"]');
+                assert.match(await empty.textContent(), /No rooms yet.*Rooms you add show up here, with their floor and capacity\./s, `${when}: the prop's title and description`);
+                assert.equal(await empty.getByRole('link', { name: 'Add a room' }).getAttribute('href'), '/@acme/rooms/create', `${when}: the prop's action`);
+                assert.equal(await tab.locator('[data-case="empty-slot"] [data-own-empty]').count(), 1, `${when}: the slot wins`);
+                assert.equal(await tab.locator('[data-case="empty-slot"]').getByText('No rooms yet').count(), 0, `${when}: and the prop is not drawn beside it`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `${when}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast`);
+                if (process.env.KIT_SETTINGS_PIECES_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SETTINGS_PIECES_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
     }
 });

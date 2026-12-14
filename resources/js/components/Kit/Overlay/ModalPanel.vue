@@ -22,7 +22,12 @@ const props = defineProps<{
     title: string;
     description?: string;
     formMode: boolean;
-    submit?: { label: string; url: string; method: string };
+    submit?: {
+        label: string;
+        url: string;
+        method: string;
+        destructive?: boolean;
+    };
     busyLabel: string;
     cancelLabel: string;
     showCloseButton: boolean;

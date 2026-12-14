@@ -40,7 +40,12 @@ const props = withDefaults(
         size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
         placement?: 'center' | 'slideover' | 'drawer';
         as?: 'form' | 'div';
-        submit?: { label: string; url: string; method: string };
+        submit?: {
+            label: string;
+            url: string;
+            method: string;
+            destructive?: boolean;
+        };
         dirty?: boolean;
         busyLabel?: string;
         cancelLabel?: string;

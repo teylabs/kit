@@ -142209,10 +142209,10 @@
                 "database/migrations/kit/settings/0001_01_02_000403_create_workspace_mail_identities_table.php": "466cae1619dc7a455365966b28077252288870a2c5b4d70b40d5f64a992dd1cf",
                 "database/migrations/kit/settings/0001_01_02_000404_create_workspace_secrets_table.php": "d2a64fff878ea877a5587e314a6548490210c9b0a3b5a5ac5561e228be15912e",
                 "database/migrations/kit/settings/0001_01_02_000405_add_domain_added_at_to_workspace_mail_identities.php": "9a799b85e2317d5e93b3cd69ad2dba820dc93a368ddc1128542cc432c6c68bae",
-                "resources/js/pages/Workspace/Settings/Email/Page.vue": "767de61cf7428f68e2812dfb11069d0bc14c3bffbef5a3838d908d01979bdf4b",
+                "resources/js/pages/Workspace/Settings/Email/Page.vue": "6656fd3a389a710d5fdb33ab75380815891aa566d395eefbd20a832678c2e454",
                 "resources/js/pages/Workspace/Settings/Email/ReplyTo/Page.vue": "55325df8804fdb3af5ae7cb9f31e8e4457f882a55d2628e742c95b69b2f51322",
-                "resources/js/pages/Workspace/Settings/General/Page.vue": "e9b533b5b2da969d9414a3c418178f7d95a65725ed55afff24bed426450eeacc",
-                "resources/js/pages/Workspace/Settings/Setup/Page.vue": "65449ba10a5baf27735dc096ceb2818a9c01ab486a6dbb62b22342ba76ea73fb"
+                "resources/js/pages/Workspace/Settings/General/Page.vue": "5147d53ab640653c8736f1d112dbbbda57a39c25c2aabeec08334ab3daf3e156",
+                "resources/js/pages/Workspace/Settings/Setup/Page.vue": "38f09f7875f9d40f00974817174438d2ba446bac17256aef48014b1ee3085aa5"
             },
             "shell": {
                 "resources/js/pages/Public/Markdown/Page.vue": "e69233e2e68896afeed58ce40bdac4f1ac838482d53cab088b01334978677529",
@@ -142264,7 +142264,7 @@
                 "resources/js/pages/Workspace/Account/Notifications/Page.vue": "92e851e599e13f100aaf115ebdfc1627d4fef8e5f320923ab75cae4dc2e798cf",
                 "resources/js/pages/Workspace/Account/Password/Page.vue": "ea15ea56ffeb840fa17304af09ac2b28638af410cbee9f23f85d769779afd452",
                 "resources/js/pages/Workspace/Account/Profile/Page.vue": "3424892449b4b123b9b4cc9dda59d3574bc3455e7498d3ce1f515cd159df358a",
-                "resources/js/pages/Workspace/Account/Security/Page.vue": "51c0856bd11846d8d5c9bb4f4a3efcaefddc58d3fe77134f7cf480a1d36f14da",
+                "resources/js/pages/Workspace/Account/Security/Page.vue": "357254a682cf83561edb76777ae0687a149825498b6e032950547b4b0546364a",
                 "resources/js/pages/Workspace/Dashboard/Page.vue": "e034e1ea193d9113d0723ec71481f83cbe2548c03555a21ea049014930ce16e1",
                 "resources/js/pages/Workspace/Dashboard/Partials/ActivityWidget.vue": "ec4d2490e7a38f86358d47728446e38c236002f870c61c74e7dc4ac1e6dbf7b8",
                 "resources/js/pages/Workspace/Dashboard/Partials/PeopleWidget.vue": "66e8a1e6473e296af8408497af6cb8ab501fe9293902446a4bc102ba1979eee1",
@@ -142281,7 +142281,7 @@
                 "resources/js/pages/Workspace/Settings/Layout.vue": "f093dac686319def0d25445a2bfc4dff7a5bd1d3c256d46284364c1fef5a43be",
                 "resources/js/pages/Workspace/Settings/People/ChangeRole/Page.vue": "8b3709d1b9d84372774091a0066397a499c6cae5fd1468e58cf868101577fd24",
                 "resources/js/pages/Workspace/Settings/People/Invite/Page.vue": "a0a144ed584376c34483cc1364254ce977692a06daaa2327b3d4c52adec31564",
-                "resources/js/pages/Workspace/Settings/People/Page.vue": "4c8eea9a443d2dd770e57c639cafb7378e276192a2aac3ec6770dca6e802296f",
+                "resources/js/pages/Workspace/Settings/People/Page.vue": "d24584a138e7cf831505ce644d8be61c2d43301a0ecf180c0af3374ea82e454e",
                 "resources/js/pages/Workspace/Settings/People/Transfer/Page.vue": "97c3e9bc139c966271902082f5f76b10b0f2b3f14aa683ca779d4b843fc6fb75",
                 "resources/js/pages/Workspace/Settings/Placeholder/Page.vue": "85fdc380059f7679cc9846564f7a98eeb9b907e44b93098654583d5f8573be4a"
             },
@@ -142292,7 +142292,7 @@
                 "database/migrations/kit/mcp/0001_01_02_000603_create_kit_mcp_registrations_table.php": "f23c91b55f3d8301f822fb60dce41edf4e01890c3250a34d9e68f5069002d69e",
                 "database/migrations/kit/mcp/0001_01_02_000604_create_kit_mcp_runs_table.php": "d349bbe2bbd8b33dd91d76974f9366d54a3298c348fd9f3a07c3546962e6b944",
                 "resources/js/pages/Mcp/Authorize/Page.vue": "3fbeee94a35dc0ef721ac9ab6de9bc121443b57d2ce2c98282e20db01a25523e",
-                "resources/js/pages/Workspace/Settings/Connections/Page.vue": "4710beb95851385bb2dbfc075cfac739aa8bdf72fac619ff39b29fab6c40bdc2"
+                "resources/js/pages/Workspace/Settings/Connections/Page.vue": "13ba83859d57034696c454cb240a96fbbb03953f4effcd3dd6f85bd55f6d516b"
             },
             "notes": {
                 "database/migrations/kit/notes/0001_01_02_000701_create_kit_notes_table.php": "cb2a94dd9fe6badf4005b97aec576461f27ab5a430bbc4042d1be952d6e886c3",
