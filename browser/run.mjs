@@ -94,8 +94,7 @@ cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Dashb
 cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Sections'), path.join(kit, 'Pages/Workspace/Sections'), { recursive: true });
 // The workspace list (workspaces.html).
 cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Index'), path.join(kit, 'Pages/Workspace/Index'), { recursive: true });
-// The error page in each shell (error.html).
-cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Error'), path.join(kit, 'Pages/Workspace/Error'), { recursive: true });
+// The error page in each shell (error.html) is session-ui's since 0.152.0: copied with its pages above.
 // The Account pages (auth.html?auth=Workspace/Account/Security).
 cpSync(path.join(here, '../resources/features/workspace-ui/pages/Workspace/Account'), path.join(kit, 'Pages/Workspace/Account'), { recursive: true });
 // settings' General and Email sending pages (forms.html).
@@ -20209,6 +20208,55 @@ test('a guest\'s error page keeps an expired page\'s message and Reload, hides o
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
 test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
+
+// ── The error page on a host with session-ui and no workspace-ui (error.html?shell=app-solo, since 0.152.0): a signed-in person in the app shell with no
+// workspace, switcher or navigation. A 404 and a 405 offer `kit.errors.home_url` ("/next") as "Go to the home page"; a 419 keeps its message and offers its
+// Reload. One h1, no breadcrumb trail, no guest copy or second button, no sideways scroll, and axe with contrast. `KIT_ERROR_SOLO_SCREENSHOT=<path prefix>`.
+const soloError = (width, scheme) => async () => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    try {
+        for (const status of [404, 405, 419]) {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.goto(`${authUrl}error.html?shell=app-solo&status=${status}&home=%2Fnext${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.getByRole('alert').waitFor();
+            const shown = await tab.evaluate(() => ({
+                h1: [...document.querySelectorAll('h1')].map((h) => h.textContent.trim()),
+                message: document.querySelector('[role="alert"]').textContent.trim(),
+                actions: [...document.querySelectorAll('[data-error-state] a, [data-error-state] button')].filter((a) => a.getClientRects().length).map((a) => [a.textContent.trim(), a.getAttribute('href')]),
+                guest: document.querySelector('[data-error-guest]') !== null,
+                trail: document.querySelectorAll('nav[aria-label="Breadcrumb"] li, [data-breadcrumbs] li').length,
+                dark: document.documentElement.classList.contains('dark'),
+                overflow: document.documentElement.scrollWidth - window.innerWidth,
+            }));
+            const title = { 404: 'Page not found', 405: 'Something went wrong', 419: 'Page expired' }[status];
+            assert.deepEqual(shown.h1, [title], `${status}: one h1, the error's title`);
+            assert.equal(shown.guest, false, `${status}: signed in, so not the guest page`);
+            if (status === 419) {
+                assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message');
+                assert.deepEqual(shown.actions, [['Reload the page', '/invoices/42/edit']], '419: Reload the page, and nothing else');
+            } else {
+                assert.equal(shown.message, 'This request is unavailable. Your access or the resource may have changed.', `${status}: the server's message, not the guest copy`);
+                assert.deepEqual(shown.actions, [['Go to the home page', '/next']], `${status}: the configured way back, and nothing else`);
+            }
+            assert.equal(shown.trail, 0, `${status}: no breadcrumb trail`);
+            assert.equal(shown.dark, scheme === 'dark');
+            assert.ok(shown.overflow <= 0, `${status}: no sideways scroll at ${width}px (${shown.overflow}px over)`);
+            const shots = process.env.KIT_ERROR_SOLO_SCREENSHOT;
+            if (shots) await tab.screenshot({ path: `${shots}-${status}-${width}-${scheme}.png`, fullPage: true });
+            await axeClean(tab, `solo error ${status} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+            assert.deepEqual(errors, []);
+            await tab.close();
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (1280px, light)', soloError(1280, 'light'));
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (1280px, dark)', soloError(1280, 'dark'));
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (390px, light)', soloError(390, 'light'));
+test('a signed-in error page without workspace-ui offers kit.errors.home_url for a 404 and a 405, and Reload for a 419 (390px, dark)', soloError(390, 'dark'));
 
 // ── Account › Notifications (kit.notification_centre.preferences and .push, docs/notification-centre.md#preferences-and-digests): inertiaui/notifications'
 // real NotificationPreferences in the kit's page (forms.html, on the real Inertia), handed over with bridgeNotificationCentre. The test answers the package's

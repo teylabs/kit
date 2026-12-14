@@ -299,7 +299,20 @@ try {
     $appHome = host(['core', 'workspaces', 'access', 'session-ui'], ['home' => '/app']);
     check($appHome['config']->get('fortify.home') === '/app', 'auth-only: with kit.home set, sign-in lands there');
     $registry = $auth->make(Registry::class);
-    check($registry->errorPage() === null && $registry->widgets() === [] && $registry->capabilityFor('dashboard.read') === null && array_intersect(['profile', 'password', 'security'], array_column($registry->settingsSections('personal'), 'key')) === [], 'auth-only: no error page, widget, dashboard ability or account section is contributed');
+    check($registry->errorPage() !== null && $registry->widgets() === [] && $registry->capabilityFor('dashboard.read') === null && array_intersect(['profile', 'password', 'security'], array_column($registry->settingsSections('personal'), 'key')) === [], 'auth-only: session-ui\'s error page, and no widget, dashboard ability or account section, is contributed');
+    // The kit's error page is a default: a host's own renderer, registered after boot, replaces it rather than refusing.
+    $ownPage = fn () => 'own';
+    $registry->errorPages($ownPage);
+    check($registry->errorPage() === $ownPage, 'auth-only: a host\'s own errorPages() renderer wins over session-ui\'s');
+    check((function (): string {
+        try {
+            host(['core', 'shell', 'session-ui'], ['errors' => ['home_url' => '']]);
+        } catch (InvalidArgumentException $error) {
+            return $error->getMessage();
+        }
+
+        return 'booted';
+    })() === 'kit.errors.home_url must be a URL or path, or null for the default; string given.', 'an empty kit.errors.home_url stops the boot');
     // The pages themselves over HTTP (sign-in, its redirect, an invitation, the missing account pages): composer test:auth-only.
     $branded = host(['core', 'workspaces', 'access', 'settings', 'session-ui'], ['brand_mail' => false]);
     check($branded['config']->get('mail.from.name') === 'Host Own Name', 'brand_mail => false keeps mail the host\'s even with session-ui');

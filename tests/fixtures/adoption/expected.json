@@ -1093,6 +1093,15 @@
       },
       "row": "hand-rolled",
       "why": "A PushNotificationToggle component of the app's own, asking the browser for permission itself, is a hand-rolled push control."
+    },
+    {
+      "app": "error-page-hand-rolled",
+      "surface": "errors.page",
+      "facts": {
+        "has-signed-in-pages": true
+      },
+      "row": "hand-rolled",
+      "why": "Blade views under resources/views/errors are the app's own error pages, in place of the kit's."
     }
   ]
 }

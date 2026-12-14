@@ -96,6 +96,9 @@ final class Registry
     /** @var ?callable(string, int, ?string, Request): mixed */
     private $errorPage = null;
 
+    /** @var ?callable(string, int, ?string, Request): mixed */
+    private $defaultErrorPage = null;
+
     /** @var ?callable(Request): ?string */
     private $workspaceOpener = null;
 
@@ -943,6 +946,17 @@ final class Registry
         return $this;
     }
 
+    /** The kit's own error page (session-ui's), used while no renderer is registered with errorPages(): a host's own wins. One default only. */
+    public function defaultErrorPages(callable $render): self
+    {
+        if ($this->defaultErrorPage !== null) {
+            throw new RuntimeException('A default error page renderer is already registered.');
+        }
+        $this->defaultErrorPage = $render;
+
+        return $this;
+    }
+
     /** Routes (by name, `*` allowed) that render in the FocusShell for a signed-in viewer: the flows outside a workspace. A guest on them still gets the guest shell. */
     public function focusRoutes(string ...$patterns): self
     {
@@ -1269,7 +1283,7 @@ final class Registry
 
     public function errorPage(): ?callable
     {
-        return $this->errorPage;
+        return $this->errorPage ?? $this->defaultErrorPage;
     }
 
     public function loadRoutes(): void

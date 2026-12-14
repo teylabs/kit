@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.152.0
+
+Features affected: session-ui (re-pinned `sha256:3fd2fcbd…3249d9` → `sha256:b7b95458…aaf6cf`: owns and generates `Workspace/Error/Page.vue`, byte for byte as before), workspace-ui (re-pinned `sha256:17a893c6…532684` → `sha256:c8d266ae…c9edfa`: lists `Workspace/Error/Page.vue` as moved to session-ui), and core (`Registry::defaultErrorPages()`). Config: new `kit.errors.home_url` (default null). No ViewModel changes shape.
+
+A host with core, shell and session-ui and no workspace-ui had no kit error page: only workspace-ui registered a renderer and scaffolded `Workspace/Error/Page.vue`, so its 404, 405 and 419 pages were Laravel's bare default views, in production too (Fleet #8976).
+
+### Fixed
+
+- **session-ui renders the kit's error page, with or without workspace-ui.** workspace-ui's renderer moves to session-ui (`ErrorPages`) unchanged, and session-ui registers it as core's default (`Registry::defaultErrorPages()`). A host's own `Registry::errorPages()` renderer replaces it instead of refusing to boot, so an auth-only app that registered its own keeps it. `Workspace/Error/Page.vue` moves from workspace-ui to session-ui at the same bytes, so `kit:scaffold session-ui` writes it, and an app that already has it keeps its file. With workspace-ui the page is the one it was: "Return to your workspaces" to `/me/workspaces`.
+  Features affected: core, session-ui, workspace-ui
+- **Error pages are never indexed.** The kit's error page sends `X-Robots-Tag: noindex, nofollow`, with or without workspace-ui.
+  Features affected: session-ui
+
+v0.147.0's behaviour holds on both package sets: an error page draws no breadcrumb trail, a guest gets the sign-in copy only for a 401, 403 or 404, and a 419 is "Page expired" with "Reload the page" first. MCP routes, `api/*` and JSON requests still get JSON, as in v0.145.3.
+
+### Added
+
+- **`kit.errors.home_url`, the error page's way back.** Set it to send a signed-in person to your own home from a 404, a 405 or a refusal, as "Go to the home page" (`'errors' => ['home_url' => '/next']`). Null keeps the default for the package set: "Return to your workspaces" (`/me/workspaces`) with workspace-ui, else "Go to the home page" to `fortify.home` (`kit.home` unless your `config/fortify.php` says otherwise). A 419 still offers its Reload. An empty or non-string value stops the boot.
+  Features affected: session-ui
+- **The adoption inventory has an `errors.page` row** (session-ui, for any app with signed-in pages), split out of `workspace.pages`. Blade views under `resources/views/errors` or an Error page of the app's own count as hand-rolled (fixture `error-page-hand-rolled`).
+  Features affected: none
+
+What apps do: a host with session-ui and no workspace-ui runs `php artisan kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue`, routes `Workspace/Error/Page` to its layout like any page (a guest's to the PublicShell, docs/public-shell.md), and sets `kit.errors.home_url` if "/" is not its signed-in home. An app that registered its own renderer, or a host with workspace-ui, does nothing.
+
+Checked by `composer test:session-ui-core` on a core, shell and session-ui host through the HTTP kernel in production mode: a URL no route matches (404) and `PUT /login` (405), signed in, on a full page load and an Inertia visit, are `Workspace/Error/Page` with noindex, no trail, the app shell and "Go to the home page" to "/" and then to a configured "/next"; a guest's 404 is the same page in the guest shell; a POST with no CSRF token (a real 419), signed in and as a guest, is "Page expired" with Reload; a JSON 404 stays JSON and `/mcp/*` and `/api/*` never get the page. `composer test:workspace-models` checks that with workspace-ui the 404 keeps its title, message and "Return to your workspaces", and the 404 and 419 send noindex. Both fail on v0.151.0: the session-ui host's 404 is Laravel's HTML page, and the workspace-ui host's has no X-Robots-Tag. The browser job (`error.html?shell=app-solo`) draws the page as a signed-in person in the app shell with no workspace: a 404 and a 405 with "Go to the home page" to "/next" and nothing else, a 419 with Reload, one h1, no trail, no sideways scroll, and axe with contrast, in light and dark at 1280 and 390px. The browser floor goes from 699 to 703. Not covered: a consumer app's own layout callback, Safari and Firefox.
+
 ## v0.151.0
 
 Features affected: none (library components `Kit/Form/FormCard.vue` and `Kit/Form/Field.vue`, `Kit/Form/formContext.ts` and the `FormCardProps` contract; no resource pins change). Config: none. No ViewModel changes shape.
