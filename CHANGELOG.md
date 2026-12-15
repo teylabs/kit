@@ -1,11 +1,27 @@
 # Changelog
 
-## Unreleased
+## v0.157.0
 
-Features affected: none (browser checks only; no pins move). Config: none. No ViewModel changes shape.
+Features affected: none (the action components are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+The kit says every menu row carries an icon, but its verb map knew only Add, Edit, Delete, Cancel, Reopen, Merge and Download, and `actionIcons` had no names for other common verbs, so an app could not even pass them. An app's split button "Reconnect with Square" opened a menu with Replace and Disconnect bare beside Add connection's plus.
+
+### Added
+
+- **Menu rows get an icon for more verbs.** In every descriptor menu (ActionBar's and ButtonGroup's, a split button's included, a header's More, RowActions, FloatingToolbar) a row with no `icon` takes one from its `key`, else from its label's first word: Revoke and Void `ban`, Connect `plug`, Disconnect `unplug`, Reconnect `refresh-cw`, Replace `replace`, Link `link`, Unlink `unlink`, Pair `link-2`, Approve and Make active `check`, Check `circle-check`, Test `flask-conical`, Resume `play`, Pause `pause`, Archive `archive`, Restore `archive-restore`, Send and Publish `send`. The earlier verbs are unchanged. Only a whole first word counts: "Reconnect with Square" is Reconnect, "Disconnect" is never Connect, and "Connection settings", "Checkout", "Check in guest" and "Resend invoice" get nothing (docs/single-actions.md › Menu rows has the whole table).
+- **`actionIcons` names each of those icons**, so an action can also pass them as its own `icon`.
+
+### Changed
+
+- **The convention is written down.** Every menu row has an icon on the left, from the action's `icon` or the verb map; a destructive row is red with its icon; no menu mixes rows with and without icons (docs/single-actions.md › Menu rows, README › Page header actions).
+
+What apps do: nothing for these verbs; a menu that mixed rows now shows every row's icon. A row whose verb the map doesn't know still needs `icon`. `DropdownAction`, placed by hand, takes `icon` as a CSS class and infers nothing, as before.
+
+Checked by `composer test:js` (`tests/js/actionbar-wrap.test.mjs`): each new verb by key and by label, an explicit `icon` winning and no default inline; the first-word edge cases (Reconnect, Disconnect, Connection, Checkout, Check in, Resend and others); the split menu's four rows; and every default naming an icon `actionIcons` imports. On v0.156.1 all three fail. The browser job builds `?menu-icons` and, at 1280 and 390px, light and dark, opens the split button's menu: Replace, Add connection and Disconnect each show their icon left of the label, none is an icon-sized spacer, Disconnect and its icon are red; a second menu shows all sixteen other verbs' icons, Revoke and Void red. axe runs with contrast on the page and on each open menu. The browser floor goes from 726 to 730. Not covered: a real host's shadcn-vue menu (the job's menu item is reka's with the host's flex layout added), `DropdownAction`, Safari and Firefox.
 
 ### Tests
 
+- **The mail snapshots hold on Laravel 13.47.** Its mail theme wraps a body link with `overflow-wrap: break-word` where earlier releases used `word-break: break-all`, so `composer test:mail-render` failed on the highest dependencies. The check now writes and compares that rule in the earlier form, so one snapshot serves every Laravel version composer.json allows; the subcopy URL still breaks anywhere through its own `break-all` span. No mail changes.
 - **Security's row modals are checked refusing a save.** v0.156.0 moved Rename, Remove and Sign out into one Modal per row, but no check ran those modals on the real `@inertiaui/modal-vue`, and none read a refused save. The browser job now builds Account › Security into `people.html` (the real package) and, at 1280 and 390px (the bottom sheet), light and dark: Rename with an empty name is held by the field and not sent; a name of spaces is sent as PATCH to that passkey's URL, refused with a 422-style error, and the error shows inside the modal (`aria-invalid`, `aria-describedby`), which stays open; Cancel discards it, and the next row's modal starts from its own name with no error and renames only that passkey. Sign out works the same way: an empty password is not sent, and a wrong one is sent as DELETE to that device's URL, refused inside the modal, which stays open, with nothing signed out. The other device's modal starts empty and signs out only that device. axe runs on each refused modal. Both tests fail on a Modal that closes on error, and on a page that posts to another row's URL. The browser floor goes from 718 to 726. Not covered: Remove passkey's refusal on the real package (forms.html's stand-in still checks it), a real Laravel host, Safari and Firefox.
 
 ## v0.156.1

@@ -44,6 +44,13 @@ test('menu icon defaults by key and by label; an explicit icon always wins; inli
         ['Cancel booking', 'cancel', 'x'], ['Decline invite', 'decline', 'x'], ['Merge records', 'merge', 'merge'],
         ['Delete note', 'delete', 'trash'], ['Remove member', 'remove', 'trash'], ['Download PDF', 'download', 'download'],
         ['Edit details', 'edit', 'pencil'],
+        ['Revoke access', 'revoke', 'ban'], ['Void invoice', 'void', 'ban'], ['Disconnect', 'disconnect', 'unplug'],
+        ['Connect Square', 'connect', 'plug'], ['Reconnect with Square', 'reconnect', 'refresh-cw'], ['Replace card reader', 'replace', 'replace'],
+        ['Unlink account', 'unlink', 'unlink'], ['Link account', 'link', 'link'], ['Approve request', 'approve', 'check'],
+        ['Make active', 'make-active', 'check'], ['Resume sync', 'resume', 'play'], ['Pause sync', 'pause', 'pause'],
+        ['Archive project', 'archive', 'archive'], ['Restore project', 'restore', 'archive-restore'], ['Send invoice', 'send', 'send'],
+        ['Publish page', 'publish', 'send'], ['Pair device', 'pair', 'link-2'], ['Check connection', 'check', 'circle-check'],
+        ['Test webhook', 'test', 'flask-conical'],
     ];
     for (const [label, key, icon] of cases) {
         assert.equal(actionIconName(a(label, { key }), true), icon, `${key} by key`);
@@ -52,12 +59,31 @@ test('menu icon defaults by key and by label; an explicit icon always wins; inli
         assert.equal(actionIconName(a(label, { key, icon: 'mail' }), true), 'mail', `${key}: an explicit icon wins`);
         assert.equal(actionIconName(a(label, { key })), null, `${key}: no default inline`);
     }
-    assert.equal(actionIconName(a('Archive', { key: 'archive' }), true), null, 'an unknown intent stays iconless');
+    assert.equal(actionIconName(a('Rename', { key: 'rename' }), true), null, 'an unknown intent stays iconless');
     assert.equal(actionIconName(a('Cancellation policy'), true), null, 'a whole word only');
 });
 
-test('every default names a known icon: lock-open, x, merge, download and trash', () => {
-    for (const [name, component] of [["'lock-open'", 'LockOpen'], ['x', 'X'], ['merge', 'Merge'], ['download', 'Download'], ['trash', 'Trash'], ['pencil', 'Pencil']]) {
+test('a label matches on its first word only: a longer verb is never read as the shorter one inside it', () => {
+    const cases = [
+        ['Reconnect with Square', 'refresh-cw'], ['Disconnect Square', 'unplug'], ['Disconnect', 'unplug'], ['Connect with Square', 'plug'],
+        ['Unlink', 'unlink'], ['Unpair device', null], ['Connection settings', null], ['Linked accounts', null], ['Testimonials', null],
+        ['Checkout', null], ['Check in guest', null], ['Check-out', null], ['Paused items', null], ['Restored copy', null],
+        ['Re-send invoice', null], ['Resend invoice', null], ['Sender name', null], ['Make active copy', 'check'], ['Make a copy', null],
+        ['reconnect', 'refresh-cw'], ['Add connection', 'plus'],
+    ];
+    for (const [label, icon] of cases) assert.equal(actionIconName(a(label), true), icon, label);
+    // The split-button menu an app showed mixing rows: every row now has an icon, and Disconnect's is not Connect's.
+    const menu = ['Reconnect with Square', 'Replace', 'Add connection', 'Disconnect'].map(label => actionIconName(a(label), true));
+    assert.deepEqual(menu, ['refresh-cw', 'replace', 'plus', 'unplug']);
+    assert.equal(actionIconName(a('Disconnect', { key: 'connect' }), true), 'plug', 'a key still wins over the label');
+});
+
+test('every default names a known icon', () => {
+    const defaults = [["'lock-open'", 'LockOpen'], ['x', 'X'], ['merge', 'Merge'], ['download', 'Download'], ['trash', 'Trash'], ['pencil', 'Pencil'],
+        ['ban', 'Ban'], ['unplug', 'Unplug'], ['plug', 'Plug'], ["'refresh-cw'", 'RefreshCw'], ['replace', 'Replace'], ['unlink', 'Unlink'], ['link', 'Link'],
+        ['check', 'Check'], ['play', 'Play'], ['pause', 'Pause'], ['archive', 'Archive'], ["'archive-restore'", 'ArchiveRestore'], ['send', 'Send'],
+        ["'link-2'", 'Link2'], ["'circle-check'", 'CircleCheck'], ["'flask-conical'", 'FlaskConical'], ["'credit-card'", 'CreditCard']];
+    for (const [name, component] of defaults) {
         assert.match(icons, new RegExp(`[{ ]${name}: ${component}[,}]`));
         assert.match(icons, new RegExp(`import \\{[^}]*\\b${component},`));
     }

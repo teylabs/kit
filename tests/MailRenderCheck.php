@@ -153,6 +153,9 @@ try {
         renderCheck(str_contains($html, 'src="kit-lockup:"') && preg_match('~<img src="kit-lockup:" width="220" height="55"~', $html) === 1, $name.': the header is the plated lockup at 220x55');
         // The snapshot shows the plated lockup from a file beside it: a browser can't resolve the cid the sent message uses.
         $html = str_replace('src="kit-lockup:"', 'src="lockup.png"', $html);
+        // Laravel 13.47's theme wraps a body link with overflow-wrap where earlier releases broke it anywhere; the subcopy's break-all span round the URL
+        // still breaks it anywhere, so the snapshot keeps the earlier rule and one file serves every Laravel version composer.json allows.
+        $html = str_replace('overflow-wrap: break-word; word-wrap: break-word;', 'word-break: break-all;', $html);
         $file = $snapshots.'/'.$name.'.html';
         if ($write) {
             file_put_contents($file, $html);
