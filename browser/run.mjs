@@ -15916,6 +15916,71 @@ const wrapBar = async (theme) => {
 test('ActionBar wrap (light): every action wraps onto rows at phone width; the default More menu keeps Cancel red and its labels aligned', () => wrapBar('light'));
 test('ActionBar wrap (dark): the same under the dark tokens', () => wrapBar('dark'));
 
+// ── Menu row icons (?menu-icons, `&dark`, docs/single-actions.md › Menu rows), at 1280 and 390px: the split button "Reconnect with Square" opens a menu whose
+// rows each show the verb map's icon on the left of the label (Replace, Add connection, and Disconnect's unplug, not Connect's plug), none an icon-sized spacer,
+// and the destructive Disconnect is red, its icon too; a menu of every other verb the map names shows each one's icon. axe runs with contrast on each open menu ──
+const menuRowIcons = async (tab, part) => {
+    await tab.locator(`[data-${part}] [data-button-group-menu]:visible`).click();
+    const menu = tab.getByRole('menu');
+    await menu.waitFor();
+    const rows = await menu.locator('[role="menuitem"]').evaluateAll(els => els.map(el => {
+        const icon = el.querySelector('svg');
+        const label = [...el.querySelectorAll('*')].find(node => node.tagName !== 'svg' && !node.closest('svg') && node.textContent.trim() && !node.children.length);
+        return {
+            label: el.textContent.trim(), icon: icon?.getAttribute('class')?.match(/\blucide-([a-z0-9-]+?)(?:-icon)?(?:\s|$)/)?.[1] ?? null,
+            iconLeft: icon ? icon.getBoundingClientRect().right <= label.getBoundingClientRect().left : false, spacer: Boolean(el.querySelector('[data-menu-icon-spacer]')),
+            colour: getComputedStyle(el).color, iconColour: icon ? getComputedStyle(icon).color : null,
+        };
+    }));
+    return { menu, rows };
+};
+// The menu is modal, so axe runs on it alone (the page behind it is aria-hidden); axe has already run on the page with the menus closed.
+const openMenuAxe = tab => tab.evaluate(async () => (await window.axe.run(document.querySelector('[role="menu"]'), { rules: { 'color-contrast': { enabled: true } } })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+const menuIcons = async (width, theme) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?menu-icons${theme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-verbs] [data-action-bar]');
+        // The stand-in menu item is reka's bare item; give it the host's shadcn item layout (a flex row, icon and label 8px apart), as ?wrap-bar does.
+        await tab.addStyleTag({ content: '[role="menuitem"] { display: flex; align-items: center; gap: 8px; }' });
+        const destructive = await tab.$eval('[data-destructive-probe]', el => getComputedStyle(el).color);
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on the page, menus closed');
+        const split = await menuRowIcons(tab, 'split');
+        assert.deepEqual(split.rows.map(row => [row.label, row.icon]), [['Replace', 'replace'], ['Add connection', 'plus'], ['Disconnect', 'unplug']], 'every row has its icon');
+        assert.ok(split.rows.every(row => row.iconLeft && !row.spacer), 'each icon sits left of its label, and no row is an iconless spacer');
+        const disconnect = split.rows.at(-1);
+        assert.equal(disconnect.colour, destructive, 'Disconnect is red');
+        assert.equal(disconnect.iconColour, destructive, 'and so is its icon');
+        assert.ok(split.rows.slice(0, 2).every(row => row.colour !== destructive), 'the other rows are not');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-icons-split-${width}${theme === 'dark' ? '-dark' : ''}.png` });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open split menu');
+        await tab.keyboard.press('Escape');
+        await split.menu.waitFor({ state: 'detached' });
+        const verbs = await menuRowIcons(tab, 'verbs');
+        // The svg's class is lucide's current name for the glyph: the kit's link-2, unlink and archive-restore draw link-horizontal, link-broken and archive-arrow-up.
+        assert.deepEqual(verbs.rows.map(row => [row.label, row.icon]), [
+            ['Connect Square', 'plug'], ['Pair device', 'link-horizontal'], ['Link account', 'link'], ['Unlink account', 'link-broken'], ['Check connection', 'circle-check'],
+            ['Test webhook', 'flask-conical'], ['Approve request', 'check'], ['Make active', 'check'], ['Resume sync', 'play'], ['Pause sync', 'pause'],
+            ['Send invoice', 'send'], ['Publish page', 'send'], ['Archive project', 'archive'], ['Restore project', 'archive-arrow-up'], ['Revoke access', 'ban'],
+            ['Void invoice', 'ban'],
+        ]);
+        assert.ok(verbs.rows.every(row => row.iconLeft && !row.spacer));
+        assert.ok(verbs.rows.slice(-2).every(row => row.colour === destructive && row.iconColour === destructive), 'Revoke and Void are red, icons too');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-icons-verbs-${width}${theme === 'dark' ? '-dark' : ''}.png`, fullPage: true });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open verbs menu');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('menu row icons (1280px, light): a split button\'s menu shows every row\'s icon from the verb map, the destructive row red with its icon', () => menuIcons(1280, 'light'));
+test('menu row icons (1280px, dark): the same under the dark tokens', () => menuIcons(1280, 'dark'));
+test('menu row icons (390px, light): the same at phone width', () => menuIcons(390, 'light'));
+test('menu row icons (390px, dark): the same at phone width under the dark tokens', () => menuIcons(390, 'dark'));
+
 // ── ActionGroup (?action-group, docs/action-group.md), at 1280 and 390px: a column stacks its actions in the order written, the primary first, each the group's
 // full width (a link's own `w-auto self-start` included), 12px apart; the default row keeps three short Buttons on one line, each its own width, 12px apart ──
 const actionGroupBoxes = (tab, selector) => tab.$eval(selector, (group) => {

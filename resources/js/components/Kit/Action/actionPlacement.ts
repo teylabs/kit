@@ -171,32 +171,39 @@ export function menuItemRole(action: {
 }
 
 /**
- * The icon name an action shows: its own, else `plus` for a label starting Add, New or Create, else, in a menu, the common intents by key, then by label:
- * `edit` pencil, `payment` credit-card, `reopen`/`re-open` lock-open, `cancel`/`decline` x, `merge` merge, `delete`/`remove` trash, `download` download. An explicit `icon` always wins;
- * a `download` action shows the download icon inline as well as in a menu.
+ * The icon name an action shows: its own, else `plus` for a label starting Add, New or Create, else, in a menu, the common verb's, by key, then by the label's
+ * first word (the table below; docs/single-actions.md › Menu rows). A label matches on its first word only, so "Reconnect with Square" is Reconnect, "Disconnect"
+ * is never Connect and "Connection settings" is nothing. An explicit `icon` always wins; a `download` action shows the download icon inline as well as in a menu.
  */
-const menuKeyIcons = new Map<string, string>(
-    Object.entries({
-        edit: 'pencil',
-        payment: 'credit-card',
-        reopen: 'lock-open',
-        're-open': 'lock-open',
-        cancel: 'x',
-        decline: 'x',
-        merge: 'merge',
-        delete: 'trash',
-        remove: 'trash',
-        download: 'download',
-    }),
-);
-const menuLabelIcons: [RegExp, string][] = [
-    [/^Edit\b/i, 'pencil'],
-    [/^Re-?open\b/i, 'lock-open'],
-    [/^(Cancel|Decline)\b/i, 'x'],
-    [/^Merge\b/i, 'merge'],
-    [/^(Delete|Remove)\b/i, 'trash'],
-    [/^Download\b/i, 'download'],
+const menuVerbs: [string[], RegExp | null, string][] = [
+    [['edit'], /^Edit\b/i, 'pencil'],
+    [['reopen', 're-open'], /^Re-?open\b/i, 'lock-open'],
+    [['cancel', 'decline'], /^(Cancel|Decline)\b/i, 'x'],
+    [['merge'], /^Merge\b/i, 'merge'],
+    [['delete', 'remove'], /^(Delete|Remove)\b/i, 'trash'],
+    [['download'], /^Download\b/i, 'download'],
+    [['payment'], null, 'credit-card'],
+    [['revoke', 'void'], /^(Revoke|Void)\b/i, 'ban'],
+    [['disconnect'], /^Disconnect\b/i, 'unplug'],
+    [['connect'], /^Connect\b/i, 'plug'],
+    [['reconnect'], /^Reconnect\b/i, 'refresh-cw'],
+    [['replace'], /^Replace\b/i, 'replace'],
+    [['unlink'], /^Unlink\b/i, 'unlink'],
+    [['link'], /^Link\b/i, 'link'],
+    [['approve', 'make-active'], /^(Approve|Make active)\b/i, 'check'],
+    [['resume'], /^Resume\b/i, 'play'],
+    [['pause'], /^Pause\b/i, 'pause'],
+    [['archive'], /^Archive\b/i, 'archive'],
+    [['restore'], /^Restore\b/i, 'archive-restore'],
+    [['send', 'publish'], /^(Send|Publish)\b/i, 'send'],
+    [['pair'], /^Pair\b/i, 'link-2'],
+    // "Check in" and "Check out" are arrivals and departures, not a check.
+    [['check'], /^Check\b(?![ -](in|out)\b)/i, 'circle-check'],
+    [['test'], /^Test\b/i, 'flask-conical'],
 ];
+const menuKeyIcons = new Map<string, string>(
+    menuVerbs.flatMap(([keys, , icon]) => keys.map((key) => [key, icon])),
+);
 export function actionIconName(
     action: {
         label: string;
@@ -213,7 +220,7 @@ export function actionIconName(
     const key = (action.key ?? '').toLowerCase();
     return (
         menuKeyIcons.get(key) ??
-        menuLabelIcons.find(([pattern]) => pattern.test(action.label))?.[1] ??
+        menuVerbs.find(([, pattern]) => pattern?.test(action.label))?.[2] ??
         null
     );
 }
