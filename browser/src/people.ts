@@ -10,10 +10,11 @@ import Transfer from '@/pages/Workspace/Settings/People/Transfer/Page.vue';
 import Delete from '@/pages/Workspace/Settings/Delete/Page.vue';
 import EmailReplyTo from '@/pages/Workspace/Settings/Email/ReplyTo/Page.vue';
 import Index from '@/pages/Workspace/Index/Page.vue';
+import Security from '@/pages/Workspace/Account/Security/Page.vue';
 
 // People's forms (people.html, vite.people.config.js) on the real @inertiajs/vue3 and the real @inertiaui/modal-vue, mounted as an app mounts them
 // (its own setup, so the app is wrapped in ModalRoot, as v4's Custom App Mounting has it), with the shell's Toaster. Change role, Invite member and Transfer ownership open over People as server-driven modals; Delete workspace is a
-// page, and the workspace list is where its redirect lands. As in forms.ts, the first load asks for the page object with X-Inertia and run.mjs answers it, every
+// page, and the workspace list is where its redirect lands. Account › Security's row modals (local, `v-model:open`) open here on the real package too. As in forms.ts, the first load asks for the page object with X-Inertia and run.mjs answers it, every
 // modal visit and every write from its own store, so a saved value shows only if it was posted and kept.
 const pages: Record<string, object> = {
     'Workspace/Settings/People/Page': People,
@@ -23,6 +24,7 @@ const pages: Record<string, object> = {
     'Workspace/Settings/Delete/Page': Delete,
     'Workspace/Settings/Email/ReplyTo/Page': EmailReplyTo,
     'Workspace/Index/Page': Index,
+    'Workspace/Account/Security/Page': Security,
 };
 const response = await fetch(window.location.href, { headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' } });
 const initial = await response.json();

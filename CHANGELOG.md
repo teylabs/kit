@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Features affected: none (browser checks only; no pins move). Config: none. No ViewModel changes shape.
+
+### Tests
+
+- **Security's row modals are checked refusing a save.** v0.156.0 moved Rename, Remove and Sign out into one Modal per row, but no check ran those modals on the real `@inertiaui/modal-vue`, and none read a refused save. The browser job now builds Account › Security into `people.html` (the real package) and, at 1280 and 390px (the bottom sheet), light and dark: Rename with an empty name is held by the field and not sent; a name of spaces is sent as PATCH to that passkey's URL, refused with a 422-style error, and the error shows inside the modal (`aria-invalid`, `aria-describedby`), which stays open; Cancel discards it, and the next row's modal starts from its own name with no error and renames only that passkey. Sign out works the same way: an empty password is not sent, and a wrong one is sent as DELETE to that device's URL, refused inside the modal, which stays open, with nothing signed out. The other device's modal starts empty and signs out only that device. axe runs on each refused modal. Both tests fail on a Modal that closes on error, and on a page that posts to another row's URL. The browser floor goes from 718 to 726. Not covered: Remove passkey's refusal on the real package (forms.html's stand-in still checks it), a real Laravel host, Safari and Firefox.
+
 ## v0.156.1
 
 Features affected: none (TableQuery is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.

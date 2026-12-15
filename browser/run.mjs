@@ -13917,6 +13917,158 @@ test('Signed-in devices: each other device has a Sign out with the password and 
     });
 });
 
+// The row modals refused (#1523 moved Rename, Remove and Sign out into one Modal per action): the error shows inside the modal, which stays open, and the
+// next row's modal starts clean and posts to its own row. Run as a person would at 1280 and 390px (the phone's bottom sheet), light and dark, on people.html's
+// build, so the Modal is the real @inertiaui/modal-vue (forms.html has the stand-in). Each write is answered from securityAccount's store, as accountPage does.
+async function securityModalPage({ pages, routes }, { width, query }, run) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        if (query) await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark')));
+        const tab = await context.newPage();
+        const pageErrors = [];
+        tab.on('pageerror', error => pageErrors.push(error.message));
+        const posts = [];
+        const html = readFileSync(path.join(here, 'dist-people/people.html'), 'utf8');
+        const answer = (errors = {}) => {
+            const { component, props } = pages.Security();
+            return { component, props: { ...props, errors }, url: '/me/security', version: null, flash: {}, clearHistory: false, encryptHistory: false };
+        };
+        await tab.route((u) => u.pathname.startsWith('/me/'), async (route) => {
+            const request = route.request();
+            const at = new URL(request.url());
+            if (!request.headers()['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+            const method = request.method();
+            if (method === 'GET') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(answer()) });
+            const found = routes.find(([m, p]) => m === method && (typeof p === 'string' ? p === at.pathname : p.test(at.pathname)));
+            if (!found) throw new Error(`no write at ${method} ${at.pathname}`);
+            const body = request.postDataJSON() ?? {};
+            posts.push({ url: at.pathname, method, body });
+            const result = found[2](body, typeof found[1] === 'string' ? null : at.pathname.match(found[1]));
+            await route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(answer(result.errors)) });
+        });
+        await tab.goto(`${peopleUrl}/me/security`);
+        await tab.locator('[data-passkeys]').waitFor();
+        const settle = async (count) => { for (let i = 0; i < 200 && posts.length < count; i++) await tab.waitForTimeout(20); await tab.waitForLoadState('networkidle'); };
+        await run({ tab, posts, settle });
+        assert.equal(await tab.locator('iframe').count(), 0, 'no error page (Inertia\'s error modal) appeared');
+        assert.deepEqual(pageErrors, []);
+    } finally {
+        await context.close();
+    }
+}
+// The modal is still up a beat after the refusal, not only at the moment it was read.
+async function stillOpen(tab, modal, what) {
+    await tab.waitForTimeout(300);
+    assert.equal(await modal.isVisible(), true, `${what}: the modal stays open`);
+}
+// Cancel with unsaved edits asks first; Discard & close closes it.
+async function discard(tab, modal) {
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const ask = tab.getByRole('alertdialog');
+    if (await ask.isVisible().catch(() => false)) await ask.getByRole('button', { name: 'Discard & close', exact: true }).click();
+    await modal.waitFor({ state: 'detached' });
+}
+
+const renameRefused = ({ width, query }) => async () => {
+    const security = securityAccount({ passkeys: [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }, { id: 9, name: 'Phone passkey', created: '2026-10-02T09:00:00+00:00', last_used: '2026-11-01T09:00:00+00:00' }] });
+    await securityModalPage(security, { width, query }, async ({ tab, posts, settle }) => {
+        await tab.locator('[data-passkey="9"]').getByRole('button', { name: 'Rename Phone passkey', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Rename passkey' });
+        const name = modal.getByRole('textbox', { name: 'Name', exact: true });
+        await name.fill('');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
+        await stillOpen(tab, modal, 'an empty name');
+        assert.equal(posts.length, 0, 'an empty name is held by the field and not sent');
+
+        await name.fill('   ');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
+        await settle(1);
+        const error = modal.locator('#passkey-name-9-error');
+        await error.waitFor();
+        assert.deepEqual(posts.map(({ method, url, body }) => [method, url, { ...body }]), [['PATCH', '/me/security/passkeys/9', { name: '   ' }]], 'sent to that passkey\'s url with PATCH');
+        assert.equal(await error.textContent(), 'The name field is required.');
+        await stillOpen(tab, modal, 'a refused name');
+        assert.equal(await error.isVisible(), true, 'the error is visible inside the modal');
+        assert.equal(await name.getAttribute('aria-invalid'), 'true');
+        assert.match(await name.getAttribute('aria-describedby') ?? '', /passkey-name-9-error/, 'the field names its error');
+        assert.equal(await tab.locator('#passkey-name-9-error').count(), 1, 'the error is shown once, in the modal');
+        assert.equal(security.store.passkeys.find((key) => key.id === 9).name, 'Phone passkey', 'not renamed');
+        const sheet = await modal.boundingBox();
+        const shown = await error.boundingBox();
+        assert.ok(shown.y >= sheet.y && shown.y + shown.height <= sheet.y + sheet.height && shown.y + shown.height <= 900, `the error sits inside the modal on screen (${JSON.stringify({ sheet, shown })})`);
+        assert.deepEqual((await axeScopedContrast(tab, '[role=dialog], dialog[open]')).violations, [], 'the refused modal passes axe');
+        if (accountShots) await tab.screenshot({ path: `${accountShots}/security-rename-refused-${width}${query ? '-dark' : ''}.png` });
+
+        await discard(tab, modal);
+        assert.equal(await tab.locator('#passkey-name-9-error').count(), 0, 'closed, the error goes with it');
+        await tab.locator('[data-passkey="7"]').getByRole('button', { name: 'Rename MacBook passkey', exact: true }).click();
+        await modal.waitFor();
+        assert.equal(await name.inputValue(), 'MacBook passkey', 'the next row\'s modal starts from its own name');
+        assert.equal(await modal.locator('[id$="-error"]').count(), 0, 'and with no error from the row before');
+        assert.equal(await name.getAttribute('aria-invalid'), null);
+        await name.fill('Laptop');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
+        await settle(2);
+        await modal.waitFor({ state: 'detached' });
+        assert.deepEqual(posts.map(({ method, url }) => [method, url]).slice(1), [['PATCH', '/me/security/passkeys/7']], 'sent to the second row\'s url');
+        await tab.locator('[data-passkey="7"] [data-passkey-name]', { hasText: 'Laptop' }).waitFor();
+        assert.deepEqual(await tab.locator('[data-passkey] [data-passkey-name]').allTextContents(), ['Laptop', 'Phone passkey']);
+    });
+};
+const signOutRefused = ({ width, query }) => async () => {
+    const security = securityAccount();
+    security.store.sessions = 3;
+    await securityModalPage(security, { width, query }, async ({ tab, posts, settle }) => {
+        await tab.locator('[data-device="3"]').getByRole('button', { name: 'Sign out Firefox on Windows', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Sign out Firefox on Windows?' });
+        const password = modal.locator('#device-password-3');
+        await modal.getByRole('button', { name: 'Sign out device', exact: true }).click();
+        await stillOpen(tab, modal, 'an empty password');
+        assert.equal(posts.length, 0, 'an empty password is held by the field and not sent');
+
+        await password.fill('not it at all');
+        await modal.getByRole('button', { name: 'Sign out device', exact: true }).click();
+        await settle(1);
+        const error = modal.locator('#device-password-3-error');
+        await error.waitFor();
+        assert.deepEqual(posts.map(({ method, url, body }) => [method, url, { ...body }]), [['DELETE', '/me/security/devices/3', { password: 'not it at all' }]], 'sent to that device\'s url with DELETE');
+        assert.equal(await error.textContent(), 'That password is not right.');
+        await stillOpen(tab, modal, 'a wrong password');
+        assert.equal(await error.isVisible(), true, 'the error is visible inside the modal');
+        assert.equal(await password.getAttribute('aria-invalid'), 'true');
+        assert.equal(await tab.locator('#device-password-3-error').count(), 1, 'the error is shown once, in the modal');
+        assert.equal(security.store.devices.length, 2, 'nothing signed out');
+        assert.equal(await tab.locator('[data-account-notice]').count(), 0, 'no notice on the page');
+        const sheet = await modal.boundingBox();
+        const shown = await error.boundingBox();
+        assert.ok(shown.y >= sheet.y && shown.y + shown.height <= sheet.y + sheet.height && shown.y + shown.height <= 900, `the error sits inside the modal on screen (${JSON.stringify({ sheet, shown })})`);
+        assert.deepEqual((await axeScopedContrast(tab, '[role=dialog], dialog[open]')).violations, [], 'the refused modal passes axe');
+        if (accountShots) await tab.screenshot({ path: `${accountShots}/security-device-refused-${width}${query ? '-dark' : ''}.png` });
+
+        await discard(tab, modal);
+        await tab.locator('[data-device="2"]').getByRole('button', { name: 'Sign out Safari on iOS', exact: true }).click();
+        const other = tab.getByRole('dialog', { name: 'Sign out Safari on iOS?' });
+        await other.waitFor();
+        assert.equal(await other.locator('#device-password-2').inputValue(), '', 'the other device\'s modal starts empty');
+        assert.equal(await other.locator('[id$="-error"]').count(), 0, 'and with no error from the device before');
+        await other.locator('#device-password-2').fill(PASSWORD);
+        await other.getByRole('button', { name: 'Sign out device', exact: true }).click();
+        await settle(2);
+        await other.waitFor({ state: 'detached' });
+        await tab.waitForSelector('[data-account-notice]');
+        assert.deepEqual(posts.map(({ method, url }) => [method, url]).slice(1), [['DELETE', '/me/security/devices/2']], 'sent to the other device\'s url');
+        assert.deepEqual(await tab.$$eval('[data-sessions] [data-device]', (items) => items.map((li) => li.dataset.device)), ['1', '3'], 'only that device is gone');
+    });
+};
+test(`Passkeys at 1280px: an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 1280, query: '' }));
+test(`Passkeys at 1280px (dark): an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 1280, query: '&dark' }));
+test(`Passkeys at 390px: an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 390, query: '' }));
+test(`Passkeys at 390px (dark): an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 390, query: '&dark' }));
+test(`Signed-in devices at 1280px: an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 1280, query: '' }));
+test(`Signed-in devices at 1280px (dark): an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 1280, query: '&dark' }));
+test(`Signed-in devices at 390px: an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 390, query: '' }));
+test(`Signed-in devices at 390px (dark): an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 390, query: '&dark' }));
+
 // Account › Delete account (AccountDeletionController): the password, then signed out and sent to `/`.
 function deleteAccount({ owned = [] } = {}) {
     const store = { deleted: false, owned };
