@@ -58,7 +58,7 @@ if (props.kind === 'money' && !options.value.currency && import.meta.env?.DEV)
         `<InputNumber name="${props.name}" kind="money"> has no currency: pass \`currency\` or set config kit.currency. It shows no symbol rather than guess one.`,
     );
 const codec = computed(() => numberFormat(options.value));
-// The visible unit: the caller's `unit`/`suffix`, else the currency code or "percent"; it names the field for assistive technology, the symbol is decoration.
+// The spoken unit: the caller's `unit`/`suffix`, else the currency code or "percent". It ends the input's accessible name only (`aria-label` "For, minutes", which starts with the visible label), since the box already shows the unit or symbol, aria-hidden, as decoration.
 const spoken = computed(
     () =>
         props.unit ||
@@ -147,7 +147,7 @@ watch(
     <Field
         :id="id"
         :name="name"
-        :label="spoken ? `${label}, ${spoken}` : label"
+        :label="label"
         :error="error || undefined"
         :span="span"
         class="min-w-0"
@@ -175,6 +175,10 @@ watch(
                 :value="text"
                 type="text"
                 :inputmode="kind === 'integer' ? 'numeric' : 'decimal'"
+                :aria-label="
+                    ($attrs['aria-label'] as string | undefined) ??
+                    (spoken ? `${label}, ${spoken}` : undefined)
+                "
                 :placeholder="placeholder"
                 :disabled="disabled"
                 :readonly="locked || undefined"
