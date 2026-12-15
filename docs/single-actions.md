@@ -13,11 +13,11 @@ When a page places its actions by name instead of handing a list to `ActionBar`,
 ```
 
 - **`InertiaAction`** is a button. With a confirmation it asks first in the kit's Dialog (typed when the `Action` has `typed`), otherwise it visits with the action's method; a GET is an Inertia link, and `newTab` opens a plain link with `rel="noopener noreferrer"`. `disabled` shows its `reason`.
-- **`DropdownAction`** is the menu-item twin, confirming through `DropdownConfirm`. A typed confirmation can't be asked from a menu, so it shows that action disabled: use an `InertiaAction` for it.
+- **`DropdownAction`** is the menu-item twin, confirming through `DropdownConfirm`. A typed confirmation can't be asked from a menu, so it shows that action disabled: use an `InertiaAction` for it. Its row icon follows [Menu rows](#menu-rows): `icon` names one in `actionIcons`, else the verb map picks one from `key` or the label. A destructive row is red, confirmed or not.
 - **Both** take a default slot that replaces the label, and render nothing for a null action.
 - **`ActionBar`** is still there for a list of actions that should fit and overflow on its own.
 
-Tests: `browser/` renders neither yet; they're typechecked with the other components.
+Tests: `browser/` renders `DropdownAction` in a ButtonGroup's menu (`?menu-icons`); `InertiaAction` is typechecked with the other components.
 
 ## Downloads
 
@@ -63,5 +63,12 @@ Every menu row has an icon on the left of its label. No menu mixes rows with and
 | Archive | `archive` |
 | Restore | `archive-restore` |
 | Send, Publish | `send` |
+| Suspend | `pause` |
+| Reinstate | `play` |
+| Make owner, Transfer ownership | `crown` |
 
-Keys are the verb in lower case (`make-active` for Make active). The map runs in every descriptor menu: ActionBar's and ButtonGroup's menus (a split button's included), a Page or PageSection header's More, RowActions and FloatingToolbar. `DropdownAction`, placed by hand, takes `icon` as a CSS class and infers nothing, so give each of its rows one. Checks: `composer test:js` (`tests/js/actionbar-wrap.test.mjs`, the table and its edge cases) and the browser job (`?menu-icons`, a split button at 1280 and 390px, light and dark, with axe).
+Keys are the verb in lower case (`make-active` for Make active, `make-owner` or `transfer-ownership` for Make owner). Suspend is `pause` because it is a hold that Reinstate lifts with the roles kept (Reinstate is `play`, as Pause and Resume), and it applies beyond people (a subscription, a sync); a person-with-a-cross would read as Remove. Make owner is never Make active.
+
+The map runs in every menu: ActionBar's and ButtonGroup's menus (a split button's included), a Page or PageSection header's More, RowActions, FloatingToolbar and a hand-placed `DropdownAction`. A `DropdownAction` `icon` that `actionIcons` doesn't name is still read as a CSS class for an `<i>` (the older form), but the kit ships no icon font, so name a kit icon instead. Settings › People names each of its row actions' icons: Change role `user-cog`, Suspend `pause`, Reinstate `play`, Make owner `crown`, Remove `trash`; on an invitation Resend `send`, Copy link `copy`, Revoke `ban`.
+
+Checks: `composer test:js` (`tests/js/actionbar-wrap.test.mjs`, the table and its edge cases; `DropdownAction`'s icon choice), `composer test:people-suspend` (People's row icons) and the browser job (`?menu-icons`, a split button and a hand-placed ButtonGroup of `DropdownAction`s; `people.html`, a member's row menu; at 1280 and 390px, light and dark, with axe).

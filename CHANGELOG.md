@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.158.0
+
+Features affected: none (the menu components and People's table are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape: People's row actions now fill `icon`, a field `Action` already had.
+
+v0.157.0 gave menu rows their verb's icon, but an app's sweep of every Settings menu found two gaps. Settings › People's member menu showed Suspend and Make owner bare beside Remove's trash, and a hand-placed `DropdownAction` took `icon` only as a CSS class for an `<i>`, with no icon font shipped, so its menus could not follow the every-row-an-icon rule at all.
+
+### Added
+
+- **Suspend, Reinstate and Make owner have icons.** The verb map adds Suspend `pause`, Reinstate `play` and Make owner (or Transfer ownership, Concierge's own label) `crown`, by key (`suspend`, `reinstate`, `make-owner`, `transfer-ownership`) or the label's first word. Suspend is a pause rather than a person with a cross, because it is a hold that Reinstate lifts with the roles kept, and it fits a suspended subscription or sync as well as a person; a cross would read as Remove. Make owner never matches Make active (`check`), and "Make owners", "Make ownership report", "Suspended members" and "Transfer funds" get nothing.
+- **`actionIcons` names `crown` and `user-cog`.**
+- **`DropdownAction` draws the kit's icons.** Its `icon` may name one in `actionIcons`, and with no `icon` the verb map picks one from the action's `key` or label, as every descriptor menu does. An `icon` the kit doesn't name is still the older CSS class on an `<i>`. A destructive `DropdownAction` is now red, label and icon, with or without a confirmation (before, only a confirmed one was).
+
+### Changed
+
+- **Settings › People names each row action's icon:** Change role `user-cog`, Suspend `pause`, Reinstate `play`, Make owner `crown`, Remove `trash`; on an invitation, Resend `send`, Copy link `copy`, Revoke `ban`.
+- **docs/single-actions.md › Menu rows** lists the new verbs and drops the advice to give a `DropdownAction` an icon class.
+
+What apps do: nothing for People or for hand-placed menus whose labels the map knows; their rows now show icons. A `DropdownAction` with a verb the map doesn't know needs `icon` set to a kit icon name. An app that passed a CSS class keeps it.
+
+Checked by `composer test:js` (`tests/js/actionbar-wrap.test.mjs`: the new verbs by key and by label, Make owner against Make active and near-misses, People's member menu, the new icons imported, and `DropdownAction`'s icon choice and red rows) and `composer test:people-suspend` (each People row action's `icon`, from the real Concierge). On v0.157.0, four of the nine JS tests and the People check fail. The browser job adds two sets of checks, each at 1280 and 390px, light and dark, with axe and contrast on the page and on the open menu. In People (`people.html`, on the real Inertia and inertiaui Modal), Ana's row menu shows Suspend's pause, Make owner's crown and Remove's red trash. On `?menu-icons`, a hand-placed ButtonGroup of nine `DropdownAction`s (disabled, confirmed, download, new tab and plain rows) shows every icon left of its label, with Revoke access and Remove red, icons too, and a CSS-class `icon` is still drawn as an `<i>`. Both fail on v0.157.0. The browser floor goes from 730 to 738. Not covered: a real Laravel host's shadcn-vue menu, Safari and Firefox.
+
 ## v0.157.0
 
 Features affected: none (the action components are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.

@@ -50,7 +50,8 @@ test('menu icon defaults by key and by label; an explicit icon always wins; inli
         ['Make active', 'make-active', 'check'], ['Resume sync', 'resume', 'play'], ['Pause sync', 'pause', 'pause'],
         ['Archive project', 'archive', 'archive'], ['Restore project', 'restore', 'archive-restore'], ['Send invoice', 'send', 'send'],
         ['Publish page', 'publish', 'send'], ['Pair device', 'pair', 'link-2'], ['Check connection', 'check', 'circle-check'],
-        ['Test webhook', 'test', 'flask-conical'],
+        ['Test webhook', 'test', 'flask-conical'], ['Suspend', 'suspend', 'pause'], ['Reinstate', 'reinstate', 'play'],
+        ['Make owner', 'make-owner', 'crown'], ['Transfer ownership', 'transfer-ownership', 'crown'],
     ];
     for (const [label, key, icon] of cases) {
         assert.equal(actionIconName(a(label, { key }), true), icon, `${key} by key`);
@@ -70,19 +71,25 @@ test('a label matches on its first word only: a longer verb is never read as the
         ['Checkout', null], ['Check in guest', null], ['Check-out', null], ['Paused items', null], ['Restored copy', null],
         ['Re-send invoice', null], ['Resend invoice', null], ['Sender name', null], ['Make active copy', 'check'], ['Make a copy', null],
         ['reconnect', 'refresh-cw'], ['Add connection', 'plus'],
+        ['Make owner', 'crown'], ['Make active', 'check'], ['Make owners', null], ['Make ownership report', null], ['Make admin', null],
+        ['Suspend member', 'pause'], ['Suspended members', null], ['Reinstate member', 'play'], ['Reinstated', null], ['Transfer funds', null],
     ];
     for (const [label, icon] of cases) assert.equal(actionIconName(a(label), true), icon, label);
     // The split-button menu an app showed mixing rows: every row now has an icon, and Disconnect's is not Connect's.
     const menu = ['Reconnect with Square', 'Replace', 'Add connection', 'Disconnect'].map(label => actionIconName(a(label), true));
     assert.deepEqual(menu, ['refresh-cw', 'replace', 'plus', 'unplug']);
     assert.equal(actionIconName(a('Disconnect', { key: 'connect' }), true), 'plug', 'a key still wins over the label');
+    // Settings › People's member menu, as Concierge keys it and PeopleTable labels it: Make owner is a crown, never Make active's check.
+    const people = [['Change role', 'change-role'], ['Suspend', 'suspend'], ['Make owner', 'transfer-ownership'], ['Remove', 'remove']].map(([label, key]) => actionIconName(a(label, { key }), true));
+    assert.deepEqual(people.slice(1), ['pause', 'crown', 'trash']);
 });
 
 test('every default names a known icon', () => {
     const defaults = [["'lock-open'", 'LockOpen'], ['x', 'X'], ['merge', 'Merge'], ['download', 'Download'], ['trash', 'Trash'], ['pencil', 'Pencil'],
         ['ban', 'Ban'], ['unplug', 'Unplug'], ['plug', 'Plug'], ["'refresh-cw'", 'RefreshCw'], ['replace', 'Replace'], ['unlink', 'Unlink'], ['link', 'Link'],
         ['check', 'Check'], ['play', 'Play'], ['pause', 'Pause'], ['archive', 'Archive'], ["'archive-restore'", 'ArchiveRestore'], ['send', 'Send'],
-        ["'link-2'", 'Link2'], ["'circle-check'", 'CircleCheck'], ["'flask-conical'", 'FlaskConical'], ["'credit-card'", 'CreditCard']];
+        ["'link-2'", 'Link2'], ["'circle-check'", 'CircleCheck'], ["'flask-conical'", 'FlaskConical'], ["'credit-card'", 'CreditCard'],
+        ['crown', 'Crown'], ["'user-cog'", 'UserCog']];
     for (const [name, component] of defaults) {
         assert.match(icons, new RegExp(`[{ ]${name}: ${component}[,}]`));
         assert.match(icons, new RegExp(`import \\{[^}]*\\b${component},`));
@@ -129,4 +136,15 @@ test('mixed-icons warning: dev builds only, once per menu, only when a menu mixe
     assert.match(group, /const warnMixed = mixedIconsWarning\('ButtonGroup menu'\);/);
     assert.match(group, /if \(!import\.meta\.env\?\.DEV \|\| !\(el instanceof HTMLElement\)\) return;/);
     assert.match(group, /<div :ref="checkIcons" class="py-1"><slot name="menu" \/><\/div>/);
+});
+
+test('DropdownAction: a known icon name or the verb map draws the lucide icon; any other icon stays the older CSS class; a destructive row is red', () => {
+    const dropdown = read('Menu/DropdownAction.vue');
+    assert.match(dropdown, /if \(own && !actionIcons\[own\]\) return undefined; return actionIcons\[actionIconName\(normal\.value, true\) \?\? ''\]\}\);/);
+    assert.match(dropdown, /const legacyIcon = computed\(\(\) => !icon\.value && normal\.value\?\.icon \? normal\.value\.icon : null,?\);/);
+    // Every row kind (blocked, confirm, download, new tab, Inertia) draws the same icon slot, and no other.
+    assert.equal((dropdown.match(/<component :is="icon" v-if="icon" class="size-4" :class="iconClass" aria-hidden="true" data-action-icon \/><i v-else-if="legacyIcon" aria-hidden="true" :class="\[legacyIcon, iconClass\]" \/>/g) ?? []).length, 5);
+    assert.doesNotMatch(dropdown, /:class="\[normal\.icon/);
+    assert.equal((dropdown.match(/:destructive="normal\.danger"/g) ?? []).length, 4, 'each DropdownItem row is red when destructive (DropdownConfirm tones its own)');
+    assert.match(read('Action/singleAction.ts'), /key: kit\.key \?\? null,/, 'the key reaches the verb map');
 });

@@ -18,6 +18,7 @@ export type SingleAction = ActionDescriptor | LegacyAction;
 
 export type NormalAction = {
     label: string;
+    key: string | null;
     url: string;
     method: 'get' | 'post' | 'put' | 'patch' | 'delete';
     icon: string | null;
@@ -57,6 +58,7 @@ export function normalAction(action: SingleAction): NormalAction {
 
     return {
         label: action.label,
+        key: kit.key ?? null,
         url: action.url,
         method: (
             action.method ?? 'get'
