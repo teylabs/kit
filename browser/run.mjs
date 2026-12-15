@@ -14375,11 +14375,11 @@ function memberActions(store, m) {
     const at = peopleAt(`/members/${m.id}`);
     const active = m.status === 'active';
     return [
-        active && { key: 'change-role', label: 'Change role', url: at, method: 'put', destructive: false, confirm: null },
-        active && { key: 'suspend', label: 'Suspend', url: `${at}/suspend`, method: 'post', destructive: false, confirm: { title: `Suspend ${m.name}?`, description: 'They lose access until reinstated. Their roles are kept.', label: 'Suspend member' } },
-        !active && { key: 'reinstate', label: 'Reinstate', url: `${at}/reinstate`, method: 'post', destructive: false, confirm: { title: `Reinstate ${m.name}?`, description: 'They get their access and roles back.', label: 'Reinstate member' } },
-        active && { key: 'transfer-ownership', label: 'Make owner', url: `${at}/transfer`, method: 'post', destructive: false, confirm: { title: `Transfer ownership to ${m.name}?`, description: 'They become the owner and you become an admin.', label: 'Transfer ownership' } },
-        { key: 'remove', label: 'Remove', url: at, method: 'delete', destructive: true, confirm: { title: `Remove ${m.name}?`, description: 'They lose access to this workspace straight away. You can invite them again later.', label: 'Remove member' } },
+        active && { key: 'change-role', label: 'Change role', url: at, method: 'put', destructive: false, confirm: null, icon: 'user-cog' },
+        active && { key: 'suspend', label: 'Suspend', url: `${at}/suspend`, method: 'post', destructive: false, confirm: { title: `Suspend ${m.name}?`, description: 'They lose access until reinstated. Their roles are kept.', label: 'Suspend member' }, icon: 'pause' },
+        !active && { key: 'reinstate', label: 'Reinstate', url: `${at}/reinstate`, method: 'post', destructive: false, confirm: { title: `Reinstate ${m.name}?`, description: 'They get their access and roles back.', label: 'Reinstate member' }, icon: 'play' },
+        active && { key: 'transfer-ownership', label: 'Make owner', url: `${at}/transfer`, method: 'post', destructive: false, confirm: { title: `Transfer ownership to ${m.name}?`, description: 'They become the owner and you become an admin.', label: 'Transfer ownership' }, icon: 'crown' },
+        { key: 'remove', label: 'Remove', url: at, method: 'delete', destructive: true, confirm: { title: `Remove ${m.name}?`, description: 'They lose access to this workspace straight away. You can invite them again later.', label: 'Remove member' }, icon: 'trash' },
     ].filter(Boolean);
 }
 function peopleProps(store, tab) {
@@ -14388,8 +14388,8 @@ function peopleProps(store, tab) {
     const rows = members
         ? store.members.map((m) => ({ id: String(m.id), member: { name: m.name, email: m.email, initials: m.name.split(' ').map((w) => w[0]).join(''), avatar: null, is_you: m.id === 1, invited_as: null }, roles: badge(m.role), role: m.role, status: m.status, joined: '2026-10-01T09:00:00+00:00', actions: memberActions(store, m) }))
         : store.invitations.map((i) => ({ id: i.id, email: i.email, roles: badge(i.role), role: i.role, status: 'pending', invitedBy: 'Robin Park', sent: i.sent, delivery: i.delivery ?? (i.sent ? 'sent' : 'not_sent'), expires: i.expires, actions: [
-            { key: 'resend', label: 'Resend', url: peopleAt(`/invitations/${i.id}`), method: 'put', destructive: false, confirm: null },
-            { key: 'revoke', label: 'Revoke', url: peopleAt(`/invitations/${i.id}`), method: 'delete', destructive: true, confirm: { title: `Revoke the invitation to ${i.email}?`, description: 'The link stops working. You can invite them again later.', label: 'Revoke invitation' } },
+            { key: 'resend', label: 'Resend', url: peopleAt(`/invitations/${i.id}`), method: 'put', destructive: false, confirm: null, icon: 'send' },
+            { key: 'revoke', label: 'Revoke', url: peopleAt(`/invitations/${i.id}`), method: 'delete', destructive: true, confirm: { title: `Revoke the invitation to ${i.email}?`, description: 'The link stops working. You can invite them again later.', label: 'Revoke invitation' }, icon: 'ban' },
         ] }));
     const columns = members
         ? [peopleColumn('member', 'Member'), peopleColumn('roles', 'Role'), peopleColumn('status', 'Status', { hideable: true, hiddenByDefault: true }), peopleColumn('joined', 'Joined', { date: 'date' }), peopleColumn('actions', 'Actions', { align: 'end', srOnlyLabel: true })]
@@ -14487,9 +14487,10 @@ function peopleServe(store, method, at, body, posts) {
     throw new Error(`no write at ${method} ${at.pathname}`);
 }
 const peopleModals = ['Workspace/Settings/Email/ReplyTo/Page', 'Workspace/Settings/People/ChangeRole/Page', 'Workspace/Settings/People/Invite/Page', 'Workspace/Settings/People/Transfer/Page'];
-async function peoplePage(store, start, run) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+async function peoplePage(store, start, run, { width = 1280, dark = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
     try {
+        if (dark) await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark')));
         const tab = await context.newPage();
         const pageErrors = [];
         tab.on('pageerror', error => pageErrors.push(error.message));
@@ -14999,6 +15000,30 @@ test('People, Invite member: a role refused on send comes back inline on the Rol
         assert.equal(store.invitations.length, 1, 'nothing sent');
     });
 });
+
+// People's member row menu as a person opens it (docs/single-actions.md › Menu rows), at 1280 and 390px, light and dark: Ana's menu shows Suspend's pause, Make
+// owner's crown (never Make active's check) and Remove's trash, each left of its label, none an iconless spacer; Remove is red, its icon too; axe runs on it.
+const peopleMenuIcons = (width, dark) => async () => {
+    await peoplePage(peopleStore(), peopleAt(), async ({ tab }) => {
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on People, menus closed');
+        await peopleRow(tab, 'Ana Lopez').getByRole('button', { name: 'Actions for Ana Lopez', exact: true }).click();
+        const menu = tab.getByRole('menu');
+        await menu.waitFor();
+        const rows = await readMenuRows(menu);
+        assert.deepEqual(rows.map(row => [row.label, row.icon]), [['Suspend', 'pause'], ['Make owner', 'crown'], ['Remove', 'trash']], 'every row of the member menu has its icon');
+        assert.ok(rows.every(row => row.iconLeft && !row.spacer), 'each icon sits left of its label, no spacer');
+        const red = await tab.evaluate(() => { const probe = Object.assign(document.createElement('span'), { className: 'text-destructive-text' }); document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; });
+        assert.equal(rows.at(-1).colour, red, 'Remove is red');
+        assert.equal(rows.at(-1).iconColour, red, 'and so is its icon');
+        assert.ok(rows.slice(0, -1).every(row => row.colour !== red && row.iconColour !== red), 'Suspend and Make owner are not');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/people-menu-icons-${width}${dark ? '-dark' : ''}.png` });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open member menu');
+    }, { width, dark });
+};
+test('People member menu icons (1280px, light): Suspend a pause, Make owner a crown, Remove a red trash', peopleMenuIcons(1280, false));
+test('People member menu icons (1280px, dark): the same under the dark tokens', peopleMenuIcons(1280, true));
+test('People member menu icons (390px, light): the same at phone width', peopleMenuIcons(390, false));
+test('People member menu icons (390px, dark): the same at phone width under the dark tokens', peopleMenuIcons(390, true));
 
 test('People, Suspend: a person picks Suspend on a member, confirms, and the row offers Reinstate instead, also after a reload', async () => {
     const store = peopleStore();
@@ -15923,17 +15948,19 @@ const menuRowIcons = async (tab, part) => {
     await tab.locator(`[data-${part}] [data-button-group-menu]:visible`).click();
     const menu = tab.getByRole('menu');
     await menu.waitFor();
-    const rows = await menu.locator('[role="menuitem"]').evaluateAll(els => els.map(el => {
-        const icon = el.querySelector('svg');
-        const label = [...el.querySelectorAll('*')].find(node => node.tagName !== 'svg' && !node.closest('svg') && node.textContent.trim() && !node.children.length);
-        return {
-            label: el.textContent.trim(), icon: icon?.getAttribute('class')?.match(/\blucide-([a-z0-9-]+?)(?:-icon)?(?:\s|$)/)?.[1] ?? null,
-            iconLeft: icon ? icon.getBoundingClientRect().right <= label.getBoundingClientRect().left : false, spacer: Boolean(el.querySelector('[data-menu-icon-spacer]')),
-            colour: getComputedStyle(el).color, iconColour: icon ? getComputedStyle(icon).color : null,
-        };
-    }));
-    return { menu, rows };
+    return { menu, rows: await readMenuRows(menu) };
 };
+// Each open menu row: its label, the lucide icon it draws (by the svg's class) and whether that sits left of the label, an iconless spacer, and the label's and
+// the icon's colours (the label's, since a DropdownItem's red is on its inner control, not the menuitem).
+const readMenuRows = menu => menu.locator('[role="menuitem"]').evaluateAll(els => els.map(el => {
+    const icon = el.querySelector('svg');
+    const label = [...el.querySelectorAll('*')].find(node => node.tagName !== 'svg' && !node.closest('svg') && node.textContent.trim() && !node.children.length);
+    return {
+        label: label.textContent.trim(), icon: icon?.getAttribute('class')?.match(/\blucide-([a-z0-9-]+?)(?:-icon)?(?:\s|$)/)?.[1] ?? null,
+        iconLeft: icon ? icon.getBoundingClientRect().right <= label.getBoundingClientRect().left : false, spacer: Boolean(el.querySelector('[data-menu-icon-spacer]')),
+        colour: getComputedStyle(label).color, iconColour: icon ? getComputedStyle(icon).color : null,
+    };
+    }));
 // The menu is modal, so axe runs on it alone (the page behind it is aria-hidden); axe has already run on the page with the menus closed.
 const openMenuAxe = tab => tab.evaluate(async () => (await window.axe.run(document.querySelector('[role="menu"]'), { rules: { 'color-contrast': { enabled: true } } })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
 const menuIcons = async (width, theme) => {
@@ -15980,6 +16007,46 @@ test('menu row icons (1280px, light): a split button\'s menu shows every row\'s 
 test('menu row icons (1280px, dark): the same under the dark tokens', () => menuIcons(1280, 'dark'));
 test('menu row icons (390px, light): the same at phone width', () => menuIcons(390, 'light'));
 test('menu row icons (390px, dark): the same at phone width under the dark tokens', () => menuIcons(390, 'dark'));
+
+// A ButtonGroup placed by hand with a menu of DropdownActions (?menu-icons' [data-hand]): every row draws its lucide icon left of its label, from the verb map or a
+// named `icon`, in each of DropdownAction's row kinds; Make owner is a crown and Make active a check; Revoke access (no confirm) and Remove (a confirm) are red,
+// icons too. An `icon` the kit doesn't name is still the older CSS class on an <i> ([data-legacy]). axe runs with contrast on the open menu.
+const handMenu = async (width, theme) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?menu-icons${theme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-hand] [data-button-group]');
+        const destructive = await tab.$eval('[data-destructive-probe]', el => getComputedStyle(el).color);
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on the page, menus closed');
+        const hand = await menuRowIcons(tab, 'hand');
+        assert.deepEqual(hand.rows.map(row => [row.label, row.icon]), [
+            ['Edit details', 'pencil'], ['Suspend Ana', 'pause'], ['Make owner', 'crown'], ['Make active', 'check'], ['Download PDF', 'download'],
+            ['Open receipt', 'file-text'], ['Archive project', 'archive'], ['Revoke access', 'ban'], ['Remove', 'trash'],
+        ], 'every hand-placed row has its icon');
+        assert.ok(hand.rows.every(row => row.iconLeft && !row.spacer), 'each icon sits left of its label');
+        assert.ok(hand.rows.slice(-2).every(row => row.colour === destructive && row.iconColour === destructive), 'Revoke access and Remove are red, icons too');
+        assert.ok(hand.rows.slice(0, -2).every(row => row.colour !== destructive && row.iconColour !== destructive), 'no other row is');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-icons-hand-${width}${theme === 'dark' ? '-dark' : ''}.png`, fullPage: true });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open hand-placed menu');
+        await tab.keyboard.press('Escape');
+        await hand.menu.waitFor({ state: 'detached' });
+        await tab.locator('[data-legacy] [data-button-group-menu]:visible').click();
+        const legacy = tab.getByRole('menuitem', { name: 'Star', exact: true });
+        await legacy.waitFor();
+        assert.equal(await legacy.locator('i.legacy-glyph[aria-hidden="true"]').count(), 1, 'an unknown icon is the older CSS class on an <i>');
+        assert.equal(await legacy.locator('svg').count(), 0, 'and draws no lucide icon');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('hand-placed menu icons (1280px, light): a ButtonGroup of DropdownActions shows every row\'s icon, the destructive rows red with theirs', () => handMenu(1280, 'light'));
+test('hand-placed menu icons (1280px, dark): the same under the dark tokens', () => handMenu(1280, 'dark'));
+test('hand-placed menu icons (390px, light): the same at phone width', () => handMenu(390, 'light'));
+test('hand-placed menu icons (390px, dark): the same at phone width under the dark tokens', () => handMenu(390, 'dark'));
 
 // ── ActionGroup (?action-group, docs/action-group.md), at 1280 and 390px: a column stacks its actions in the order written, the primary first, each the group's
 // full width (a link's own `w-auto self-start` included), 12px apart; the default row keeps three short Buttons on one line, each its own width, 12px apart ──

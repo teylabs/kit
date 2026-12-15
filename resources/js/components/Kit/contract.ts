@@ -1053,7 +1053,7 @@ export interface DropdownDeleteProps {
     preserveScroll?: boolean;
     onSuccess?: (page: unknown) => void;
 }
-/** DropdownAction: an entry from a server action; with `confirmationMessage` it asks first. `icon` is a CSS class for an `<i>`. */
+/** DropdownAction: an entry from a server action; with `confirmationMessage` it asks first. `icon` names an `actionIcons` icon, else the verb map infers one from the label; any other `icon` is a CSS class for an `<i>`. */
 export interface DropdownActionProps {
     action: {
         url: string;

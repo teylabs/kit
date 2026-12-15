@@ -9,6 +9,7 @@ import {
     CircleCheck,
     Copy,
     CreditCard,
+    Crown,
     Eye,
     EyeOff,
     FileText,
@@ -37,6 +38,7 @@ import {
     Trash,
     Unlink,
     Unplug,
+    UserCog,
     Vote,
     X,
     type LucideIcon,
@@ -45,7 +47,8 @@ import {
 // The icons an action descriptor or a toolbar item may name (`icon`, kebab case), imported by name so a bundler keeps only these. An unknown name renders no icon
 // rather than an unrelated one. The editor set: align-left/center/right, arrow-up/down (move earlier or later), trash, image, eye/eye-off (a visibility toggle),
 // plus, copy, chart and poll; history and mail; and every name the menu's verb defaults use (actionIconName): lock-open, x, merge, download, ban, plug, unplug,
-// refresh-cw, replace, link, unlink, link-2, check, circle-check, flask-conical, play, pause, archive, archive-restore and send.
+// refresh-cw, replace, link, unlink, link-2, check, circle-check, flask-conical, play, pause, archive, archive-restore, send and crown; and user-cog (People's
+// Change role).
 export const actionIcons: Record<string, LucideIcon> = {
     'align-center': TextAlignCenter,
     'align-left': TextAlignStart,
@@ -62,6 +65,7 @@ export const actionIcons: Record<string, LucideIcon> = {
     copy: Copy,
     download: Download,
     'credit-card': CreditCard,
+    crown: Crown,
     eye: Eye,
     'eye-off': EyeOff,
     'file-text': FileText,
@@ -86,6 +90,7 @@ export const actionIcons: Record<string, LucideIcon> = {
     trash: Trash,
     unlink: Unlink,
     unplug: Unplug,
+    'user-cog': UserCog,
     x: X,
 };
 

@@ -216,6 +216,9 @@ try {
     httpCheck(($action($member, 'Make owner')['destructive'] ?? null) === false, 'Make owner is not destructive');
     httpCheck(($action($member, 'Remove')['destructive'] ?? null) === true, 'Remove is destructive');
     httpCheck(($suspend['destructive'] ?? null) === false, 'Suspend is not destructive');
+    // Every row of the member's menu names its icon (docs/single-actions.md › Menu rows): Suspend a pause, Make owner a crown, never an iconless row.
+    $icons = array_column($member['actions'] ?? [], 'icon', 'label');
+    httpCheck($icons === ['Change role' => 'user-cog', 'Suspend' => 'pause', 'Make owner' => 'crown', 'Remove' => 'trash'], 'each member action names its icon ('.json_encode($icons).')');
 
     [$code] = $request('member', '/@acme'.parse_url($suspend['url'], PHP_URL_PATH), $json, 'POST');
     httpCheck(in_array($code, [403, 404], true) && $status('admin') === MembershipStatus::Active && $status('member') === MembershipStatus::Active, 'a plain member who may not manage is refused ('.$code.'), and nothing changes');
@@ -225,6 +228,7 @@ try {
     $suspended = $row($page(), 'Member');
     $reinstate = $action($suspended, 'Reinstate');
     httpCheck($reinstate !== null && ! in_array('Suspend', $labels($suspended), true) && str_ends_with($reinstate['url'], '/reinstate'), 'a suspended member offers Reinstate, not Suspend');
+    httpCheck(($reinstate['icon'] ?? null) === 'play', 'Reinstate names its icon, play');
     $roles = $people['member']->fresh();
     [$code] = $request('owner', '/@acme'.parse_url($reinstate['url'], PHP_URL_PATH), $json, 'POST');
     httpCheck($code === 200 && $status('member') === MembershipStatus::Active, 'the owner reinstates the member ('.$code.')');

@@ -200,6 +200,15 @@ const menuVerbs: [string[], RegExp | null, string][] = [
     // "Check in" and "Check out" are arrivals and departures, not a check.
     [['check'], /^Check\b(?![ -](in|out)\b)/i, 'circle-check'],
     [['test'], /^Test\b/i, 'flask-conical'],
+    // Suspend is a hold Reinstate lifts (roles kept), so the pair is pause and play, as Pause and Resume; never Remove's trash or Revoke's ban.
+    [['suspend'], /^Suspend\b/i, 'pause'],
+    [['reinstate'], /^Reinstate\b/i, 'play'],
+    // Concierge's raw label is Transfer ownership; the kit's People calls it Make owner. Make active is a different verb (check), matched above.
+    [
+        ['make-owner', 'transfer-ownership'],
+        /^(Make owner|Transfer ownership)\b/i,
+        'crown',
+    ],
 ];
 const menuKeyIcons = new Map<string, string>(
     menuVerbs.flatMap(([keys, , icon]) => keys.map((key) => [key, icon])),
