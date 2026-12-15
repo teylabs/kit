@@ -973,6 +973,49 @@ test('a percentage submits percentage points as typed, and an accounting negativ
     }
 });
 
+// ── InputNumber's unit shown once: in the box, not again in the visible label; the accessible name still ends with it ─────────────────────────────────────────
+// The text a sighted person reads: the label's text nodes, less any in an sr-only (1×1, clipped) box.
+const seenText = (el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const box = node.parentElement.getBoundingClientRect();
+        if (box.width > 1 || box.height > 1) text += node.textContent;
+    }
+    return text.replace(/\s+/g, ' ').trim();
+};
+async function unitShownOnce(width) {
+    for (const scheme of ['light', 'dark']) {
+        const tab = await browser.newPage({ viewport: { width, height: 900 } });
+        try {
+            await tab.goto(`${url}?money${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.locator('[data-test-for]').waitFor();
+            for (const [key, label, name, box] of [
+                ['for', 'For', 'For, minutes', '60 minutes'],
+                ['price', 'Price', 'Price, CAD', '$'],
+                ['rate', 'Rate', 'Rate, percent', '%'],
+            ]) {
+                const input = tab.locator(`[data-test-${key}]`);
+                const id = await input.getAttribute('id');
+                assert.equal(await tab.locator(`label[for="${id}"]`).evaluate(seenText), label, `${scheme} ${width}px: the visible label reads "${label}", no unit`);
+                assert.equal(await tab.getByRole('textbox', { name, exact: true }).getAttribute('id'), id, `${scheme} ${width}px: the accessible name is "${name}"`);
+                const shown = await input.evaluate(el => [...el.parentElement.childNodes].map(n => (n === el ? el.value : n.textContent)).join(' ').replace(/\s+/g, ' ').trim());
+                assert.equal(shown, box, `${scheme} ${width}px: the box reads "${box}"`);
+            }
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no page overflow`);
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })));
+            assert.deepEqual(violations, [], `axe with contrast, ${scheme} ${width}px`);
+            const shots = process.env.KIT_UNIT_LABEL_SCREENSHOT;
+            if (shots) await tab.locator('main').screenshot({ path: `${shots}unit-label-${scheme}-${width === 390 ? 'phone' : 'desktop'}.png` });
+        } finally {
+            await tab.close();
+        }
+    }
+}
+test('InputNumber at 1280px shows its unit once, in the box, and names it in the accessible name (minutes, CAD, percent), light and dark, axe clean', () => unitShownOnce(1280));
+test('InputNumber at 390px shows its unit once, in the box, and names it in the accessible name (minutes, CAD, percent), light and dark, axe clean', () => unitShownOnce(390));
+
 // ── TextMarkdown: GFM as prose, h3 headings, rel on links, payloads inert, axe in light and dark, no page overflow at 390px ─────────────────────────────────
 test('TextMarkdown renders GFM in the prose styling, headings from h3, links with rel, and runs none of its payloads', async () => {
     const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });

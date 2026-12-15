@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.158.1
+
+Features affected: none (InputNumber is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+InputNumber put its unit in the visible label as well as in the box, because the box's unit is hidden from screen readers: a booking's length read "For, minutes" over a box reading "60 minutes", and a money field "Price, CAD" over "$". The unit now shows once, in the box.
+
+### Fixed
+
+- **InputNumber's label shows only the caller's `label`.** The unit (a `unit` or `suffix`, else the currency code or "percent") moves to the input's `aria-label`, which starts with the visible label, so a screen reader still hears "For, minutes" or "Price, CAD". An `aria-label` the caller passes wins. An sr-only span inside the label would have read "Price , CAD" in Chromium, which spaces an absolutely positioned span off its text. InputMoney is a bare control with no label of its own, and no other kit component builds its label this way.
+
+What apps do: nothing. A test that finds an InputNumber by its accessible name ("Price, CAD") still finds it; one that reads the label's text now gets "Price".
+
+Checked by the browser job: on `?money`, now with a For field in minutes, two checks at 1280 and 390px, light and dark, read the visible label (For, Price, Rate) for no unit, the accessible name for the unit, the box for "60 minutes", "$" and "%", no page overflow, and axe with contrast. Both fail on v0.158.0. The browser floor goes from 738 to 740. Not covered: a real Laravel host's shadcn-vue Label, Safari and Firefox, and a real screen reader.
+
 ## v0.158.0
 
 Features affected: none (the menu components and People's table are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape: People's row actions now fill `icon`, a field `Action` already had.
