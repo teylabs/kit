@@ -1,6 +1,6 @@
 import { defineComponent, h } from 'vue';
 import { cn } from 'cn';
-import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger, DropdownMenuContent as RekaContent, DropdownMenuLabel as RekaLabel, DropdownMenuPortal } from 'reka-ui';
+import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger, DropdownMenuContent as RekaContent, DropdownMenuLabel as RekaLabel, DropdownMenuPortal, DropdownMenuSubContent as RekaSubContent } from 'reka-ui';
 import { DropdownMenuCheckboxItem as RekaCheckboxItem, DropdownMenuItem as RekaItem, DropdownMenuItemIndicator as RekaIndicator, DropdownMenuRoot, DropdownMenuSeparator as RekaSeparator, DropdownMenuTrigger as RekaTrigger } from 'reka-ui';
 
 // Stand-ins for the shadcn components the tested kit components import. Menus are reka's own, so a menu opens, takes focus and dismisses as in an app.
@@ -28,6 +28,8 @@ export const DropdownMenuCheckboxItem = defineComponent({
 });
 // The shell's (shell.html): the menus' content in a portal, and the drawer's sheet as reka's dialog.
 export const DropdownMenuContent = defineComponent({ inheritAttrs: false, setup: (_, { slots, attrs }) => () => h(DropdownMenuPortal, null, () => h(RekaContent, { sideOffset: 6, 'data-slot': 'dropdown-menu-content', ...attrs, class: ['z-50 rounded-md border bg-popover p-1 text-popover-foreground shadow-md', attrs.class] }, slots.default)) });
+// shadcn-vue's DropdownMenuSubContent: reka's submenu panel in a portal, for the kit barrel's still panels (Overlay/stillPanels.ts).
+export const DropdownMenuSubContent = defineComponent({ inheritAttrs: false, setup: (_, { slots, attrs }) => () => h(DropdownMenuPortal, null, () => h(RekaSubContent, { ...attrs, class: ['z-50 rounded-md border bg-popover p-1 text-popover-foreground shadow-md', attrs.class] }, slots.default)) });
 export const DropdownMenuLabel = defineComponent({ inheritAttrs: false, setup: (_, { slots, attrs }) => () => h(RekaLabel, { ...attrs, class: ['px-2 py-1.5 text-sm', attrs.class] }, slots.default) });
 export const Sheet = DialogRoot;
 export const SheetTrigger = DialogTrigger;

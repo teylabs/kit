@@ -16091,6 +16091,51 @@ test('hand-placed menu icons (1280px, dark): the same under the dark tokens', ()
 test('hand-placed menu icons (390px, light): the same at phone width', () => handMenu(390, 'light'));
 test('hand-placed menu icons (390px, dark): the same at phone width under the dark tokens', () => handMenu(390, 'dark'));
 
+// ── Menu edge inset (?menu-inset, `&dark`), at 1280 and 390px: every kit menu keeps 8px from both edges of the screen, the anchored toast's gutter. A
+// ConnectionCard's More actions (the 256px ButtonGroup menu, too wide to hang from its trigger either way at 390px), a menu-only ButtonGroup flush against
+// the right edge and one flush against the left, a DropdownMenu, an InlineDropdown and the `@kit/ui` barrel's menu flush right. axe runs with contrast on the page and each open menu ──
+const menuInset = async (width, theme) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?menu-inset${theme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-card] [data-connection]');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on the page, menus closed');
+        const triggers = {
+            card: '[data-card] [data-button-group-menu]:visible',
+            right: '[data-right] [data-button-group-menu]',
+            left: '[data-left] [data-button-group-menu]',
+            dropdown: '[data-dropdown] button',
+            inline: '[data-inline] button',
+            barrel: '[data-barrel] button',
+        };
+        for (const [name, trigger] of Object.entries(triggers)) {
+            await tab.locator(trigger).click();
+            const menu = tab.getByRole('menu');
+            await menu.waitFor();
+            // Measured once the open animation (a zoom from 95%) has finished, so the box is the menu's own.
+            await tab.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+            const box = await menu.evaluate(el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, viewport: document.documentElement.clientWidth }; });
+            if (name === 'card' || name === 'right' || width === 390) await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-inset-${name}-${width}${theme === 'dark' ? '-dark' : ''}.png` });
+            assert.ok(box.left >= 8 - 0.5, `${name}: the menu keeps 8px from the left edge (left ${box.left})`);
+            assert.ok(box.viewport - box.right >= 8 - 0.5, `${name}: the menu keeps 8px from the right edge (right ${box.right} of ${box.viewport})`);
+            if (name === 'card' || name === 'right' || name === 'barrel') assert.equal(Math.round(box.width), 256, `${name}: the ButtonGroup menu keeps its 256px`);
+            assert.deepEqual(await openMenuAxe(tab), [], `${name}: axe with contrast on the open menu`);
+            await tab.keyboard.press('Escape');
+            await menu.waitFor({ state: 'detached' });
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('menu edge inset (1280px, light): every kit menu opened from a trigger at a screen edge keeps 8px from both edges', () => menuInset(1280, 'light'));
+test('menu edge inset (1280px, dark): the same under the dark tokens', () => menuInset(1280, 'dark'));
+test('menu edge inset (390px, light): the same at phone width, the 256px ButtonGroup menu included', () => menuInset(390, 'light'));
+test('menu edge inset (390px, dark): the same at phone width under the dark tokens', () => menuInset(390, 'dark'));
+
 // ── ActionGroup (?action-group, docs/action-group.md), at 1280 and 390px: a column stacks its actions in the order written, the primary first, each the group's
 // full width (a link's own `w-auto self-start` included), 12px apart; the default row keeps three short Buttons on one line, each its own width, 12px apart ──
 const actionGroupBoxes = (tab, selector) => tab.$eval(selector, (group) => {

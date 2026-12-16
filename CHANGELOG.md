@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.158.2
+
+Features affected: none (the menu panels are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+At 390px a ConnectionCard's More actions menu sat flush against the screen's right edge. The ButtonGroup menu is 256px wide, too wide to hang from its trigger either way on a phone, so Reka pushed it into the screen and stopped at the edge itself.
+
+### Fixed
+
+- **Every kit menu keeps 8px from the screen's edges**, the anchored toast's gutter. The kit's menu panel (MenuContent, which ButtonGroup, ActionBar, RowActions, DropdownMenu, InlineDropdown, HeaderActions, DataTable, Repeater, the media pieces, FloatingToolbar and WorkbenchNavigator all open) now defaults `collisionPadding` to 8, and so do the `@kit/ui` barrel's `DropdownMenuContent` and `DropdownMenuSubContent`, which the shell's user menu, workspace switcher and nav use. A caller's own `collisionPadding` still wins. Popover keeps its 16px; Select, InputSelect and the date pickers already kept 8px.
+
+What apps do: nothing. A menu near an edge now opens 8px in from it. An app that builds its menus on its own shadcn-vue `DropdownMenuContent`, not the kit's, gets no change.
+
+Checked by the browser job: on `?menu-inset`, four checks at 1280 and 390px, light and dark, open a ConnectionCard's More actions, menu-only ButtonGroups at the right and left edges, a DropdownMenu, an InlineDropdown and the barrel's DropdownMenuContent, and read each menu for 8px clear of both edges (the ButtonGroup menus still 256px), with axe and contrast on the page and each open menu. They fail on v0.158.1 (the 1280px right-edge ButtonGroup and the 390px ConnectionCard menu end at the screen's edge). The browser floor goes from 740 to 744. Not covered: a real Laravel host's shadcn-vue menu, submenus (no kit menu opens one), Safari and Firefox.
+
 ## v0.158.1
 
 Features affected: none (InputNumber is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.

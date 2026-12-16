@@ -17,7 +17,8 @@ import { cn } from '@/components/Kit/utils';
 
 // INTERNAL. The menu panel the kit's menus open: shadcn's DropdownMenuContent (same props, events and look), but portalled into the enclosing Modal's <dialog>
 // when there is one (layer.ts), so a menu inside a Modal opens over it and takes clicks. Hosts keep using the shadcn component directly. `subject` draws the
-// menu's subject header (MenuSubject.vue) above the items and describes the menu by it.
+// menu's subject header (MenuSubject.vue) above the items and describes the menu by it. It keeps 8px from every edge of the screen (`collisionPadding`, the
+// anchored toast's gutter), so a menu too wide to hang from its trigger, such as a 256px ButtonGroup menu at 390px, never touches the edge.
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<
@@ -26,7 +27,7 @@ const props = withDefaults(
             subject?: MenuSubject | null;
         }
     >(),
-    { sideOffset: 4 },
+    { sideOffset: 4, collisionPadding: 8 },
 );
 const emits = defineEmits<DropdownMenuContentEmits>();
 const delegated = computed(() => {
