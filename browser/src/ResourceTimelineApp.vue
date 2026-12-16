@@ -8,7 +8,7 @@ import type { CalendarOpen } from '@/components/Kit/Calendar/calendar';
 // ResourceTimeline (?resource-timeline, &dark under .dark, &read-only, &hide-title, &toolbar for a page's own controls): two floors of rooms over Thu Dec 10, 2026, 8 am to 6 pm in America/Toronto, the
 // host's FullCalendar passed in. Studio's booking blocks the Board room, which is part of it. beforeMove refuses any move into the Board room and warns for a
 // move past 5 pm. &long-day runs it 7 am to 11 pm (16 hours) with a 90-minute booking whose holder has a long name; &modal puts it in an 80rem box with a
-// modal's padding (Modal size="full"), &slideover in a 40rem one; &fit, &compact (with a 9rem room column, read-only) pass those props; &long-names adds two rooms whose names differ only at the end; &single shows one floor with one room, Studio. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. &overlaps adds two bookings over Studio's team sync (three at 9:45), one over the Loft's workshop at 2:30 pm, and a desk shift in the Nook, the last row, that runs past day-ends. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
+// modal's padding (Modal size="full"), &slideover in a 40rem one; &fit, &compact (with a 9rem room column, read-only) pass those props; &long-names adds two rooms whose names differ only at the end; &single shows one floor with one room, Studio. &booked adds a 60-minute "Booked" in the Phone pod and a 9rem room column, so with &long-day&fit at 1024px its bar is 51px, narrower than the word. &clipped adds Studio's gala (primary), which runs past 6 pm, the pod's setup, which starts before 8 am, and a primary no-show. &overlaps adds two bookings over Studio's team sync (three at 9:45), one over the Loft's workshop at 2:30 pm, and a desk shift in the Nook, the last row, that runs past day-ends. Every emitted move, create and open is logged to window.kitTimelineLog and nothing saves, so a bar stays put.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 type Logged = { move: TimelineMove } | { create: TimelineSlot } | { open: { id: string; button: number; ctrl: boolean } };
@@ -39,6 +39,9 @@ const events: TimelineEvent<{ holder: string }>[] = [
     { id: 'b5', title: 'Lease', start: '12:00', end: '18:00', resourceId: 'board', editable: false, tone: 'slate', extendedProps: { holder: 'Ed' } },
     ...(query.has('long-day') ? [
         { id: 'b9', title: 'Pi Reyes (Pi-Valencia Studio)', start: '10:30', end: '12:00', resourceId: 'loft', tone: 'teal' as const, extendedProps: { holder: 'Pi' } },
+    ] : []),
+    ...(query.has('booked') ? [
+        { id: 'b10', title: 'Booked', start: '15:00', end: '16:00', resourceId: 'pod', tone: 'teal' as const, extendedProps: { holder: 'Mo' } },
     ] : []),
     ...(query.has('clipped') ? [
         { id: 'b6', title: 'Gala', start: '17:00', end: '21:00', resourceId: 'studio', tone: 'primary' as const, extendedProps: { holder: 'Fay' } },
@@ -80,7 +83,7 @@ const opened = (open: CalendarOpen<{ holder: string }>) => log.push({ open: { id
                 :read-only="query.has('read-only') || query.has('compact')"
                 :fit="query.has('fit')"
                 :compact="query.has('compact')"
-                :resource-width="query.has('compact') ? '9rem' : undefined"
+                :resource-width="query.has('compact') || query.has('booked') ? '9rem' : undefined"
                 :before-move="beforeMove"
                 @move="(move) => log.push({ move })"
                 @create="(create) => log.push({ create })"

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.158.3
+
+Features affected: none (ResourceTimeline is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+A narrow ResourceTimeline bar broke its title inside a word: a 60-minute "Booked" at 1024px (51px wide) read "Booke" over "d", and a 15-minute "Desk hold" stacked one letter a line, shown as "De s…" where it was cut. The title span allowed a break anywhere (`break-words`) when a word didn't fit.
+
+### Fixed
+
+- **A narrow bar's title wraps only at a space or after a hyphen** (`break-normal`), still on up to two lines.
+- **A bar narrower than its title's longest word shows no text** and carries `data-timeline-tiny`, alongside `data-timeline-narrow`. No text rather than an ellipsis: in that width a cut word is two or three letters and an ellipsis ("Bo…", "De…"), which reads as a different word, and the bar's tone, edge and hatching still show it is there. Its tooltip and accessible name still give the whole title, time, room and state.
+
+What apps do: nothing. A host test that read a very short bar's text should read its `title` or `aria-label`, as docs/calendar.md already says.
+
+Checked by the browser job: a new check on `?resource-timeline&long-day&fit&booked` (a 60-minute "Booked" in a 9rem room column) and the overlaps desk schedule, light and dark at 1024, 1280 and 390px, reads every visible line of every bar's label off the rendered glyphs and fails on a line break inside a word, reads the 51px "Booked" bar for `data-timeline-tiny`, no text and its full tooltip and name, keeps "Team sync" (as wide, shorter words) narrow but not tiny, marks the 15-minute "Desk hold" tiny, and runs axe with contrast. It fails on v0.158.2 ("Booke" / "d"). The existing ResourceTimeline checks pass unchanged. The browser floor goes from 744 to 745. Not covered: Hubcommons' own desk and Bookings pages, Safari and Firefox (whose line breaking may differ), and a real screen reader.
+
 ## v0.158.2
 
 Features affected: none (the menu panels are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.

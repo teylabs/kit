@@ -354,12 +354,17 @@ const textWidth = (text: string, weight: number) => {
 
     return width ?? 0;
 };
-/** The bars narrower than their title or time (with the button's padding and border): they show the title alone, on up to two lines. */
-const narrow = computed(() => {
-    const ids = new Set<string>();
+/**
+ * The bars narrower than their title or time (with the button's padding and border): they show the title alone, on up to two lines that wrap only
+ * where the browser may (a space or after a hyphen). `tiny` are those narrower than the title's longest such piece: they show no text, since any cut
+ * would leave a fragment ("Boo…", "De s…"); the tooltip and accessible name still give the whole title.
+ */
+const fits = computed(() => {
+    const narrow = new Set<string>();
+    const tiny = new Set<string>();
 
     if (!axisWidth.value) {
-        return ids;
+        return { narrow, tiny };
     }
 
     for (const bar of Object.values(barsOf.value).flat()) {
@@ -376,12 +381,24 @@ const narrow = computed(() => {
         );
 
         if (width - padding < text) {
-            ids.add(bar.event.id);
+            narrow.add(bar.event.id);
+
+            const word = Math.max(
+                ...bar.event.title
+                    .split(/\s+|(?<=-)/)
+                    .map((piece) => textWidth(piece, 500)),
+            );
+
+            if (width - padding < word) {
+                tiny.add(bar.event.id);
+            }
         }
     }
 
-    return ids;
+    return { narrow, tiny };
 });
+const narrow = computed(() => fits.value.narrow);
+const tiny = computed(() => fits.value.tiny);
 
 // Moves: one at a time, asked of beforeMove, a warning confirmed in the Dialog.
 const busy = ref<string | null>(null);
@@ -1126,6 +1143,9 @@ const barClass = (bar: Bar) => [
                                             narrow.has(bar.event.id) ||
                                             undefined
                                         "
+                                        :data-timeline-tiny="
+                                            tiny.has(bar.event.id) || undefined
+                                        "
                                     >
                                         <button
                                             type="button"
@@ -1151,13 +1171,16 @@ const barClass = (bar: Bar) => [
                                             @auxclick="open(bar, $event)"
                                             @keydown="stepKey(bar, $event)"
                                         >
+                                            <template
+                                                v-if="tiny.has(bar.event.id)"
+                                            />
                                             <span
-                                                v-if="
+                                                v-else-if="
                                                     compact ||
                                                     narrow.has(bar.event.id)
                                                 "
                                                 :class="[
-                                                    'font-medium break-words',
+                                                    'font-medium break-normal',
                                                     compact
                                                         ? 'truncate'
                                                         : 'line-clamp-2',
