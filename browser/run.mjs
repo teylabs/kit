@@ -5132,6 +5132,73 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
     });
 });
 
+// ResourceTimeline narrow labels (?resource-timeline&long-day&fit&booked, and the overlaps desk schedule): a narrow bar's title wraps only at a space or after
+// a hyphen, never inside a word ("Booke/d", "De s…"). A bar narrower than the title's longest word (a 60-minute "Booked", 51px at 1024px with a 9rem room
+// column) shows no text and carries data-timeline-tiny; its tooltip and name keep the whole title, room and time. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path
+// prefix> saves each scheme at 1024, 1280 and 390px.
+test('ResourceTimeline narrow labels: no line breaks inside a word, a bar narrower than its longest word is tiny and shows no text', async () => {
+    // Each visible line of a bar's label, read off the rendered glyphs; a line that ends without a space or hyphen was broken inside a word.
+    const lines = (tab) => tab.$$eval('[data-timeline-event]', (bars) => bars.filter((b) => b.offsetParent).map((b) => {
+        const span = b.querySelector(':scope > button > span');
+        const text = span?.firstChild;
+        const box = span?.getBoundingClientRect();
+        const out = [];
+        const range = document.createRange();
+        let top = null;
+        for (let i = 0; i < (text?.length ?? 0); i++) {
+            range.setStart(text, i);
+            range.setEnd(text, i + 1);
+            const r = range.getClientRects()[0];
+            if (!r || r.bottom > box.bottom + 1) continue;
+            if (top === null || Math.abs(r.top - top) > 2) out.push('');
+            top = r.top;
+            out[out.length - 1] += text.data[i];
+        }
+        return { id: b.dataset.timelineEvent, tiny: b.hasAttribute('data-timeline-tiny'), lines: out };
+    }));
+    for (const scheme of ['light', 'dark']) {
+        for (const query of ['resource-timeline&long-day&fit&booked', 'resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps']) {
+            const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+            await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+            const tab = await context.newPage();
+            try {
+                await tab.goto(`${url}?${query}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+                for (const width of [1024, 1280, 390]) {
+                    await tab.setViewportSize({ width, height: 900 });
+                    await tab.waitForTimeout(300);
+                    if (width !== 390) {
+                        for (const bar of await lines(tab)) {
+                            for (const line of bar.lines.slice(0, -1)) {
+                                assert.match(line, /[\s-]$/, `${scheme} ${width}px ${query}: ${bar.id}'s label breaks only at a space or hyphen (${JSON.stringify(bar.lines)})`);
+                            }
+                            if (bar.tiny) assert.deepEqual(bar.lines, [], `${scheme} ${width}px: tiny ${bar.id} shows no text`);
+                        }
+                        if (query.includes('booked') && width === 1024) {
+                            const booked = tab.locator('[data-timeline-event="b10"]');
+                            assert.equal(Math.round((await booked.boundingBox()).width), 51, `${scheme}: a 60-minute bar is 51px`);
+                            assert.equal(await booked.getAttribute('data-timeline-tiny'), 'true', `${scheme}: narrower than "Booked", so tiny`);
+                            assert.equal((await booked.locator('> button').innerText()).trim(), '', `${scheme}: and shows no fragment of it`);
+                            assert.equal(await booked.locator('> button').getAttribute('title'), 'Booked, 3:00 PM – 4:00 PM, Phone pod', `${scheme}: its tooltip keeps the title, time and room`);
+                            assert.equal(await booked.locator('> button').getAttribute('aria-label'), 'Booked, 3:00 PM – 4:00 PM, Phone pod', `${scheme}: and so does its name`);
+                            const sync = tab.locator('[data-timeline-event="b1"]');
+                            assert.deepEqual([await sync.getAttribute('data-timeline-narrow'), await sync.getAttribute('data-timeline-tiny')], ['true', null], `${scheme}: a bar as wide with shorter words is narrow, not tiny`);
+                            assert.equal((await sync.locator('> button').innerText()).replace(/\s+/g, ' ').trim(), 'Team sync', `${scheme}: and shows its title`);
+                        }
+                        if (query.includes('overlaps') && width === 1024) {
+                            assert.equal(await tab.locator('[data-timeline-event="o2"]').getAttribute('data-timeline-tiny'), 'true', `${scheme}: a 15-minute "Desk hold" shows no "De s…"`);
+                        }
+                    }
+                    assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px ${query}: axe with contrast`);
+                    if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT && query.includes('booked')) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-narrow-${scheme}-${width}.png`, fullPage: true });
+                }
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+
 // ResourceTimeline overlaps (?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps): a read-only desk schedule. Bookings that overlap in one row
 // each get their own lane and the row grows to fit them (three at once in Studio), so no bar covers another; a row without overlaps keeps its height. The
 // now-line (2:30 pm) runs under the bars it crosses, a bar's label hit before it. The Nook's desk shift runs past day-ends in the last row: its chevron stays
