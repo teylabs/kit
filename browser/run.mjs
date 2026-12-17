@@ -13653,6 +13653,7 @@ async function accountPage({ start, pages, routes, seed = 0, query = '', init = 
         assert.equal(await tab.locator('dialog, iframe').count(), 0, 'no error page (Inertia\'s error modal) appeared');
         assert.deepEqual(pageErrors, []);
     } finally {
+        await Promise.all(context.pages().map((p) => p.unrouteAll({ behavior: 'ignoreErrors' })));
         await context.close();
     }
 }
