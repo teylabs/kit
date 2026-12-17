@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.159.0
+
+Features affected: mcp. `mcp` re-pinned `sha256:d2141697…0a708a` → `sha256:dd2105de…c544e3` (`pages/Workspace/Settings/Connections/Page.vue`). Config: `kit.mcp.page` gains `order`, `sections` and `toggle` (all optional, off by default). `ConnectionsViewModel` gains `sections` and `access`: additive. New route `PUT …/settings/connections/allowed`.
+
+Three requests from an app moving its agent settings onto one page: ConnectionCard's actions sat under the facts at the bottom-left, ActionCard's text sat 4px left of a SettingsSection's beside it, and the Agent Integration page could be moved and retitled but held nothing of the app's own.
+
+### Changed
+
+- **ConnectionCard's actions sit in its header** ([docs/connection-card.md](docs/connection-card.md)). Connect, Reconnect or Disconnect now sit at the header's end after the status badge, centred on the title and description, as an ActionCard's do; below `sm` they stack on their own line under the text, from its start edge, and the badge stays on the title's line. Before, the ActionBar sat at the bottom of the body under the facts. This is the default, with no prop to keep the old place: every card in the kit and its specimens reads better with the action beside the state it changes, and a card with nothing in its body (no facts, state line, error or slot) now has no empty body under its header. A host test that looked for the actions after `[data-connection-facts]` should look in the header (`[data-connection-actions]`).
+- **ActionCard lines up with SettingsSection and ConnectionCard** ([docs/cards.md](docs/cards.md)). Its header and body take the section components' `px-6` at every width (they took the card parts' `px-4 sm:px-5`), so its title, description and body start at the same x as theirs: 4px further in from 640px up, 8px below. `CardHeader` and `CardBody` take `gutter="section"` for this; other cards keep their gutters.
+
+### Added
+
+- **The app's own sections on the Agent Integration page** ([docs/mcp-consent.md › The page's sections](docs/mcp-consent.md#the-pages-sections)). `kit.mcp.page.sections` lists the app's sections (`['component' => 'AgentKeys', 'order' => 150, 'props' => fn (int $workspace): ?array => …]`), each rendering `resources/js/agent-sections/{Name}.vue` with its props; a props rule that answers null leaves the section out. `kit.mcp.page.order` moves the kit's own four (approve 100, connections 200, add 300, access 400). A malformed entry is refused with a message naming the key.
+- **The "Let agents connect" switch** on the same page, when the app sets `kit.mcp.page.toggle` (`fn (int $workspace, bool $allowed): void`). It shows `kit.mcp.allowed`'s answer, saves on change through `PUT …/settings/connections/allowed` for someone with `connections.manage` (owners and admins; anyone else sees it read-only), audits `workspace.connections.allowed`, and takes effect on the next request. Without a toggle there is no switch and the address answers 404.
+
+What apps do: run `kit:update plan|apply` for `mcp` (the page is now a loop over `sections`; with no new config it renders as before). To use the new page, set `kit.mcp.page.sections`, `order` and `toggle`, and point `kit.mcp.allowed` at the same switch the toggle stores. Review any page whose layout depended on a ConnectionCard's actions being at the bottom.
+
+Checked by `composer test:mcp-authorize` (18 new checks: the default order and no switch; app sections and the kit's ordered together, props from a closure and an invokable class, a null rule leaving its section out, four malformed configs refused; the switch on for an owner and read-only for a member; turning it off calls the toggle, flips `allowed`, drops Approve and is audited; back on; a member refused 403 without calling the toggle; a non-boolean 422; the PUT route exists; no toggle answers 404) and four new browser checks: ConnectionCard's actions in the header after the badge at 1280px and stacked under the text from its start edge at 390px, light and dark, with axe and contrast (`?section-shapes`); ActionCard, SettingsSection and ConnectionCard titles, descriptions and bodies on one left edge at 1280 and 390px; the Agent page (`auth.html?auth=Workspace/Settings/Connections&sections&toggle`) drawing two app sections from `resources/js/agent-sections/` with their props in the server's order among the kit's, the switch named "Let agents connect", on, and PUTting `allowed: false` when clicked, light and dark at 1280 and 390px with axe; and the default page with no switch or app section, and the read-only switch. All fail on v0.158.3. The browser floor goes from 745 to 749. Not covered: a real Laravel host app rendering its own section files, the PUT through the full HTTP middleware stack (checked through the controller), Safari and Firefox, and a real screen reader.
+
 ## v0.158.3
 
 Features affected: none (ResourceTimeline is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.

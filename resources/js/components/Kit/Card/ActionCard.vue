@@ -15,7 +15,8 @@ import { hasSlotContent } from './slotContent';
  * `variant="secondary"` with `class="text-destructive-text"`), and save the filled red for the confirm dialog (or a confirm-step ActionCard, tone unset).
  * As a floating drawer: `dismissible` puts a close X (named `dismissLabel`) in the header's top-right corner, outside #actions, and emits `dismiss`; `#dismiss`
  * replaces that button. `body="scroll"` makes the card a flex column whose body scrolls (min-h-0 flex-1 overflow-y-auto), so a card capped in height keeps
- * its header in view.
+ * its header in view. Its header and body take the section components' gutter (px-6, `gutter="section"`), so its title and text line up with a SettingsSection or
+ * ConnectionCard on the same page.
  */
 withDefaults(
     defineProps<{
@@ -55,6 +56,7 @@ const emit = defineEmits<{ dismiss: [] }>();
             :level="level"
             :actions-align="align === 'top' ? 'start' : 'center'"
             stack-actions
+            gutter="section"
             :class="[
                 tone === 'danger' ? 'text-destructive-text' : 'text-foreground',
                 body === 'scroll' && 'shrink-0',
@@ -91,6 +93,7 @@ const emit = defineEmits<{ dismiss: [] }>();
         </CardHeader>
         <CardBody
             v-if="hasSlotContent($slots.default)"
+            gutter="section"
             :class="body === 'scroll' && 'min-h-0 flex-1 overflow-y-auto'"
             :tabindex="body === 'scroll' ? 0 : undefined"
             data-action-card-body

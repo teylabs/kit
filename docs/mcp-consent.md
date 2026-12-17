@@ -93,7 +93,33 @@ Connections are kept, not revoked: when the answer turns true again, they work a
 
 ## Placing the page
 
-`kit.mcp.page` places the Agent Integration page: `['section' => true, 'parent' => null, 'title' => null, 'cards' => true]`. `section` false leaves it out of the settings sections; the page keeps its address and the app links to it itself. `parent` is the route name of its breadcrumb parent (the workspace settings by default), and `title` names its heading and crumb ("Agent Integration" by default). `cards` false lists only the connections, without the address and the "add an agent" cards: for a page placed under the app's own connect page (Bakery's `bakery/agent-connect`), so the steps don't show twice. With no connections it says so in one line. Revoking works the same either way.
+`kit.mcp.page` places the Agent Integration page: `['section' => true, 'parent' => null, 'title' => null, 'cards' => true, 'order' => [], 'sections' => [], 'toggle' => null]` (the last three under [The page's sections](#the-pages-sections)). `section` false leaves it out of the settings sections; the page keeps its address and the app links to it itself. `parent` is the route name of its breadcrumb parent (the workspace settings by default), and `title` names its heading and crumb ("Agent Integration" by default). `cards` false lists only the connections, without the address and the "add an agent" cards: for a page placed under the app's own connect page (Bakery's `bakery/agent-connect`), so the steps don't show twice. With no connections it says so in one line. Revoking works the same either way.
+
+## The page's sections
+
+The Agent Integration page is a column of sections. The kit draws four, by key: `approve` (Waiting for your approval, while an agent waits), `connections` (the table of connected agents), `add` (the address and the "add an agent" cards, or the line saying agents can't connect) and `access` (the "Let agents connect" switch, when the app supplies a toggle). They come in that order, at 100, 200, 300 and 400.
+
+An app places its own sections among them with `kit.mcp.page.sections`, a list of `['component' => 'StudlyName', 'order' => int, 'props' => …]`. Each renders `resources/js/agent-sections/{StudlyName}.vue` from the app, given the props. `props` is null (none), a callable or an invokable class-string `fn (int $workspaceId): ?array`, asked on each visit; null leaves the section out (a plan without it). `kit.mcp.page.order` moves the kit's own: `['access' => 900]`. Sections sort by order; on a tie the kit's come first, then the app's in the order listed. A malformed entry (a name that isn't StudlyCase, a non-integer order, a name listed twice, a props rule that isn't callable) is a configuration error, not a quiet skip. A component the build has no file for renders nothing.
+
+`kit.mcp.page.toggle` puts the "Let agents connect" switch on the page: a callable or invokable class-string `fn (int $workspaceId, bool $allowed): void` that stores the app's switch. `kit.mcp.allowed` must read the same switch: the kit shows `kit.mcp.allowed`'s answer as the switch's state and never keeps a value of its own. Someone with the manage ability (`connections.manage`: owners and admins) changes it; it saves on change (`PUT …/settings/connections/allowed`, `allowed` a boolean), is audited as `workspace.connections.allowed`, and takes effect on the next request. Anyone else sees its state as an On or Off badge. With no toggle there is no switch and the address answers 404.
+
+An app that moves its Keys and Photo reading sections onto the page, retitles it and puts the most-used first and the switch last:
+
+```php
+'page' => [
+    'title' => 'AI and agents',
+    'order' => ['connections' => 10, 'add' => 40, 'access' => 900],
+    'sections' => [
+        ['component' => 'PhotoReading', 'order' => 20, 'props' => PhotoReadingProps::class],
+        ['component' => 'AgentKeys', 'order' => 30, 'props' => fn (int $workspace): array => ['keys' => AgentKey::listFor($workspace)]],
+        ['component' => 'DeleteAgentData', 'order' => 1000],
+    ],
+    'toggle' => fn (int $workspace, bool $on) => Workspace::find($workspace)->update(['agents_allowed' => $on]),
+],
+'allowed' => fn (int $workspace): bool => (bool) Workspace::find($workspace)?->agents_allowed,
+```
+
+Each section draws its own card (a SettingsSection, an ActionCard with `tone="danger"` for a deletion); the page spaces them. `ConnectionsViewModel::sections()` and `access()` carry them.
 
 ## A host with its own consent
 

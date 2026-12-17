@@ -13,6 +13,7 @@ use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\Workspaces\Workspaces;
 
 class WorkspaceConnection
@@ -312,6 +313,23 @@ class WorkspaceConnection
     }
 
     /** The ability that lets a person revoke another member's connection in the workspace: `connections.manage` (owners and admins) by default. */
+    /**
+     * Turns agents on or off for this workspace through the app's own switch (`kit.mcp.page.toggle`), with the manage ability (`permission_denied` otherwise). With no
+     * switch configured there is nothing to set (404). Audited as `workspace.connections.allowed` with the new state; kit.mcp.allowed reads it from the next request.
+     *
+     * @return array{allowed: bool}
+     */
+    public function setAllowed(Principal $principal, bool $allowed): array
+    {
+        $toggle = McpProvider::toggle();
+        abort_unless($toggle !== null, 404);
+        $workspace = app(Access::class)->authorize($principal, self::manageAbility());
+        $toggle((int) $workspace->id, $allowed);
+        app(Audit::class)->write($principal->actorId, (int) $workspace->id, 'workspace.connections.allowed', ['allowed' => $allowed]);
+
+        return ['allowed' => McpProvider::allowed((int) $workspace->id)];
+    }
+
     public static function manageAbility(): string
     {
         return (string) config('kit.mcp.manage_ability', self::MANAGE);

@@ -4554,6 +4554,63 @@ test('AI assistants page: the Amp card sits after Claude Code with its amp mcp r
     }
 });
 
+// ── The Agent Integration page's own and app sections (auth.html?auth=Workspace/Settings/Connections&sections&toggle, docs/mcp-consent.md › The page's
+// sections, 0.159): the app's Photo reading and Keys sections render from resources/js/agent-sections/ with their props, among the kit's in the order the
+// server sends, and the "Let agents connect" switch (kit.mcp.page.toggle) renders last, named, and PUTs `allowed` when turned off; read-only without `save`.
+// Light and dark at 1280 and 390px, axe with contrast. KIT_AGENT_PAGE_SCREENSHOT=<path prefix> saves each scheme and width.
+test('Agent Integration page: app sections render in the server\'s order among the kit\'s, and the Let agents connect switch renders and posts', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            const context = await browser.newContext({ viewport: { width, height: 1000 } });
+            const tab = await context.newPage();
+            try {
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                const puts = [];
+                await tab.route(/\/@acme\/settings\/connections\/allowed$/, async (route) => {
+                    puts.push({ method: route.request().method(), body: route.request().postDataJSON() });
+                    const page = await tab.evaluate(() => window.kitInitialPage);
+                    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, props: { ...page.props, allowed: false, access: { ...page.props.access, on: false }, errors: {} } }) });
+                });
+                await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections&sections&toggle${dark ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-mcp-access]');
+                const order = await tab.$$eval('main section[aria-label], main [data-mcp-not-allowed]', (els) => els.filter((el) => !el.parentElement.closest('section[aria-label]')).map((el) => el.getAttribute('aria-label') ?? 'not-allowed'));
+                assert.deepEqual(order, ['Photo reading', 'Keys', 'Connect an agent', 'Agent access'], `the app's sections first, in the server's order, then the kit's: ${order}`);
+                assert.equal(await tab.locator('[data-photo-plan]').textContent(), 'Included on the Pro plan.', 'an app section gets its props');
+                assert.deepEqual(await tab.$$eval('section[aria-label="Keys"] [data-list-row]', (rows) => rows.map((row) => row.querySelector('h3, h4, [data-list-row-title], span')?.textContent.trim())), ['Stock sync', 'Nightly export'], 'and renders them');
+                const toggle = tab.getByRole('switch', { name: 'Let agents connect' });
+                assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'the switch is on, named by its row');
+                assert.deepEqual(await axeWithContrast(tab).then((v) => v.filter((violation) => violation.id !== 'page-has-heading-one')), [], `axe with contrast ${dark ? 'dark' : 'light'} ${width}`);
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no page overflow');
+                if (process.env.KIT_AGENT_PAGE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AGENT_PAGE_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
+                await toggle.click();
+                await tab.waitForFunction(() => document.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'false');
+                assert.deepEqual(puts, [{ method: 'PUT', body: { allowed: false } }], 'turning it off PUTs allowed: false to the switch\'s address');
+                await tab.waitForSelector('[data-mcp-not-allowed]');
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+
+test('Agent Integration page: by default the kit\'s sections only and no switch; a viewer without the manage ability sees the switch read-only', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections`);
+        await tab.waitForSelector('[data-assistant-cards]');
+        assert.equal(await tab.locator('[data-mcp-access], [data-agent-section], [role="switch"]').count(), 0, 'no toggle, no switch and no app section');
+        await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections&toggle&readonly`);
+        await tab.waitForSelector('[data-mcp-access]');
+        assert.equal(await tab.locator('[role="switch"]').count(), 0, 'read-only: no control');
+        assert.match(await tab.locator('[data-mcp-access]').textContent(), /Let agents connect.*On/s, 'the state in words');
+    } finally {
+        await context.close();
+    }
+});
+
 // Calendar (?calendar): the host's FullCalendar under the kit's toolbar and Tailwind classes (docs/calendar.md). The toolbar visits the server's nav URLs;
 // events take their tone; every line in the grid is the border token, never the text colour; no theme stylesheet loads; a slot click emits select, an
 // event click emits open, and a drag emits change with the event already put back. At 390px a week is a list. KIT_CALENDAR_SCREENSHOT=<path prefix> saves
@@ -19568,6 +19625,64 @@ test('section shapes pass axe with contrast, light and dark, at 1440 and 390px',
                 if (process.env.KIT_SECTION_SHAPES_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SECTION_SHAPES_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
             }, { width, height: 1800 });
         }
+    }
+});
+
+// ── ConnectionCard's actions in its header (?section-shapes, docs/connection-card.md, 0.159): at 1280 Connect, Reconnect or Disconnect sit at the header's end
+// after the status badge, centred on the title and description, never under the facts; at 390 they stack on their own line under the text, from its start
+// edge, the badge kept on the title's line. Light and dark, axe with contrast. KIT_CONNECTION_HEADER_SCREENSHOT=<path prefix> saves each scheme and width.
+test('ConnectionCard: its actions sit in the header after the badge at 1280px and stack under the text at 390px, light and dark, axe passes', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            await sectionShapes(dark, async (tab) => {
+                const cards = await tab.evaluate(() => [...document.querySelectorAll('[data-connection]')].map((card) => {
+                    const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+                    const header = card.firstElementChild;
+                    const actions = card.querySelector('[data-action-bar]');
+                    const badge = [...header.querySelectorAll('span')].find((span) => /^(Connected|Not connected|Checking…|Failed)$/.test(span.textContent.trim()));
+                    return { name: card.dataset.case, inHeader: header.contains(actions), header: box(header), text: box(header.querySelector('h2')), title: box(header.querySelector('h2')), column: box(header.querySelector('[data-section-header]')), badge: box(badge), actions: box(actions) };
+                }));
+                assert.equal(cards.length, 4);
+                for (const card of cards) {
+                    const where = `${dark ? 'dark' : 'light'} ${width}px, ${card.name}`;
+                    assert.ok(card.inHeader, `${where}: the actions are in the header, not under the facts`);
+                    if (width === 1280) {
+                        assert.ok(card.actions.left >= card.badge.right, `${where}: the actions come after the badge (${card.actions.left} ≥ ${card.badge.right})`);
+                        assert.ok(card.header.right - card.actions.right <= 25, `${where}: the actions end at the header's end gutter (${card.header.right - card.actions.right}px)`);
+                        assert.ok(card.actions.top < card.column.bottom && card.actions.bottom > card.column.top, `${where}: the actions sit on the title's row`);
+                    } else {
+                        assert.ok(card.actions.top >= card.column.bottom - 0.5, `${where}: the actions stack under the text (${card.actions.top} ≥ ${card.column.bottom})`);
+                        assert.ok(Math.abs(card.actions.left - card.column.left) < 1, `${where}: from the text's start edge (${card.actions.left} vs ${card.column.left})`);
+                        assert.ok(card.badge.top < card.column.bottom, `${where}: the badge stays on the title's line`);
+                    }
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast ${dark ? 'dark' : 'light'} ${width}`);
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no page overflow');
+                if (process.env.KIT_CONNECTION_HEADER_SCREENSHOT) await tab.locator('[data-case="connected"]').screenshot({ path: `${process.env.KIT_CONNECTION_HEADER_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png` });
+            }, { width, height: 1800 });
+        }
+    }
+});
+
+// ── One left edge (?section-shapes, docs/cards.md): an ActionCard's title and description start at the same x as a SettingsSection's and a ConnectionCard's
+// on the same page, at 1280 and 390px, and so does a body line in each. ──
+test('ActionCard, SettingsSection and ConnectionCard: titles, descriptions and bodies share one left edge at 1280 and 390px', async () => {
+    for (const width of [1280, 390]) {
+        await sectionShapes(false, async (tab) => {
+            const edges = await tab.evaluate(() => {
+                const left = (el) => Math.round(el.getBoundingClientRect().left * 10) / 10;
+                const of = (selector) => document.querySelector(selector);
+                return {
+                    title: { action: left(of('[data-case="action"] h2')), settings: left(of('[data-case="settings"] h2')), connection: left(of('[data-case="connected"] h2')) },
+                    description: { action: left(of('[data-case="action"] [data-action-card-description]')), settings: left(of('[data-case="settings"] [data-section-description]')), connection: left(of('[data-case="connected"] [data-section-description]')) },
+                    body: { settings: left(of('[data-case="settings"] [data-list-row]')), connection: left(of('[data-case="connected"] [data-connection-facts]')) },
+                };
+            });
+            const one = (values, what) => assert.equal(new Set(Object.values(values)).size, 1, `${width}px: ${what} share one left edge: ${JSON.stringify(values)}`);
+            one(edges.title, 'titles');
+            one(edges.description, 'descriptions');
+            one({ ...edges.body, title: edges.title.action }, 'bodies and titles');
+        }, { width, height: 1800 });
     }
 });
 

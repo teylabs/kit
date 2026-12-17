@@ -20,8 +20,10 @@ final class ConnectionsViewModel extends PageViewModel
      * @param  list<array{id: string, label: string}>  $pending  authorised assistants waiting for this workspace's approval
      * @param  list<array{key: string, description: string, required: bool}>  $scopes
      * @param  list<AssistantClient>  $assistants  the "add an assistant" cards
+     * @param  list<array{key: string, component: ?string, props: array<string, mixed>}>  $sections
+     * @param  ?array{on: bool, save: ?\Tey\Kit\Features\Core\Data\Action}  $access
      */
-    public function __construct(private string $title, private array $pending, private array $scopes, private TableData $table, private ?Action $approve, private string $intent_key, private string $server_url, private array $assistants, private bool $allowed = true, private bool $cards = true) {}
+    public function __construct(private string $title, private array $pending, private array $scopes, private TableData $table, private ?Action $approve, private string $intent_key, private string $server_url, private array $assistants, private bool $allowed = true, private bool $cards = true, private array $sections = [], private ?array $access = null) {}
 
     public function title(): string
     {
@@ -79,6 +81,28 @@ final class ConnectionsViewModel extends PageViewModel
     public function cards(): bool
     {
         return $this->cards;
+    }
+
+    /**
+     * The page's sections in order (kit.mcp.page.order and .sections): the kit's own by key (`approve`, `connections`, `add`, `access`), `component` null, and the
+     * app's, each a component in `resources/js/agent-sections/` given `props`.
+     *
+     * @return list<array{key: string, component: ?string, props: array<string, mixed>}>
+     */
+    public function sections(): array
+    {
+        return $this->sections;
+    }
+
+    /**
+     * The "Let agents connect" switch, when the app supplies its setter (kit.mcp.page.toggle); null otherwise. `on` is kit.mcp.allowed's answer; `save` sets it
+     * (PUT `allowed`), null for a viewer without the manage ability, who sees the state read-only.
+     *
+     * @return ?array{on: bool, save: ?\Tey\Kit\Features\Core\Data\Action}
+     */
+    public function access(): ?array
+    {
+        return $this->access;
     }
 
     protected function section(): ?string

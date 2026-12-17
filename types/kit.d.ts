@@ -527,6 +527,15 @@ readonly server_url: string,
 readonly assistants: Tey.Kit.Features.Mcp.Data.AssistantClient[],
 readonly allowed: boolean,
 readonly cards: boolean,
+readonly sections: {
+key: string,
+component: string | null,
+props: Record<string, any>,
+}[],
+readonly access: {
+on: boolean,
+save: Tey.Kit.Features.Core.Data.Action | null,
+} | null,
 };
 }
 }

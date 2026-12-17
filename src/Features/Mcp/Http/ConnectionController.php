@@ -96,6 +96,9 @@ class ConnectionController
             // kit.mcp.allowed: off, the page still lists and revokes connections, but offers no way to add one.
             McpProvider::allowed($workspace),
             (bool) config('kit.mcp.page.cards', true),
+            McpProvider::pageSections($workspace),
+            // The "Let agents connect" switch, when the app supplies its setter (kit.mcp.page.toggle): changeable with the manage ability, read-only otherwise.
+            McpProvider::toggle() === null ? null : ['on' => McpProvider::allowed($workspace), 'save' => $manages ? new Action('Save', WorkspaceUrl::to($workspace, 'settings/connections/allowed', 'mcp'), 'put') : null],
         );
 
         return $request->expectsJson() && ! $request->header('X-Inertia') ? response()->json($model) : Inertia::render('Workspace/Settings/Connections/Page', $model);
