@@ -5017,6 +5017,73 @@ test('ResourceTimeline and ResourceWeek on a dashboard: the grid in a 42rem Widg
     }, { width: 390, height: 900 });
 });
 
+// The week, month and year in the same dashboard column (?calendar-zoom&dashboard), as an app's 7/5 main column (~42rem at 1280 and 1440px) and pinned to a
+// 41.5rem and a 36rem frame. v0.160.0 cut all three there: the year's 53 weeks at 0.75rem were 824px in a 675px box, so it scrolled with Mar read as "lar";
+// the week's Today badge read "Tod…" in a narrow heading; a month card read "Nothing bo…". Light and dark, with axe and contrast.
+test('The zoom views in a dashboard column: the whole year with every month label, Today never cut, Nothing booked whole', async () => {
+    const read = (tab) => tab.evaluate(() => {
+        const clipped = (el) => el.scrollWidth > el.clientWidth + 0.5;
+        const group = document.querySelector('[data-year-heat] [role="group"]');
+        const box = group.getBoundingClientRect();
+        const cutMonths = [...group.querySelectorAll('[data-year-month]')].filter((m) => {
+            const range = document.createRange();
+            range.selectNodeContents(m);
+            const r = range.getBoundingClientRect();
+            return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+        }).map((m) => m.textContent);
+        const head = document.querySelector('[data-resource-week] th[aria-current="date"]');
+        const badge = head.querySelector('[data-board-today]');
+        const dot = head.querySelector('[data-board-today-dot]');
+        const empty = [...document.querySelectorAll('[data-month-heat] table [data-month-empty] [data-month-summary]')].filter((s) => {
+            const r = s.getBoundingClientRect(), card = s.closest('a').getBoundingClientRect();
+            return clipped(s) || r.right > card.right || r.bottom > card.bottom;
+        }).map((s) => s.closest('a').dataset.monthDay);
+        return {
+            box: Math.round(box.width),
+            yearFits: group.scrollWidth <= group.clientWidth,
+            cutMonths,
+            today: badge?.offsetParent ? 'badge' : dot?.offsetParent ? 'dot' : 'none',
+            badgeCut: !!badge?.offsetParent && [badge, ...badge.querySelectorAll('*')].some(clipped),
+            heading: Math.round(head.getBoundingClientRect().width),
+            cutEmpty: empty,
+        };
+    });
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 1440]) {
+            await onPage(`calendar-zoom&dashboard${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+                await tab.waitForSelector('[data-year-heat]');
+                for (const frame of ['', '41.5rem', '36rem']) {
+                    await tab.locator('[data-zoom-frame]').evaluate((f, w) => { f.style.width = w; }, frame);
+                    await tab.waitForTimeout(150);
+                    const at = await read(tab);
+                    const label = `${scheme} ${width}px${frame ? ` in a ${frame} frame` : ''}`;
+                    // The year only from a 41.5rem frame (a ~38rem box): narrower, it scrolls as on a phone.
+                    if (frame !== '36rem') {
+                        assert.equal(at.yearFits, true, `${label}: the year fits its ${at.box}px box without scrolling`);
+                        assert.deepEqual(at.cutMonths, [], `${label}: no month label is cut`);
+                    }
+                    assert.equal(at.today === 'none' || at.badgeCut, false, `${label}: today's ${at.heading}px heading shows the whole Today badge or its dot (${at.today})`);
+                    assert.equal(await tab.getByRole('columnheader', { name: /^Thu\s*Today\b/ }).count(), 1, `${label}: the heading is still named Today`);
+                    assert.deepEqual(at.cutEmpty, [], `${label}: Nothing booked is never cut`);
+                    assert.equal(await tab.locator('[data-widget="month"]').getByRole('link', { name: 'Tue Dec 8: Nothing booked', exact: true }).count(), 1, 'and keeps its whole name');
+                }
+                await tab.locator('[data-zoom-frame]').evaluate((f) => { f.style.width = ''; });
+                // At 1280px the heading is under 3.5rem, so the dot; the month's empty day on two lines.
+                if (width === 1280) assert.equal((await read(tab)).today, 'dot', `${scheme} 1280px: a ~3rem heading shows the dot`);
+                assert.equal(await tab.locator('table [data-month-day="2026-12-08"] [data-month-summary]').evaluate((s) => Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight))), 2, 'Nothing booked wraps to two lines');
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                await zoomShot(tab, `column-${scheme}-${width}`);
+            }, { width, height: 900 });
+        }
+    }
+    // The week alone on a 1280px page: a wide heading keeps the badge.
+    await onPage('calendar-zoom&period=week', async (tab) => {
+        await tab.waitForSelector('[data-resource-week]');
+        assert.equal(await tab.locator('th[aria-current="date"] [data-board-today]').isVisible(), true, 'a wide heading keeps the Today badge');
+        assert.equal(await tab.locator('th[aria-current="date"] [data-board-today-dot]').isVisible(), false, 'and no dot');
+    }, { width: 1280, height: 900 });
+});
+
 // ResourceTimeline (?resource-timeline): one day, rooms down in collapsible floors, hours across, on the host's FullCalendar (docs/calendar.md). Bars sit by
 // start and end; a blocked span is hatched and read; the now-line sits at the location's time (the clock is fixed at 2:30 pm in Toronto). A free stretch
 // shows a ghost and a click asks to book it; a bar opens on a click (ctrl and middle carried). Drag moves (time and room) and the right edge resizes, in

@@ -14,7 +14,8 @@ import {
 
 /*
  * A month of days, read-only (docs/calendar.md › MonthHeat): the server's weeks as rows, in the order of its `weekdays` (so the week starts where the
- * location's does), each day a link to its URL with its count and a meter of how full it is. An empty day reads Nothing booked (Day off when off).
+ * location's does), each day a link to its URL with its count and a meter of how full it is. An empty day reads Nothing booked (Day off when off), on two
+ * lines in a narrow card (a dashboard column's ~5.5rem), never cut.
  * Below md, the same days as a list.
  */
 withDefaults(
@@ -62,7 +63,7 @@ const locale = viewerLocale();
                             :href="day.href"
                             :aria-current="day.today ? 'date' : undefined"
                             :class="[
-                                'border-border hover:border-ring focus-visible:outline-ring relative flex h-24 flex-col gap-1 rounded-lg border p-2 focus-visible:outline-2 focus-visible:outline-offset-2',
+                                'border-border hover:border-ring focus-visible:outline-ring relative flex min-h-24 flex-col gap-1 rounded-lg border p-2 focus-visible:outline-2 focus-visible:outline-offset-2',
                                 day.off && !day.count
                                     ? 'bg-muted/60'
                                     : 'bg-card',
@@ -85,7 +86,7 @@ const locale = viewerLocale();
                             {{ ' ' }}
                             <span
                                 :class="[
-                                    'mt-auto truncate text-xs',
+                                    'mt-auto text-xs leading-tight',
                                     day.count
                                         ? 'text-foreground font-medium'
                                         : 'text-muted-foreground',

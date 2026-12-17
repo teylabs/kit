@@ -18,7 +18,8 @@ import {
  * A year of days as a heat map, read-only (docs/calendar.md › YearHeat): the server's weeks as columns, each day a square shaded by how full it is (five
  * shades, a legend under the grid), months labelled over the column they start in. Every square links to its day's URL, named in full ("Thu Dec 17:
  * 6 bookings, 40% full"). One tab stop: a roving tabindex on today (else the first day), the arrow keys move a day (↑ ↓) or a week (← →), Home and End
- * go to the first and last day, Enter follows the link. The grid scrolls sideways in its own box when it doesn't fit, today scrolled into view.
+ * go to the first and last day, Enter follows the link. From md a square may shrink to 0.5rem, so a whole year (53 weeks) fits a ~38rem box, a dashboard's
+ * 42rem column with room to spare; below md it keeps 0.75rem and the grid scrolls sideways in its own box, today scrolled into view.
  */
 const props = withDefaults(
     defineProps<{
@@ -124,7 +125,7 @@ const label = (day: HeatDay) => heatName(day, props.noun, locale);
                 and last day.
             </p>
             <div
-                class="relative grid min-w-max grid-cols-[auto_repeat(var(--weeks),minmax(0.75rem,1fr))] gap-0.75 md:min-w-0"
+                class="relative grid min-w-max grid-cols-[auto_repeat(var(--weeks),minmax(0.75rem,1fr))] gap-0.75 md:min-w-0 md:grid-cols-[auto_repeat(var(--weeks),minmax(0.5rem,1fr))]"
                 :style="{ '--weeks': weeks.length }"
                 data-year-grid
             >
