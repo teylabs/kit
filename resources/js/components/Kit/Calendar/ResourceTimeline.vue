@@ -17,7 +17,6 @@ import {
     useMinuteTicker,
     viewerLocale,
 } from '@/components/Kit/Data/useTimezone';
-import { TONE_BADGE } from '@/components/Kit/Feedback/tones';
 import Select from '@/components/Kit/Form/Select.vue';
 import Dropdown from '@/components/Kit/Menu/Dropdown.vue';
 import DropdownItem from '@/components/Kit/Menu/DropdownItem.vue';
@@ -25,10 +24,12 @@ import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import type { CalendarOpen } from './calendar';
 import {
     clockLabel,
+    eventClass,
     freeStretches,
     minutesOf,
     nowIn,
     resourceTimelinePlugin,
+    stackLines,
     timeOf,
     type TimelineBlock,
     type TimelineEvent,
@@ -37,6 +38,7 @@ import {
     type TimelineMoveCheck,
     type TimelineResource,
     type TimelineSlot,
+    VARIANT,
 } from './resourceTimeline';
 
 /*
@@ -161,7 +163,6 @@ type Bar = {
     movable: boolean;
     line: number;
 };
-const VARIANT = { held: 'Held', noShow: 'No-show' } as const;
 const barsOf = computed(() => {
     const rows: Record<string, Bar[]> = {};
 
@@ -185,21 +186,7 @@ const barsOf = computed(() => {
     }
 
     // Overlapping bars take lines in the row: each, by start, the first line free by then.
-    for (const row of Object.values(rows)) {
-        const ends: number[] = [];
-
-        for (const bar of [...row].sort(
-            (a, b) => a.start - b.start || a.end - b.end,
-        )) {
-            bar.line = ends.findIndex((end) => end <= bar.start);
-
-            if (bar.line === -1) {
-                bar.line = ends.length;
-            }
-
-            ends[bar.line] = bar.end;
-        }
-    }
+    Object.values(rows).forEach(stackLines);
 
     return rows;
 });
@@ -876,17 +863,9 @@ const barLabel = (bar: Bar, resource: TimelineResource) =>
         .filter(Boolean)
         .join(', ');
 const barClass = (bar: Bar) => [
-    bar.event.tone !== 'primary'
-        ? TONE_BADGE[bar.event.tone ?? 'info']
-        : bar.event.variant === 'noShow'
-          ? 'border-primary text-foreground'
-          : 'border-primary bg-primary text-primary-foreground',
+    ...eventClass(bar.event),
     bar.begins < from.value && 'rounded-l-none',
     bar.ends > to.value && 'rounded-r-none',
-    bar.event.variant === 'held' &&
-        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_18%,transparent)_6px_12px)]',
-    bar.event.variant === 'noShow' &&
-        'border-dashed bg-transparent line-through',
 ];
 </script>
 

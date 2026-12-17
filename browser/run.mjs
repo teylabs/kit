@@ -4769,6 +4769,186 @@ test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go
     }, { width: 1280, height: 900 });
 });
 
+// The zoom views (?calendar-zoom&period=week|month|year, &sunday, &dark; docs/calendar.md › ResourceWeek, › MonthHeat, › YearHeat): read-only summaries the
+// server feeds (CalendarZoomApp stands in for it), under a SegmentLinks Day / Week / Month / Year switch. Each runs light and dark at 1280 and 390px with axe
+// and contrast and no sideways page scroll. KIT_CALENDAR_ZOOM_SCREENSHOT=<path prefix> saves each period, scheme and width.
+const zoomShot = async (tab, name) => {
+    if (process.env.KIT_CALENDAR_ZOOM_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_CALENDAR_ZOOM_SCREENSHOT}-${name}.png`, fullPage: true });
+};
+const zoomCommon = async (tab, label) => {
+    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: no sideways page scroll`);
+    assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+};
+
+test('ResourceWeek: rooms down, days across, each booking a bar in its day, a count where bars get too narrow, linked day headings, a list on a phone', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`calendar-zoom&period=week${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            await tab.waitForSelector('[data-resource-week]');
+            assert.equal(await tab.locator('[data-segment-links] [aria-current="page"]').textContent().then((t) => t.trim()), 'Week', 'the period switch marks Week');
+            assert.deepEqual(await tab.$$eval('[data-segment-links] a', (as) => as.map((a) => a.getAttribute('href'))), ['?calendar-zoom&period=day', '?calendar-zoom&period=week', '?calendar-zoom&period=month', '?calendar-zoom&period=year'].map((h) => scheme === 'dark' ? `${h}&dark` : h), 'each period is a link that keeps the page');
+            const cell = (key) => tab.locator(`[data-week-cell="${key}"]`);
+            const counted = async (key) => (await cell(key).getAttribute('data-week-counted')) !== null;
+            // 1280px: Wednesday's two overlapping 90-minute bookings are bars on two lines, at their times.
+            assert.equal(await counted('board|2026-12-16'), false, `${scheme} 1280px: Wednesday's Board room draws bars`);
+            const bars = await tab.$$eval('[data-week-cell="board|2026-12-16"] [data-week-event]', (ls) => ls.map((l) => { const b = l.getBoundingClientRect(); const t = l.closest('[data-week-track]').getBoundingClientRect(); return { id: l.dataset.weekEvent, left: Math.round(((b.left - t.left) / t.width) * 100), width: Math.round((b.width / t.width) * 100), top: Math.round(b.top - t.top) }; }));
+            assert.deepEqual(bars.map((b) => [b.id, b.left, b.width]), [['w6', 10, 15], ['w7', 15, 15]], 'each bar sits at its time between 8 am and 6 pm');
+            assert.equal(bars[0].top !== bars[1].top, true, 'overlapping bars take lines of their own');
+            assert.equal(await tab.locator('[data-week-cell="board|2026-12-16"] [data-week-count]').count(), 0);
+            // Thursday's Studio holds a 15-minute booking (2.5% of the day): too narrow at any width, so the cell shows its count.
+            assert.equal(await counted('studio|2026-12-17'), true, `${scheme}: a cell with a bar under 0.75rem shows its count`);
+            assert.equal(await cell('studio|2026-12-17').locator('[data-week-count]').textContent(), '3');
+            assert.equal(await cell('studio|2026-12-17').locator('ul').evaluate((u) => u.getBoundingClientRect().width <= 1), true, 'and no bars (their list is for a screen reader only)');
+            assert.match(await cell('studio|2026-12-17').evaluate((c) => c.textContent.replace(/\s+/g, ' ')), /3 bookings:\s*Desk hold, 9:00 AM – 9:15 AM, Studio, Thu Dec 17/, 'a screen reader hears the count and every booking');
+            assert.match(await tab.locator('[data-week-event="w8"]').evaluate((l) => l.textContent), /Pending call, 11:00 AM – 1:00 PM, Phone pod, Thu Dec 17, Held/, 'a bar names its title, time, room, day and state');
+            assert.equal(await tab.locator('[data-week-event="w8"]').getAttribute('data-calendar-variant'), 'held');
+            // The day headings: ResourceBoard's, today aria-current, days off read, each date a link to its day.
+            assert.equal(await tab.locator('th[aria-current="date"] [data-board-today]').textContent().then((t) => t.trim()), 'Today');
+            assert.equal(await tab.locator('th[aria-current="date"] [data-board-day-link]').getAttribute('href'), '/calendar?period=day&date=2026-12-17');
+            assert.equal(await tab.getByRole('link', { name: 'Thu Dec 17', exact: true }).count(), 1, 'the date link is named in full');
+            assert.equal(await tab.locator('[data-board-day-off]').count(), 2, 'the weekend reads Day off');
+            assert.deepEqual(await tab.$$eval('[data-week-group] th[scope="colgroup"]', (ths) => ths.map((t) => t.textContent.replace(/\s+/g, ' ').trim())), ['Main floor · 3', 'Second floor · 2'], 'rooms under their groups');
+            await zoomCommon(tab, `week ${scheme} 1280px`);
+            await zoomShot(tab, `week-${scheme}-1280`);
+            // 800px: the same overlapping bars would be under 12px, so Wednesday shows its count.
+            await tab.setViewportSize({ width: 800, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await counted('board|2026-12-16'), true, `${scheme} 800px: narrower days fall back to a count`);
+            assert.equal(await cell('board|2026-12-16').locator('[data-week-count]').textContent(), '2');
+            assert.equal(await counted('loft|2026-12-17'), false, 'a long booking stays a bar');
+            // 390px: a day-by-day list in time order.
+            await tab.setViewportSize({ width: 390, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await tab.locator('[data-resource-week] table').isVisible(), false, 'no grid on a phone');
+            const days = await tab.$$eval('[data-week-day] h3', (hs) => hs.map((h) => h.innerText.replace(/\s+/g, ' ').trim()));
+            assert.deepEqual(days, ['Mon, Dec 14 1 booking', 'Tue, Dec 15 1 booking', 'Wed, Dec 16 2 bookings', 'Thu, Dec 17 Today 5 bookings', 'Fri, Dec 18 1 booking', 'Sat, Dec 19 Day off', 'Sun, Dec 20 Day off'], `${scheme} 390px: each day with its count`);
+            assert.deepEqual(await tab.$$eval('[data-week-day]:nth-child(4) [data-week-item]', (ls) => ls.map((l) => l.dataset.weekItem)), ['w9', 'w2', 'w3', 'w8', 'w4'], 'a day lists its bookings by time');
+            await zoomCommon(tab, `week ${scheme} 390px`);
+            await zoomShot(tab, `week-${scheme}-390`);
+        }, { width: 1280, height: 900 });
+    }
+});
+
+test('MonthHeat: a first-day-aware grid of linked days with count, fill and tone, Nothing booked and Day off, a list on a phone', async () => {
+    for (const [first, query] of [['Mon', ''], ['Sun', '&sunday']]) {
+        await onPage(`calendar-zoom&period=month${query}`, async (tab) => {
+            await tab.waitForSelector('[data-month-heat]');
+            const heads = await tab.$$eval('[data-month-heat] thead th', (ths) => ths.map((t) => t.textContent.trim()));
+            assert.equal(heads[0], first, `the week starts on ${first}`);
+            const columnOf = (date) => tab.locator(`td:has([data-month-day="${date}"])`).evaluate((td) => td.cellIndex);
+            // Dec 1, 2026 is a Tuesday: the second column from Monday, the third from Sunday; Dec 17 a Thursday.
+            assert.equal(await columnOf('2026-12-01'), first === 'Mon' ? 1 : 2, `${first}-first: Dec 1 under Tue`);
+            assert.equal(await columnOf('2026-12-17'), first === 'Mon' ? 3 : 4, `${first}-first: Dec 17 under Thu`);
+            assert.equal(heads[await columnOf('2026-12-17')], 'Thu');
+        }, { width: 1280, height: 900 });
+    }
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`calendar-zoom&period=month${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            await tab.waitForSelector('[data-month-heat]');
+            const today = tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true });
+            assert.equal(await today.count(), 1, `${scheme}: a day's link is named \"Thu Dec 17: 6 bookings, 40% full\"`);
+            assert.equal(await today.getAttribute('href'), '/calendar?period=day&date=2026-12-17', "and goes to the day's URL");
+            assert.equal(await today.getAttribute('data-stub-link'), '', 'as an Inertia Link');
+            assert.equal(await today.getAttribute('aria-current'), 'date');
+            assert.equal(await tab.locator('[data-month-day="2026-12-17"] [data-month-fill]').evaluate((f) => Math.round((f.getBoundingClientRect().width / f.parentElement.getBoundingClientRect().width) * 100)), 40, 'the meter fills 40%');
+            assert.equal(await tab.locator('[data-month-day="2026-12-08"] [data-month-summary]').textContent(), 'Nothing booked', 'an empty day reads Nothing booked');
+            assert.equal(await tab.getByRole('link', { name: 'Tue Dec 8: Nothing booked', exact: true }).count(), 1);
+            assert.equal(await tab.getByRole('link', { name: 'Sat Dec 19: Day off', exact: true }).count(), 1, 'an empty day off reads Day off');
+            assert.equal(await tab.locator('[data-month-heat] table [data-month-day]').count(), 31, 'every day of the month, padding unlinked');
+            const tones = await tab.$$eval('[data-month-day="2026-12-11"] [data-month-fill], [data-month-day="2026-12-17"] [data-month-fill]', (fs) => fs.map((f) => getComputedStyle(f).backgroundColor));
+            assert.notEqual(tones[0], tones[1], 'a toned day (danger) colours its meter');
+            await tab.locator('table [data-month-day="2026-12-01"]').focus();
+            await tab.keyboard.press('Tab');
+            assert.equal(await tab.evaluate(() => document.activeElement.dataset.monthDay), '2026-12-02', 'each day is a tab stop in order');
+            await zoomCommon(tab, `month ${scheme} 1280px`);
+            await zoomShot(tab, `month-${scheme}-1280`);
+            await tab.setViewportSize({ width: 390, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await tab.locator('[data-month-heat] table').isVisible(), false, 'no grid on a phone');
+            assert.equal(await tab.locator('[data-month-item]').count(), 31, 'a list of the days');
+            assert.equal(await tab.locator('[data-month-item]').nth(16).innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'Thu Dec 17 6 bookings, 40% full');
+            assert.equal(await tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true }).isVisible(), true, 'with the same names');
+            await zoomCommon(tab, `month ${scheme} 390px`);
+            await zoomShot(tab, `month-${scheme}-390`);
+        }, { width: 1280, height: 900 });
+    }
+});
+
+test('YearHeat: weeks as columns, months labelled, five shades with a legend, named links, one tab stop with arrow keys, first-day aware', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`calendar-zoom&period=year${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            await tab.waitForSelector('[data-year-heat]');
+            const squares = tab.locator('[data-year-day]');
+            assert.equal(await squares.count(), 365, 'one square a day');
+            assert.deepEqual(await tab.$$eval('[data-year-day]', (as) => [...new Set(as.map((a) => a.getAttribute('tabindex')))].sort()), ['-1', '0'], 'a roving tabindex');
+            assert.equal(await tab.locator('[data-year-day][tabindex="0"]').getAttribute('data-year-day'), '2026-12-17', 'today is the one tab stop');
+            const today = tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true });
+            assert.equal(await today.getAttribute('href'), '/calendar?period=day&date=2026-12-17', `${scheme}: each square links, named in full`);
+            assert.equal(await today.getAttribute('aria-current'), 'date');
+            assert.equal(await tab.getByRole('link', { name: 'Sat Dec 19: Day off', exact: true }).count(), 1);
+            assert.equal(await tab.getByRole('group', { name: 'Bookings by day, 2026' }).getAttribute('aria-describedby') !== null, true, 'the grid is a named group that says how its keys work');
+            // Shades: five levels, the legend's five swatches the same colours.
+            const levels = await tab.$$eval('[data-year-day]', (as) => Object.fromEntries([0, 1, 2, 3, 4].map((l) => [l, [...new Set(as.filter((a) => a.dataset.level === String(l)).map((a) => getComputedStyle(a).backgroundColor))]])));
+            const legend = await tab.$$eval('[data-legend-level]', (ls) => ls.map((l) => getComputedStyle(l).backgroundColor));
+            assert.deepEqual(Object.values(levels).map((c) => c.length), [1, 1, 1, 1, 1], 'one colour a level');
+            assert.deepEqual(Object.values(levels).map((c) => c[0]), legend, 'the legend shows the same five shades');
+            assert.equal(new Set(legend).size, 5, 'five distinct shades');
+            assert.equal(await tab.locator('[data-year-day="2026-12-17"]').getAttribute('data-level'), '2', '40% full is the third shade');
+            // Months over the column their first day falls in.
+            const months = await tab.$$eval('[data-year-month]', (ms) => ms.map((m) => m.textContent.trim()));
+            assert.deepEqual(months, ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+            for (const [label, date] of [['Mar', '2026-03-01'], ['Dec', '2026-12-01']]) {
+                const x = await tab.locator('[data-year-month]', { hasText: label }).evaluate((m) => Math.round(m.getBoundingClientRect().left));
+                const sx = await tab.locator(`[data-year-day="${date}"]`).evaluate((a) => Math.round(a.getBoundingClientRect().left));
+                assert.equal(x, sx, `${label} sits over the week of its first day`);
+            }
+            // Keyboard: Tab lands on today; ↓ a day, → a week, ← back, Home and End the year's ends; off the edge stays put; Tab leaves the grid.
+            await tab.locator('[data-segment-links] a').last().focus();
+            await tab.keyboard.press('Tab');
+            const at = () => tab.evaluate(() => document.activeElement.dataset.yearDay);
+            assert.equal(await at(), '2026-12-17', 'one Tab reaches the grid, on today');
+            await tab.keyboard.press('ArrowDown');
+            assert.equal(await at(), '2026-12-18', '↓ the next day');
+            await tab.keyboard.press('ArrowRight');
+            assert.equal(await at(), '2026-12-25', '→ a week later');
+            await tab.keyboard.press('ArrowLeft');
+            await tab.keyboard.press('ArrowUp');
+            assert.equal(await at(), '2026-12-17', '← a week earlier, ↑ the day before');
+            await tab.keyboard.press('Home');
+            assert.equal(await at(), '2026-01-01', 'Home: the first day');
+            await tab.keyboard.press('ArrowUp');
+            assert.equal(await at(), '2026-01-01', 'nothing before the first day');
+            await tab.keyboard.press('End');
+            assert.equal(await at(), '2026-12-31', 'End: the last day');
+            assert.equal(await tab.locator('[data-year-day][tabindex="0"]').getAttribute('data-year-day'), '2026-12-31', 'the tab stop follows');
+            await tab.keyboard.press('Tab');
+            assert.equal(await tab.evaluate(() => document.activeElement.closest('[data-year-heat]') === null), true, 'one Tab leaves the grid');
+            await tab.keyboard.press('Shift+Tab');
+            assert.equal(await at(), '2026-12-31', 'and Shift+Tab comes back to the last day visited');
+            await zoomCommon(tab, `year ${scheme} 1280px`);
+            await zoomShot(tab, `year-${scheme}-1280`);
+            await tab.setViewportSize({ width: 390, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await tab.getByRole('group', { name: 'Bookings by day, 2026' }).evaluate((g) => g.scrollWidth > g.clientWidth), true, `${scheme} 390px: the grid scrolls in its own box`);
+            await tab.reload();
+            await tab.waitForSelector('[data-year-heat]');
+            await tab.waitForTimeout(300);
+            const inView = await tab.locator('[data-year-day="2026-12-17"]').evaluate((a) => { const r = a.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; });
+            assert.equal(inView, true, 'opened on a phone, today is scrolled into view');
+            await zoomCommon(tab, `year ${scheme} 390px`);
+            await zoomShot(tab, `year-${scheme}-390`);
+        }, { width: 1280, height: 900 });
+    }
+    // Sunday first: Dec 17 (a Thursday) is the fifth row; from Monday, the fourth. Jan 1 (a Thursday) is the first column either way.
+    for (const [query, row] of [['', 3], ['&sunday', 4]]) {
+        await onPage(`calendar-zoom&period=year${query}`, async (tab) => {
+            await tab.waitForSelector('[data-year-heat]');
+            const rowOf = (date) => tab.locator(`[data-year-day="${date}"]`).evaluate((a) => Number(getComputedStyle(a).getPropertyValue('--row')) - 2);
+            assert.equal(await rowOf('2026-12-17'), row, `${query || 'Monday'} first: Thursday on row ${row}`);
+            assert.equal(await rowOf('2026-12-13'), query ? 0 : 6, 'Sunday first or last');
+        }, { width: 1280, height: 900 });
+    }
+});
+
 // ResourceTimeline (?resource-timeline): one day, rooms down in collapsible floors, hours across, on the host's FullCalendar (docs/calendar.md). Bars sit by
 // start and end; a blocked span is hatched and read; the now-line sits at the location's time (the clock is fixed at 2:30 pm in Toronto). A free stretch
 // shows a ghost and a click asks to book it; a bar opens on a click (ctrl and middle carried). Drag moves (time and room) and the right edge resizes, in

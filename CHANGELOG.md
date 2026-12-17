@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.160.0
+
+Features affected: none (the new views are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+An app's staff dashboard shows today's rooms in a ResourceTimeline and wanted to zoom out to the week, the month and the year, with the period in the URL, without hand-rolling three views. The server does every date sum and sends fills, counts and URLs; the new components draw and link.
+
+### Added
+
+- **ResourceWeek** ([docs/calendar.md › ResourceWeek](docs/calendar.md#resourceweek)): rooms down in ResourceTimeline's groups, seven days across under ResourceBoard's day headings, each booking a bar inside its day at its time, overlapping bars on lines of their own. A cell whose shortest bar would be under 0.75rem shows its count instead ("3", `data-week-counted`), measured on every resize. A screen reader hears the count and every booking either way. A day with `href` links its date to that day's view. Below `md`, ResourceBoard's day-by-day list.
+- **MonthHeat** ([docs/calendar.md › MonthHeat](docs/calendar.md#monthheat)): the server's weeks as rows in its `weekdays` order (Sunday- or Monday-first), each day an Inertia Link to its URL with its count, percent and a toned meter of its 0..1 fill; an empty day reads Nothing booked (Day off when off). Each link is named "Thu Dec 17: 6 bookings, 40% full". Below `md`, a list.
+- **YearHeat** ([docs/calendar.md › YearHeat](docs/calendar.md#yearheat)): a GitHub-style heat map, weeks as columns, months labelled over the week of their 1st, five shades with a legend, every square a named link. One tab stop (a roving tabindex on today, then the last day visited): the arrow keys move a day or a week, Home and End go to the year's ends. Chosen over 365 tab stops and over a `grid` role, so each square stays a plain link; the docs say why.
+- `heatName`, `heatLevel`, `BOOKINGS` and the types `HeatDay`, `HeatWeek`, `HeatMonth`, `HeatNoun`, `WeekDay`, `WeekEvent`.
+- A Day / Week / Month / Year switch is SegmentLinks, documented with the four views; the kit adds no switch component.
+- Adoption: a `calendar.zoom` row (hand-rolled `*Heatmap*`, `*YearHeat*`, `*MonthHeat*`, `*ResourceWeek*`, `*RoomWeek*` views), with an adopted and a hand-rolled fixture; `has-calendars` also counts the three new imports.
+
+### Changed
+
+- ResourceBoard's day heading is its own component (`ResourceBoardDay`), shared with ResourceWeek; ResourceTimeline's bar colours and overlap lines are shared helpers in `resourceTimeline.ts`. Both render as before; their existing browser checks pass unchanged.
+
+What apps do: nothing. To zoom a calendar, send the days from the server and render the views under a SegmentLinks period switch, as docs/calendar.md shows.
+
+Checked by three new browser checks on `?calendar-zoom` (a dashboard over Dec 2026, today Thu Dec 17), light and dark at 1280 and 390px with axe and contrast and no sideways page scroll. ResourceWeek: two overlapping 90-minute bookings drawn as bars on two lines at their times at 1280px and as a count of 2 at 800px, a 15-minute booking making its cell a count at any width, the screen-reader text, the linked and named day headings, and the phone list by time. MonthHeat: Dec 1 under Tue and Dec 17 under Thu with Monday-first and Sunday-first weeks, the links' names and URLs, the 40% meter, Nothing booked and Day off, the tab order, and the phone list. YearHeat: 365 named links with one tab stop on today, the five shades matching the legend, months over their 1st's week, the arrow keys, Home and End and the year's edges, one Tab out and Shift+Tab back to the last day, Thursday on row 3 or 4 by the first weekday, and the grid scrolling in its own box at 390px with today in view. The browser floor goes from 749 to 752. Not covered: a real Laravel host sending these props, Inertia visits through the real router (the stub Link is a plain anchor), Safari and Firefox, and a real screen reader.
+
 ## v0.159.0
 
 Features affected: mcp. `mcp` re-pinned `sha256:d2141697…0a708a` → `sha256:dd2105de…c544e3` (`pages/Workspace/Settings/Connections/Page.vue`). Config: `kit.mcp.page` gains `order`, `sections` and `toggle` (all optional, off by default). `ConnectionsViewModel` gains `sections` and `access`: additive. New route `PUT …/settings/connections/allowed`.

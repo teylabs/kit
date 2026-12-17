@@ -5,6 +5,7 @@ import Badge from '@/components/Kit/Feedback/Badge.vue';
 import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import { cellKey, resourceBoardPlugin } from './resourceBoard';
 import ResourceBoardCell from './ResourceBoardCell.vue';
+import ResourceBoardDay from './ResourceBoardDay.vue';
 import type {
     BoardDay,
     BoardEvent,
@@ -232,32 +233,7 @@ const otherResources = (event: BoardEvent<Extra>) =>
                             :title="day.off ?? undefined"
                             :aria-current="day.today ? 'date' : undefined"
                         >
-                            <span class="flex items-center gap-2">
-                                <span
-                                    :class="[
-                                        'text-foreground',
-                                        day.today && 'font-semibold',
-                                    ]"
-                                    >{{ day.weekday }}</span
-                                >
-                                <Badge
-                                    v-if="day.today"
-                                    tone="info"
-                                    data-board-today
-                                    >Today</Badge
-                                >
-                            </span>
-                            <span class="block font-normal">{{
-                                day.label
-                            }}</span>
-                            <span
-                                v-if="day.off"
-                                class="block text-xs font-normal"
-                                data-board-day-off
-                                >Day off<span class="sr-only"
-                                    >: {{ day.off }}</span
-                                ></span
-                            >
+                            <ResourceBoardDay :day="day" />
                         </th>
                     </tr>
                 </thead>

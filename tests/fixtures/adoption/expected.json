@@ -996,6 +996,24 @@
       "why": "The rooms page passes its FullCalendar to the kit ResourceTimeline and saves the moves and bookings it emits."
     },
     {
+      "app": "calendar-zoom-hand-rolled",
+      "surface": "calendar.zoom",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "hand-rolled",
+      "why": "A staff dashboard draws its own year of bookings as a GitHub-style heat map (BookingHeatmap.vue) beside the kit Calendar, as an app did before the kit had one."
+    },
+    {
+      "app": "calendar-zoom-adopted",
+      "surface": "calendar.zoom",
+      "facts": {
+        "has-calendars": true
+      },
+      "row": "adopted",
+      "why": "The dashboard's Week, Month and Year zooms draw the server's days with the kit ResourceWeek, MonthHeat and YearHeat."
+    },
+    {
       "app": "blade-no-js-hand-rolled",
       "surface": "form.blade",
       "facts": {
