@@ -482,7 +482,9 @@ return [
         'allowed' => null,
         // The connections page: `section` false leaves it out of the settings sections (the app links to it itself); `parent` is its breadcrumb parent's route name and
         // `title` its heading and crumb (null keeps the workspace settings and "Agent Integration"); `cards` false lists only the connections, without the address and the
-        // "add an agent" cards, for a page placed under the app's own connect page.
-        'page' => ['section' => true, 'parent' => null, 'title' => null, 'cards' => true],
+        // "add an agent" cards, for a page placed under the app's own connect page. `sections` adds the app's own (`['component' => 'Name', 'order' => int,
+        // 'props' => null|callable|class-string]`, rendering resources/js/agent-sections/Name.vue), `order` moves the kit's (approve 100, connections 200, add 300,
+        // access 400), and `toggle` (`fn (int $workspaceId, bool $allowed): void`) draws the "Let agents connect" switch (docs/mcp-consent.md › The page's sections).
+        'page' => ['section' => true, 'parent' => null, 'title' => null, 'cards' => true, 'order' => [], 'sections' => [], 'toggle' => null],
     ],
 ];

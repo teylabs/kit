@@ -6,11 +6,11 @@ A card is a `Surface` in parts. Use them instead of a hand-rolled bordered `div`
 | --- | --- |
 | `Card` | The frame: a Surface with no padding, its parts divided by a rule. A `section` by default, so its header's heading names it. |
 | `CardHeader` | The title as a real heading (`level`, 3 by default), from `title` or the default slot. A `#meta` line under it; `#avatar` and `#leading` (a drag grip) before it; `#status` and `#actions` on the other side. |
-| `CardBody` | The content, in the card's gutters. |
+| `CardBody` | The content, in the card's gutters. `gutter="section"` (on CardHeader too) takes the section components' `px-6` at every width instead, to line up with a SettingsSection or ConnectionCard. |
 | `CardFooter` | A compact footer; `sticky` keeps it at the bottom of a scrolling card. |
 | `CardBanner` | A short centred band at the top that draws the eye. Its words carry the meaning, never the colour alone. |
 | `RecordCard` | One record: a header with `#meta` and `#actions`, details in the body, a muted `#footer`. |
-| `ActionCard` | A plain panel with one decision in it, no header band: a `title` and `description` (or `#description`, capped at `max-w-xl`) on the left, `#actions` on the right (centred, or top-right with `align="top"`), `tone="danger"`, more below in the default slot. |
+| `ActionCard` | A plain panel with one decision in it, no header band: a `title` and `description` (or `#description`, capped at `max-w-xl`) on the left, `#actions` on the right (centred, or top-right with `align="top"`), `tone="danger"`, more below in the default slot. Its title, text and body sit in the section components' `px-6` gutter (0.159), so on a settings page they line up with a SettingsSection or ConnectionCard. |
 | `SummaryCard` | A card with a header band: a muted header with an optional `#icon` and `#actions`, the content (or `#body`), a sticky `#footer`. With an empty default slot and no `#body` it has no body. |
 
 > **v0.16 swapped these two names** to match the apps they came from. Before v0.16, `ActionCard` was the header-band card and `SummaryCard` the panel. See [Upgrading to 0.16](#upgrading-to-016).

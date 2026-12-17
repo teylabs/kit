@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CARD_GUTTER, CARD_TONES, type CardTone } from './cardTone';
+import {
+    CARD_GUTTER,
+    CARD_TONES,
+    SECTION_GUTTER,
+    type CardGutter,
+    type CardTone,
+} from './cardTone';
 
 /*
  * A card's header (docs/cards.md): the title as a real heading at `level` (3 by default; the page decides the hierarchy) from `title` or the default slot (a
@@ -10,7 +16,8 @@ import { CARD_GUTTER, CARD_TONES, type CardTone } from './cardTone';
  * centres them across the title and meta, `start` puts them at the top, and `baseline` lines up text in `#leading` or `#avatar` (an index such as "5.")
  * with the title's first line. `actionsAlign` places `#status` and `#actions` against the title column: `center` (default) or `start` (pinned to the top). A long title truncates and leaves `#status` and `#actions` on its row. `stackActions` puts them on
  * their own line under the title below `sm` (a phone), whatever their width. `#dismiss` (a close X) sits in the header's top-right corner, outside `#actions`,
- * at the same spot whatever the title and actions, and the header keeps room for it at its end.
+ * at the same spot whatever the title and actions, and the header keeps room for it at its end. `gutter="section"` takes the section components' px-6 at every
+ * width in place of the card's own, so the header lines up with a SettingsSection or ConnectionCard beside it (ActionCard does).
  */
 const props = withDefaults(
     defineProps<{
@@ -21,6 +28,7 @@ const props = withDefaults(
         align?: 'center' | 'start' | 'baseline';
         actionsAlign?: 'center' | 'start';
         stackActions?: boolean;
+        gutter?: CardGutter;
     }>(),
     {
         title: null,
@@ -30,6 +38,7 @@ const props = withDefaults(
         align: 'center',
         actionsAlign: 'center',
         stackActions: false,
+        gutter: 'card',
     },
 );
 const heading = computed(() => `h${props.level}`);
@@ -43,7 +52,10 @@ const aligns = {
 <template>
     <header
         :class="[
-            !unstyled && [CARD_GUTTER, 'py-4'],
+            !unstyled && [
+                gutter === 'section' ? SECTION_GUTTER : CARD_GUTTER,
+                'py-4',
+            ],
             tone && CARD_TONES[tone],
             $slots.dismiss && [
                 'relative',

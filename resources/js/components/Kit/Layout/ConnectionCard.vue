@@ -11,6 +11,8 @@ import { provideCard } from '@/components/Kit/Surface/surface';
 // One external connection on a settings page (docs/connection-card.md), the shape of an accounting, payments or agent provider: its name, a status badge
 // (connected, not connected, checking, failed), what it is connected to and since when, the last check, the last error, and the connect or disconnect
 // `actions`. `status` checking marks it aria-busy and says so; its actions stay usable (Disconnect cancels a stuck check). The header keeps one height with or without `description`, so a row of cards aligns. Every state is the same Badge with a dot; only the tone changes. The `#default` slot holds extra settings (a FormCard stays outside, as its own section). Its own card.
+// The actions sit in the header (0.159), as ActionCard's do: at the end, after the badge, centred on the title and description; below `sm` (a phone) on their
+// own line under the text, from its start edge, while the badge stays on the title's line.
 type Status = 'connected' | 'disconnected' | 'checking' | 'error';
 const props = withDefaults(
     defineProps<{
@@ -57,8 +59,11 @@ const badge = computed(
         class="bg-card text-card-foreground divide-border divide-y rounded-xl border shadow-(--kit-card-shadow)"
         :data-connection="status"
     >
-        <div class="flex flex-wrap items-start justify-between gap-3 px-6 py-4">
-            <div class="flex min-w-0 flex-1 flex-col">
+        <div
+            class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 px-6 py-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
+            data-connection-header
+        >
+            <div class="flex min-w-0 flex-col">
                 <SectionHeader
                     :title="title"
                     :description="description"
@@ -74,8 +79,27 @@ const badge = computed(
                 </p>
             </div>
             <Badge :tone="badge[0]" dot>{{ badge[1] }}</Badge>
+            <ActionBar
+                v-if="actions.length"
+                :actions="actions"
+                class="max-sm:col-span-2"
+                data-connection-actions
+                v-bind="forward"
+            />
         </div>
-        <div class="flex flex-col gap-3 p-6">
+        <div
+            v-if="
+                account ||
+                connectedAt ||
+                lastCheckedAt ||
+                status === 'checking' ||
+                status === 'disconnected' ||
+                error ||
+                $slots.default
+            "
+            class="flex flex-col gap-3 p-6"
+            data-connection-body
+        >
             <dl
                 v-if="account || connectedAt || lastCheckedAt"
                 class="text-muted-foreground grid gap-1 text-sm"
@@ -122,11 +146,6 @@ const badge = computed(
                 {{ error }}
             </p>
             <slot />
-            <ActionBar
-                v-if="actions.length"
-                :actions="actions"
-                v-bind="forward"
-            />
         </div>
     </section>
 </template>
