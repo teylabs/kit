@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.161.0
+
+Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+An app places staff holds (cleaning, prep, tear-down, closed) that block a whole room and wanted them on ResourceTimeline drawn as "room unavailable", not as someone's booking, with a legend key that matches and a word of its own for the phone list's Book button.
+
+### Added
+
+- **A `hold` bar variant** on ResourceTimeline and ResourceWeek ([docs/calendar.md › Holds and the legend](docs/calendar.md#holds-and-the-legend)). It is hatched in the bar's own text colour like `held`, but leaning the other way at half the period (3px stripes at 45° against held's 6px at 135°), so a room's staff time never reads as a pending booking. Without a `tone` it is slate. It takes the room like any bar, and reads "Unavailable" after its title, time and room. ResourceWeek draws it at 45° in its small bars and with the timeline's hatch in its phone list. Kept apart from `held`, not merged with it, because the two mean opposite things to the person booking: held is someone's booking waiting on payment, a hold is the room closed to everyone.
+- **An event's own `reason`**, read in place of the variant's word on any bar, in the grid, the tooltip, the phone list and ResourceWeek: "Cleaning, 6:00 AM – 7:30 AM, Nourish Kitchen, Closed for cleaning". The kit still composes the title, time and room, because the bar shows its title then its time and the name must hold that text in order (WCAG 2.5.3): a whole name of the app's own, such as "Cleaning, Nourish Kitchen, 6:00 AM to 7:30 AM", fails axe's `label-content-name-mismatch` on the bar.
+- **`TimelineSwatch`**: a legend's key, a 24×16px box drawn with a bar's own tone and variant classes, hatch included, `aria-hidden` beside the legend's text.
+- **ResourceTimeline's `create-label`** (`'Book'` by default): the word on the phone list's button for a free stretch, such as `'Reserve'`; its name adds the room and time ("Reserve Nook at 9:30 AM").
+
+### Changed
+
+- **ResourceWeek's counts leave holds out** ([docs/calendar.md › ResourceWeek](docs/calendar.md#resourceweek)). A hold isn't a booking, so a day with one booking and a cleaning reads "1 booking", not "2 bookings". A cell's count and its screen-reader count cover bookings only, and a cell of holds alone draws its bars with no count. A day of holds alone reads Nothing booked (or Day off), or Unavailable when holds cover every room's hours, never "0 bookings".
+- The token contrast check reads both of ResourceTimeline's hatches from the source and prints each one's worst case. Both are at 18%, the most that keeps a bar's text at 4.5:1 on a stripe in every tone, light and dark (4.56:1, dark neutral). A stripe stands off its fill by at least 1.31:1 (light neutral; slate, a hold's default, is 1.40:1 light and 1.50:1 dark), and the browser check now counts the stripes on a 1x screenshot.
+
+What apps do: nothing. To show staff holds, send them as events with `variant: 'hold'` (and `editable: false` when they shouldn't move), optionally a `reason`, and put a TimelineSwatch legend above the timeline.
+
+Checked by a new browser check on `?resource-timeline&holds` and `?calendar-zoom&period=week&holds`, light and dark at 1280 and 390px, each at 1x and 2x, with axe and contrast and no sideways page scroll: each legend swatch's hatch, fill and border equal its bar's; hold and held hatch at 45° and 135°; a hold without a tone takes the slate lease's fill; the names with and without a `reason`; no ghost under a hold; a 1x screenshot of each hatched bar decoded in the page shows its stripes along one row at 1.2:1 or more; on the phone, the Nook's day with the hold in its time, the hold's name and hatch, and "Reserve Nook at 9:30 AM" asking to book. The week reads both holds in its grid and list, and its day summaries read Unavailable (Monday closed in every room), 1 booking (Tuesday's lease and cleaning) and Nothing booked (Friday's tear-down alone); these fail when holds are counted. The token contrast check fails on v0.160.0's source, whose ResourceTimeline has no `hold` hatch. Not covered: Calendar (it has no `hold` variant; its `held` is unchanged), and Windows high-contrast mode, where backgrounds drop and a hold reads by its name alone.
+
 ## v0.160.0
 
 Features affected: none (the new views are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.

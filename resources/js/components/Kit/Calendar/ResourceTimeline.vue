@@ -70,6 +70,8 @@ const props = withDefaults(
         /** How long the slot under the cursor is drawn, and what a click asks for. */
         defaultMinutes?: number;
         canCreate?: boolean;
+        /** The phone list's word on a free stretch's button, such as 'Reserve'; its name adds the room and time ("Book Studio at 9:00 AM"). */
+        createLabel?: string;
         readOnly?: boolean;
         /** Hours share the width down to 2.5rem each (4.5rem without), so a long day fits a modal; below that the grid scrolls. */
         fit?: boolean;
@@ -94,6 +96,7 @@ const props = withDefaults(
         resourceLabel: 'Room',
         defaultMinutes: 60,
         canCreate: false,
+        createLabel: 'Book',
         readOnly: false,
         fit: false,
         resourceWidth: '12rem',
@@ -875,7 +878,8 @@ const barLabel = (bar: Bar, resource: TimelineResource) =>
         bar.event.title,
         range(bar.begins, bar.ends),
         resource.title,
-        bar.event.variant ? VARIANT[bar.event.variant] : null,
+        bar.event.reason ||
+            (bar.event.variant ? VARIANT[bar.event.variant] : null),
     ]
         .filter(Boolean)
         .join(', ');
@@ -1326,8 +1330,8 @@ const barClass = (bar: Bar) => [
                             item.bar.event.variant ?? undefined
                         "
                         :aria-label="
-                            item.bar.event.variant
-                                ? `${item.bar.event.title}, ${VARIANT[item.bar.event.variant]}`
+                            item.bar.event.reason || item.bar.event.variant
+                                ? `${item.bar.event.title}, ${item.bar.event.reason || VARIANT[item.bar.event.variant!]}`
                                 : undefined
                         "
                         @click="open(item.bar, $event)"
@@ -1347,11 +1351,11 @@ const barClass = (bar: Bar) => [
                             v-if="canCreate"
                             type="button"
                             class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-                            :aria-label="`Book ${titleOf(picked)} at ${label(item.start)}`"
+                            :aria-label="`${createLabel} ${titleOf(picked)} at ${label(item.start)}`"
                             data-timeline-book
                             @click="book(item.start, item.end)"
                         >
-                            Book
+                            {{ createLabel }}
                         </button>
                     </template>
                 </li>

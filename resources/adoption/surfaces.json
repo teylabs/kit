@@ -4062,7 +4062,8 @@
           "@/components/Kit:ResourceTimeline",
           "@/components/Kit:resourceTimelinePlugin",
           "@/components/Kit:minutesOf",
-          "@/components/Kit:timeOf"
+          "@/components/Kit:timeOf",
+          "@/components/Kit:TimelineSwatch"
         ],
         "components": [
           "ResourceTimeline"

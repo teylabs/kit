@@ -39,6 +39,8 @@ export {
 // One day, rooms down (grouped, collapsible) and hours across on the host's FullCalendar: bars by start and end, drag, resize, "Move to…" and step keys,
 // asked of `beforeMove` first; click-to-book; emits move, create and open, never saves (docs/calendar.md).
 export { default as ResourceTimeline } from './Calendar/ResourceTimeline.vue';
+// A legend's key drawn with a bar's tone and variant, hatch included.
+export { default as TimelineSwatch } from './Calendar/TimelineSwatch.vue';
 export {
     minutesOf,
     resourceTimelinePlugin,

@@ -7,8 +7,10 @@ import { BOOKINGS, counted, heatColour, type HeatNoun } from './heat';
 import { cellKey } from './resourceBoard';
 import ResourceBoardDay from './ResourceBoardDay.vue';
 import {
+    barTone,
     clockLabel,
     eventClass,
+    freeStretches,
     minutesOf,
     stackLines,
     type TimelineGroup,
@@ -52,7 +54,8 @@ const span = computed(() => Math.max(to.value - from.value, 1));
 
 /** `start` and `end` are what's drawn, cut to the hours (equal when the booking is wholly outside them); `line` its line in the cell. */
 type Bar = { event: WeekEvent; start: number; end: number; line: number };
-type Cell = { bars: Bar[]; lines: number; shortest: number };
+/** `booked` counts the cell's bookings: a hold (staff time) is drawn and read but is no one's booking. */
+type Cell = { bars: Bar[]; lines: number; shortest: number; booked: number };
 const cells = computed(() => {
     const map: Record<string, Cell> = {};
 
@@ -68,8 +71,10 @@ const cells = computed(() => {
             bars: [],
             lines: 1,
             shortest: Infinity,
+            booked: 0,
         });
         cell.bars.push({ event, start, end, line: 0 });
+        cell.booked += event.variant === 'hold' ? 0 : 1;
         cell.shortest = Math.min(cell.shortest, end - start);
     }
 
@@ -110,8 +115,9 @@ onBeforeUnmount(() => {
     observer?.disconnect();
     cancelAnimationFrame(measuring);
 });
-/** Whether a cell shows its count: its shortest bar would be under 0.75rem. */
+/** Whether a cell shows its count: it has a booking and its shortest bar would be under 0.75rem. Holds alone stay bars. */
 const counts = (cell: Cell) =>
+    cell.booked > 0 &&
     track.value > 0 &&
     (track.value * cell.shortest) / span.value < 0.75 * rem.value;
 
@@ -124,12 +130,38 @@ const barLabel = (event: WeekEvent, resource: TimelineResource, day: WeekDay) =>
         range(event),
         resource.title,
         `${day.weekday} ${day.label}`,
-        event.variant ? VARIANT[event.variant] : null,
+        state(event),
     ]
         .filter(Boolean)
         .join(', ');
+/** The words after the rest: the event's own reason, else its variant's word. */
+const state = (event: WeekEvent) =>
+    event.reason || (event.variant ? VARIANT[event.variant] : null);
 
 const resources = computed(() => props.groups.flatMap((g) => g.resources));
+// A day's summary on the phone: its bookings counted (holds left out), else Unavailable when holds cover every room's hours, Day off, or Nothing booked.
+const daySummary = (day: WeekDay, booked: number) => {
+    if (booked) {
+        return counted(booked, props.noun, locale);
+    }
+
+    const held = resources.value.every(
+        (resource) =>
+            freeStretches(
+                (cellOf(resource.id, day.date)?.bars ?? [])
+                    .filter((bar) => bar.event.variant === 'hold')
+                    .map((bar): [number, number] => [bar.start, bar.end]),
+                from.value,
+                to.value,
+            ).length === 0,
+    );
+
+    return held && resources.value.length
+        ? 'Unavailable'
+        : day.off
+          ? 'Day off'
+          : 'Nothing booked';
+};
 const agenda = computed(() =>
     props.days.map((day) => ({
         ...day,
@@ -269,19 +301,19 @@ const agenda = computed(() =>
                                             class="bg-muted text-foreground inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-semibold tabular-nums"
                                             :title="
                                                 counted(
-                                                    cell.bars.length,
+                                                    cell.booked,
                                                     noun,
                                                     locale,
                                                 )
                                             "
                                             aria-hidden="true"
                                             data-week-count
-                                            >{{ cell.bars.length }}</span
+                                            >{{ cell.booked }}</span
                                         >
-                                        <span class="sr-only"
+                                        <span v-if="cell.booked" class="sr-only"
                                             >{{
                                                 counted(
-                                                    cell.bars.length,
+                                                    cell.booked,
                                                     noun,
                                                     locale,
                                                 )
@@ -302,12 +334,15 @@ const agenda = computed(() =>
                                                         : bar.event.variant ===
                                                             'held'
                                                           ? 'bg-[repeating-linear-gradient(135deg,var(--tone)_0_3px,transparent_3px_6px)]'
-                                                          : 'bg-(--tone)',
+                                                          : bar.event
+                                                                  .variant ===
+                                                              'hold'
+                                                            ? 'bg-[repeating-linear-gradient(45deg,var(--tone)_0_2px,transparent_2px_4px)]'
+                                                            : 'bg-(--tone)',
                                                 ]"
                                                 :style="{
                                                     '--tone': heatColour(
-                                                        bar.event.tone ??
-                                                            'info',
+                                                        barTone(bar.event),
                                                     ),
                                                     '--top': `calc(${bar.line} * 0.875rem + 0.25rem)`,
                                                     '--left': at(bar.start),
@@ -376,13 +411,18 @@ const agenda = computed(() =>
                     <Badge v-if="day.today" tone="info" data-board-today
                         >Today</Badge
                     >
-                    <span class="text-muted-foreground ml-auto text-xs">{{
-                        day.items.length
-                            ? counted(day.items.length, noun, locale)
-                            : day.off
-                              ? 'Day off'
-                              : 'Nothing booked'
-                    }}</span>
+                    <span
+                        class="text-muted-foreground ml-auto text-xs"
+                        data-week-summary
+                        >{{
+                            daySummary(
+                                day,
+                                day.items.filter(
+                                    ({ event }) => event.variant !== 'hold',
+                                ).length,
+                            )
+                        }}</span
+                    >
                 </h3>
                 <ul
                     v-if="day.items.length"
@@ -409,9 +449,7 @@ const agenda = computed(() =>
                             }}<span class="sr-only"
                                 >, {{ resource.title
                                 }}{{
-                                    event.variant
-                                        ? `, ${VARIANT[event.variant]}`
-                                        : ''
+                                    state(event) ? `, ${state(event)}` : ''
                                 }}</span
                             ></span
                         >
