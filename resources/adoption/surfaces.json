@@ -4109,7 +4109,8 @@
           "@/components/Kit:MonthHeat",
           "@/components/Kit:YearHeat",
           "@/components/Kit:heatName",
-          "@/components/Kit:heatLevel"
+          "@/components/Kit:heatLevel",
+          "@/components/Kit:BOOKINGS"
         ],
         "components": [
           "ResourceWeek",

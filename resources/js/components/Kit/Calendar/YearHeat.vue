@@ -154,7 +154,7 @@ const label = (day: HeatDay) => heatName(day, props.noun, locale);
                     :aria-current="day.today ? 'date' : undefined"
                     :title="label(day)"
                     :class="[
-                        'focus-visible:outline-ring col-start-(--col) row-start-(--row) block aspect-square rounded-[3px] border border-black/10 bg-(--shade) focus-visible:outline-2 focus-visible:outline-offset-1 dark:border-white/10',
+                        'focus-visible:outline-ring col-start-(--col) row-start-(--row) block aspect-square rounded-xs border border-black/10 bg-(--shade) focus-visible:outline-2 focus-visible:outline-offset-1 dark:border-white/10',
                         day.today && 'outline-foreground outline-1',
                     ]"
                     :style="{
@@ -180,7 +180,7 @@ const label = (day: HeatDay) => heatName(day, props.noun, locale);
             <span
                 v-for="(name, level) in LEGEND"
                 :key="level"
-                class="size-3 rounded-[3px] border border-black/10 bg-(--shade) dark:border-white/10"
+                class="size-3 rounded-xs border border-black/10 bg-(--shade) dark:border-white/10"
                 :style="{ '--shade': shade(level) }"
                 :title="name"
                 aria-hidden="true"
