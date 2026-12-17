@@ -7,13 +7,18 @@ import ResourceWeek from '@/components/Kit/Calendar/ResourceWeek.vue';
 import YearHeat from '@/components/Kit/Calendar/YearHeat.vue';
 import type { HeatDay, HeatMonth, HeatWeek } from '@/components/Kit/Calendar/heat';
 import type { TimelineEvent, TimelineGroup, WeekDay, WeekEvent } from '@/components/Kit/Calendar/resourceTimeline';
+import PageGrid from '@/components/Kit/Layout/PageGrid.vue';
 import SegmentLinks from '@/components/Kit/Layout/SegmentLinks.vue';
+import Widget from '@/components/Kit/Layout/Widget.vue';
 
 // The zoom views (?calendar-zoom&period=day|week|month|year, week by default; &dark under .dark; &sunday starts weeks on Sunday, Monday otherwise): a staff
 // dashboard's calendar with a Day / Week / Month / Year switch (SegmentLinks), each link the same page with another period, as an app's server would send.
 // This page stands in for the server: it does the date sums (weeks, padding, fills) the components never do. Today is Thu Dec 17, 2026. The week (Dec
 // 14–20) puts three bookings in Studio on Thursday, one only 15 minutes (a count at any width), two overlapping 90-minute ones in the Board room on Wednesday
 // (bars on two lines at 1280px, a count at 800px), and a day off on the weekend. Every day's URL is /calendar?period=day&date=… .
+// &dashboard is the app's staff dashboard: a 111px pinned shell bar (--shell-top), a main-aside-wide PageGrid (7/5, a ~42rem main column at 1280px) whose
+// main column holds today's rooms (a compact, fit, read-only ResourceTimeline with a 9rem room column) and the week, each in a Widget card, and a tall aside.
+// &slideover puts the same timeline in a 40rem panel instead of a Widget; &wide puts an ordinary read-only timeline in one full-width Widget.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 const period = query.get('period') ?? 'week';
@@ -91,7 +96,29 @@ const events: WeekEvent[] = [
 const dayEvents: TimelineEvent[] = events.filter((e) => e.date === TODAY).map(({ date: _, ...e }) => ({ ...e, extendedProps: {} }));
 </script>
 <template>
-    <div class="bg-background text-foreground min-h-screen">
+    <div v-if="query.has('dashboard')" class="bg-background text-foreground min-h-[300vh] [--shell-top:111px]">
+        <header class="bg-card border-border sticky top-0 z-30 h-[111px] border-b px-6 py-4" data-shell-top><h1 class="text-xl font-semibold">Dashboard</h1></header>
+        <main class="mx-auto max-w-7xl p-6">
+            <div v-if="query.has('slideover')" class="border-border bg-card ml-auto w-full max-w-[40rem] rounded-xl border p-6" data-zoom-frame>
+                <ResourceTimeline :full-calendar="FullCalendar" :date="TODAY" day-starts="08:00" day-ends="18:00" :groups="groups" :events="dayEvents" caption="Rooms on Thursday, Dec 17" hide-title compact fit read-only resource-width="9rem" />
+            </div>
+            <Widget v-else-if="query.has('wide')" :widget="{ key: 'rooms', title: 'Rooms today' }" data-zoom-frame>
+                <ResourceTimeline :full-calendar="FullCalendar" :date="TODAY" day-starts="08:00" day-ends="18:00" :groups="groups" :events="dayEvents" caption="Rooms on Thursday, Dec 17" hide-title read-only />
+            </Widget>
+            <PageGrid v-else preset="main-aside-wide">
+                <div class="grid min-w-0 content-start gap-6" data-zoom-frame>
+                    <Widget :widget="{ key: 'rooms', title: 'Rooms today' }">
+                        <ResourceTimeline :full-calendar="FullCalendar" :date="TODAY" day-starts="08:00" day-ends="18:00" :groups="groups" :events="dayEvents" caption="Rooms on Thursday, Dec 17" hide-title compact fit read-only resource-width="9rem" />
+                    </Widget>
+                    <Widget :widget="{ key: 'week', title: 'This week' }">
+                        <ResourceWeek :caption="`Rooms, week of ${days[0].label}`" :groups="groups" :days="days" :events="events" day-starts="08:00" day-ends="18:00" />
+                    </Widget>
+                </div>
+                <Widget :widget="{ key: 'notes', title: 'Front desk' }"><p class="text-muted-foreground h-[60rem] p-6 text-sm">Notes for the day.</p></Widget>
+            </PageGrid>
+        </main>
+    </div>
+    <div v-else class="bg-background text-foreground min-h-screen">
         <main class="mx-auto grid max-w-6xl content-start gap-6 p-4 sm:p-8">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h1 class="text-xl font-semibold">Bookings</h1>

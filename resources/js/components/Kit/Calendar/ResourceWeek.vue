@@ -157,7 +157,7 @@ const agenda = computed(() =>
             class="bg-card border-border overflow-x-auto rounded-xl border shadow-xs max-md:hidden"
         >
             <table
-                class="w-full min-w-[48rem] table-fixed border-collapse text-sm"
+                class="w-full min-w-[36rem] table-fixed border-collapse text-sm"
             >
                 <caption class="sr-only">
                     {{

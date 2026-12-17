@@ -20,6 +20,7 @@ Widget, WidgetHeader, WidgetRow, StatusBar, StatPair, SegmentLinks and the see-a
 - `level`: the heading level (2). EmptyState's title is one level below.
 - Slots: `title`, `avatar`, `meta`, `badge`, `actions`, default.
 - On a tinted page ground it draws its own card, like DataTable and EmptyState.
+- The card clips its rounded corners with `overflow: clip`, not `hidden`, so it never becomes a scroll container: a sticky child (ResourceTimeline's hour header, a table's head) sticks to the page under the shell rather than to the card.
 
 `WidgetHeader` is its header row, exported for a frame of your own: `heading-id`, `meta`, `fill`, `level`, with slots `avatar`, default (the heading), `meta`, `badge` and `actions`.
 

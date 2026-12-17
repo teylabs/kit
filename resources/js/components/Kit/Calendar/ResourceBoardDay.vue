@@ -9,7 +9,7 @@ defineProps<{ day: BoardDay; href?: string | null }>();
 </script>
 
 <template>
-    <span class="flex items-center gap-2">
+    <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span :class="['text-foreground', day.today && 'font-semibold']">{{
             day.weekday
         }}</span>

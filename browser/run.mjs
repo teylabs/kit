@@ -4949,6 +4949,74 @@ test('YearHeat: weeks as columns, months labelled, five shades with a legend, na
     }
 });
 
+// The zoom views on a staff dashboard (?calendar-zoom&dashboard; &wide, &slideover): a 111px pinned shell (--shell-top), a main-aside-wide PageGrid whose
+// ~42rem main column holds a compact, fit, read-only ResourceTimeline (9rem room column) and the week, each in a Widget card. v0.160: a compact timeline keeps
+// its grid down to a 30rem box (`list-below`), the week's table fits the column, and a Widget clips with overflow:clip, so the hour header sticks to the page
+// under the shell instead of to the card, where it covered the first floor's heading. Light and dark at 1280 and 1440px (and 390px), with axe and contrast.
+test('ResourceTimeline and ResourceWeek on a dashboard: the grid in a 42rem Widget column, the hour header flush on the first floor and sticking under the shell', async () => {
+    const measure = (tab) => tab.evaluate(() => {
+        const timeline = document.querySelector('[data-resource-timeline]');
+        const head = timeline.querySelector('[data-timeline-head]')?.getBoundingClientRect();
+        const group = timeline.querySelector('[data-timeline-group]')?.getBoundingClientRect();
+        return {
+            box: timeline.getBoundingClientRect().width / 16,
+            grid: !!timeline.querySelector('[data-timeline-body]')?.offsetParent,
+            picker: !!timeline.querySelector('[data-timeline-picker]')?.offsetParent,
+            headBottom: head && Math.round(head.bottom),
+            headTop: head && Math.round(head.top),
+            groupTop: group && Math.round(group.top),
+            page: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    });
+    for (const scheme of ['light', 'dark']) {
+        for (const width of scheme === 'light' ? [1440, 1280] : [1280]) {
+            await onPage(`calendar-zoom&dashboard${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+                await tab.waitForSelector('[data-resource-timeline]');
+                const at = await measure(tab);
+                assert.equal(at.box > 38 && at.box < 45, true, `${scheme} ${width}px: the timeline's box is under 45rem (${at.box.toFixed(1)}rem)`);
+                assert.deepEqual([at.grid, at.picker], [true, false], `${scheme} ${width}px: a compact timeline keeps its grid in the dashboard's column`);
+                assert.equal(at.headBottom, at.groupTop, `${scheme} ${width}px: at scroll 0 the hour header ends where the first floor starts`);
+                assert.equal(await tab.locator('[data-widget="rooms"]').evaluate((w) => getComputedStyle(w).overflow), 'clip', 'the Widget clips without becoming a scroller');
+                const body = await tab.locator('[data-timeline-body]').evaluate((b) => b.scrollWidth <= b.clientWidth + 1);
+                assert.equal(body, true, 'ten fitted hours fit the column');
+                const week = await tab.locator('[data-resource-week] table').evaluate((t) => ({ visible: !!t.offsetParent, scrolls: t.parentElement.scrollWidth > t.parentElement.clientWidth + 1 }));
+                assert.deepEqual(week, { visible: true, scrolls: false }, `${scheme} ${width}px: the week keeps its grid in the column, without scrolling`);
+                assert.equal(at.page, false, 'no sideways page scroll');
+                await tab.evaluate(() => window.scrollTo(0, 260));
+                await tab.waitForTimeout(150);
+                const scrolled = await measure(tab);
+                assert.equal(scrolled.headTop, 111, `${scheme} ${width}px: scrolled, the header sticks under the 111px shell`);
+                await tab.evaluate(() => window.scrollTo(0, 0));
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                await zoomShot(tab, `dashboard-${scheme}-${width}`);
+            }, { width, height: 900 });
+        }
+    }
+    // An ordinary timeline in a full-width Widget: on v0.159.0 the card (overflow:hidden) was the sticky scroller and the header sat 50px over the first floor.
+    await onPage('calendar-zoom&dashboard&wide', async (tab) => {
+        await tab.waitForSelector('[data-timeline-head]');
+        const at = await measure(tab);
+        assert.equal(at.grid, true);
+        assert.equal(at.headBottom, at.groupTop, 'a full-width Widget: the header ends where the first floor starts');
+    }, { width: 1440, height: 900 });
+    // A 40rem slide-over: the compact grid at a 37rem box, the header flush as before.
+    await onPage('calendar-zoom&dashboard&slideover', async (tab) => {
+        await tab.waitForSelector('[data-timeline-head]');
+        const at = await measure(tab);
+        assert.deepEqual([at.grid, at.picker], [true, false], 'a compact timeline keeps its grid in a slide-over');
+        assert.equal(at.headBottom, at.groupTop, 'and its header ends where the first floor starts');
+    }, { width: 1440, height: 900 });
+    // A phone: the box is under 30rem, so the compact timeline is the room picker and list, and the week its day list.
+    await onPage('calendar-zoom&dashboard', async (tab) => {
+        await tab.waitForSelector('[data-resource-timeline]');
+        const at = await measure(tab);
+        assert.deepEqual([at.grid, at.picker, at.page], [false, true, false], '390px: the list, no sideways page scroll');
+        assert.equal(await tab.locator('[data-resource-week] table').isVisible(), false);
+        assert.deepEqual(await axeWithContrast(tab), [], '390px: axe with contrast');
+        await zoomShot(tab, 'dashboard-light-390');
+    }, { width: 390, height: 900 });
+});
+
 // ResourceTimeline (?resource-timeline): one day, rooms down in collapsible floors, hours across, on the host's FullCalendar (docs/calendar.md). Bars sit by
 // start and end; a blocked span is hatched and read; the now-line sits at the location's time (the clock is fixed at 2:30 pm in Toronto). A free stretch
 // shows a ghost and a click asks to book it; a bar opens on a click (ctrl and middle carried). Drag moves (time and room) and the right edge resizes, in
