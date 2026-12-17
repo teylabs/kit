@@ -17,7 +17,8 @@ import Widget from '@/components/Kit/Layout/Widget.vue';
 // 14–20) puts three bookings in Studio on Thursday, one only 15 minutes (a count at any width), two overlapping 90-minute ones in the Board room on Wednesday
 // (bars on two lines at 1280px, a count at 800px), and a day off on the weekend. Every day's URL is /calendar?period=day&date=… .
 // &dashboard is the app's staff dashboard: a 111px pinned shell bar (--shell-top), a main-aside-wide PageGrid (7/5, a ~42rem main column at 1280px) whose
-// main column holds today's rooms (a compact, fit, read-only ResourceTimeline with a 9rem room column) and the week, each in a Widget card, and a tall aside.
+// main column holds today's rooms (a compact, fit, read-only ResourceTimeline with a 9rem room column), the week, the month and the year, each in a Widget
+// card, and a tall aside.
 // &slideover puts the same timeline in a 40rem panel instead of a Widget; &wide puts an ordinary read-only timeline in one full-width Widget. &holds adds
 // staff holds to the week: Tuesday's cleaning in the Nook (no tone, its own reason) beside the lease, Friday's tear-down in the Loft alone (the no-show
 // dropped), and Monday closed in every room for the whole day (the workshop dropped), so the days read 1 booking, Nothing booked and Unavailable.
@@ -120,6 +121,12 @@ const dayEvents: TimelineEvent[] = events.filter((e) => e.date === TODAY).map(({
                     </Widget>
                     <Widget :widget="{ key: 'week', title: 'This week' }">
                         <ResourceWeek :caption="`Rooms, week of ${days[0].label}`" :groups="groups" :days="days" :events="events" day-starts="08:00" day-ends="18:00" />
+                    </Widget>
+                    <Widget :widget="{ key: 'month', title: 'December' }">
+                        <MonthHeat caption="Bookings by day, December 2026" :weekdays="weekdays" :weeks="month" />
+                    </Widget>
+                    <Widget :widget="{ key: 'year', title: '2026' }">
+                        <YearHeat caption="Bookings by day, 2026" :weekdays="weekdays" :weeks="year" :months="months" />
                     </Widget>
                 </div>
                 <Widget :widget="{ key: 'notes', title: 'Front desk' }"><p class="text-muted-foreground h-[60rem] p-6 text-sm">Notes for the day.</p></Widget>

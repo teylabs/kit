@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.161.1
+
+Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+v0.160.0's week, month and year views cut their own text in a dashboard's ~42rem main column at 1280px. Phone layouts were fine and are unchanged.
+
+### Fixed
+
+- **YearHeat fits a whole year in a dashboard column** ([docs/calendar.md › YearHeat](docs/calendar.md#yearheat)). From `md` up a square may shrink to 0.5rem (it was 0.75rem), so 53 weeks need a 38rem box, where they needed 51rem and scrolled: in a 675px box the grid was 824px wide, opened scrolled to today, and the first month showed as "lar" for Mar. Now each square is about 9px there, with the same 3px gap and a focus ring that still shows, and every month label is whole. Below `md` squares stay at 0.75rem and the grid scrolls as before.
+- **ResourceWeek's Today never reads "Tod…"** ([docs/calendar.md › ResourceWeek](docs/calendar.md#resourceweek)). In a day heading under 3.5rem wide (the week in a dashboard column, about 3rem at 1280px), today shows the badge's blue dot in place of the badge, with "Today" kept in the heading's name for a screen reader. A wider heading, and ResourceBoard's, keep the badge.
+- **MonthHeat's Nothing booked wraps instead of reading "Nothing bo…"** ([docs/calendar.md › MonthHeat](docs/calendar.md#monthheat)). A card's summary wraps to two lines in a narrow card, and the card grows when it must. Its name ("Tue Dec 8: Nothing booked") is unchanged.
+
+What apps do: nothing.
+
+Checked by a new browser check on `?calendar-zoom&dashboard`, now with the month and year in the main column beside the week, light and dark at 1280 and 1440px, in the column as it is and pinned to a 41.5rem and a 36rem frame, with axe and contrast: the year's grid is no wider than its box and no month label's text crosses the box's edge (from 41.5rem); today's heading shows the whole badge or the dot, never a cut badge, and is still named Today; no empty day's summary is cut or overflows its card; the dot at 1280px; Nothing booked on two lines; and the week alone on a 1280px page keeps the badge. It fails on v0.160.0's YearHeat (824px in a 675px box), MonthHeat (Nothing booked cut at 1280px) and day heading (the badge cut in a 67px heading in the 41.5rem frame), each swapped in alone. Not covered: an app's own font, which may be wider than the test's (the 3.5rem threshold leaves about 10px over the badge's 46px), and the year between `md` and a 38rem box, where it still scrolls and a label can be cut while scrolled.
+
 ## v0.161.0
 
 Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
