@@ -19,7 +19,8 @@ import Widget from '@/components/Kit/Layout/Widget.vue';
 // &dashboard is the app's staff dashboard: a 111px pinned shell bar (--shell-top), a main-aside-wide PageGrid (7/5, a ~42rem main column at 1280px) whose
 // main column holds today's rooms (a compact, fit, read-only ResourceTimeline with a 9rem room column) and the week, each in a Widget card, and a tall aside.
 // &slideover puts the same timeline in a 40rem panel instead of a Widget; &wide puts an ordinary read-only timeline in one full-width Widget. &holds adds
-// two staff holds to the week: Tuesday's cleaning in the Nook (no tone, its own reason) and Friday's tear-down in the Loft.
+// staff holds to the week: Tuesday's cleaning in the Nook (no tone, its own reason) beside the lease, Friday's tear-down in the Loft alone (the no-show
+// dropped), and Monday closed in every room for the whole day (the workshop dropped), so the days read 1 booking, Nothing booked and Unavailable.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 const period = query.get('period') ?? 'week';
@@ -82,6 +83,7 @@ const days: WeekDay[] = Array.from({ length: 7 }, (_, i) => {
     const h = heat(d);
     return { date: h.date, weekday: WD[d.getUTCDay()], label: `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`, today: h.today ?? false, off: h.off, href: h.href };
 });
+const holds = query.has('holds');
 const events: WeekEvent[] = [
     { id: 'w1', title: 'Workshop', date: '2026-12-14', start: '09:00', end: '12:00', resourceId: 'studio' },
     { id: 'w2', title: 'Desk hold', date: '2026-12-17', start: '09:00', end: '09:15', resourceId: 'studio', tone: 'purple' },
@@ -93,11 +95,12 @@ const events: WeekEvent[] = [
     { id: 'w8', title: 'Pending call', date: '2026-12-17', start: '11:00', end: '13:00', resourceId: 'pod', tone: 'warning', variant: 'held' },
     { id: 'w9', title: 'Training', date: '2026-12-17', start: '08:00', end: '18:00', resourceId: 'loft', tone: 'primary' },
     { id: 'w10', title: 'Missed demo', date: '2026-12-18', start: '14:00', end: '16:00', resourceId: 'nook', variant: 'noShow' },
-    ...(query.has('holds') ? [
+    ...(holds ? [
+        ...groups.flatMap((g) => g.resources).map((r) => ({ id: `c-${r.id}`, title: 'Closed', date: '2026-12-14', start: '08:00', end: '18:00', resourceId: r.id, variant: 'hold' as const })),
         { id: 'w11', title: 'Cleaning', date: '2026-12-15', start: '08:00', end: '09:30', resourceId: 'nook', variant: 'hold' as const, reason: 'Closed for cleaning' },
         { id: 'w12', title: 'Tear-down', date: '2026-12-18', start: '15:00', end: '18:00', resourceId: 'loft', variant: 'hold' as const },
     ] : []),
-];
+].filter((e) => !(holds && (e.id === 'w1' || e.id === 'w10')));
 const dayEvents: TimelineEvent[] = events.filter((e) => e.date === TODAY).map(({ date: _, ...e }) => ({ ...e, extendedProps: {} }));
 </script>
 <template>

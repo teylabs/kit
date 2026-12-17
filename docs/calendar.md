@@ -251,6 +251,8 @@ Its table is at least 36rem wide, so the week keeps its grid in a dashboard's ma
 
 **A count where bars get too narrow.** A cell whose shortest bar would be under 0.75rem wide shows its count ("3") instead of bars and carries `data-week-counted`. The cell's width is measured on mount and on every resize, so the same week shows bars at 1280px and counts at 800px. A booking wholly outside the hours always makes its cell a count. A screen reader hears the same thing either way: the count ("3 bookings:"), then every booking's title, time, room, day and state.
 
+**A hold isn't a booking.** Counts leave holds out: a cell's count and its "3 bookings:" count only bookings, a cell with nothing but holds draws its bars and reads no count, and a hold never makes a cell a count. In the phone list a day with a booking and a cleaning reads "1 booking". A day with holds alone reads Nothing booked (or Day off), and Unavailable when holds cover every room's hours.
+
 Below `md`, the week is ResourceBoard's day-by-day list: each day with its count (or Day off, or Nothing booked), and its bookings by time with their rooms. There is no drag and no Move to…; to change a booking, open its day.
 
 Hooks: `data-resource-week`, `data-week-group`, `data-week-row` (the room's id), `data-week-cell` (`resourceId|date`), `data-week-counted`, `data-week-count`, `data-week-event` (the event's id), `data-week-day`, `data-week-item`, `data-week-toolbar`, `data-board-day-link`, `data-board-today`, `data-board-day-off`.

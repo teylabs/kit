@@ -5684,6 +5684,12 @@ test('ResourceTimeline holds: a hold hatched apart from held and seen at 1x, its
                         assert.equal(plain(await cleaning.textContent()), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Tue Dec 15, Closed for cleaning', `${label}: the week reads a hold's own reason last`);
                         assert.equal(plain(await cleaning.getAttribute('title')), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Tue Dec 15, Closed for cleaning');
                         assert.equal(plain(await tab.locator('[data-week-event="w12"]').textContent()), 'Tear-down, 3:00 PM – 6:00 PM, Loft, Fri Dec 18, Unavailable', `${label}: and "Unavailable" without one`);
+                        // A hold is no one's booking: a cell's count leaves it out, and a cell of holds alone draws its bars, never a count.
+                        assert.equal(plain(await tab.locator('[data-week-cell="nook|2026-12-15"]').textContent()).startsWith('Cleaning'), true, `${label}: a cell with only a hold reads no booking count`);
+                        assert.equal(plain(await tab.locator('[data-week-cell="board|2026-12-15"]').textContent()).startsWith('1 booking:'), true, `${label}: the lease's cell still counts it`);
+                        assert.equal(await tab.locator('[data-week-cell="studio|2026-12-17"] [data-week-count]').textContent(), '3', `${label}: Thursday's Studio still counts its three bookings`);
+                        assert.equal(await tab.locator('[data-week-cell="studio|2026-12-14"]').getAttribute('data-week-counted'), null, `${label}: Monday's all-day closure is a bar, not a count`);
+                        assert.equal(plain(await tab.locator('[data-week-cell="studio|2026-12-14"]').textContent()), 'Closed, 8:00 AM – 6:00 PM, Studio, Mon Dec 14, Unavailable');
                         assert.match(await cleaning.evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(45deg/, `${label}: a week hold leans the other way from held`);
                         assert.match(await tab.locator('[data-week-event="w8"]').evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(135deg/);
                     } else {
@@ -5691,6 +5697,8 @@ test('ResourceTimeline holds: a hold hatched apart from held and seen at 1x, its
                         assert.equal(plain(await cleaning.ariaSnapshot()).replace(/ ,/g, ','), '- listitem: 8:00 AM – 9:30 AM Cleaning, Nook, Closed for cleaning', `${label}: the week's list reads the hold's own reason`);
                         assert.match(await cleaning.locator('[data-calendar-variant="hold"]').evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(45deg/, `${label}: and draws its hatch`);
                         assert.equal(plain(await tab.locator('[data-week-item="w12"]').ariaSnapshot()).replace(/ ,/g, ','), '- listitem: 3:00 PM – 6:00 PM Tear-down, Loft, Unavailable', `${label}: "Unavailable" without one`);
+                        const summaries = await tab.$$eval('[data-week-day] [data-week-summary]', (ss) => ss.map((s) => s.textContent.trim()));
+                        assert.deepEqual(summaries, ['Unavailable', '1 booking', '2 bookings', '5 bookings', 'Nothing booked', 'Day off', 'Day off'], `${label}: each day counts its bookings, not its holds: Monday held in every room all day, Tuesday a lease and a cleaning, Friday only a tear-down`);
                     }
                     assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: week, no sideways page scroll`);
                     assert.deepEqual(await axeWithContrast(tab), [], `${label}: week, axe with contrast`);
