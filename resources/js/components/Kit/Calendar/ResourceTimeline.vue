@@ -17,7 +17,6 @@ import {
     useMinuteTicker,
     viewerLocale,
 } from '@/components/Kit/Data/useTimezone';
-import { TONE_BADGE } from '@/components/Kit/Feedback/tones';
 import Select from '@/components/Kit/Form/Select.vue';
 import Dropdown from '@/components/Kit/Menu/Dropdown.vue';
 import DropdownItem from '@/components/Kit/Menu/DropdownItem.vue';
@@ -25,10 +24,12 @@ import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import type { CalendarOpen } from './calendar';
 import {
     clockLabel,
+    eventClass,
     freeStretches,
     minutesOf,
     nowIn,
     resourceTimelinePlugin,
+    stackLines,
     timeOf,
     type TimelineBlock,
     type TimelineEvent,
@@ -37,6 +38,7 @@ import {
     type TimelineMoveCheck,
     type TimelineResource,
     type TimelineSlot,
+    VARIANT,
 } from './resourceTimeline';
 
 /*
@@ -44,7 +46,7 @@ import {
  * names the day. A bar sits at its start and end. A click on a free stretch asks to book there (a ghost shows the slot first); a click on a bar opens it.
  * A bar moves by drag (time or room), its right edge resizes it, all snapped to `stepMinutes`; the keyboard path is "Move to…" for another room and the
  * arrow keys for the time (Shift for the length). Every move asks `beforeMove` first, then emits `move`: the bar stays put until the page saves and the
- * server redraws. In a box under 45rem (the md viewport on the kit's own pages), a room picker and that room's day as a list, a free stretch tapped to book.
+ * server redraws. In a box under 45rem (the md viewport on the kit's own pages; 30rem when `compact`, or `listBelow`), a room picker and that room's day as a list, a free stretch tapped to book.
  * `fit` lets the hours shrink to 2.5rem each before the grid scrolls; a bar too narrow for its text shows only its title. Harvested from an app's
  * hand-rolled room timeline.
  */
@@ -75,6 +77,11 @@ const props = withDefaults(
         resourceWidth?: string;
         /** Short rows with one line per bar, for a read-only miniature. */
         compact?: boolean;
+        /**
+         * The box width under which the grid gives way to the room picker and list: '45rem' (the default), '36rem' or '30rem' (the default when `compact`),
+         * or 'never' to keep the grid, scrolling sideways where the hours don't fit.
+         */
+        listBelow?: '45rem' | '36rem' | '30rem' | 'never' | null;
         beforeMove?: (
             move: TimelineMove,
         ) => TimelineMoveCheck | Promise<TimelineMoveCheck>;
@@ -91,6 +98,7 @@ const props = withDefaults(
         fit: false,
         resourceWidth: '12rem',
         compact: false,
+        listBelow: null,
         beforeMove: undefined,
     },
 );
@@ -115,6 +123,17 @@ const options = computed(() => ({
     toolbarTitleClass: 'text-foreground text-base font-semibold',
     height: 'auto',
 }));
+
+// Whole class strings per breakpoint (Tailwind finds classes by scanning the source): the grid hides under it, the list from it.
+const LIST_BELOW = {
+    '45rem': { grid: '@max-[45rem]:hidden', list: '@min-[45rem]:hidden' },
+    '36rem': { grid: '@max-[36rem]:hidden', list: '@min-[36rem]:hidden' },
+    '30rem': { grid: '@max-[30rem]:hidden', list: '@min-[30rem]:hidden' },
+    never: { grid: '', list: 'hidden' },
+} as const;
+const switchAt = computed(
+    () => LIST_BELOW[props.listBelow ?? (props.compact ? '30rem' : '45rem')],
+);
 
 const from = computed(() => minutesOf(props.dayStarts));
 const to = computed(() => minutesOf(props.dayEnds));
@@ -161,7 +180,6 @@ type Bar = {
     movable: boolean;
     line: number;
 };
-const VARIANT = { held: 'Held', noShow: 'No-show' } as const;
 const barsOf = computed(() => {
     const rows: Record<string, Bar[]> = {};
 
@@ -185,21 +203,7 @@ const barsOf = computed(() => {
     }
 
     // Overlapping bars take lines in the row: each, by start, the first line free by then.
-    for (const row of Object.values(rows)) {
-        const ends: number[] = [];
-
-        for (const bar of [...row].sort(
-            (a, b) => a.start - b.start || a.end - b.end,
-        )) {
-            bar.line = ends.findIndex((end) => end <= bar.start);
-
-            if (bar.line === -1) {
-                bar.line = ends.length;
-            }
-
-            ends[bar.line] = bar.end;
-        }
-    }
+    Object.values(rows).forEach(stackLines);
 
     return rows;
 });
@@ -876,17 +880,9 @@ const barLabel = (bar: Bar, resource: TimelineResource) =>
         .filter(Boolean)
         .join(', ');
 const barClass = (bar: Bar) => [
-    bar.event.tone !== 'primary'
-        ? TONE_BADGE[bar.event.tone ?? 'info']
-        : bar.event.variant === 'noShow'
-          ? 'border-primary text-foreground'
-          : 'border-primary bg-primary text-primary-foreground',
+    ...eventClass(bar.event),
     bar.begins < from.value && 'rounded-l-none',
     bar.ends > to.value && 'rounded-r-none',
-    bar.event.variant === 'held' &&
-        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_18%,transparent)_6px_12px)]',
-    bar.event.variant === 'noShow' &&
-        'border-dashed bg-transparent line-through',
 ];
 </script>
 
@@ -920,7 +916,10 @@ const barClass = (bar: Bar) => [
             {{ refusal }}
         </p>
         <section
-            class="bg-card border-border isolate rounded-xl border text-sm shadow-xs @max-[45rem]:hidden"
+            :class="[
+                'bg-card border-border isolate rounded-xl border text-sm shadow-xs',
+                switchAt.grid,
+            ]"
             :aria-label="caption"
             :style="{
                 '--hours': hours.length,
@@ -1292,7 +1291,7 @@ const barClass = (bar: Bar) => [
             </div>
         </section>
         <section
-            class="flex flex-col gap-3 @min-[45rem]:hidden"
+            :class="['flex flex-col gap-3', switchAt.list]"
             :aria-label="caption"
         >
             <Select

@@ -1,7 +1,7 @@
 import { h } from 'vue';
-import type { Tone } from '@/components/Kit/Feedback/tones';
+import { TONE_BADGE, type Tone } from '@/components/Kit/Feedback/tones';
 import { hourCycle, type Clock } from '@/components/Kit/Data/dateTime';
-import type { BoardMoveCheck } from './resourceBoard';
+import type { BoardDay, BoardMoveCheck } from './resourceBoard';
 
 // ResourceTimeline's types, its FullCalendar plugin and its time arithmetic (docs/calendar.md › ResourceTimeline). FullCalendar is the host's dependency, as
 // for ResourceBoard: it names the day in its toolbar, its own grid collapses to nothing, and the timeline draws rooms × hours itself (FullCalendar's
@@ -58,6 +58,42 @@ export type TimelineMoveCheck = BoardMoveCheck;
 
 /** A free stretch clicked (or tapped on a phone): where a new booking would go. */
 export type TimelineSlot = { resourceId: string; start: string; end: string };
+
+/** How a screen reader and a tooltip read a bar's variant. */
+export const VARIANT = { held: 'Held', noShow: 'No-show' } as const;
+
+/** A bar's tone and variant classes, shared by ResourceTimeline and ResourceWeek. */
+export const eventClass = (event: Pick<TimelineEvent, 'tone' | 'variant'>) => [
+    event.tone !== 'primary'
+        ? TONE_BADGE[event.tone ?? 'info']
+        : event.variant === 'noShow'
+          ? 'border-primary text-foreground'
+          : 'border-primary bg-primary text-primary-foreground',
+    event.variant === 'held' &&
+        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_18%,transparent)_6px_12px)]',
+    event.variant === 'noShow' && 'border-dashed bg-transparent line-through',
+];
+
+/** Overlapping bars take lines in a row: each, by start, the first line free by then. Sets `line` on each and returns how many lines the row takes. */
+export const stackLines = (
+    row: { start: number; end: number; line: number }[],
+): number => {
+    const ends: number[] = [];
+
+    for (const bar of [...row].sort(
+        (a, b) => a.start - b.start || a.end - b.end,
+    )) {
+        bar.line = ends.findIndex((end) => end <= bar.start);
+
+        if (bar.line === -1) {
+            bar.line = ends.length;
+        }
+
+        ends[bar.line] = bar.end;
+    }
+
+    return Math.max(1, ends.length);
+};
 
 /** 'HH:mm' to minutes after midnight. */
 export const minutesOf = (time: string): number => {
@@ -150,3 +186,11 @@ export function resourceTimelinePlugin() {
         },
     };
 }
+
+/** ResourceWeek's column: ResourceBoard's day, with `href` to that day's own view (the Day zoom) when the page has one. */
+export type WeekDay = BoardDay & { href?: string | null };
+
+/** ResourceWeek's bar: a timeline event on `date` (`YYYY-MM-DD`), read-only, so no `editable` or `extendedProps`. */
+export type WeekEvent = Omit<TimelineEvent, 'editable' | 'extendedProps'> & {
+    date: string;
+};

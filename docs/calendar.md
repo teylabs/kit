@@ -153,6 +153,7 @@ Every time is the location's wall clock as `'HH:mm'` on the shown day, and is sh
 - `fit`: the hours share the width down to 2.5rem each before the grid scrolls sideways, instead of 4.5rem. A 7 am to 11 pm day then fits a `Modal size="full"` (80rem). When an hour is under 4rem, the header labels every second hour (every third under 2.75rem); every hour keeps its grid line.
 - `resource-width` (`12rem` by default): the room column's width, any CSS length, such as `9rem` for a read-only view.
 - `compact`: 2rem rows, the room's name without its `detail`, and one line per bar (its title), for a read-only miniature beside other content. Pair it with `read-only` and a narrower `resource-width`.
+- `list-below`: the box width under which the grid gives way to the room picker and list: `'45rem'` (the default), `'36rem'`, `'30rem'` (the default with `compact`), or `'never'` to keep the grid at any width. Where the hours don't fit, the grid scrolls sideways in its own box. A compact, fitted timeline with a `9rem` room column keeps its grid in a dashboard's main column beside a wide aside (about 42rem at 1280px).
 - `hide-title`: no visible day name, for a page whose own toolbar already names the day. `caption` still names the grid for a screen reader, and the floor headings become `h2`. With no `#toolbar` either, the row isn't drawn.
 
 Bookings that overlap in one room, such as two desk holds at once, each take their own line in its row, and the row grows a line for each, so no bar covers another. The now-line runs under the bars, so it never crosses a bar's text.
@@ -167,10 +168,94 @@ Drag a bar to another time or another room, or drag its right edge to change its
 
 A bar narrower than its title or its time shows only its title (for a booking, usually the holder), on up to two lines, and drops the time. Those lines break only at a space or after a hyphen, never inside a word. A bar narrower than the title's longest word shows no text and carries `data-timeline-tiny`: a cut word ("Boo…") would read as a fragment. The text widths are measured again on a resize and when a web font loads or fails to load. Every bar's tooltip and accessible name give its whole title, room, time and state, so a short one loses nothing. A click (or a ctrl, cmd or middle click) on a bar emits `open` `{ id, extendedProps, jsEvent }`, as Calendar's does.
 
-The room column stays put and the hour header follows while the rows scroll sideways. The header also sticks under the app's shell as the page scrolls. It is built for a box 45rem wide and up. Sized for about 40 rooms on several floors and 200 bookings in a day.
+The room column stays put and the hour header follows while the rows scroll sideways. The header also sticks under the app's shell as the page scrolls (`--shell-top`). It sticks to the nearest scroll container, so a card around the timeline should clip its corners with `overflow: clip`, as the kit's Widget does, not `overflow: hidden`, which makes the card a scroller and drops the header over the first floor. It is built for a box 45rem wide and up. Sized for about 40 rooms on several floors and 200 bookings in a day.
 
 ## On a phone or in a narrow box
 
-When the timeline's own box is under 45rem wide, it shows a room picker and that room's day as a list: bookings, blocked time, and each free stretch with a Book button (with `can-create`). There is no drag in the list. The switch follows the box, not the screen (a container query), so a slide-over or a side column gets the list on a wide screen too. On a full-width page in the kit's shell (24px each side from `sm`) the box is 45rem at a 768px screen, so the list gives way to the grid at `md`, as before. The timeline is a size container: give it its width from its parent (a block, a grid cell or a `flex-1` item), not from its content.
+When the timeline's own box is under 45rem wide (30rem with `compact`, or the `list-below` width), it shows a room picker and that room's day as a list: bookings, blocked time, and each free stretch with a Book button (with `can-create`). There is no drag in the list. The switch follows the box, not the screen (a container query), so a slide-over or a side column gets the list on a wide screen too. On a full-width page in the kit's shell (24px each side from `sm`) the box is 45rem at a 768px screen, so the list gives way to the grid at `md`, as before. The timeline is a size container: give it its width from its parent (a block, a grid cell or a `flex-1` item), not from its content.
 
 Hooks: `data-resource-timeline`, `data-timeline-head`, `data-timeline-body`, `data-timeline-group`, `data-timeline-group-toggle`, `data-timeline-row` (the room's id), `data-timeline-lane`, `data-timeline-event` (the event's id), `data-timeline-narrow` (on a bar showing its title alone), `data-timeline-resize`, `data-timeline-move`, `data-timeline-blocked`, `data-timeline-ghost`, `data-timeline-drop`, `data-timeline-now` (the line), `data-timeline-now-label` (the pill), `data-timeline-continues` (`start` or `end`), `data-timeline-toolbar`, `data-timeline-picker`, `data-timeline-item` (`event`, `blocked` or `free`), `data-timeline-book`, `data-resource-timeline-refusal`.
+
+# Zoom views: Week, Month and Year
+
+A staff dashboard often shows today's rooms in a ResourceTimeline and wants to zoom out to the week, the month or the year, keeping the period in the URL. Three read-only components cover the other zooms: `<ResourceWeek>`, `<MonthHeat>` and `<YearHeat>` (from `@kit/ui`). They change nothing and never do date sums. The server works out the days, which day a week starts on, where each month begins, how full each day is and each day's URL; the components draw what it sends and link to it. FullCalendar stays the fleet's interactive calendar ([Calendar](#calendar)); these are summaries beside it, and none of them needs it.
+
+The period switch is a [SegmentLinks](segment-links.md) row, each segment the same page with another period, so the zoom is in the URL and Back works:
+
+```vue
+<script setup lang="ts">
+import FullCalendar from '@fullcalendar/vue3';
+import '@fullcalendar/vue3/skeleton.css';
+import { MonthHeat, ResourceTimeline, ResourceWeek, SegmentLinks, YearHeat, type HeatMonth, type HeatWeek, type SegmentLink, type TimelineEvent, type TimelineGroup, type WeekDay, type WeekEvent } from '@kit/ui';
+
+defineProps<{
+    period: 'day' | 'week' | 'month' | 'year';
+    periods: SegmentLink[]; // [{ key: 'day', label: 'Day', href: '/calendar?period=day&date=2026-12-17' }, …]
+    date: string; opens: string; closes: string; floors: TimelineGroup[]; bookings: TimelineEvent[];
+    days: WeekDay[]; week: WeekEvent[];
+    weekdays: string[]; weeks: HeatWeek[]; months: HeatMonth[];
+}>();
+</script>
+
+<template>
+    <SegmentLinks :segments="periods" :current="period" label="Period" appearance="neutral" />
+    <ResourceTimeline v-if="period === 'day'" :full-calendar="FullCalendar" :date="date" :day-starts="opens" :day-ends="closes" :groups="floors" :events="bookings" caption="Rooms today" read-only />
+    <ResourceWeek v-else-if="period === 'week'" caption="Rooms this week" :groups="floors" :days="days" :events="week" :day-starts="opens" :day-ends="closes" />
+    <MonthHeat v-else-if="period === 'month'" caption="Bookings by day, December 2026" :weekdays="weekdays" :weeks="weeks" />
+    <YearHeat v-else caption="Bookings by day, 2026" :weekdays="weekdays" :weeks="weeks" :months="months" />
+</template>
+```
+
+The kit has no separate period switch component: SegmentLinks already marks the current period `aria-current="page"` and keeps scroll and state on each visit.
+
+## ResourceWeek
+
+Rooms down, seven days across. It takes ResourceTimeline's `groups` (floors of `{ id, title, detail? }` rooms, each floor a heading row) and ResourceBoard's day headings, so the three views read alike. Each booking is a bar inside its day's cell, placed at its time between `day-starts` and `day-ends`. Bookings that overlap in one cell each take their own line, as on ResourceTimeline.
+
+- `groups`: as for ResourceTimeline.
+- `days`: ResourceBoard's `{ date, weekday, label, today, off? }`, plus an optional `href` to that day's own view (the Day zoom). With `href`, the date in the heading is a link named in full ("Thu Dec 17"). `today` is `aria-current="date"` with a Today badge; `off` reads Day off and mutes the column.
+- `events`: `{ id, title, date, start, end, resourceId, tone?, variant? }`: ResourceTimeline's event with its `date` (`YYYY-MM-DD`) and without `editable` or `extendedProps`. `tone` and `variant` (`held` hatched, `noShow` dashed) colour the bar in the tone's strong colour.
+- `day-starts`, `day-ends` (`'HH:mm'`): the hours a cell spans.
+- `caption`: the table's caption and the phone list's name. `resource-label` ("Room") heads the room column. `noun` (`{ one: 'booking', other: 'bookings' }`) is what a count counts.
+- `#toolbar`: the page's own controls above the grid.
+
+Its table is at least 36rem wide, so the week keeps its grid in a dashboard's main column beside a wide aside; in a narrower box it scrolls sideways.
+
+**A count where bars get too narrow.** A cell whose shortest bar would be under 0.75rem wide shows its count ("3") instead of bars and carries `data-week-counted`. The cell's width is measured on mount and on every resize, so the same week shows bars at 1280px and counts at 800px. A booking wholly outside the hours always makes its cell a count. A screen reader hears the same thing either way: the count ("3 bookings:"), then every booking's title, time, room, day and state.
+
+Below `md`, the week is ResourceBoard's day-by-day list: each day with its count (or Day off, or Nothing booked), and its bookings by time with their rooms. There is no drag and no Move to…; to change a booking, open its day.
+
+Hooks: `data-resource-week`, `data-week-group`, `data-week-row` (the room's id), `data-week-cell` (`resourceId|date`), `data-week-counted`, `data-week-count`, `data-week-event` (the event's id), `data-week-day`, `data-week-item`, `data-week-toolbar`, `data-board-day-link`, `data-board-today`, `data-board-day-off`.
+
+## MonthHeat
+
+A month of days as a grid, each day a card that links to its URL (an Inertia Link) with its date, its count ("6 bookings"), how full it is ("40%") and a meter of that fill in its tone.
+
+- `weekdays`: the column headings from the week's first day, such as `['Mon', 'Tue', …]` or `['Sun', 'Mon', …]`. The grid takes the server's order, so a location whose week starts on Sunday gets Sunday first.
+- `weeks`: rows of seven, each a day or `null` for the padding before the 1st and after the last day (drawn blank, not linked).
+- A day is `{ date, day, label, count, fill, href, tone?, today?, off? }`. `day` is what the card shows ("17"), `label` the full name ("Thu Dec 17"). `fill` is 0 to 1. `tone` is a kit tone or `primary` for the meter (the theme's primary without one), such as `warning` from 70% and `danger` from 90%. `off` is why nothing is planned; an empty day off reads Day off.
+- `caption`, `noun`: as for ResourceWeek.
+
+An empty day reads Nothing booked. Each link is named in full, "Thu Dec 17: 6 bookings, 40% full" ("Tue Dec 8: Nothing booked", "Sat Dec 19: Day off"), and its visible words come in that order, so speech input finds it by what it shows. Today is `aria-current="date"`, ringed, with its date filled. Below `md`, the month is a list: one linked row a day with its date, meter and summary.
+
+Hooks: `data-month-heat`, `data-month-day` (the date), `data-month-empty`, `data-month-summary`, `data-month-fill`, `data-month-item`.
+
+## YearHeat
+
+A year as a GitHub-style heat map: weeks as columns, the days of the week down, each day a square shaded by how full it is, and each month's name over the column its 1st falls in. A legend under the grid shows the five shades from Less to More.
+
+- `weekdays` and `weeks`: as for MonthHeat, but each week is a column (the first and last weeks padded with `null`). Every second weekday is labelled.
+- `months`: `{ label, week }`, the column (0-based) each month's label sits over.
+- `tone`: the scale's colour, a kit tone or the theme's primary (the default). `caption` names the grid; `noun` as above.
+
+The shades are fixed: nothing booked, then under 25%, 25 to 49%, 50 to 74%, and 75% full and up. `heatLevel(day)` returns that level (0 to 4) for a page's own legend or tests. A screen reader hears the legend's ranges.
+
+**Every square is a link with a full name**, "Thu Dec 17: 6 bookings, 40% full", also its tooltip. Today is `aria-current="date"` and outlined.
+
+**One tab stop, not 365.** The grid uses a roving tabindex: only one square is in the tab order, today (else the first day), and then the last one visited. The arrow keys move between squares, ↑ and ↓ a day, ← and → a week, Home and End to the year's first and last day. Enter follows the link. A key that would leave the year stays put. The grid is a named group whose description says how the keys work. A roving tabindex rather than a `grid` role: each square is a plain link, so a screen reader's link list and Enter work as anywhere else, and a keyboard user crosses the year in one Tab instead of 365. MonthHeat keeps every day in the tab order, since a month is at most 31 stops and its cards are large targets.
+
+From `md` up the weeks share the box's width, each square at least 0.75rem. Below `md` the squares keep that size and the grid scrolls sideways in its own box, with today scrolled into view when it mounts, so the page never scrolls sideways. The weekday labels scroll with the weeks: kept in place, they would cover squares.
+
+Hooks: `data-year-heat`, `data-year-grid`, `data-year-day` (the date), `data-level` (0 to 4), `data-year-month`, `data-year-legend`, `data-legend-level`.
+
+`heatName(day, noun?)` gives a day's accessible name and `BOOKINGS` the default noun, for a page's own tooltips or tests.

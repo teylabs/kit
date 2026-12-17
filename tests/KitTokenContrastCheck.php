@@ -154,7 +154,7 @@ $resolve = function (array $tokens, string $name): string {
 
     return $value;
 };
-$sources = ['Calendar (calendar.ts)' => 'resources/js/components/Kit/Calendar/calendar.ts', 'ResourceTimeline' => 'resources/js/components/Kit/Calendar/ResourceTimeline.vue'];
+$sources = ['Calendar (calendar.ts)' => 'resources/js/components/Kit/Calendar/calendar.ts', 'ResourceTimeline (resourceTimeline.ts, shared with ResourceWeek)' => 'resources/js/components/Kit/Calendar/resourceTimeline.ts'];
 foreach ($sources as $label => $file) {
     check((bool) preg_match('/repeating-linear-gradient\(135deg,transparent_0_6px,color-mix\(in_oklab,(?:var\(--fc-event-contrast-color\)|currentColor)_(\d+)%,transparent\)_6px_12px\)/', (string) file_get_contents(__DIR__.'/../'.$file), $share), "{$label} hatches a held event in its own text colour");
     $share = (int) $share[1] / 100;

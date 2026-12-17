@@ -528,6 +528,9 @@
               "@/components/Kit#Calendar",
               "@/components/Kit#ResourceBoard",
               "@/components/Kit#ResourceTimeline",
+              "@/components/Kit#ResourceWeek",
+              "@/components/Kit#MonthHeat",
+              "@/components/Kit#YearHeat",
               "@fullcalendar/vue3",
               "@fullcalendar/core",
               "fullcalendar",
@@ -4090,6 +4093,62 @@
           "*RoomSchedule*",
           "*RoomTimeline*",
           "*ResourceTimeline*"
+        ]
+      }
+    },
+    {
+      "id": "calendar.zoom",
+      "layer": "ui",
+      "group": "data",
+      "label": "Read-only Week, Month and Year views of bookings: rooms by day, a month of linked days, a year heat map",
+      "feature": "core",
+      "applies": "has-calendars",
+      "uses": {
+        "imports": [
+          "@/components/Kit:ResourceWeek",
+          "@/components/Kit:MonthHeat",
+          "@/components/Kit:YearHeat",
+          "@/components/Kit:heatName",
+          "@/components/Kit:heatLevel",
+          "@/components/Kit:BOOKINGS"
+        ],
+        "components": [
+          "ResourceWeek",
+          "MonthHeat",
+          "YearHeat"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*Heatmap*.vue",
+            "resources/js/**/*HeatMap*.vue",
+            "resources/js/**/*YearHeat*.vue",
+            "resources/js/**/*MonthHeat*.vue",
+            "resources/js/**/*ResourceWeek*.vue",
+            "resources/js/**/*RoomWeek*.vue",
+            "app/Modules/*/resources/js/**/*Heatmap*.vue",
+            "app/Modules/*/resources/js/**/*HeatMap*.vue",
+            "app/Modules/*/resources/js/**/*YearHeat*.vue",
+            "app/Modules/*/resources/js/**/*MonthHeat*.vue",
+            "app/Modules/*/resources/js/**/*ResourceWeek*.vue",
+            "app/Modules/*/resources/js/**/*RoomWeek*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/calendar.md",
+      "status": "new",
+      "since": "0.160.0",
+      "replaces": {
+        "components": [
+          "*Heatmap*",
+          "*HeatMap*",
+          "*RoomWeek*"
         ]
       }
     },

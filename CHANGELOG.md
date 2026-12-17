@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.160.0
+
+Features affected: none (the new views are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+An app's staff dashboard shows today's rooms in a ResourceTimeline and wanted to zoom out to the week, the month and the year, with the period in the URL, without hand-rolling three views. The server does every date sum and sends fills, counts and URLs; the new components draw and link.
+
+### Added
+
+- **ResourceWeek** ([docs/calendar.md › ResourceWeek](docs/calendar.md#resourceweek)): rooms down in ResourceTimeline's groups, seven days across under ResourceBoard's day headings, each booking a bar inside its day at its time, overlapping bars on lines of their own. A cell whose shortest bar would be under 0.75rem shows its count instead ("3", `data-week-counted`), measured on every resize. A screen reader hears the count and every booking either way. A day with `href` links its date to that day's view. Below `md`, ResourceBoard's day-by-day list.
+- **MonthHeat** ([docs/calendar.md › MonthHeat](docs/calendar.md#monthheat)): the server's weeks as rows in its `weekdays` order (Sunday- or Monday-first), each day an Inertia Link to its URL with its count, percent and a toned meter of its 0..1 fill; an empty day reads Nothing booked (Day off when off). Each link is named "Thu Dec 17: 6 bookings, 40% full". Below `md`, a list.
+- **YearHeat** ([docs/calendar.md › YearHeat](docs/calendar.md#yearheat)): a GitHub-style heat map, weeks as columns, months labelled over the week of their 1st, five shades with a legend, every square a named link. One tab stop (a roving tabindex on today, then the last day visited): the arrow keys move a day or a week, Home and End go to the year's ends. Chosen over 365 tab stops and over a `grid` role, so each square stays a plain link; the docs say why.
+- `heatName`, `heatLevel`, `BOOKINGS` and the types `HeatDay`, `HeatWeek`, `HeatMonth`, `HeatNoun`, `WeekDay`, `WeekEvent`.
+- A Day / Week / Month / Year switch is SegmentLinks, documented with the four views; the kit adds no switch component.
+- Adoption: a `calendar.zoom` row (hand-rolled `*Heatmap*`, `*YearHeat*`, `*MonthHeat*`, `*ResourceWeek*`, `*RoomWeek*` views), with an adopted and a hand-rolled fixture; `has-calendars` also counts the three new imports.
+
+### Changed
+
+- **A compact ResourceTimeline keeps its grid down to a 30rem box** ([docs/calendar.md › Props](docs/calendar.md#props)), so a compact, fitted timeline with a 9rem room column draws rooms × hours in a dashboard's main column beside a wide aside (a 42rem box at 1280px), where it showed the room picker. The new `list-below` prop names the switch for any timeline: `'45rem'` (still the default without `compact`), `'36rem'`, `'30rem'` or `'never'`; where the hours don't fit, the grid scrolls sideways in its own box. A host that wanted a compact timeline's list between 30 and 45rem sets `list-below="45rem"`.
+- **Widget clips with `overflow: clip`, not `hidden`** ([docs/widgets.md](docs/widgets.md)). The corners clip as before, but the card is no longer a scroll container.
+- ResourceBoard's day heading is its own component (`ResourceBoardDay`), shared with ResourceWeek; ResourceTimeline's bar colours and overlap lines are shared helpers in `resourceTimeline.ts`. Both render as before; their existing browser checks pass unchanged.
+
+### Fixed
+
+- **ResourceTimeline's hour header no longer covers the first floor inside a Widget.** The Widget's `overflow: hidden` made the card the header's sticky scroller, so at scroll 0 the header sat at the shell's offset inside the card, over the first floor's heading (14px at 1440×900 in the app, 50px in the kit's check). It now ends where the first floor starts, and sticks under the shell as the page scrolls, as it does in a slide-over.
+
+What apps do: nothing. To zoom a calendar, send the days from the server and render the views under a SegmentLinks period switch, as docs/calendar.md shows.
+
+Checked by three new browser checks on `?calendar-zoom` (a dashboard over Dec 2026, today Thu Dec 17), light and dark at 1280 and 390px with axe and contrast and no sideways page scroll. ResourceWeek: two overlapping 90-minute bookings drawn as bars on two lines at their times at 1280px and as a count of 2 at 800px, a 15-minute booking making its cell a count at any width, the screen-reader text, the linked and named day headings, and the phone list by time. MonthHeat: Dec 1 under Tue and Dec 17 under Thu with Monday-first and Sunday-first weeks, the links' names and URLs, the 40% meter, Nothing booked and Day off, the tab order, and the phone list. YearHeat: 365 named links with one tab stop on today, the five shades matching the legend, months over their 1st's week, the arrow keys, Home and End and the year's edges, one Tab out and Shift+Tab back to the last day, Thursday on row 3 or 4 by the first weekday, and the grid scrolling in its own box at 390px with today in view. A fourth check (`?calendar-zoom&dashboard`) puts a compact, fitted, read-only timeline and the week in Widgets in a `main-aside-wide` column under a 111px shell, light and dark at 1280 and 1440px with axe: the timeline keeps its grid in its 42rem box, its header ends where the first floor starts at scroll 0 and sticks at 111px when scrolled, the Widget computes `overflow: clip`, the week's table fits the column without scrolling, an ordinary timeline in a full-width Widget (`&wide`) and a compact one in a 40rem slide-over have their headers flush too, and at 390px the compact timeline is the list. It fails on v0.159.0 twice over: with v0.159.0's Widget the header ends at 280px over a floor at 230px, and with v0.159.0's ResourceTimeline the compact timeline shows the room picker. `composer test:token-contrast` now reads the held hatch from `resourceTimeline.ts`, where it is shared. The browser floor goes from 749 to 753. Not covered: a real Laravel host sending these props, a host's own card with `overflow: hidden` around a timeline (the header still sticks to that card; the docs say to clip), Inertia visits through the real router (the stub Link is a plain anchor), Safari and Firefox, and a real screen reader.
+
 ## v0.159.0
 
 Features affected: mcp. `mcp` re-pinned `sha256:d2141697…0a708a` → `sha256:dd2105de…c544e3` (`pages/Workspace/Settings/Connections/Page.vue`). Config: `kit.mcp.page` gains `order`, `sections` and `toggle` (all optional, off by default). `ConnectionsViewModel` gains `sections` and `access`: additive. New route `PUT …/settings/connections/allowed`.
