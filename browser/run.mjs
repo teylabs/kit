@@ -5573,6 +5573,136 @@ test('ResourceTimeline overlaps: overlapping bars in their own lanes, the now-li
     }
 });
 
+// ResourceTimeline holds (?resource-timeline&holds, ?calendar-zoom&period=week&holds; docs/calendar.md › Holds): staff time that blocks a whole room
+// (cleaning, prep, tear-down) is variant `hold`, hatched the other way from `held` at half its period, slate without a tone, read "Unavailable" or by the
+// event's own `reason` after its title, time and room (so the name keeps the visible text, axe label-content-name-mismatch); it takes the room. A legend's TimelineSwatch draws the bar's own classes. The phone list reads the hold by its reason and its
+// free-stretch button by `create-label`. Light and dark at 1280 and 390px, each at 1x and 2x, with axe and contrast; at 1x a 1280px screenshot of each
+// hatched bar is decoded in the page and its stripes counted along one row. KIT_TIMELINE_HOLD_SCREENSHOT=<path prefix> saves each page, scheme, width
+// and scale.
+test('ResourceTimeline holds: a hold hatched apart from held and seen at 1x, its own reason, a matching legend swatch, create-label, and ResourceWeek too', async () => {
+    const shot = async (tab, name) => {
+        if (process.env.KIT_TIMELINE_HOLD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TIMELINE_HOLD_SCREENSHOT}-${name}.png`, fullPage: true });
+    };
+    const plain = (t) => t.replace(/\s+/g, ' ').trim();
+    const look = (tab, selector) => tab.locator(selector).first().evaluate((e) => {
+        const s = getComputedStyle(e);
+        return { image: s.backgroundImage, fill: s.backgroundColor, border: s.borderTopColor, text: s.color };
+    });
+    // One row of a bar's own screenshot, 2px above its bottom border (under the text): how many stripes cross it, and the contrast between its lightest
+    // and darkest pixel (WCAG luminance), read off the PNG in the page's canvas.
+    const stripes = async (tab, selector) => {
+        const png = (await tab.locator(selector).screenshot()).toString('base64');
+        return tab.evaluate(async (data) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const row = context.getImageData(3, image.height - 4, image.width - 6, 1).data;
+            const lum = [];
+            for (let i = 0; i < row.length; i += 4) {
+                const [r, g, b] = [row[i], row[i + 1], row[i + 2]].map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+                lum.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
+            const [low, high] = [Math.min(...lum), Math.max(...lum)];
+            const middle = (low + high) / 2;
+            let runs = 0;
+            lum.forEach((l, i) => { if (l < middle !== lum[i - 1] < middle && i > 0) runs++; });
+            return { width: lum.length, stripes: Math.floor(runs / 2), contrast: Math.round(((high + 0.05) / (low + 0.05)) * 100) / 100 };
+        }, png);
+    };
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            for (const scale of [1, 2]) {
+                const label = `${scheme} ${width}px ${scale}x`;
+                const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: scale });
+                await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+                const tab = await context.newPage();
+                try {
+                    await tab.goto(`${url}?resource-timeline&holds${scheme === 'dark' ? '&dark' : ''}`);
+                    await tab.waitForSelector('[data-timeline-legend]');
+                    await tab.waitForTimeout(300);
+                    const swatch = (n) => look(tab, `[data-timeline-legend] li:nth-child(${n}) [data-timeline-swatch]`);
+                    const [booking, held, hold, prep] = [await swatch(1), await swatch(2), await swatch(3), await swatch(4)];
+                    assert.match(held.image, /^repeating-linear-gradient\(135deg/, `${label}: a held swatch leans 135deg`);
+                    assert.match(hold.image, /^repeating-linear-gradient\(45deg/, `${label}: a hold swatch leans the other way`);
+                    assert.notEqual(hold.image, held.image, `${label}: hold and held hatch apart`);
+                    assert.equal(booking.image, 'none', `${label}: a booking's swatch is plain`);
+                    if (width === 1280) {
+                        for (const [id, key, name] of [['h1', hold, 'the Nook\'s cleaning (no tone)'], ['h2', prep, 'the Loft\'s prep (warning)'], ['b3', held, 'the held workshop']]) {
+                            assert.deepEqual(await look(tab, `[data-timeline-event="${id}"]`), key, `${label}: ${name} is drawn as its legend swatch`);
+                        }
+                        assert.equal((await look(tab, '[data-timeline-event="h1"]')).fill, (await look(tab, '[data-timeline-event="b5"]')).fill, `${label}: a hold without a tone is slate, like the slate lease`);
+                        assert.equal((await look(tab, '[data-timeline-event="h2"]')).fill, (await look(tab, '[data-timeline-event="b3"]')).fill, `${label}: a hold and a held bar in one tone share the fill; only the hatch tells them apart`);
+                        assert.equal(await tab.locator('[data-timeline-event="h1"]').getAttribute('data-calendar-variant'), 'hold');
+                        const h1 = tab.locator('[data-timeline-event="h1"] > button');
+                        assert.equal(plain(await h1.getAttribute('aria-label')), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Closed for cleaning', `${label}: a hold reads its own reason last`);
+                        assert.equal(await h1.getAttribute('title'), await h1.getAttribute('aria-label'), `${label}: and shows it as the tooltip`);
+                        assert.equal(plain(await tab.locator('[data-timeline-event="h2"] > button').getAttribute('aria-label')), 'Prep, 3:00 PM – 4:30 PM, Loft, Unavailable', `${label}: a hold without one reads "Unavailable"`);
+                        assert.equal(await tab.locator('[data-timeline-event="h1"] [data-timeline-resize]').count(), 0, `${label}: editable false keeps the hold still`);
+                        const lane = await tab.locator('[data-timeline-row="nook"] [data-timeline-lane]').boundingBox();
+                        await tab.mouse.move(lane.x + lane.width * 0.08, lane.y + lane.height / 2);
+                        assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, `${label}: a hold takes the room, so nothing offers to book under it`);
+                        await tab.mouse.move(0, 0);
+                        if (scale === 1) {
+                            for (const [id, period, name] of [['h1', 6, 'hold, slate'], ['h2', 6, 'hold, warning'], ['b3', 12, 'held, warning']]) {
+                                const row = await stripes(tab, `[data-timeline-event="${id}"]`);
+                                // A stripe repeats every period / sin 45° along a row; the antialiased edges never reach the full colours at 1x, so 1.2:1 is
+                                // the floor for a stripe that reads (the colours themselves are 1.31:1 or more, tests/KitTokenContrastCheck.php).
+                                assert.ok(row.stripes >= Math.floor(row.width / (period * Math.SQRT2)) - 1, `${label}: the ${name} bar shows its stripes at 1x (${row.stripes} across ${row.width}px)`);
+                                assert.ok(row.contrast >= 1.2, `${label}: the ${name} bar's stripes stand off its fill at 1x (${row.contrast}:1)`);
+                            }
+                        }
+                    } else {
+                        assert.equal(await tab.locator('[data-timeline-lane]').first().isVisible(), false, `${label}: the list`);
+                        await tab.locator('[data-timeline-picker]').click();
+                        await tab.getByRole('option', { name: 'Nook · Second floor' }).click();
+                        await tab.waitForTimeout(200);
+                        const items = await tab.$$eval('[data-timeline-item]', (is) => is.filter((i) => i.offsetParent).map((i) => `${i.dataset.timelineItem}: ${i.innerText.replace(/\s+/g, ' ').trim()}`));
+                        assert.deepEqual(items, ['event: 8:00 AM – 9:30 AM Cleaning', 'free: 9:30 AM – 6:00 PM Free Reserve', 'event: 10:00 AM – 10:30 AM Missed call'], `${label}: the Nook's day, the hold taking its time`);
+                        const item = tab.locator('[data-timeline-item="event"] button', { hasText: 'Cleaning' });
+                        assert.equal(await item.getAttribute('aria-label'), 'Cleaning, Closed for cleaning', `${label}: the list reads the hold's own reason`);
+                        assert.deepEqual(await item.evaluate((e) => getComputedStyle(e).backgroundImage), hold.image, `${label}: and draws its hatch`);
+                        const reserve = tab.getByRole('button', { name: 'Reserve Nook at 9:30 AM' });
+                        assert.equal(plain(await reserve.textContent()), 'Reserve', `${label}: create-label names the free stretch's button`);
+                        if (scheme === 'light' && scale === 1) {
+                            await reserve.click();
+                            await tab.waitForTimeout(250);
+                            assert.deepEqual(await tab.evaluate(() => window.kitTimelineLog.splice(0)), [{ create: { resourceId: 'nook', start: '09:30', end: '10:30' } }], 'and still asks to book there');
+                        }
+                    }
+                    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: no sideways page scroll`);
+                    assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+                    await shot(tab, `timeline-${scheme}-${width}-${scale}x`);
+
+                    await tab.goto(`${url}?calendar-zoom&period=week&holds${scheme === 'dark' ? '&dark' : ''}`);
+                    await tab.waitForSelector('[data-resource-week]');
+                    await tab.waitForTimeout(300);
+                    if (width === 1280) {
+                        const cleaning = tab.locator('[data-week-event="w11"]');
+                        assert.equal(plain(await cleaning.textContent()), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Tue Dec 15, Closed for cleaning', `${label}: the week reads a hold's own reason last`);
+                        assert.equal(plain(await cleaning.getAttribute('title')), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Tue Dec 15, Closed for cleaning');
+                        assert.equal(plain(await tab.locator('[data-week-event="w12"]').textContent()), 'Tear-down, 3:00 PM – 6:00 PM, Loft, Fri Dec 18, Unavailable', `${label}: and "Unavailable" without one`);
+                        assert.match(await cleaning.evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(45deg/, `${label}: a week hold leans the other way from held`);
+                        assert.match(await tab.locator('[data-week-event="w8"]').evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(135deg/);
+                    } else {
+                        const cleaning = tab.locator('[data-week-item="w11"]');
+                        assert.equal(plain(await cleaning.ariaSnapshot()).replace(/ ,/g, ','), '- listitem: 8:00 AM – 9:30 AM Cleaning, Nook, Closed for cleaning', `${label}: the week's list reads the hold's own reason`);
+                        assert.match(await cleaning.locator('[data-calendar-variant="hold"]').evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(45deg/, `${label}: and draws its hatch`);
+                        assert.equal(plain(await tab.locator('[data-week-item="w12"]').ariaSnapshot()).replace(/ ,/g, ','), '- listitem: 3:00 PM – 6:00 PM Tear-down, Loft, Unavailable', `${label}: "Unavailable" without one`);
+                    }
+                    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: week, no sideways page scroll`);
+                    assert.deepEqual(await axeWithContrast(tab), [], `${label}: week, axe with contrast`);
+                    await shot(tab, `week-${scheme}-${width}-${scale}x`);
+                } finally {
+                    await context.close();
+                }
+            }
+        }
+    }
+});
+
 // ResourceTimeline now-line (?resource-timeline, &single for one floor with one room): one line for the whole grid at the location's time (2:30 pm in
 // Toronto on a fixed clock), top to bottom through the floors' headings, painted over each heading, and at least 6rem tall on a one-room day. The hour axis
 // marks it with a destructive pill reading the time, centred on the line, and leaves out the hour label it would cover; the grid's name reads "Now, 2:30 PM"

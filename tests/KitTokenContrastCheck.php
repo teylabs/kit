@@ -116,8 +116,8 @@ foreach ($grounds as $theme => $tokens) {
     }
 }
 
-// The held hatch (Calendar's `held` event and ResourceTimeline's held bar): stripes of the event's own text colour mixed into transparent over its fill. The
-// share each ships with is read from the source; in every tone and the primary colour, light and dark, the text keeps 4.5:1 on a stripe (the worst spot)
+// The hatches (Calendar's `held` event, ResourceTimeline's `held` and `hold` bars): stripes of the event's own text colour mixed into transparent over its
+// fill. The share each ships with is read from the source; in every tone and the primary colour, light and dark, the text keeps 4.5:1 on a stripe (the worst spot)
 // and a stripe stands off the fill by at least 1.3:1, so it reads as hatched at 1x and isn't taken for an empty outline. Mixed in OKLab, as color-mix does.
 $oklab = function (array $c): array {
     [$r, $g, $b] = array_map(fn (float $v): float => $v <= 0.04045 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4, $c);
@@ -154,10 +154,12 @@ $resolve = function (array $tokens, string $name): string {
 
     return $value;
 };
-$sources = ['Calendar (calendar.ts)' => 'resources/js/components/Kit/Calendar/calendar.ts', 'ResourceTimeline (resourceTimeline.ts, shared with ResourceWeek)' => 'resources/js/components/Kit/Calendar/resourceTimeline.ts'];
-foreach ($sources as $label => $file) {
-    check((bool) preg_match('/repeating-linear-gradient\(135deg,transparent_0_6px,color-mix\(in_oklab,(?:var\(--fc-event-contrast-color\)|currentColor)_(\d+)%,transparent\)_6px_12px\)/', (string) file_get_contents(__DIR__.'/../'.$file), $share), "{$label} hatches a held event in its own text colour");
+// A hold (a room's staff time) leans the other way at half the period, so it never reads as a held booking.
+$sources = [['Calendar (calendar.ts)', 'resources/js/components/Kit/Calendar/calendar.ts', 'held', '135deg,transparent_0_6px', '6px_12px'], ['ResourceTimeline (resourceTimeline.ts, shared with ResourceWeek)', 'resources/js/components/Kit/Calendar/resourceTimeline.ts', 'held', '135deg,transparent_0_6px', '6px_12px'], ['ResourceTimeline (resourceTimeline.ts, shared with ResourceWeek)', 'resources/js/components/Kit/Calendar/resourceTimeline.ts', 'hold', '45deg,transparent_0_3px', '3px_6px']];
+foreach ($sources as [$label, $file, $variant, $lead, $tail]) {
+    check((bool) preg_match('/^\s*'.$variant.': \'bg-\[repeating-linear-gradient\('.$lead.',color-mix\(in_oklab,(?:var\(--fc-event-contrast-color\)|currentColor)_(\d+)%,transparent\)_'.$tail.'\)\]\',$/m', (string) file_get_contents(__DIR__.'/../'.$file), $share), "{$label} hatches a {$variant} event in its own text colour ({$lead} … {$tail})");
     $share = (int) $share[1] / 100;
+    $label = "{$label} {$variant}";
     $worstText = $worstStripe = [INF, ''];
     foreach ($hatchThemes as $theme => $tokens) {
         foreach (['neutral', 'info', 'success', 'warning', 'error', 'purple', 'teal', 'pink', 'orange', 'slate', 'primary'] as $tone) {
@@ -170,8 +172,9 @@ foreach ($sources as $label => $file) {
             $worstStripe = $offFill < $worstStripe[0] ? [$offFill, "{$theme} {$tone}"] : $worstStripe;
         }
     }
-    check($worstText[0] >= 4.5, sprintf('%s held hatch at %d%%: text on a stripe is at least %.2f:1 (%s; 4.5:1)', $label, $share * 100, ...$worstText));
-    check($worstStripe[0] >= 1.3, sprintf('%s held hatch at %d%%: a stripe stands off its fill by at least %.2f:1 (%s; 1.3:1, visible at 1x)', $label, $share * 100, ...$worstStripe));
+    printf("%s hatch at %d%%: worst text on a stripe %.2f:1 (%s), worst stripe off its fill %.2f:1 (%s)\n", $label, $share * 100, ...$worstText, ...$worstStripe);
+    check($worstText[0] >= 4.5, sprintf('%s hatch at %d%%: text on a stripe is at least %.2f:1 (%s; 4.5:1)', $label, $share * 100, ...$worstText));
+    check($worstStripe[0] >= 1.3, sprintf('%s hatch at %d%%: a stripe stands off its fill by at least %.2f:1 (%s; 1.3:1, visible at 1x)', $label, $share * 100, ...$worstStripe));
 }
 // Toast translucency (v0.140.0): every kit toast's surface is `--kit-toast-opacity` of its token over a backdrop blur. The worst a busy page can put
 // behind it is pure black or pure white (the composite's luminance is monotonic in the backdrop's), so each toast's text, icon and action is checked on its

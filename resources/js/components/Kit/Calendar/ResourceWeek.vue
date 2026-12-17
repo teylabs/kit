@@ -7,6 +7,7 @@ import { BOOKINGS, counted, heatColour, type HeatNoun } from './heat';
 import { cellKey } from './resourceBoard';
 import ResourceBoardDay from './ResourceBoardDay.vue';
 import {
+    barTone,
     clockLabel,
     eventClass,
     minutesOf,
@@ -124,10 +125,13 @@ const barLabel = (event: WeekEvent, resource: TimelineResource, day: WeekDay) =>
         range(event),
         resource.title,
         `${day.weekday} ${day.label}`,
-        event.variant ? VARIANT[event.variant] : null,
+        state(event),
     ]
         .filter(Boolean)
         .join(', ');
+/** The words after the rest: the event's own reason, else its variant's word. */
+const state = (event: WeekEvent) =>
+    event.reason || (event.variant ? VARIANT[event.variant] : null);
 
 const resources = computed(() => props.groups.flatMap((g) => g.resources));
 const agenda = computed(() =>
@@ -302,12 +306,15 @@ const agenda = computed(() =>
                                                         : bar.event.variant ===
                                                             'held'
                                                           ? 'bg-[repeating-linear-gradient(135deg,var(--tone)_0_3px,transparent_3px_6px)]'
-                                                          : 'bg-(--tone)',
+                                                          : bar.event
+                                                                  .variant ===
+                                                              'hold'
+                                                            ? 'bg-[repeating-linear-gradient(45deg,var(--tone)_0_2px,transparent_2px_4px)]'
+                                                            : 'bg-(--tone)',
                                                 ]"
                                                 :style="{
                                                     '--tone': heatColour(
-                                                        bar.event.tone ??
-                                                            'info',
+                                                        barTone(bar.event),
                                                     ),
                                                     '--top': `calc(${bar.line} * 0.875rem + 0.25rem)`,
                                                     '--left': at(bar.start),
@@ -409,9 +416,7 @@ const agenda = computed(() =>
                             }}<span class="sr-only"
                                 >, {{ resource.title
                                 }}{{
-                                    event.variant
-                                        ? `, ${VARIANT[event.variant]}`
-                                        : ''
+                                    state(event) ? `, ${state(event)}` : ''
                                 }}</span
                             ></span
                         >

@@ -18,7 +18,8 @@ import Widget from '@/components/Kit/Layout/Widget.vue';
 // (bars on two lines at 1280px, a count at 800px), and a day off on the weekend. Every day's URL is /calendar?period=day&date=… .
 // &dashboard is the app's staff dashboard: a 111px pinned shell bar (--shell-top), a main-aside-wide PageGrid (7/5, a ~42rem main column at 1280px) whose
 // main column holds today's rooms (a compact, fit, read-only ResourceTimeline with a 9rem room column) and the week, each in a Widget card, and a tall aside.
-// &slideover puts the same timeline in a 40rem panel instead of a Widget; &wide puts an ordinary read-only timeline in one full-width Widget.
+// &slideover puts the same timeline in a 40rem panel instead of a Widget; &wide puts an ordinary read-only timeline in one full-width Widget. &holds adds
+// two staff holds to the week: Tuesday's cleaning in the Nook (no tone, its own reason) and Friday's tear-down in the Loft.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 const period = query.get('period') ?? 'week';
@@ -92,6 +93,10 @@ const events: WeekEvent[] = [
     { id: 'w8', title: 'Pending call', date: '2026-12-17', start: '11:00', end: '13:00', resourceId: 'pod', tone: 'warning', variant: 'held' },
     { id: 'w9', title: 'Training', date: '2026-12-17', start: '08:00', end: '18:00', resourceId: 'loft', tone: 'primary' },
     { id: 'w10', title: 'Missed demo', date: '2026-12-18', start: '14:00', end: '16:00', resourceId: 'nook', variant: 'noShow' },
+    ...(query.has('holds') ? [
+        { id: 'w11', title: 'Cleaning', date: '2026-12-15', start: '08:00', end: '09:30', resourceId: 'nook', variant: 'hold' as const, reason: 'Closed for cleaning' },
+        { id: 'w12', title: 'Tear-down', date: '2026-12-18', start: '15:00', end: '18:00', resourceId: 'loft', variant: 'hold' as const },
+    ] : []),
 ];
 const dayEvents: TimelineEvent[] = events.filter((e) => e.date === TODAY).map(({ date: _, ...e }) => ({ ...e, extendedProps: {} }));
 </script>
