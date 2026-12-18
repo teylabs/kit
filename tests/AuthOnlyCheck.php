@@ -136,7 +136,7 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'session-ui'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true]],
+        'kit' => ['legacy_redirects' => true, 'app_id' => null, 'features' => ['core', 'workspaces', 'access', 'session-ui'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true]],
         'concierge' => ['invitations' => ['deliver' => true]], 'queue' => ['default' => 'sync', 'connections' => ['sync' => ['driver' => 'sync']]], 'mail' => ['default' => 'array', 'mailers' => ['array' => ['transport' => 'array']], 'from' => ['address' => 'kit@example.test', 'name' => 'Kit']],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
     ]));
@@ -353,7 +353,7 @@ try {
         return [$response->getStatusCode(), $response->headers->get('Location')];
     };
     httpCheck(! str_contains((string) $app['router']->getRoutes()->getByName('workspaces.index')?->getActionName(), 'WorkspaceController') && $location($owner, '/me/workspaces') === [302, 'https://kit.test'], 'GET /me/workspaces redirects to the app\'s home, not a workspace chooser page');
-    httpCheck(in_array($location($owner, '/workspaces')[0], [301, 302], true) && $location($owner, '/workspaces')[1] === 'https://kit.test', 'the old /workspaces address lands on the app\'s home');
+    httpCheck(in_array($location($owner, '/workspaces')[0], [301, 302], true) && $location($owner, '/workspaces')[1] === 'https://kit.test', 'the old /workspaces address (kit.legacy_redirects on) lands on the app\'s home');
     httpCheck(WorkspaceUrl::chooser() === '/' && WorkspaceUrl::authOnly(), 'the chooser is kit.home');
     httpCheck(config('concierge.workspaces.no_workspace_url') === '/', 'Concierge\'s no-workspace address is kit.home');
     ConciergeModels::membership()::query()->where('user_id', $member->id)->update(['status' => MembershipStatus::Removed]);

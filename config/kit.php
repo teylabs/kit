@@ -381,6 +381,11 @@ return [
     // `passkey-offer` and `demo-login`. An unknown key under session-ui stops the boot.
     'routes' => [],
 
+    // The kit's old addresses, kept as redirects for links made before they moved: /workspaces (to /me/workspaces), /workspaces/{id or slug}/... (to /@{slug}/...),
+    // /tenant-invitations/accept (to /me/invitations), /@{workspace}/dashboard (to /@{workspace}) and /dashboard (to /). Off by default (since 0.162): each is a 404.
+    // Read when the routes load, so run `php artisan route:cache` again after changing it.
+    'legacy_redirects' => filter_var(env('KIT_LEGACY_REDIRECTS', false), FILTER_VALIDATE_BOOL),
+
     // The kit's home (workspace-ui): "/" by default. An app with its own public landing page at "/" moves the kit's home elsewhere ("/app"); its breadcrumbs root there.
     // Without workspace-ui (session-ui alone, the sign-in) the kit serves nothing here: it is the app's own page, where sign-in lands (fortify.home).
     'home' => env('KIT_HOME', '/'),
