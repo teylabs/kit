@@ -3,12 +3,14 @@
 namespace Tey\Kit\Features\WorkspaceUi;
 
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 use Throwable;
+use UnexpectedValueException;
 
 /**
  * Where a signed-in person's home is, decided once: the rule the kit's home ("/"), the workspace list (`/me/workspaces`) and sign-in all follow, so
@@ -22,6 +24,30 @@ use Throwable;
  */
 final class HomeDestination
 {
+    /**
+     * Where a signed-in person lands from the kit's home and from sign-in: the app's `kit.landing` when it sets one (a class the container builds and
+     * invokes, or a callable, given the user and the request, returning a URL), else this rule, else the workspace list (`/me/workspaces`).
+     */
+    public static function landing(Request $request): string
+    {
+        $landing = config('kit.landing');
+        if ($landing === null) {
+            return self::resolve($request) ?? WorkspaceUrl::chooser();
+        }
+        if (is_string($landing) && class_exists($landing)) {
+            $landing = app($landing);
+        }
+        if (! is_callable($landing)) {
+            throw new InvalidArgumentException('kit.landing must be null, an invokable class or a callable, '.get_debug_type($landing).' given.');
+        }
+        $url = $landing($request->user('web'), $request);
+        if (! is_string($url) || $url === '') {
+            throw new UnexpectedValueException('kit.landing must return a URL, '.get_debug_type($url).' returned.');
+        }
+
+        return $url;
+    }
+
     public static function resolve(Request $request): ?string
     {
         if ($request->user('web') === null) {

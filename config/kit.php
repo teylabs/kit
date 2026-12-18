@@ -396,8 +396,13 @@ return [
     'errors' => ['home_url' => null, 'guest_home_url' => '/'],
 
     // What a guest sees at the kit's home: the app's marketing page, as an invokable class (taking the Request) the container builds. Null sends a guest to sign in.
-    // Anyone signed in is always redirected (302, no-store) to their workspace, else /me.
+    // Anyone signed in is always redirected (302, no-store) to where `landing` sends them.
     'home_guest' => null,
+
+    // Where a signed-in person lands from the kit's home and from sign-in (workspace-ui; an intended URL still wins). Null: a person with one workspace
+    // goes to it (or to the one they last used and may still open), anyone with none or several to the workspace list, /me/workspaces. Or the app decides:
+    // an invokable class the container builds, or a callable, given the signed-in user (and the Request) and returning a URL. A class name survives config:cache.
+    'landing' => null,
 
     // The home route's name: "home" by default. An app that already names its own landing page `home` sets another ("app.home"); the kit's breadcrumbs follow it.
     'home_name' => env('KIT_HOME_NAME', 'home'),

@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.163.0
+
+Features affected: none (workspace-ui's controllers and sign-in responses are kit code, not a feature resource; no pins move). Config: `kit.landing` (new, `null` by default). No ViewModel changes shape. Routes: none.
+
+"/" is a neutral landing, and each app decides where it sends people. A signed-in person with no workspace, or several and none last used, reached `/me` from "/"; they now reach the workspace chooser, `/me/workspaces`, as sign-in already sent them.
+
+### Changed
+
+- **"/" sends anyone without a single workspace to `/me/workspaces`** ([docs/catalog.md](docs/catalog.md)). The kit's home (`HomeController`) no longer picks a destination itself: it asks `HomeDestination::landing`, the one resolver sign-in also asks. By default a person with one workspace goes to it (`/@{workspace}`), a person with several to the one they last used while they may still open it, and anyone else, with none or several, to `/me/workspaces` (was `/me` from "/"). Registration and email verification redirect to Fortify's home, so with it at "/" they land there too.
+
+### Added
+
+- **`kit.landing`**, the app's own landing for signed-in people: an invokable class the container builds, or a callable, given the signed-in user and the Request and returning a URL. "/", password and two-factor sign-in, and passkey sign-in (`SignedInResponse`, `PasskeySignedInResponse`, when `fortify.home` is `kit.home` or `/me/workspaces`) all follow it, and an intended URL still wins. A value that is neither, or a return that is not a non-empty string, is an error (500), never a fallback. Null keeps the default above.
+
+What apps do: **set `fortify.home` to "/"** in a published `config/fortify.php` (an app without one already has it). An app that wants another landing sets `'landing' => App\Http\Landing::class` in its `config/kit.php`. An app with neither needs nothing; its people with no workspace or several now see the chooser rather than their account page.
+
+Checked by test:home, which follows each redirect to the page that answers: with Fortify's home at "/", a person with no workspace and one with two end on `/me/workspaces` from "/", from sign-in, from registration and from email verification, one with one workspace ends in `/@northwind`, an intended URL wins over `kit.landing`, and a `kit.landing` class and closure decide "/", sign-in and a passkey sign-in, with a bad one answering 500. The chooser and `kit.landing` halves fail on v0.162.0 ("/" ends on `/me`, and `kit.landing` is ignored). Browser QA: a fresh browser at 1280 and 390, signing in as a person with zero, one and two workspaces. Not covered: registration and email verification in a browser (the harness calls Fortify's responses, not the forms), and a real app's published `config/fortify.php`.
+
 ## v0.162.0
 
 Features affected: none (the route files are kit code, not a feature resource; no pins move). Config: `kit.legacy_redirects` (new, `KIT_LEGACY_REDIRECTS`, `false` by default). No ViewModel changes shape. Routes: five old addresses are gone unless the switch is on.
