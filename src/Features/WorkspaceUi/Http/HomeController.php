@@ -10,8 +10,8 @@ use Tey\Kit\Features\WorkspaceUi\HomeDestination;
 
 /**
  * The kit's home (`kit.home`, "/" by default). A guest gets the app's marketing page (`kit.home_guest`, an invokable the container builds), else sign-in.
- * Anyone signed in gets a temporary, never-cached redirect to their home (HomeDestination: a single workspace, or the one they last used and may still
- * open), else `/me`. The redirect varies by session, so no cache may keep it or serve the guest's page to them.
+ * Anyone signed in gets a temporary, never-cached redirect to where the app lands them (HomeDestination::landing: `kit.landing`, else their single
+ * workspace or the one they last used and may still open, else the workspace list). The redirect varies by session, so no cache may keep it or serve the guest's page to them.
  */
 #[PublicRoute('The home page: guests see the marketing page, signed-in users are sent on', open: true)]
 class HomeController
@@ -29,6 +29,6 @@ class HomeController
             return $response;
         }
 
-        return redirect(HomeDestination::resolve($request) ?? '/me')->withHeaders(['Cache-Control' => 'no-store, private', 'Vary' => 'Cookie']);
+        return redirect(HomeDestination::landing($request))->withHeaders(['Cache-Control' => 'no-store, private', 'Vary' => 'Cookie']);
     }
 }
