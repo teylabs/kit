@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.162.0
+
+Features affected: none (the route files are kit code, not a feature resource; no pins move). Config: `kit.legacy_redirects` (new, `KIT_LEGACY_REDIRECTS`, `false` by default). No ViewModel changes shape. Routes: five old addresses are gone unless the switch is on.
+
+The kit kept redirects from every address it ever moved, in every app, forever. They are now behind one switch, off by default.
+
+### Changed
+
+- **The kit's old addresses answer 404 by default** ([docs/catalog.md](docs/catalog.md)). With `kit.legacy_redirects` off, these are no longer routes:
+  - `GET /workspaces` (was a 301 to `/me/workspaces`, or a 302 to the app's home on an auth-only app);
+  - `GET /workspaces/{id or slug}/{path?}` (was a 301 to `/@{slug}/{path}` for a member, with the query string kept);
+  - `GET|POST /tenant-invitations/accept` (was a 301 for a GET, a 308 for a POST, to `/me/invitations`);
+  - `GET /@{workspace}/dashboard` (was a 301 to `/@{workspace}`);
+  - `GET /dashboard` (was a 301 to `/`).
+
+  With it on, each redirects exactly as in v0.161.1, with the same status. The controllers (`MovedWorkspaceListController`, `MovedWorkspacePageController`, `MovedInvitationController`) stay for that. The routes read the switch as they load, so a cached route file keeps the state it was built with.
+
+What apps do: **an app whose users, mail or bookmarks may still hold an old link sets `KIT_LEGACY_REDIRECTS=true`** (or `'legacy_redirects' => true` in its published `config/kit.php`), then runs `php artisan route:cache` again if it caches routes. Check the app's own `config/fortify.php` too: a `home` of `/workspaces` or `/dashboard`, from an old published copy, now lands a signed-in person on a 404; set it to `/` (`kit.home`) or `/me/workspaces`. An app that links to none of these needs nothing.
+
+Checked by test:workspace-refusal, which loads the kit's routes with the switch on and off, then compiles each set the way `route:cache` writes it and loads it back, and sends each old address as a signed-in member: on, each is its old status (301, or 308 for the POST) to its new address; off, each is a 404, and `/@acme` still serves. The off half fails on v0.161.1's route files (`/workspaces` is a 301 there). test:starter-catalog checks the merged default is `false`, and fails on v0.161.1's `config/kit.php`, which has no key. The checks that exercise the redirects themselves (test:library's controller redirects, test:auth-only, test:workspace-route-scope) now turn the switch on. Not covered: a real app's `route:cache` command run end to end, and an app that defines its own route at one of these addresses (with the switch off it now answers there, as any app route would).
+
 ## v0.161.1
 
 Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
