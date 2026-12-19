@@ -15,7 +15,7 @@ final readonly class Catalog
 {
     /** Selectable features in canonical order, with the pinned identity of each feature's manifest and stubs. */
     private const FEATURES = [
-        'core' => 'sha256:277586d850c46930f2ce1e11d1bf92657f3a17e839689a26d1db5137ce2b422e',
+        'core' => 'sha256:e9c82ce86009ec4b52d7f6dd27ad719dbfaff8227d2ac2bf0cf3cf3c2b74033c',
         'workspaces' => 'sha256:b9d980603245c47565b9bf0e49064faf6cb29b9863da5db2be2abe0338e576a4',
         'access' => 'sha256:98af2e26dd12f50c7e65dcf10e9692afdbc611248571e12d379e0cc7405a2de6',
         'settings' => 'sha256:c975e82c4267cd3b508e912c49c9c95afe6cb7da421f9a54b3bed3790cc14c0e',

@@ -7519,6 +7519,17 @@ test('DescriptionList: grid lays out three columns, compact runs pairs in one ro
         assert.match(await match.textContent(), /\(matches\)/);
         assert.notEqual(await match.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'the match is tinted');
         assert.match(await tab.locator('[data-dl-grid] [data-description-item]').nth(2).textContent(), /—/, 'an empty value shows the em dash');
+        // The value leads (Refactoring UI, "labels are secondary"): the term is smaller and muted, the value medium weight in the foreground, in every layout.
+        for (const section of ['[data-details]', '[data-dl-grid]', '[data-dl-compact]']) {
+            const pair = await tab.locator(`${section} [data-description-item]`).first().evaluate((item) => {
+                const read = (el) => ({ size: parseFloat(getComputedStyle(el).fontSize), weight: Number(getComputedStyle(el).fontWeight), colour: getComputedStyle(el).color });
+                return { dt: read(item.querySelector('dt')), dd: read(item.querySelector('dd')), ink: getComputedStyle(document.querySelector('h1')).color };
+            });
+            assert.ok(pair.dt.size < pair.dd.size && pair.dt.weight < pair.dd.weight && pair.dd.weight === 500, `${section}: the term is smaller and lighter than the value: ${JSON.stringify(pair)}`);
+            assert.ok(pair.dt.colour !== pair.ink && pair.dd.colour === pair.ink, `${section}: the term muted, the value in the foreground: ${JSON.stringify(pair)}`);
+        }
+        const shots = process.env.KIT_DESCRIPTION_LIST_SCREENSHOT;
+        if (shots) for (const width of [1280, 390]) { await tab.setViewportSize({ width, height: 900 }); for (const section of ['details', 'dl-grid']) await tab.locator(`[data-${section}]`).screenshot({ path: `${shots}-${section}-${width}.png` }); }
     });
 });
 
@@ -20483,6 +20494,28 @@ test('TextLink: ink, underlined at rest like a table href cell, internal an Iner
                 assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}: axe with contrast`);
                 if (process.env.KIT_TEXT_LINK_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_TEXT_LINK_SCREENSHOT}-${scheme}-${width}.png` });
             }, { width, height: 900 });
+        }
+    }
+});
+
+// `text-link` (kit.css's --color-link): a SegmentLinks link in a muted line is the brand's --brand-link where the brand sets it, else the foreground, not
+// the muted text around it. Light and dark, axe with contrast. KIT_LINK_SCREENSHOT=<prefix> saves each case at 1280 and 390px.
+test('text-link: the brand\'s --brand-link when set, else the foreground, never the colour of the text around it', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const brand of [false, true]) {
+            const query = ['text-link', scheme === 'dark' && 'dark', brand && 'brand-link'].filter(Boolean).join('&');
+            await onPage(query, async (tab) => {
+                const read = await tab.evaluate(() => {
+                    const colour = (el) => getComputedStyle(el).color;
+                    return { link: colour(document.querySelector('[data-segment="overdue"]')), line: colour(document.querySelector('[data-case="segments"]')), ink: colour(document.querySelector('h1')) };
+                });
+                const expected = brand ? (scheme === 'dark' ? 'rgb(147, 197, 253)' : 'rgb(29, 78, 216)') : read.ink;
+                assert.equal(read.link, expected, `${query}: ${JSON.stringify(read)}`);
+                assert.notEqual(read.link, read.line, `${query}: not the muted line's colour`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${query}: axe with contrast`);
+                const shots = process.env.KIT_LINK_SCREENSHOT;
+                if (shots) for (const width of [1280, 390]) { await tab.setViewportSize({ width, height: 900 }); await tab.locator('main').screenshot({ path: `${shots}-${scheme}${brand ? '-brand' : ''}-${width}.png` }); }
+            }, { width: 1280, height: 900 });
         }
     }
 });

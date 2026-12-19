@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.164.0
+
+Features affected: core. Config: none (`kit.brand.link` and `link_dark` now reach the kit's links). No ViewModel changes shape. Pins: core `sha256:277586d850c46930f2ce1e11d1bf92657f3a17e839689a26d1db5137ce2b422e` to `sha256:e9c82ce86009ec4b52d7f6dd27ad719dbfaff8227d2ac2bf0cf3cf3c2b74033c` (`resources/css/kit.css`).
+
+Two looks apps patched for themselves: the kit's links ignored the brand's link colour, and DescriptionList's terms outweighed their values.
+
+### Fixed
+
+- **`text-link` follows the brand's link colour** ([README › Brand](README.md)). Kit components draw links with `text-link` (SegmentLinks, ResourceWeek's and ResourceBoard's day links, a ComputedValue's sources), but no kit.css defined `--color-link`, so Tailwind emitted no such utility and those links took the colour of the text around them, muted in a muted line, whatever `kit.brand.link` said. kit.css now maps `--color-link` to `var(--brand-link, var(--foreground))` at the lowest precedence: the brand's `link` and `link_dark` where set (Brand::css prints them as `--brand-link`), else the foreground, as `config/kit.php` always described. A host's own `--color-link` still wins.
+
+### Changed
+
+- **DescriptionList's values lead** ([docs/description-list.md](docs/description-list.md)). Each term (`<dt>`) is now `text-xs` and muted, and each value (`<dd>`) `font-medium` in the foreground, so a detail page reads by its values (Refactoring UI, "labels are secondary"). Every layout takes it; pairs written in the default slot keep their own classes.
+
+What apps do: run `kit:update plan|apply` for `core` to take the new `css/kit.css` (or add `--color-link: var(--brand-link, var(--foreground));` to an `@theme inline` of the app's own). An app that patched `--color-link` in its `app.css` can keep it or drop it. An app that styled DescriptionList's values itself (`font-medium` in a `description` slot) can drop the workaround.
+
+Checked by the browser job: `?text-link` reads a SegmentLinks link in a muted line, light and dark, with and without `--brand-link`, as the brand's colour or the foreground and never the muted line's (it fails on v0.163.0's kit.css, where the link is the muted colour), with axe and contrast; `?a11y` reads the term smaller, lighter and muted and the value at weight 500 in the foreground in the inline, grid and compact layouts (it fails on v0.163.0's DescriptionList). Not covered: a host theme with its own `--color-link`, and a brand link colour's contrast, which `Brand::contrastProblems()` already checks.
+
 ## v0.163.0
 
 Features affected: none (workspace-ui's controllers and sign-in responses are kit code, not a feature resource; no pins move). Config: `kit.landing` (new, `null` by default). No ViewModel changes shape. Routes: none.

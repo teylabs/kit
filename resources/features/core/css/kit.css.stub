@@ -493,6 +493,15 @@
     --color-shell-bar-foreground: var(--shell-bar-foreground);
 }
 
+/*
+ * The link colour (`text-link`: SegmentLinks, the calendar's day links, a ComputedValue's sources): the brand's `--brand-link` (Brand::css, from
+ * `kit.brand.link` and `link_dark`) where it is set, else the theme's foreground, so a link stays plain text until the brand gives it a colour. `default`,
+ * so a host's own --color-link wins.
+ */
+@theme default inline {
+    --color-link: var(--brand-link, var(--foreground));
+}
+
 :where(:root) {
     --shell-bar-foreground: var(--foreground);
     --shell-bar-field: var(--card);
