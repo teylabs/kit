@@ -8,7 +8,7 @@ Two looks apps patched for themselves: the kit's links ignored the brand's link 
 
 ### Fixed
 
-- **`text-link` follows the brand's link colour** ([README › Brand](README.md)). Kit components draw links with `text-link` (SegmentLinks, ResourceWeek's and ResourceBoard's day links, a ComputedValue's sources), but no kit.css defined `--color-link`, so Tailwind emitted no such utility and those links took the colour of the text around them, muted in a muted line, whatever `kit.brand.link` said. kit.css now maps `--color-link` to `var(--brand-link, var(--foreground))` at the lowest precedence: the brand's `link` and `link_dark` where set (Brand::css prints them as `--brand-link`), else the foreground, as `config/kit.php` always described. A host's own `--color-link` still wins.
+- **`text-link` follows the brand's link colour** ([README › Brand](README.md)). Kit components draw links with `text-link` (SegmentLinks, ResourceWeek's and ResourceBoard's day links, a ComputedValue's sources), but no kit.css defined `--color-link`, so Tailwind emitted no such utility and those links took the colour of the text around them, muted in a muted line, whatever `kit.brand.link` said. kit.css now maps `--color-link` to `var(--brand-link, var(--foreground))` at the lowest precedence: the brand's `link` and `link_dark` where set (Brand::css prints them as `--brand-link`), else the foreground, as `config/kit.php` always described. A host's own `--color-link` still wins. A brand with `link` and no `link_dark` now prints `--brand-link: initial` in dark mode, so dark links fall back to the foreground instead of keeping a colour chosen against the light page.
 
 ### Changed
 
@@ -16,7 +16,7 @@ Two looks apps patched for themselves: the kit's links ignored the brand's link 
 
 What apps do: run `kit:update plan|apply` for `core` to take the new `css/kit.css` (or add `--color-link: var(--brand-link, var(--foreground));` to an `@theme inline` of the app's own). An app that patched `--color-link` in its `app.css` can keep it or drop it. An app that styled DescriptionList's values itself (`font-medium` in a `description` slot) can drop the workaround.
 
-Checked by the browser job: `?text-link` reads a SegmentLinks link in a muted line, light and dark, with and without `--brand-link`, as the brand's colour or the foreground and never the muted line's (it fails on v0.163.0's kit.css, where the link is the muted colour), with axe and contrast; `?a11y` reads the term smaller, lighter and muted and the value at weight 500 in the foreground in the inline, grid and compact layouts (it fails on v0.163.0's DescriptionList). Not covered: a host theme with its own `--color-link`, and a brand link colour's contrast, which `Brand::contrastProblems()` already checks.
+Checked by the browser job: `?text-link` reads a SegmentLinks link in a muted line, light and dark, with and without `--brand-link`, as the brand's colour or the foreground and never the muted line's (it fails on v0.163.0's kit.css, where the link is the muted colour), with axe and contrast; `?a11y` reads the term smaller, lighter and muted and the value at weight 500 in the foreground in the inline, grid and compact layouts (it fails on v0.163.0's DescriptionList). test:brand checks Brand::css for a light link alone (`.dark{--brand-link:initial}`). Not covered: a host theme with its own `--color-link`, and a brand link colour's contrast, which `Brand::contrastProblems()` already checks.
 
 ## v0.163.0
 
