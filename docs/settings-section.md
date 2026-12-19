@@ -22,6 +22,8 @@ A section placed twice refuses; a placement nothing registers is ignored, with a
 
 ## Settings home
 
+On a phone (below `sm`) the settings sidebar, in workspace settings and on the Account pages alike, is one select over the page, with the groups as option groups, so the page's title and content come first (the nested-navigation rule, [shell.md](shell.md)). `<SettingsFrame :select="false">` keeps the list at the top instead.
+
 `kit.settings.home` (off by default) makes the workspace settings landing a home in the settings sidebar instead of a grid of cards:
 
 - the sidebar is led by a home item (`house`, named `kit.settings.title`), current only on the landing;
@@ -29,7 +31,7 @@ A section placed twice refuses; a placement nothing registers is ignored, with a
 - a search with no match shows a compact EmptyState;
 - "Recently opened" lists the sections last opened on this device (SettingsFrame records them; the home shows only sections it lists, so nothing the viewer may no longer open), with a "Nothing opened yet" EmptyState until there are some;
 - "Shortcuts" are `kit.settings.shortcuts`, section keys in the order offered, left out when the viewer may not open them.
-- on a phone the sidebar folds behind an "All sections" button (`SettingsFrame`'s `collapse`), so the search and shortcuts come first.
+- on a phone the sidebar folds behind an "All sections" button (`SettingsFrame`'s `collapse`) in place of the select, so the search and shortcuts come first.
 
 A module with its own layout (Billing, Reports) joins the sidebar as a link section, `settingsSection(…, link: 'billing')`: it opens its own page, with no settings route. A personal section's `link` is a path under `/me` (`link: 'notifications/preferences'` opens `/me/notifications/preferences`).
 

@@ -60,7 +60,7 @@ Assistants need one address: `kit.mcp.server_url`, by default this app's `/mcp`.
 
 A connection's own address, `/mcp/connections/{connection}`, still works. It must name the token's connection, else 403.
 
-Passport sends the person straight back to the assistant after Approve, so there is no success screen. The address is on the AI assistants page, with a Copy address button (the `server_url` prop).
+Passport sends the person straight back to the assistant after Approve, so there is no success screen. The address is on the AI assistants page, with a Copy address button (the `server_url` prop), under it on a phone.
 
 Below the address, the "add an agent" cards (`AssistantClients`) show how to connect each assistant, in the order `kit.mcp.assistants` lists them: `claude-ai`, `chatgpt`, `claude-code`, `amp`, `cursor` and `vscode` by default. Claude and ChatGPT get steps; Cursor and VS Code get a one-click install link; Claude Code and Amp get a command to copy. Amp's is `amp mcp remote --personal add <workspace-slug> <address>`: a definition ampcode.com keeps for every Amp client, orbs included, which signs in through ampcode.com's OAuth the first time a thread uses it (or with `amp mcp remote --personal login <workspace-slug>`). An app that published `config/kit.php` before v0.125.0 keeps its own list; add `'amp'` to it to offer the card.
 

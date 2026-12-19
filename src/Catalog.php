@@ -22,7 +22,7 @@ final readonly class Catalog
         'shell' => 'sha256:cc7b87355cd12d2bc2509a9b9bd796df7aa1356da7061701ddb654e468f95bb8',
         'session-ui' => 'sha256:127cc60fc94d7618eea07ae32db13f3c4970536aef3b4fe0aa34e78f16ccef5e',
         'workspace-ui' => 'sha256:8281275275418945d229c434fb4ef97b170183f0c4330c1ce8366d7c2066a9d3',
-        'mcp' => 'sha256:dd2105deeb812ae961f2283b2e43ab7941439c3407a0c8df3b85bccd07c544e3',
+        'mcp' => 'sha256:20443d23b244e47eb62c8a92616c6bd16c51f1184d0dd7725b9f4035ffd497d2',
         'notes' => 'sha256:9c1c18a6c967b6059b7281d803fae1fcd7614ddbabcf07974cd0f9f69c3ebe65',
         'finalize' => 'sha256:c121af94b55eeb2b20cef7b60d28b7887c3916e7eda8b7d437c80e2ea8e445d6',
         'deliver' => 'sha256:261e32989010829837938a479b88fc0dcb29385b69450898b2b2d2fb9483b6ea',
