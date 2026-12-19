@@ -17,7 +17,8 @@ use Tey\Kit\Features\Workspaces\Workspaces;
  * domain was saved, then daily. Mail keeps the platform address until the provider says verified, as with Check now. Scheduled by the kit.
  *
  * Also reads the shared sending domain (`kit.mail_identity.shared_domain`) on the same pace, and daily once verified, so one that stops verifying
- * stops being sent from. It prints the shared domain's status, with its DNS records while it is not verified.
+ * stops being sent from. It prints the shared domain's status, with its DNS records while it is not verified, and exits nonzero when the provider
+ * could not read it.
  */
 final class RecheckMailDomainsCommand extends Command
 {
@@ -54,8 +55,9 @@ final class RecheckMailDomainsCommand extends Command
             $counts['verified'] += $status === 'verified' ? 1 : 0;
         }
         $this->line("Checked {$counts['checked']}, verified {$counts['verified']}, unreachable {$counts['unreachable']}.");
-        if (self::sharedDue()) {
-            $this->shared();
+        // A shared domain the provider could not read fails the run (its last state stands), so the scheduler's monitoring sees it.
+        if (self::sharedDue() && ! $this->shared()) {
+            return self::FAILURE;
         }
 
         return self::SUCCESS;
@@ -78,21 +80,24 @@ final class RecheckMailDomainsCommand extends Command
             || ($state['status'] !== 'verified' && Date::parse($state['added_at'])->gte($now->copy()->subHours(self::FAST_HOURS)) && $checked->lte($now->copy()->subMinutes(self::FAST_MINUTES)));
     }
 
-    private function shared(): void
+    /** Reads the shared domain and prints it; false when the provider could not be read. */
+    private function shared(): bool
     {
         $domain = strtolower(trim((string) config('kit.mail_identity.shared_domain')));
         try {
             $state = WorkspaceMailIdentity::recheckShared();
         } catch (RuntimeException $error) {
             $reason = $error instanceof MailDomainUnavailable && $error->reason !== null ? ' The provider said: '.$error->reason : '';
-            $this->line("Shared domain {$domain}: unreachable.{$reason}");
+            $this->error("Shared domain {$domain}: unreachable.{$reason}");
 
-            return;
+            return false;
         }
         $this->line("Shared domain {$domain}: {$state['status']}.");
         if ($state['status'] !== 'verified' && $state['records'] !== []) {
             $this->table(['Type', 'Name', 'Value', 'Priority', 'Status'], array_map(fn (array $r): array => [$r['type'] ?? '', $r['name'] ?? '', $r['value'] ?? '', $r['priority'] ?? '', $r['status'] ?? ''], $state['records']));
         }
+
+        return true;
     }
 
     /** Rows waiting for DNS whose next check is due: 10 minutes after the last one within 72 hours of the save, a day after it later. */

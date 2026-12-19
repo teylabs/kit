@@ -323,6 +323,17 @@ try {
     $workspace->forceFill(['slug' => 'acme-dental'])->save();
     $other->forceFill(['slug' => 'beta-dental'])->save();
     httpCheck($mode($workspace)['from']['address'] === 'acme@mail.kit.test' && $mail($other)['from'] === ['beta-dental@mail.kit.test', 'Beta'], 'after a slug change a workspace that sent keeps its address; one that never sent follows its slug');
+    // The mail has gone before the write: a failing write is reported, never thrown, so the send is not retried.
+    DB::statement("CREATE TRIGGER refuse_write BEFORE INSERT ON workspace_mail_identities BEGIN SELECT RAISE(ABORT, 'write refused'); END");
+    $failed = null;
+    try {
+        $send($other);
+    } catch (Throwable $error) {
+        $failed = $error;
+    }
+    DB::statement('DROP TRIGGER refuse_write');
+    $all = $sent();
+    httpCheck($failed === null && end($all) === 'beta-dental@mail.kit.test' && $shared($other) === null, 'a send whose write fails still succeeds, keeping nothing');
     $send($workspace);
     $all = $sent();
     httpCheck(end($all) === 'acme@mail.kit.test' && $shared($workspace) === 'acme', 'the next mail goes from the kept address');
@@ -333,10 +344,11 @@ try {
 
     // The re-check reads the shared domain at the provider; mail keeps the platform address while it says not verified.
     $settingsRow = fn () => DB::table(AdoptableTables::settingsTable())->where('group', 'kit')->where('name', 'mail_identity.shared_domain');
-    $shell = function () use ($app): string {
+    $exit = null;
+    $shell = function () use ($app, &$exit): string {
         $command = $app->make(RecheckMailDomainsCommand::class);
         $command->setLaravel($app);
-        $command->run(new ArrayInput([]), $out = new BufferedOutput);
+        $exit = $command->run(new ArrayInput([]), $out = new BufferedOutput);
 
         return $out->fetch();
     };
@@ -362,7 +374,7 @@ try {
     httpCheck(RecheckMailDomainsCommand::sharedDue(), 'a verified shared domain is read again daily');
     $fake->findReason = 'rate_limit_exceeded: Too many requests.';
     $out = $shell();
-    httpCheck(str_contains($out, 'Shared domain mail.kit.test: unreachable. The provider said: rate_limit_exceeded: Too many requests.') && WorkspaceMailIdentity::sharedState()['status'] === 'verified' && $mode($workspace)['mode'] === 'shared', 'a provider that cannot be read keeps the last state, and says why');
+    httpCheck(str_contains($out, 'Shared domain mail.kit.test: unreachable. The provider said: rate_limit_exceeded: Too many requests.') && WorkspaceMailIdentity::sharedState()['status'] === 'verified' && $mode($workspace)['mode'] === 'shared' && $exit === 1, 'a provider that cannot be read keeps the last state, says why, and fails the run');
     $fake->findReason = null;
     $fake->next = 'failed';
     $shell();

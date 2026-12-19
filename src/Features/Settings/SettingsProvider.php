@@ -27,6 +27,7 @@ use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Settings\Setup\SetupChecks;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Mail\FluentMailMessage;
+use Throwable;
 
 final class SettingsProvider extends ServiceProvider implements Contributes
 {
@@ -41,8 +42,15 @@ final class SettingsProvider extends ServiceProvider implements Contributes
     {
         // Workspace mail identity: every FluentMailMessage built inside a workspace takes its sender, address and reply-to from it.
         FluentMailMessage::resolveIdentityUsing(fn (?object $sender): ?array => WorkspaceMailIdentity::resolve($sender));
-        // A workspace's first mail from the shared sending domain keeps its address, whatever its later slug.
-        Event::listen(MessageSent::class, fn (MessageSent $event) => WorkspaceMailIdentity::remember($event));
+        // A workspace's first mail from the shared sending domain keeps its address, whatever its later slug. The mail has already gone, so a failed
+        // write is reported and never fails the send (a retry would send it twice); the next mail tries again.
+        Event::listen(MessageSent::class, function (MessageSent $event): void {
+            try {
+                WorkspaceMailIdentity::remember($event);
+            } catch (Throwable $error) {
+                report($error);
+            }
+        });
         // Setup's queue row: when the newest job finished.
         Event::listen(JobProcessed::class, fn () => Cache::forever(SetupChecks::LAST_FINISHED, now()->getTimestamp()));
         // Custom sending domains waiting for DNS are re-checked in the background.
