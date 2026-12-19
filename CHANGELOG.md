@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.167.0
+
+Features affected: mcp. Config: none. No ViewModel changes shape. Pins: mcp `sha256:dd2105deeb812ae961f2283b2e43ab7941439c3407a0c8df3b85bccd07c544e3` to `sha256:20443d23b244e47eb62c8a92616c6bd16c51f1184d0dd7725b9f4035ffd497d2` (`pages/Workspace/Settings/Connections/Page.vue`).
+
+Two phone layouts found on the Agent Integration page at 390px: its address broke mid-word beside its button, and the settings sections wrapped into two rows above the page.
+
+### Fixed
+
+- **The MCP address and the assistant commands break between words** ([docs/mcp-consent.md](docs/mcp-consent.md)). Both used `break-all`, so at 390px the address split as `http://127.0.0.1:8` / `000/mcp` beside Copy address, and a command split inside a word (`workspa` / `ce-starter`). They now use `wrap-anywhere`, which breaks inside a word only when it cannot fit the box, and on a phone the address takes a line of its own with Copy address under it. From `sm` up the address and its button sit on one row, as before.
+- **On a phone, the settings sections are one select** ([docs/settings-section.md](docs/settings-section.md)). The nested-navigation rule makes every level a select on phones, and a sidebar module already followed it, but SettingsFrame kept the settings and Account sections as a list that wrapped above the page (two rows, 96px, for five sections). SettingsFrame now draws the select for every sidebar below `sm`, with the groups as option groups, unless it is the settings home (`collapse`, which keeps All sections) or passes `:select="false"`. From `sm` up nothing changes.
+
+What apps do: run `kit:update plan|apply` for `mcp` to take the new Agent Integration page (an app that edited its copy changes `break-all` to `wrap-anywhere` on the two `<code>` elements, and adds `basis-full sm:basis-0` to the address). The settings select needs nothing: SettingsFrame is a kit component. An app that wants the list back on a settings layout passes `:select="false"`.
+
+Checked by the browser job: the AI assistants page at 1280 and 390px finds no word of the address or a command split across lines, with Copy address under the address on a phone and beside it at 1280 (it fails on v0.166.0's page, where the address splits); a settings page with five sections at 390px shows one select naming the current section, with every section an option, no visible links and a nav at most one control high, and at 1280px the list and no select (it fails on v0.166.0's SettingsFrame, a 116px list); the existing settings home, sidebar module and phone title checks still pass. Browser QA in the starter at 390 and 1280: Agent Integration light and dark, a section picked from the select, and the Account Security page. Not covered: a settings layout between `sm` and `md` (the list shows there, as before), and an app's edited copy of the Agent Integration page.
+
 ## v0.166.0
 
 Features affected: settings. Pins: settings `sha256:c975e82c4267cd3b508e912c49c9c95afe6cb7da421f9a54b3bed3790cc14c0e` to `sha256:b822da9279c045de41ab1bf123738e16822c6b6469e304640735a17127e7fc54` (a new migration, `add_shared_local_to_workspace_mail_identities`). Config: `kit.mail_identity.shared_domain_id` (new, `KIT_MAIL_SHARED_DOMAIN_ID`, `null` by default). No ViewModel changes shape. Routes: none.

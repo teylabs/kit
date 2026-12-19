@@ -4547,6 +4547,25 @@ test('AI assistants page: the Amp card sits after Claude Code with its amp mcp r
         for (const width of [1280, 390]) {
             await tab.setViewportSize({ width, height: 900 });
             assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+            // The address and each command break only between words: every word sits on one line (break-all split the address beside its button on a phone).
+            const split = await tab.$$eval('[data-mcp-address] code, [data-assistant] code', (codes) => codes.flatMap((code) => {
+                const text = code.firstChild;
+                const words = [];
+                for (const match of text.textContent.matchAll(/\S+/g)) {
+                    const range = document.createRange();
+                    range.setStart(text, match.index);
+                    range.setEnd(text, match.index + match[0].length);
+                    if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) words.push(match[0]);
+                }
+                return words;
+            }));
+            assert.deepEqual(split, [], `${width}px: no address or command word is split across lines`);
+            const address = await tab.evaluate(() => {
+                const code = document.querySelector('[data-mcp-address] code').getBoundingClientRect();
+                const button = document.querySelector('[data-copy="address"]').getBoundingClientRect();
+                return { below: button.top >= code.bottom, beside: Math.abs(button.top - code.top) < 8 };
+            });
+            assert.deepEqual(address, width < 640 ? { below: true, beside: false } : { below: false, beside: true }, `${width}px: Copy address ${width < 640 ? 'under' : 'beside'} the address`);
             if (process.env.KIT_MCP_CARDS_SCREENSHOT) await tab.locator('[data-assistant="amp"]').scrollIntoViewIfNeeded().then(() => tab.screenshot({ path: `${process.env.KIT_MCP_CARDS_SCREENSHOT}-${width}.png`, fullPage: true }));
         }
     } finally {
@@ -14185,6 +14204,40 @@ test('Settings phone title: at 390px the page title shows once (SettingsFrame dr
         if (formsShots) await tab.screenshot({ path: `${formsShots}/settings-title-390.png` });
         await tab.setViewportSize({ width: 1280, height: 900 });
         assert.deepEqual(await visible(), { h1: true, phone: false, same: true }, 'one visible title at 1280');
+    });
+});
+
+// Settings pages follow the nested-navigation rule (docs/shell.md): on a phone the sections are one select over the page, not a list wrapping above it.
+test('Settings sections on a phone: one select naming the current section, the list hidden; at 1280px the list and no select', async () => {
+    const security = securityAccount({ events: securityEvents });
+    const sections = ['Profile', 'Security', 'Notifications', 'Sessions', 'Connected apps'];
+    const page = () => {
+        const shown = security.pages.Security();
+        const navigation = [{ label: null, items: sections.map((label) => ({ label, url: `/forms.html?form=${label}`, current: label === 'Security', icon: null, badge: null })) }];
+        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, breadcrumbs: [], navigation, navigationHeader: null } } };
+    };
+    await accountPage({ ...security, query: '&shell', pages: { Security: page } }, async ({ tab }) => {
+        const seen = () => tab.evaluate(() => {
+            const shown = (el) => !!el && el.offsetParent !== null && el.getBoundingClientRect().height > 0;
+            return {
+                select: shown(document.querySelector('[data-sidebar-select]')),
+                links: [...document.querySelectorAll('[data-settings-sidebar] a')].filter(shown).length,
+                nav: Math.round(document.querySelector('[data-settings-sidebar]').getBoundingClientRect().height),
+            };
+        });
+        await tab.setViewportSize({ width: 390, height: 900 });
+        await tab.locator('[data-settings-sidebar]').waitFor();
+        const phone = await seen();
+        assert.deepEqual([phone.select, phone.links], [true, 0], `390px: one select, no list: ${JSON.stringify(phone)}`);
+        assert.ok(phone.nav <= 48, `390px: the sections take one control's height (${phone.nav}px)`);
+        assert.equal(await tab.getByRole('combobox', { name: 'Settings sections' }).inputValue(), 'Security', 'the select names the current section');
+        await tab.getByRole('combobox', { name: 'Settings sections' }).click();
+        assert.deepEqual(await tab.$$eval('[role="listbox"] [role="option"]', (options) => options.map((option) => option.textContent.trim())), sections, 'every section is an option');
+        if (formsShots) await tab.screenshot({ path: `${formsShots}/settings-select-390.png` });
+        await tab.keyboard.press('Escape');
+        await tab.setViewportSize({ width: 1280, height: 900 });
+        const wide = await seen();
+        assert.deepEqual([wide.select, wide.links], [false, sections.length], `1280px: the list, no select: ${JSON.stringify(wide)}`);
     });
 });
 

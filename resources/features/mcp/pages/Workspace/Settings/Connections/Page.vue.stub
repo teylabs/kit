@@ -6,8 +6,9 @@ import { computed, ref, watch } from 'vue';
 
 // AI assistants: connect assistants like Claude or ChatGPT to this workspace over MCP. The server sends the address and the "add an assistant" cards (a one-click link, a
 // command, or steps); an assistant that has signed in shows up under "Waiting for your approval" until you approve it, and the connected ones are a table with Revoke.
-// The way to add one is a SettingsSection: the address, then a List with a row per assistant (its one-click link a kit Button at the row's end). With no
-// connection and no way to add one, the table's own empty state says so.
+// The way to add one is a SettingsSection: the address (on a phone a line of its own, with Copy address under it), then a List with a row per assistant
+// (its one-click link a kit Button at the row's end). The address and the commands wrap at their spaces first and break inside a word only when one can't
+// fit the box. With no connection and no way to add one, the table's own empty state says so.
 // `sections` orders the page (kit.mcp.page.order and .sections): the kit's own by key (approve, connections, add, access) and the app's, each
 // `resources/js/agent-sections/{Name}.vue` in the app given its `props`. An app section the build has no file for is left out. `access` is the "Let agents
 // connect" switch, there when the app supplies its setter (kit.mcp.page.toggle): it saves on change, and is read-only for a viewer who may not change it.
@@ -57,7 +58,7 @@ function allow(on: boolean) {
             <Alert v-else-if="section.key === 'add' && !allowed" data-mcp-not-allowed>Agents can't connect to this workspace. You can still revoke the connections listed here.</Alert>
             <SettingsSection v-else-if="section.key === 'add' && cards" :title="empty ? 'Connect an agent' : 'Add an agent'" :description="empty ? 'Let agents like Claude or ChatGPT work with this workspace over MCP. They only see what you approve, and you can revoke access at any time.' : 'Give it this address, then approve it here when it signs in.'">
                 <div class="flex flex-wrap items-center gap-2" data-mcp-address>
-                    <code class="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 text-sm break-all">{{ server_url }}</code>
+                    <code class="min-w-0 flex-1 basis-full rounded-md bg-muted px-3 py-2 text-sm wrap-anywhere sm:basis-0">{{ server_url }}</code>
                     <Button variant="secondary" type="button" data-copy="address" @click="copy(server_url, 'address')">{{ copied === 'address' ? 'Copied' : 'Copy address' }}</Button>
                 </div>
                 <List label="Agents you can connect" data-assistant-cards>
@@ -65,7 +66,7 @@ function allow(on: boolean) {
                         <span class="text-sm font-medium" data-assistant-name>{{ client.label }}</span>
                         <span class="text-muted-foreground text-sm">{{ client.summary }}</span>
                         <span v-if="client.command" class="mt-2 grid justify-items-start gap-2">
-                            <code class="w-full rounded-md bg-muted px-3 py-2 text-xs break-all">{{ client.command }}</code>
+                            <code class="w-full rounded-md bg-muted px-3 py-2 text-xs wrap-anywhere">{{ client.command }}</code>
                             <Button variant="secondary" size="sm" type="button" :data-copy="client.key" @click="copy(client.command, client.key)">{{ copied === client.key ? 'Copied' : 'Copy command' }}</Button>
                         </span>
                         <ol class="text-muted-foreground mt-2 grid list-decimal gap-1 pl-5 text-sm">
