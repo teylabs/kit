@@ -76,7 +76,7 @@ An exact key wins. Nothing else about a Field changes: the same markup, label, d
 Inside a Repeater row, a Field named under that row (with the row slot's `name('amount')`, which is `lines[1][amount]` today) reads the row's own errors: the form's, re-keyed from the row's place when the server answered to its current place. Move or remove a row and each error stays with the row it belongs to, not with the position.
 
 ```vue
-<Repeater name="lines" :rows="lines" :template="{ amount: '' }" item-label="Line" add-label="Add line">
+<Repeater name="lines" :rows="lines" :template="{ amount: '' }" item-label="Line" add-label="Add line" label="Lines">
     <template #row="{ row, name }">
         <Field :id="`amount-${row.id}`" :name="name('amount')" label="Amount">
             <Input :id="`amount-${row.id}`" :name="name('amount')" :model-value="row.amount" />
@@ -96,7 +96,7 @@ The Repeater is a group, named by `label` ("Instalments") when you pass one; ins
 A `FormFieldset` takes `error` too, for a group's error that belongs to no single field in it. It's the fieldset's last line, and the fieldset is described by its description and the error and is `aria-invalid` while it shows. It reads nothing from the form by itself.
 
 ```vue
-<Repeater name="fee_instalments" :rows="instalments" :template="{ share: '' }" item-label="Instalment" add-label="Add instalment">…</Repeater>
+<Repeater name="fee_instalments" :rows="instalments" :template="{ share: '' }" item-label="Instalment" add-label="Add instalment" label="Instalments">…</Repeater>
 <FormFieldset title="Reminders" :error="form.errors.reminders">…</FormFieldset>
 ```
 

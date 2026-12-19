@@ -15565,9 +15565,9 @@ test('People, Invite member on a phone (Inertia Modal v4): a bottom sheet; Back 
     });
 });
 
-// A modal opened by its URL (a link from an email, a reload) has no opener: closing it puts focus on the page's heading, not <body> (#1057).
-test('People, Invite member opened by its URL: Escape closes it and focus lands on the page heading, not on <body>; Close does the same', async () => {
-    for (const how of ['Escape', 'Close']) {
+// A modal opened by its URL (a link from an email, a reload) has no opener: closing it puts focus on the page's heading, or <main> with none, not <body> (#1057).
+test('People, Invite member opened by its URL: Escape closes it and focus lands on the page heading, not on <body>; Close does the same; with no heading, <main>', async () => {
+    for (const how of ['Escape', 'Close', 'Escape, no heading']) {
         for (const width of [1280, 390]) {
             const store = peopleStore();
             await peoplePage(store, peopleAt('/invitations'), async ({ tab }) => {
@@ -15575,16 +15575,20 @@ test('People, Invite member opened by its URL: Escape closes it and focus lands 
                 await modal.waitFor();
                 await tab.waitForSelector('[data-inertiaui-modal-entered="true"]');
                 await tab.getByRole('heading', { level: 1, name: 'People' }).waitFor({ state: 'attached' });
-                if (how === 'Escape') await tab.keyboard.press('Escape');
+                // A page with no heading: the People h1 becomes a <p>, leaving the page's <main> as the fallback.
+                const heading = how.endsWith('no heading') ? await tab.evaluate(() => { const h1 = document.querySelector('h1'); const p = document.createElement('p'); p.textContent = h1.textContent; h1.replaceWith(p); return Boolean(document.querySelector('main')) && !document.querySelector('h1'); }) : true;
+                assert.equal(heading, true, `${how} at ${width}px: the page has a <main>, and the heading is gone when asked`);
+                if (how.startsWith('Escape')) await tab.keyboard.press('Escape');
                 else await modal.getByRole('button', { name: 'Close', exact: true }).click();
                 await modal.waitFor({ state: 'detached' });
                 await tab.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 3000 }).catch(() => {});
-                const focus = await tab.evaluate(() => ({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent.trim() }));
-                assert.deepEqual(focus, { tag: 'H1', text: 'People' }, `${how} at ${width}px: focus is on the page heading`);
-                if (formsShots) await tab.screenshot({ path: `${formsShots}/modal-by-url-${how.toLowerCase()}-${width}.png` });
+                const target = how.endsWith('no heading') ? 'main' : 'h1';
+                const focus = await tab.evaluate((selector) => ({ on: document.activeElement === document.querySelector(selector), tag: document.activeElement?.tagName }), target);
+                assert.deepEqual(focus, { on: true, tag: target.toUpperCase() }, `${how} at ${width}px: focus is on the page's ${target}`);
+                if (formsShots) await tab.screenshot({ path: `${formsShots}/modal-by-url-${how.toLowerCase().replace(/\W+/g, '-')}-${width}.png` });
                 assert.equal(new URL(tab.url()).pathname, peopleAt(), `${how} at ${width}px: back on People`);
                 await tab.keyboard.press('Tab');
-                assert.equal(await tab.evaluate(() => document.querySelector('h1').hasAttribute('tabindex')), false, `${how} at ${width}px: the heading is plain again once focus moves on`);
+                assert.equal(await tab.evaluate((selector) => document.querySelector(selector).hasAttribute('tabindex'), target), false, `${how} at ${width}px: the ${target} is plain again once focus moves on`);
             }, { width });
         }
     }

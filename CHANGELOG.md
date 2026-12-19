@@ -13,7 +13,7 @@ Two accessibility fixes a new app meets on its first axe and keyboard pass.
 
 What apps do: give each Repeater that stands outside a FormFieldset a `label`. Nothing else.
 
-Checked by the browser job: People's Invite member opened by its URL and closed by Escape and by Close, at 1280 and 390px, ends with focus on the `People` heading, which loses its `tabindex` once focus moves on (it fails on v0.163.0's Modal, where focus is on `<body>`); the existing checks that a local Modal returns focus to its opener after Escape and Close still pass; `?repeater-error` reads the groups by their `label`, finds none named by an add button, and an unlabelled one with no name. Not covered: a slideover or drawer opened by its URL (the same code path), and a page with no `h1` and no `<main>`, where focus still falls to `<body>`.
+Checked by the browser job: People's Invite member opened by its URL and closed by Escape and by Close, at 1280 and 390px, ends with focus on the `People` heading, or on `<main>` when the page has no heading, which loses its `tabindex` once focus moves on (it fails on v0.163.0's Modal, where focus is on `<body>`); the existing checks that a local Modal returns focus to its opener after Escape and Close still pass; `?repeater-error` reads the groups by their `label`, finds none named by an add button, and an unlabelled one with no name. Not covered: a slideover or drawer opened by its URL (the same code path), and a page with neither an `h1` nor a `<main>`, where focus still falls to `<body>`.
 
 Not changed: #998 (CopyButton's markup) does not reproduce. CopyButton's rendered template, status span included, is the same from v0.18.0's own component through today's TextCopy button form, so a gap row lays it out as before.
 
