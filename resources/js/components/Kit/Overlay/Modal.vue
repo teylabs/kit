@@ -120,8 +120,8 @@ const panelClasses = computed(() => ({
 }));
 
 // Focus returns to the opener: the package does not, so once the panel is leaving and focus has fallen to the page (or still sits in the leaving modal), the
-// element focused when it opened gets it back. It keeps watching until the panel has left: a pointer press on Close in WebKit drops focus to the page while
-// the panel is still there, and the package's focus trap (its role=dialog panel) pulls an early return back into it.
+// element focused when it opened gets it back, or with none the page's heading (pageStart). It keeps watching until the panel has left: a pointer press on
+// Close in WebKit drops focus to the page while the panel is still there, and the package's focus trap (its role=dialog panel) pulls an early return back into it.
 let opener: HTMLElement | null = null;
 const remember = () => {
     focusReturns.generation++;
@@ -133,18 +133,34 @@ const remember = () => {
 };
 const layers =
     'dialog, [role="dialog"], .im-dialog, .im-modal-dialog, .im-modal-wrapper, .im-modal-container, .im-modal-positioner, .im-modal-content, .im-slideover-dialog, .im-slideover-wrapper, .im-slideover-container, .im-slideover-positioner, .im-slideover-content';
+// A modal opened by its URL (a server-driven modal on a direct visit) has no opener: focus goes to the page's main heading instead of falling to <body>
+// (made focusable for the move, and plain again once focus leaves it), or, with no heading, to <main> (#1057).
+function pageStart(): HTMLElement | null {
+    const heading = [...document.querySelectorAll<HTMLElement>('h1')].find(
+        (h1) => !h1.closest(layers),
+    );
+    const start = heading ?? document.querySelector<HTMLElement>('main');
+    if (start && !start.hasAttribute('tabindex')) {
+        start.tabIndex = -1;
+        const plain = () => start.removeAttribute('tabindex');
+        start.addEventListener('blur', plain, { once: true });
+    }
+    return start;
+}
 function returnFocus() {
-    const target = opener;
+    const leaving: Element | null = panel.value?.$el ?? null;
+    // A modal opened by its URL mounted with focus already in its own dialog (the package focuses its panel first): that is no opener.
+    const own = leaving?.closest('dialog, [role="dialog"], .im-dialog');
+    const target = own?.contains(opener) ? null : opener;
     opener = null;
     const mine = ++focusReturns.generation;
-    const leaving: Element | null = panel.value?.$el ?? null;
     const started = Date.now();
     // Only once the leaving modal is gone: while any of its layers is mounted with focus inside, the package's focus trap takes focus straight back
     // from anything outside it. Then focus returns, and is checked again in case a trap still held it, until the cap.
     const settle = () => {
         if (
             mine !== focusReturns.generation ||
-            !target?.isConnected ||
+            (target !== null && !target.isConnected) ||
             Date.now() - started > 5000
         )
             return;
@@ -160,7 +176,7 @@ function returnFocus() {
             !active || active === document.body || !active.isConnected;
         // Anywhere else, the viewer moved focus on purpose.
         if (!fallen) return;
-        target.focus({ preventScroll: true });
+        (target ?? pageStart())?.focus({ preventScroll: true });
         setTimeout(settle, 100);
     };
     setTimeout(settle, 25);
