@@ -15565,6 +15565,35 @@ test('People, Invite member on a phone (Inertia Modal v4): a bottom sheet; Back 
     });
 });
 
+// A modal opened by its URL (a link from an email, a reload) has no opener: closing it puts focus on the page's heading, or <main> with none, not <body> (#1057).
+test('People, Invite member opened by its URL: Escape closes it and focus lands on the page heading, not on <body>; Close does the same; with no heading, <main>', async () => {
+    for (const how of ['Escape', 'Close', 'Escape, no heading']) {
+        for (const width of [1280, 390]) {
+            const store = peopleStore();
+            await peoplePage(store, peopleAt('/invitations'), async ({ tab }) => {
+                const modal = tab.getByRole('dialog', { name: 'Invite member' });
+                await modal.waitFor();
+                await tab.waitForSelector('[data-inertiaui-modal-entered="true"]');
+                await tab.getByRole('heading', { level: 1, name: 'People' }).waitFor({ state: 'attached' });
+                // A page with no heading: the People h1 becomes a <p>, leaving the page's <main> as the fallback.
+                const heading = how.endsWith('no heading') ? await tab.evaluate(() => { const h1 = document.querySelector('h1'); const p = document.createElement('p'); p.textContent = h1.textContent; h1.replaceWith(p); return Boolean(document.querySelector('main')) && !document.querySelector('h1'); }) : true;
+                assert.equal(heading, true, `${how} at ${width}px: the page has a <main>, and the heading is gone when asked`);
+                if (how.startsWith('Escape')) await tab.keyboard.press('Escape');
+                else await modal.getByRole('button', { name: 'Close', exact: true }).click();
+                await modal.waitFor({ state: 'detached' });
+                await tab.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 3000 }).catch(() => {});
+                const target = how.endsWith('no heading') ? 'main' : 'h1';
+                const focus = await tab.evaluate((selector) => ({ on: document.activeElement === document.querySelector(selector), tag: document.activeElement?.tagName }), target);
+                assert.deepEqual(focus, { on: true, tag: target.toUpperCase() }, `${how} at ${width}px: focus is on the page's ${target}`);
+                if (formsShots) await tab.screenshot({ path: `${formsShots}/modal-by-url-${how.toLowerCase().replace(/\W+/g, '-')}-${width}.png` });
+                assert.equal(new URL(tab.url()).pathname, peopleAt(), `${how} at ${width}px: back on People`);
+                await tab.keyboard.press('Tab');
+                assert.equal(await tab.evaluate((selector) => document.querySelector(selector).hasAttribute('tabindex'), target), false, `${how} at ${width}px: the ${target} is plain again once focus moves on`);
+            }, { width });
+        }
+    }
+});
+
 test('People, Invite member: a person opens Invite member, fills the address, role and message and presses Send invitation; the modal closes, the link shows once, and the invitation is listed, also after a reload', async () => {
     const store = peopleStore();
     await peoplePage(store, peopleAt(), async ({ tab, posts, reload }) => {
@@ -20578,7 +20607,7 @@ test('SwatchPicker: a Field\'s error and a standalone `error` (the FormError lin
 });
 
 // ── A list's own error (?repeater-error, docs/form-fields.md): a Repeater shows the form's error on its own name, or its `error`, as the kit FormError line
-// under its rows, describing the list's group, which is aria-invalid; the form's FormActions doesn't repeat it. A FormFieldset's `error` is its last line and
+// under its rows, describing the list's group (named by `label`, never by its add button), which is aria-invalid; the form's FormActions doesn't repeat it. A FormFieldset's `error` is its last line and
 // describes it beside its description. Without an error a Repeater stays valid. Light and dark, 1280 and 390px, axe with contrast. KIT_REPEATER_ERROR_SCREENSHOT=<prefix>.
 test('Repeater and FormFieldset: the list\'s own error is a FormError line under the rows that describes the group and makes it aria-invalid', async () => {
     for (const scheme of ['light', 'dark']) {
@@ -20591,9 +20620,9 @@ test('Repeater and FormFieldset: the list\'s own error is a FormError line under
                     const add = el.parentElement.querySelector(':scope > [data-repeater-add]');
                     return Boolean(rows && rows.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && (!add || el.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING));
                 });
-                for (const [key, name, message] of [['context', 'Add instalment', 'The shares must add up to 100%.'], ['prop', 'Add tier', 'Add at least one tier above $500.']]) {
+                for (const [key, name, message] of [['context', 'Instalments', 'The shares must add up to 100%.'], ['prop', 'Sponsorship tiers', 'Add at least one tier above $500.']]) {
                     const group = tab.getByRole('group', { name, exact: true });
-                    assert.equal(await group.count(), 1, `${where} ${key}: the list is a group named by its add label`);
+                    assert.equal(await group.count(), 1, `${where} ${key}: the list is a group named by its \`label\``);
                     assert.equal(await group.getAttribute('aria-invalid'), 'true', `${where} ${key}: invalid while it has an error`);
                     assert.deepEqual(await described(group), [message], `${where} ${key}: described by its error line`);
                     assert.equal(await tab.locator(`[data-case="${key}"] [data-repeater-error]`).getAttribute('role'), 'alert');
@@ -20602,7 +20631,9 @@ test('Repeater and FormFieldset: the list\'s own error is a FormError line under
                 }
                 assert.deepEqual(await tab.locator('[data-case="context"] [data-form-error]').allInnerTexts(), ['The shares must add up to 100%.'], `${where}: FormActions doesn't repeat the list's error`);
                 assert.deepEqual(await tab.locator('[data-case="context"] [data-repeater-row] [role="alert"]').allInnerTexts(), ['1 problems in Instalment 2', 'Enter a share of at least 1%.'], `${where}: the row's own errors stay on its row`);
-                const valid = tab.getByRole('group', { name: 'Add contact', exact: true });
+                for (const name of ['Add instalment', 'Add tier', 'Add contact']) assert.equal(await tab.getByRole('group', { name, exact: true }).count(), 0, `${where}: no group is named by its add button (#999)`);
+                const valid = tab.locator('[data-case="valid"] [role="group"]').first();
+                assert.equal(await valid.getAttribute('aria-label'), null, `${where}: without \`label\` the group has no name of its own`);
                 assert.equal(await valid.getAttribute('aria-invalid'), null, `${where}: valid without an error`);
                 assert.equal(await valid.getAttribute('aria-describedby'), null, `${where}: described by nothing without an error`);
                 assert.equal(await tab.locator('[data-case="valid"] [data-form-error]').count(), 0, `${where}: no error line without an error`);

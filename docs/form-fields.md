@@ -76,7 +76,7 @@ An exact key wins. Nothing else about a Field changes: the same markup, label, d
 Inside a Repeater row, a Field named under that row (with the row slot's `name('amount')`, which is `lines[1][amount]` today) reads the row's own errors: the form's, re-keyed from the row's place when the server answered to its current place. Move or remove a row and each error stays with the row it belongs to, not with the position.
 
 ```vue
-<Repeater name="lines" :rows="lines" :template="{ amount: '' }" item-label="Line" add-label="Add line">
+<Repeater name="lines" :rows="lines" :template="{ amount: '' }" item-label="Line" add-label="Add line" label="Lines">
     <template #row="{ row, name }">
         <Field :id="`amount-${row.id}`" :name="name('amount')" label="Amount">
             <Input :id="`amount-${row.id}`" :name="name('amount')" :model-value="row.amount" />
@@ -91,12 +91,12 @@ You no longer pass `errors[name('amount')]` to the Field yourself. A Field in a 
 
 Laravel puts an error about the list as a whole under the list's own key: "The shares must add up to 100%." on `fee_instalments`, beside `fee_instalments.1.share` for one row. A Repeater shows the form's error for its `name` (or the outer row's, for a nested Repeater), or `error` when you pass one, which wins: an empty `error` shows none. It's the kit `FormError` line under the rows, above the Add button, with `role="alert"`.
 
-The Repeater is a group named by its `add-label`. While the list has an error, the group is described by that line and is `aria-invalid`, and it claims its `name` the way a Field does, so FormActions doesn't repeat the error on its form error line. The rows' own errors are unchanged: each row still shows "N problems in Item 2" and its Fields their own errors.
+The Repeater is a group, named by `label` ("Instalments") when you pass one; inside a FormFieldset, whose legend already names the list, leave it out. It is never named by `add-label`, which names the button. While the list has an error, the group is described by that line and is `aria-invalid`, and it claims its `name` the way a Field does, so FormActions doesn't repeat the error on its form error line. The rows' own errors are unchanged: each row still shows "N problems in Item 2" and its Fields their own errors.
 
 A `FormFieldset` takes `error` too, for a group's error that belongs to no single field in it. It's the fieldset's last line, and the fieldset is described by its description and the error and is `aria-invalid` while it shows. It reads nothing from the form by itself.
 
 ```vue
-<Repeater name="fee_instalments" :rows="instalments" :template="{ share: '' }" item-label="Instalment" add-label="Add instalment">…</Repeater>
+<Repeater name="fee_instalments" :rows="instalments" :template="{ share: '' }" item-label="Instalment" add-label="Add instalment" label="Instalments">…</Repeater>
 <FormFieldset title="Reminders" :error="form.errors.reminders">…</FormFieldset>
 ```
 

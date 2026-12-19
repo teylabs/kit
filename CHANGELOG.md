@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.165.0
+
+Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+Two accessibility fixes a new app meets on its first axe and keyboard pass.
+
+### Fixed
+
+- **Closing a modal opened by its URL puts focus on the page's heading** (#1057). A server-driven modal reached directly (a link in an email, a reload) has no opener, and Modal remembered its own panel, which the package had already focused, as the opener; once the modal left, focus fell to `<body>`. Modal now ignores an opener inside its own dialog, and with no opener moves focus to the page's `h1` (made focusable with `tabindex="-1"` for the move, and plain again once focus leaves it), or to `<main>` without one. A modal opened from a button still returns focus to that button.
+- **Repeater's group is no longer named by its add button** (#999). The list's `role="group"` took `add-label` ("Add instalment") as its name, which names an action, not the rows. A new `label` prop names the group ("Instalments"); without it the group has no name of its own, as inside a FormFieldset whose legend names the list.
+
+What apps do: give each Repeater that stands outside a FormFieldset a `label`. Nothing else.
+
+Checked by the browser job: People's Invite member opened by its URL and closed by Escape and by Close, at 1280 and 390px, ends with focus on the `People` heading, or on `<main>` when the page has no heading, which loses its `tabindex` once focus moves on (it fails on v0.163.0's Modal, where focus is on `<body>`); the existing checks that a local Modal returns focus to its opener after Escape and Close still pass; `?repeater-error` reads the groups by their `label`, finds none named by an add button, and an unlabelled one with no name. Not covered: a slideover or drawer opened by its URL (the same code path), and a page with neither an `h1` nor a `<main>`, where focus still falls to `<body>`.
+
+Not changed: #998 (CopyButton's markup) does not reproduce. CopyButton's rendered template, status span included, is the same from v0.18.0's own component through today's TextCopy button form, so a gap row lays it out as before.
+
 ## v0.164.0
 
 Features affected: core. Config: none (`kit.brand.link` and `link_dark` now reach the kit's links). No ViewModel changes shape. Pins: core `sha256:277586d850c46930f2ce1e11d1bf92657f3a17e839689a26d1db5137ce2b422e` to `sha256:e9c82ce86009ec4b52d7f6dd27ad719dbfaff8227d2ac2bf0cf3cf3c2b74033c` (`resources/css/kit.css`).

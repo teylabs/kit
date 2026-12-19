@@ -596,6 +596,7 @@ export interface RepeaterProps<T extends { id: string } = { id: string }> {
     limits?: { min?: number; max?: number };
     addLabel: string;
     itemLabel: string;
+    label?: string;
     reorderable?: boolean;
     actionsInMenu?: boolean;
     removable?: boolean | { label: string; rowIds: string[] };
