@@ -6,6 +6,8 @@
 
 Each signed-in session has one row in `signed_in_devices`, an infrastructure table the kit owns. It loads from the package, so `php artisan migrate` creates it. It has no adopt step and no `kit.models` entry.
 
+Concierge 0.16 creates the same table when `concierge.devices.enabled` is on. If Concierge created it first, `migrate` keeps that table, its rows and its foreign key, and rolling back the kit's migrations leaves it to Concierge's. A `signed_in_devices` table without every column below is still refused: the kit never takes over an app's own table.
+
 | Column | Holds |
 | --- | --- |
 | `user_id` | The person. The foreign key cascades, so the rows go with the account. Null once the device is signed out (the row is retired). |

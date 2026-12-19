@@ -27,6 +27,10 @@ return new class extends Migration
         [$table, $key] = $this->user();
         // A person's signed-in devices go with their account, like the security log: a deleted user's rows are deleted. Rows left behind by a user already gone are cleared first.
         DB::table('signed_in_devices')->whereNotIn('user_id', DB::table($table)->select($key))->delete();
+        // A table Concierge 0.16 created (000507 kept it) has its foreign key already.
+        if (array_filter(Schema::getForeignKeys('signed_in_devices'), fn (array $foreign): bool => $foreign['columns'] === ['user_id']) !== []) {
+            return;
+        }
         Schema::table('signed_in_devices', function (Blueprint $t) use ($table, $key): void {
             $t->foreign('user_id')->references($key)->on($table)->cascadeOnDelete();
         });
@@ -34,6 +38,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        // While another migration that creates signed_in_devices (Concierge's) is still recorded, the foreign key is that migration's.
+        if (array_filter(app('migration.repository')->getRan(), fn (string $migration): bool => str_ends_with($migration, 'create_signed_in_devices_table') && $migration !== '2026_11_14_000507_create_signed_in_devices_table') !== []) {
+            return;
+        }
         Schema::table('signed_in_devices', function (Blueprint $t): void {
             $t->dropForeign(['user_id']);
         });
