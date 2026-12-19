@@ -275,7 +275,9 @@ final class Brand
             $dark .= ($dark === '' ? '' : ';').'--kit-field-edge:'.($t['input_dark'] ?? 'var(--input)');
         }
         $light .= $t['link'] !== null ? ($light === '' ? '' : ';').'--brand-link:'.$t['link'] : '';
-        $dark .= $t['link_dark'] !== null ? ($dark === '' ? '' : ';').'--brand-link:'.$t['link_dark'] : '';
+        // A light link alone must not reach dark mode (it was chosen against the light page): `initial` unsets it there, so links fall back to the foreground.
+        $linkDark = $t['link_dark'] ?? ($t['link'] !== null ? 'initial' : null);
+        $dark .= $linkDark !== null ? ($dark === '' ? '' : ';').'--brand-link:'.$linkDark : '';
         if ($t['header'] === 'ink') {
             $bar = '[data-shell-bar]{--background:'.$t['ink'].';--foreground:#ffffff;--muted:#27272a;--muted-foreground:#a1a1aa;--accent:#27272a;--accent-foreground:#ffffff;--border:#27272a;--shell-bar-field:#27272a;--shell-bar-field-edge:#71717a;--kit-field:#27272a;--kit-field-edge:#71717a;--secondary:#27272a;--secondary-foreground:#ffffff;'
                 // The neutral accent (#52525b) is 2.57:1 on ink: the bar keeps a light ring and its foreground as the current-page marker.
