@@ -7,7 +7,9 @@
 // a missing setting, SET LOCAL leaving nothing behind, a workspace request through ResolveWorkspace, queued jobs (in their workspace, without one, not
 // tenant-aware), the preflight problems (superuser, BYPASSRLS, owner, unprotected table, admin as runtime, ungranted table and sequence), the grants
 // after every migrate (a second owner login, skipped for the migrating login or a missing role), /up with the runtime role's grants revoked, and the no-op on another driver.
-// Not covered: a real pooler (PgBouncer), Octane, Horizon or a long-lived worker process, Laravel Cloud, Inertia pages.
+// With KIT_RLS_POOLER=pgbouncer and DB_PORT at PgBouncer in transaction mode with default_pool_size = 1 (CI's pooler job), it also checks that two runtime
+// clients taking turns really shared one server connection while neither saw the other's workspace.
+// Not covered: Octane, Horizon or a long-lived worker process, Laravel Cloud, Inertia pages.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Bus\BusServiceProvider;
@@ -221,6 +223,8 @@ try {
         'database' => ['default' => 'pgsql_admin', 'connections' => [
             'pgsql_admin' => $server + ['username' => getenv('DB_USERNAME') ?: 'postgres', 'password' => getenv('DB_PASSWORD') ?: ''],
             'pgsql' => $server + ['username' => $runtimeRole, 'password' => $password],
+            // A second client of the runtime role (another request or worker): behind a transaction pooler with one server connection it shares the first's.
+            'pgsql_second' => $server + ['username' => $runtimeRole, 'password' => $password],
             'bypass' => $server + ['username' => $bypassRole, 'password' => $password],
             // A second login that owns tables: a migrator other than the one kit:rls:role ran as (an injected owner that changed, say).
             'owner' => $server + ['username' => $ownerRole, 'password' => $password],
@@ -401,6 +405,47 @@ try {
     rlsCheck($refused !== null && str_contains($refused, 'row-level security') && $admin->table('rls_notes')->where('workspace_id', $a)->count() === 2, 'moving a row to another workspace is refused (WITH CHECK) and nothing moves');
     rlsCheck(DB::transactionLevel() === 0 && Rls::current() === null && DB::table('rls_notes')->count() === 0, 'after within(), the transaction is closed and nothing is set on the connection (SET LOCAL only)');
     rlsCheck(DB::selectOne("select setting from pg_settings where name = 'kit.workspace_id'") === null || DB::selectOne("select current_setting('kit.workspace_id', true) as v")->v === '', 'no session-level value of kit.workspace_id is left behind');
+
+    // Two clients of the runtime role taking turns, 50 rounds, each through Rls::within() on its own connection: inside its transaction each sees only its own
+    // workspace, and outside one neither sees any. Behind PgBouncer in transaction mode with one server connection (KIT_RLS_POOLER=pgbouncer, as CI's pooler
+    // job runs it) both clients get the same backend, so this is the proof that SET LOCAL never carries a workspace from one client to the next.
+    $pooled = getenv('KIT_RLS_POOLER') === 'pgbouncer';
+    $turn = function (string $connection, int $workspace) use ($config): array {
+        $config->set('kit.tenancy.rls.connection', $connection);
+        try {
+            return Rls::within($workspace, fn () => [
+                (int) DB::connection($connection)->selectOne("select current_setting('kit.workspace_id', true) as v")->v,
+                DB::connection($connection)->table('rls_notes')->distinct()->orderBy('workspace_id')->pluck('workspace_id')->map(fn ($id) => (int) $id)->all(),
+                (int) DB::connection($connection)->selectOne('select pg_backend_pid() as pid')->pid,
+            ]);
+        } finally {
+            $config->set('kit.tenancy.rls.connection', null);
+        }
+    };
+    $outside = fn (string $connection): array => [DB::connection($connection)->selectOne("select coalesce(current_setting('kit.workspace_id', true), '') as v")->v, DB::connection($connection)->table('rls_notes')->count()];
+    $backends = [];
+    $wrong = [];
+    for ($round = 0; $round < 50; $round++) {
+        [$first, $second] = $round % 2 === 0 ? [$a, $b] : [$b, $a];
+        foreach ([['pgsql', $first], ['pgsql_second', $second]] as [$connection, $workspace]) {
+            [$set, $visible, $pid] = $turn($connection, $workspace);
+            $backends[$connection][$pid] = true;
+            if ($set !== $workspace || $visible !== [$workspace]) {
+                $wrong[] = "round {$round} {$connection}: set {$set}, saw ".implode(',', $visible);
+            }
+            foreach (['pgsql', 'pgsql_second'] as $client) {
+                if ($outside($client) !== ['', 0]) {
+                    $wrong[] = "round {$round}, after {$connection}: {$client} outside a transaction sees ".json_encode($outside($client));
+                }
+            }
+        }
+    }
+    rlsCheck($wrong === [], 'two clients taking turns for 50 rounds: each transaction sees only its own workspace, and outside one neither sees any'.($wrong === [] ? '' : ': '.implode('; ', array_slice($wrong, 0, 3))));
+    if ($pooled) {
+        $shared = array_keys($backends['pgsql'] ?? []) === array_keys($backends['pgsql_second'] ?? []) && count($backends['pgsql']) === 1;
+        rlsCheck($shared, 'through PgBouncer in transaction mode the two clients shared one server connection (backend '.implode(', ', array_keys($backends['pgsql'] ?? [])).' and '.implode(', ', array_keys($backends['pgsql_second'] ?? [])).')');
+    }
+    DB::disconnect('pgsql_second');
 
     // The flag and tag tables lose the kit prefix and carry workspace_isolation alone; run again over an app's own kit_workspace policy (as Hubcommons
     // added), the migration leaves one policy per table.
@@ -729,7 +774,7 @@ try {
     $config->set('database.default', 'pgsql');
     $config->set('kit.tenancy.rls.connection', null);
 
-    echo "Row-level security on PostgreSQL: runtime role, policy, guard, request, jobs and preflight; no pooler, Octane, Horizon or Laravel Cloud run.\n";
+    echo 'Row-level security on PostgreSQL: runtime role, policy, guard, request, jobs and preflight; '.($pooled ? 'through PgBouncer in transaction mode; ' : 'no pooler; ')."no Octane, Horizon or Laravel Cloud run.\n";
     $code = 0;
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
