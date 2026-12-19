@@ -274,7 +274,10 @@ final class WorkspaceMailIdentity
 
     /**
      * Reads the shared domain at the provider (the background re-check) and records it: by its id (the stored one, else `kit.mail_identity.shared_domain_id`
-     * for a domain already in the provider's account), else by adding it there first. Throws the provider's RuntimeException, leaving the state as it was.
+     * for a domain already in the provider's account), else by adding it there first. A configured id the kit already recorded for another domain is
+     * ignored, so a changed domain never inherits the last one's state. The domain is read first (SendingDomainLookup, no verify) and asked to verify
+     * only while it isn't verified, keeping the read when the provider refuses to verify yet. Throws the provider's RuntimeException on a failed read,
+     * leaving the state as it was.
      *
      * @return array{domain: string, id: string, status: string, records: list<array<string, mixed>>, checked_at: ?string, added_at: string}|null null with no shared domain
      */
@@ -285,8 +288,21 @@ final class WorkspaceMailIdentity
             return null;
         }
         $state = self::sharedState($domain);
-        $id = (string) ($state['id'] ?? '') ?: trim((string) config('kit.mail_identity.shared_domain_id', ''));
-        $read = $id !== '' ? app(SendingDomains::class)->check($id) : app(SendingDomains::class)->create($domain);
+        $configured = trim((string) config('kit.mail_identity.shared_domain_id', ''));
+        $last = json_decode((string) DB::table(AdoptableTables::settingsTable())->where('group', self::SHARED['group'])->where('name', self::SHARED['name'])->value('payload'), true);
+        if (is_array($last) && ($last['id'] ?? null) === $configured && ($last['domain'] ?? null) !== $domain) {
+            $configured = '';
+        }
+        $id = (string) ($state['id'] ?? '') ?: $configured;
+        $read = $id !== '' ? SendingDomainLookup::read($id) : app(SendingDomains::class)->create($domain);
+        // Without find(), the read above was already check(): no second verify.
+        if ($id !== '' && $read['status'] !== 'verified' && app(SendingDomains::class) instanceof FindsSendingDomains) {
+            try {
+                $read = app(SendingDomains::class)->check($id);
+            } catch (RuntimeException) {
+                // Resend refuses to verify while DNS is pending: the read above stands, with its records.
+            }
+        }
         $state = ['domain' => $domain, 'id' => $read['id'] ?: $id, 'status' => $read['status'], 'records' => $read['records'], 'checked_at' => now()->toDateTimeString(), 'added_at' => $state['added_at'] ?? now()->toDateTimeString()];
         DB::table(AdoptableTables::settingsTable())->upsert([['group' => self::SHARED['group'], 'name' => self::SHARED['name'], 'locked' => false, 'payload' => json_encode($state, JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]], ['group', 'name'], ['payload', 'updated_at']);
 

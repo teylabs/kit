@@ -216,11 +216,16 @@ try {
             return ['id' => $id, 'status' => $this->next, 'records' => []];
         }
 
+        public ?string $findReason = null;
+
         public function find(string $id): array
         {
             $this->calls[] = ['find', $id];
+            if ($this->findReason !== null) {
+                throw new MailDomainUnavailable($this->findReason);
+            }
 
-            return ['id' => $id, 'status' => $this->next, 'records' => []];
+            return ['id' => $id, 'status' => $this->next, 'records' => [['type' => 'TXT', 'name' => 'resend._domainkey', 'value' => 'p=KEY', 'priority' => null, 'status' => $this->next]]];
         }
     };
     $app->instance(SendingDomains::class, $fake);
@@ -350,15 +355,15 @@ try {
     $fake->next = 'verified';
     $fake->calls = [];
     $shell();
-    httpCheck($fake->calls === [['check', 'dom_1']] && $mode($workspace) === ['mode' => 'shared', 'from' => ['address' => 'acme@mail.kit.test', 'name' => 'Acme Dental']], 'once the provider says verified (checked by its stored id, not added again), mail goes from the shared domain');
+    httpCheck($fake->calls === [['find', 'dom_1']] && $mode($workspace) === ['mode' => 'shared', 'from' => ['address' => 'acme@mail.kit.test', 'name' => 'Acme Dental']], 'once the provider says verified (read by its stored id, not added again or asked to verify), mail goes from the shared domain');
     $age(now()->subHours(2)->toDateTimeString());
     httpCheck(! RecheckMailDomainsCommand::sharedDue(), 'a verified shared domain is not read again within the day');
     $age(now()->subHours(25)->toDateTimeString());
     httpCheck(RecheckMailDomainsCommand::sharedDue(), 'a verified shared domain is read again daily');
-    $fake->checkReason = 'validation_error: Too many requests.';
+    $fake->findReason = 'rate_limit_exceeded: Too many requests.';
     $out = $shell();
-    httpCheck(str_contains($out, 'Shared domain mail.kit.test: unreachable. The provider said: validation_error: Too many requests.') && WorkspaceMailIdentity::sharedState()['status'] === 'verified' && $mode($workspace)['mode'] === 'shared', 'a provider that cannot be read keeps the last state, and says why');
-    $fake->checkReason = null;
+    httpCheck(str_contains($out, 'Shared domain mail.kit.test: unreachable. The provider said: rate_limit_exceeded: Too many requests.') && WorkspaceMailIdentity::sharedState()['status'] === 'verified' && $mode($workspace)['mode'] === 'shared', 'a provider that cannot be read keeps the last state, and says why');
+    $fake->findReason = null;
     $fake->next = 'failed';
     $shell();
     httpCheck($mode($workspace)['mode'] === 'platform' && $mail($workspace)['from'] === ['platform@kit.test', 'Acme Dental'], 'a shared domain that stops verifying stops being sent from');
@@ -368,11 +373,36 @@ try {
     $fake->next = 'verified';
     $fake->calls = [];
     $shell();
-    httpCheck($fake->calls === [['check', 'dom_shared']] && WorkspaceMailIdentity::sharedState()['id'] === 'dom_shared' && $mode($workspace)['mode'] === 'shared', 'with shared_domain_id the first read checks that domain and never adds one');
+    httpCheck($fake->calls === [['find', 'dom_shared']] && WorkspaceMailIdentity::sharedState()['id'] === 'dom_shared' && $mode($workspace)['mode'] === 'shared', 'with shared_domain_id the first read reads that domain and never adds one');
+    // Pending at the provider, which refuses to verify yet: the read stands, with its records, and mail holds on the platform address.
+    $age(now()->subDays(2)->toDateTimeString());
+    $fake->next = 'pending';
+    $fake->checkReason = 'validation_error: Domain cannot be verified yet.';
+    $fake->calls = [];
+    $out = $shell();
+    $fake->checkReason = null;
+    httpCheck($fake->calls === [['find', 'dom_shared'], ['check', 'dom_shared']] && WorkspaceMailIdentity::sharedState()['status'] === 'pending' && str_contains($out, 'Shared domain mail.kit.test: pending.') && str_contains($out, 'resend._domainkey') && $mode($workspace)['mode'] === 'platform', 'a pending domain is asked to verify; when the provider refuses, the read is kept with its records and mail holds on the platform address');
+    $age(now()->subDays(2)->toDateTimeString());
+    $fake->next = 'verified';
+    $fake->calls = [];
+    $shell();
+    $fake->next = 'pending';
+    $age(now()->subDays(2)->toDateTimeString());
+    $shell();
     $fake->next = 'failed';
+    $age(now()->subDays(2)->toDateTimeString());
+    $fake->calls = [];
+    $shell();
+    httpCheck($fake->calls === [['find', 'dom_shared'], ['check', 'dom_shared']] && $mode($workspace)['mode'] === 'platform', 'a verified domain that later fails is asked to verify again and stops being sent from');
+    // Another domain with the last one's id left in config: that id is not used, so the new domain can't inherit a verified state.
+    $fake->next = 'verified';
     $shell();
     $config->set('kit.mail_identity.shared_domain', 'notices.kit.test');
     httpCheck($mode($workspace)['from']['address'] === 'acme@notices.kit.test' && RecheckMailDomainsCommand::sharedDue(), 'another shared domain starts unread: the last domain\'s state does not hold it back');
+    $fake->next = 'pending';
+    $fake->calls = [];
+    $shell();
+    httpCheck($fake->calls === [['create', 'notices.kit.test']] && WorkspaceMailIdentity::sharedState()['status'] === 'pending' && $mode($workspace)['mode'] === 'platform', 'a shared_domain_id the kit recorded for the last domain is ignored: the new domain is added and read on its own');
     $config->set('kit.mail_identity.shared_domain', null);
     $config->set('kit.mail_identity.shared_domain_id', null);
     httpCheck(! RecheckMailDomainsCommand::sharedDue(), 'with no shared domain there is nothing to read');
