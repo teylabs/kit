@@ -1,6 +1,6 @@
 <?php
 
-// Workspace mail identity over HTTP, on SQLite memory with synthetic users and a fake SendingDomains: no provider is called and no mail is sent.
+// Workspace mail identity over HTTP, on SQLite memory with synthetic users and a fake SendingDomains: no provider is called, and mail goes only to the array transport.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Bus\BusServiceProvider;
@@ -20,6 +20,9 @@ use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Hashing\HashServiceProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
+use Illuminate\Mail\MailServiceProvider;
+use Illuminate\Notifications\Notification as BaseNotification;
+use Illuminate\Notifications\NotificationServiceProvider;
 use Illuminate\Pipeline\PipelineServiceProvider;
 use Illuminate\Queue\QueueServiceProvider;
 use Illuminate\Routing\RoutingServiceProvider;
@@ -30,6 +33,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Translation\TranslationServiceProvider;
 use Illuminate\Validation\ValidationException;
@@ -44,6 +48,7 @@ use Spatie\LaravelSettings\LaravelSettingsServiceProvider;
 use Spatie\Multitenancy\MultitenancyServiceProvider;
 use Spatie\Permission\PermissionServiceProvider;
 use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\NullOutput;
 use Tey\Concierge\Actions\SyncRoleDefinitions;
 use Tey\Concierge\Concierge;
@@ -66,6 +71,7 @@ use Tey\Kit\Features\Settings\Mail\SendingDomains;
 use Tey\Kit\Features\Settings\Mail\SendingDomainVerified;
 use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
+use Tey\Kit\Features\Workspaces\AdoptableTables;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
 use Tey\Kit\Mail\FluentMailMessage;
 use Tey\Mod\ModServiceProvider;
@@ -98,6 +104,8 @@ try {
     register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($base)));
     mkdir($base.'/bootstrap/cache', 0777, true);
     mkdir($base.'/storage/framework/views', 0777, true);
+    // Mail rendering's Blade components ask for the app namespace.
+    file_put_contents($base.'/composer.json', '{"autoload":{"psr-4":{"App\\\\":"app/"}}}');
     $app = new Application($base);
     $app->useStoragePath($base.'/storage');
     $app->singleton(Kernel::class, Illuminate\Foundation\Http\Kernel::class);
@@ -112,7 +120,7 @@ try {
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
         'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true]],
-        'mail' => ['from' => ['address' => 'platform@kit.test', 'name' => 'Kit'], 'reply_to' => ['address' => 'support@kit.test', 'name' => 'Kit support']],
+        'mail' => ['default' => 'array', 'mailers' => ['array' => ['transport' => 'array']], 'from' => ['address' => 'platform@kit.test', 'name' => 'Kit'], 'reply_to' => ['address' => 'support@kit.test', 'name' => 'Kit support']],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
     ]));
     $app->instance('request', Request::create('https://kit.test'));
@@ -123,7 +131,7 @@ try {
         DatabaseServiceProvider::class, RoutingServiceProvider::class, AuthServiceProvider::class,
         SessionServiceProvider::class, ViewServiceProvider::class, TranslationServiceProvider::class,
         ValidationServiceProvider::class, EncryptionServiceProvider::class, CookieServiceProvider::class,
-        BusServiceProvider::class, HashServiceProvider::class, PipelineServiceProvider::class, QueueServiceProvider::class,
+        BusServiceProvider::class, HashServiceProvider::class, PipelineServiceProvider::class, QueueServiceProvider::class, MailServiceProvider::class, NotificationServiceProvider::class,
         ModServiceProvider::class, PermissionServiceProvider::class, MultitenancyServiceProvider::class, LaravelSettingsServiceProvider::class, LaravelDataServiceProvider::class,
         PennantServiceProvider::class, FeaturesServiceProvider::class, ConciergeServiceProvider::class,
     ] as $provider) {
@@ -208,11 +216,16 @@ try {
             return ['id' => $id, 'status' => $this->next, 'records' => []];
         }
 
+        public ?string $findReason = null;
+
         public function find(string $id): array
         {
             $this->calls[] = ['find', $id];
+            if ($this->findReason !== null) {
+                throw new MailDomainUnavailable($this->findReason);
+            }
 
-            return ['id' => $id, 'status' => $this->next, 'records' => []];
+            return ['id' => $id, 'status' => $this->next, 'records' => [['type' => 'TXT', 'name' => 'resend._domainkey', 'value' => 'p=KEY', 'priority' => null, 'status' => $this->next]]];
         }
     };
     $app->instance(SendingDomains::class, $fake);
@@ -280,7 +293,135 @@ try {
     httpCheck($mode($workspace) === ['mode' => 'shared', 'from' => ['address' => 'acme@mail.kit.test', 'name' => 'Acme']] && $mail($other)['from'] === ['beta@mail.kit.test', 'Beta'], 'with a shared domain each workspace sends from <slug>@<shared domain>, mode shared');
     [, $body] = $call('member', 'GET', '');
     httpCheck($body['effective_from'] === 'acme@mail.kit.test', 'Settings › Email shows the shared address as the effective From ('.$body['effective_from'].')');
+
+    // The shared address stays once mail went from it: a real send through the mailer (array transport), then a slug change.
+    $send = function (Workspace $in, ?string $from = null): void {
+        $in->execute(fn () => Notification::route('mail', 'client@example.test')->notifyNow(new class($from) extends BaseNotification
+        {
+            public function __construct(private ?string $from) {}
+
+            public function via(object $notifiable): array
+            {
+                return ['mail'];
+            }
+
+            public function toMail(object $notifiable): FluentMailMessage
+            {
+                $mail = (new FluentMailMessage)->subject('Your visit')->paragraph('See you Tuesday.');
+
+                return $this->from === null ? $mail : $mail->from($this->from);
+            }
+        }));
+    };
+    $sent = fn (): array => array_map(fn ($m): string => $m->getOriginalMessage()->getFrom()[0]->getAddress(), iterator_to_array($app['mailer']->getSymfonyTransport()->messages()));
+    $shared = fn (Workspace $in): ?string => DB::table('workspace_mail_identities')->where('workspace_id', $in->getKey())->value('shared_local');
+    $workspace->execute(fn () => (string) (new FluentMailMessage)->subject('Preview')->paragraph('Only rendered.')->render());
+    $send($other, 'noreply@mail.kit.test');
+    httpCheck(DB::table('workspace_mail_identities')->count() === 0, 'building or rendering a mail, or one sent from another address on the shared domain, keeps nothing');
+    $send($workspace);
+    httpCheck($sent() === ['noreply@mail.kit.test', 'acme@mail.kit.test'] && $shared($workspace) === 'acme' && $shared($other) === null, 'a mail sent from <slug>@<shared domain> keeps its local part, for that workspace only');
+    $workspace->forceFill(['slug' => 'acme-dental'])->save();
+    $other->forceFill(['slug' => 'beta-dental'])->save();
+    httpCheck($mode($workspace)['from']['address'] === 'acme@mail.kit.test' && $mail($other)['from'] === ['beta-dental@mail.kit.test', 'Beta'], 'after a slug change a workspace that sent keeps its address; one that never sent follows its slug');
+    // The mail has gone before the write: a failing write is reported, never thrown, so the send is not retried.
+    DB::statement("CREATE TRIGGER refuse_write BEFORE INSERT ON workspace_mail_identities BEGIN SELECT RAISE(ABORT, 'write refused'); END");
+    $failed = null;
+    try {
+        $send($other);
+    } catch (Throwable $error) {
+        $failed = $error;
+    }
+    DB::statement('DROP TRIGGER refuse_write');
+    $all = $sent();
+    httpCheck($failed === null && end($all) === 'beta-dental@mail.kit.test' && $shared($other) === null, 'a send whose write fails still succeeds, keeping nothing');
+    $send($workspace);
+    $all = $sent();
+    httpCheck(end($all) === 'acme@mail.kit.test' && $shared($workspace) === 'acme', 'the next mail goes from the kept address');
+    $workspace->forceFill(['slug' => 'acme'])->save();
+    $other->forceFill(['slug' => 'beta'])->save();
+    [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Dental', 'from_mode' => 'platform', 'reply_to_mode' => 'member', 'expected_version' => 1]);
+    httpCheck($status === 200 && $body['effective_from'] === 'acme@mail.kit.test' && $shared($workspace) === 'acme', 'saving Email sending keeps the kept local part (and a row made by the send has the default version)');
+
+    // The re-check reads the shared domain at the provider; mail keeps the platform address while it says not verified.
+    $settingsRow = fn () => DB::table(AdoptableTables::settingsTable())->where('group', 'kit')->where('name', 'mail_identity.shared_domain');
+    $exit = null;
+    $shell = function () use ($app, &$exit): string {
+        $command = $app->make(RecheckMailDomainsCommand::class);
+        $command->setLaravel($app);
+        $exit = $command->run(new ArrayInput([]), $out = new BufferedOutput);
+
+        return $out->fetch();
+    };
+    $fake->calls = [];
+    $fake->next = 'pending';
+    httpCheck(RecheckMailDomainsCommand::sharedDue() && WorkspaceMailIdentity::sharedState() === null, 'a shared domain never read is due, and has no state yet');
+    $out = $shell();
+    httpCheck($fake->calls === [['create', 'mail.kit.test']] && WorkspaceMailIdentity::sharedState()['status'] === 'pending' && str_contains($out, 'Shared domain mail.kit.test: pending.') && str_contains($out, 'resend._domainkey.mail.kit.test'), 'the first re-check adds the domain at the provider and prints its DNS records');
+    httpCheck($mode($workspace) === ['mode' => 'platform', 'from' => ['address' => 'platform@kit.test', 'name' => 'Acme Dental']] && $mail($other)['from'] === ['platform@kit.test', 'Beta'], 'while the provider says pending, mail goes from the platform address, mode platform');
+    $send($other);
+    httpCheck($shared($other) === null, 'a mail sent from the platform address keeps nothing');
+    httpCheck(! RecheckMailDomainsCommand::sharedDue(), 'a domain read just now is not due');
+    $age = fn (string $checked, ?string $added = null) => $settingsRow()->update(['payload' => json_encode(['checked_at' => $checked, 'added_at' => $added ?? WorkspaceMailIdentity::sharedState()['added_at']] + WorkspaceMailIdentity::sharedState())]);
+    $age(now()->subMinutes(11)->toDateTimeString());
+    httpCheck(RecheckMailDomainsCommand::sharedDue(), 'a pending shared domain is read again 10 minutes later');
+    $fake->next = 'verified';
+    $fake->calls = [];
+    $shell();
+    httpCheck($fake->calls === [['find', 'dom_1']] && $mode($workspace) === ['mode' => 'shared', 'from' => ['address' => 'acme@mail.kit.test', 'name' => 'Acme Dental']], 'once the provider says verified (read by its stored id, not added again or asked to verify), mail goes from the shared domain');
+    $age(now()->subHours(2)->toDateTimeString());
+    httpCheck(! RecheckMailDomainsCommand::sharedDue(), 'a verified shared domain is not read again within the day');
+    $age(now()->subHours(25)->toDateTimeString());
+    httpCheck(RecheckMailDomainsCommand::sharedDue(), 'a verified shared domain is read again daily');
+    $fake->findReason = 'rate_limit_exceeded: Too many requests.';
+    $out = $shell();
+    httpCheck(str_contains($out, 'Shared domain mail.kit.test: unreachable. The provider said: rate_limit_exceeded: Too many requests.') && WorkspaceMailIdentity::sharedState()['status'] === 'verified' && $mode($workspace)['mode'] === 'shared' && $exit === 1, 'a provider that cannot be read keeps the last state, says why, and fails the run');
+    $fake->findReason = null;
+    $fake->next = 'failed';
+    $shell();
+    httpCheck($mode($workspace)['mode'] === 'platform' && $mail($workspace)['from'] === ['platform@kit.test', 'Acme Dental'], 'a shared domain that stops verifying stops being sent from');
+    // A domain already at the provider: its id in config, so the first read checks it rather than adding it.
+    $settingsRow()->delete();
+    $config->set('kit.mail_identity.shared_domain_id', 'dom_shared');
+    $fake->next = 'verified';
+    $fake->calls = [];
+    $shell();
+    httpCheck($fake->calls === [['find', 'dom_shared']] && WorkspaceMailIdentity::sharedState()['id'] === 'dom_shared' && $mode($workspace)['mode'] === 'shared', 'with shared_domain_id the first read reads that domain and never adds one');
+    // Pending at the provider, which refuses to verify yet: the read stands, with its records, and mail holds on the platform address.
+    $age(now()->subDays(2)->toDateTimeString());
+    $fake->next = 'pending';
+    $fake->checkReason = 'validation_error: Domain cannot be verified yet.';
+    $fake->calls = [];
+    $out = $shell();
+    $fake->checkReason = null;
+    httpCheck($fake->calls === [['find', 'dom_shared'], ['check', 'dom_shared']] && WorkspaceMailIdentity::sharedState()['status'] === 'pending' && str_contains($out, 'Shared domain mail.kit.test: pending.') && str_contains($out, 'resend._domainkey') && $mode($workspace)['mode'] === 'platform', 'a pending domain is asked to verify; when the provider refuses, the read is kept with its records and mail holds on the platform address');
+    $age(now()->subDays(2)->toDateTimeString());
+    $fake->next = 'verified';
+    $fake->calls = [];
+    $shell();
+    $fake->next = 'pending';
+    $age(now()->subDays(2)->toDateTimeString());
+    $shell();
+    $fake->next = 'failed';
+    $age(now()->subDays(2)->toDateTimeString());
+    $fake->calls = [];
+    $shell();
+    httpCheck($fake->calls === [['find', 'dom_shared'], ['check', 'dom_shared']] && $mode($workspace)['mode'] === 'platform', 'a verified domain that later fails is asked to verify again and stops being sent from');
+    // Another domain with the last one's id left in config: that id is not used, so the new domain can't inherit a verified state.
+    $fake->next = 'verified';
+    $shell();
+    $config->set('kit.mail_identity.shared_domain', 'notices.kit.test');
+    httpCheck($mode($workspace)['from']['address'] === 'acme@notices.kit.test' && RecheckMailDomainsCommand::sharedDue(), 'another shared domain starts unread: the last domain\'s state does not hold it back');
+    $fake->next = 'pending';
+    $fake->calls = [];
+    $shell();
+    httpCheck($fake->calls === [['create', 'notices.kit.test']] && WorkspaceMailIdentity::sharedState()['status'] === 'pending' && $mode($workspace)['mode'] === 'platform', 'a shared_domain_id the kit recorded for the last domain is ignored: the new domain is added and read on its own');
     $config->set('kit.mail_identity.shared_domain', null);
+    $config->set('kit.mail_identity.shared_domain_id', null);
+    httpCheck(! RecheckMailDomainsCommand::sharedDue(), 'with no shared domain there is nothing to read');
+    $settingsRow()->delete();
+    DB::table('workspace_mail_identities')->delete();
+    $fake->next = 'pending';
+    $fake->calls = [];
 
     [$status, $body] = $call('member', 'GET', '');
     httpCheck($status === 200 && $body['from_mode'] === 'platform' && $body['sender_name_default'] === 'Acme' && $body['effective_from'] === 'platform@kit.test' && $body['version'] === 1, 'a member can read Email sending, with its defaults');
@@ -564,7 +705,7 @@ try {
     httpCheck(SendingDomainLookup::read('dom_1')['id'] === 'dom_1' && $fake->calls === [['find', 'dom_1']], 'with an implementation that also finds, the lookup uses find() and no check');
 
     httpCheck(Workspace::current() === null, 'no tenant context leaks out of the checks');
-    echo "Workspace mail identity checks on SQLite memory: router dispatch, a fake provider, no mail sent.\n";
+    echo "Workspace mail identity checks on SQLite memory: router dispatch, a fake provider, mail only to the array transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");
     exit(1);

@@ -209,10 +209,13 @@ return [
     // keys in the order offered. `title` names the landing, its crumb and its sidebar item. Off, the landing is the card grid.
     'settings' => ['home' => false, 'title' => 'Settings', 'shortcuts' => []],
 
-    // Workspace mail identity (Settings › Email). `shared_domain`: a sending domain the platform verified once at the mail provider (e.g. mail.example.com).
-    // Set, a workspace without a verified domain of its own sends from `<slug>@<shared_domain>` in place of mail.from; null keeps mail.from.
+    // Workspace mail identity (Settings › Email). `shared_domain`: a sending domain for every workspace (e.g. mail.example.com). Set, a workspace without
+    // a verified domain of its own sends from `<slug>@<shared_domain>` in place of mail.from, keeping that address after a slug change; null keeps mail.from.
+    // kit:mail-domains:recheck reads it at the provider and mail falls back to mail.from while it is not verified. `shared_domain_id`: its id at the
+    // provider when it is already there; without one the first re-check adds it there and prints the DNS records to publish.
     'mail_identity' => [
         'shared_domain' => env('KIT_MAIL_SHARED_DOMAIN'),
+        'shared_domain_id' => env('KIT_MAIL_SHARED_DOMAIN_ID'),
     ],
 
     // The kit's dashboard widgets to keep: you, activity, people and setup (docs/dashboard.md). An app registers its own with Registry::widget().

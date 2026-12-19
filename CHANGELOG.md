@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.166.0
+
+Features affected: settings. Pins: settings `sha256:c975e82c4267cd3b508e912c49c9c95afe6cb7da421f9a54b3bed3790cc14c0e` to `sha256:b822da9279c045de41ab1bf123738e16822c6b6469e304640735a17127e7fc54` (a new migration, `add_shared_local_to_workspace_mail_identities`). Config: `kit.mail_identity.shared_domain_id` (new, `KIT_MAIL_SHARED_DOMAIN_ID`, `null` by default). No ViewModel changes shape. Routes: none.
+
+The shared sending domain becomes a full mode of the workspace mail identity: mail goes out as the workspace from `<local>@<shared domain>`, the address holds when the workspace's slug changes, and the kit reads the domain at the provider so mail never goes from a domain that isn't verified.
+
+### Changed
+
+- **A workspace keeps its shared address** ([docs/mail.md](docs/mail.md)). The first mail sent from `<slug>@<shared domain>` keeps that local part for the workspace (`workspace_mail_identities.shared_local`), so a later slug change no longer moves the address. It is written when a mail is sent (on `MessageSent`, inside the workspace), never when one is built or rendered, and only for the address the resolver chose: a mail an app sends from another address on the shared domain keeps nothing. The mail has already gone when it is written, so a failed write is reported and never fails the send; the next mail tries again. A workspace that never sent follows its slug, as before.
+- **The re-check reads the shared domain.** `kit:mail-domains:recheck` reads `kit.mail_identity.shared_domain` at the provider: at once, every 10 minutes for 72 hours while it isn't verified, then daily. Once it has read the domain, mail goes from it only while the provider says verified, and from `mail.from` otherwise. Before the first read, or while the provider can't be reached, mail keeps going from the shared domain, as in v0.165.0. Each read asks the provider to verify only while the domain isn't verified, and keeps the read, with its records, when the provider refuses to verify yet. Each run prints the domain's status, with its DNS records while it isn't verified, and exits nonzero when the provider could not read it. The state is one row in the settings table (group `kit`).
+
+### Added
+
+- **`kit.mail_identity.shared_domain_id`**, the shared domain's id at the provider when it is already in the provider's account. The re-check reads it by that id; without one, the first re-check adds the domain at the provider. An id the kit already recorded for another domain is ignored, so a changed domain never inherits the last one's verified state.
+
+### Upgrading
+
+1. **Run the new settings migration**, `add_shared_local_to_workspace_mail_identities` (`php artisan migrate`). Until it runs, mail resolves as before and no address is kept.
+2. **Set `KIT_MAIL_SHARED_DOMAIN_ID` if the shared domain is already in Resend**, to its id from Resend's Domains page, and make sure the scheduler runs. Without the id the re-check tries to add the domain, Resend refuses one already in the account, the command exits 1 with Resend's reason, and mail keeps going from the domain unchecked, as before.
+
+An app without `KIT_MAIL_SHARED_DOMAIN` needs only step 1.
+
+Checked by test:mail-identity, which sends real mail through Laravel's mailer to the array transport inside a workspace and a fake provider: building or rendering a mail keeps nothing, nor does one sent from another address on the shared domain or from the platform address, and a send whose write fails still succeeds; the first send keeps `acme`, and after a slug change that workspace still sends from `acme@` while one that never sent follows its new slug. The re-check adds an unread domain at the provider and prints its records, holds mail on the platform address while pending, sends from the shared domain once verified (read by its stored id, with no verify call), keeps the last state and fails the run when the provider can't be read, keeps a pending read with its records when the provider refuses to verify, stops a domain that fails, reads by `shared_domain_id` without adding one, and treats a changed domain as unread, ignoring the last domain's id left in config. The kept address and the verified-only halves fail on v0.165.0. Not covered: a real provider (Resend) and real mail, a queued notification (the send runs in the request), and Postgres with RLS.
+
 ## v0.165.0
 
 Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
