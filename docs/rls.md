@@ -121,8 +121,11 @@ Laravel Cloud's Serverless Postgres is Neon. From the documentation (not verifie
 - `/up` with the runtime role's table and sequence grants revoked: down, also when the default connection is the owner, and healthy again once the grants are back;
 - the grants after every migrate: a table a second owner login created is granted by its next migrate (with nothing to run, then with a new table), and skipped when the runtime role is the migrating login or does not exist;
 - `workspace_secrets` (protected by its own migration): forced RLS with the policy, and refused reads, updates and inserts across workspaces;
+- two runtime clients taking turns for 50 rounds, each through `within()` on its own connection: each transaction sees only its own workspace, and outside one neither sees any;
 - the no-op on SQLite.
 
 `composer test:switcher-rls` (PostgreSQL only, also in the PostgreSQL job) covers the shell's switcher on Inertia pages and its links (`GET /me/switcher`): the page reads only the workspace it shows, at the same queries with one workspace or five; the links read protected tables only inside their own workspace, also with one listed in `except` or a protected permission pivot; the tenant, permission team and RLS setting restored after each workspace, also when a check throws; and roles changed mid-request answered afresh.
 
-**Not covered:** a real pooler (PgBouncer), Octane, Horizon or a long-running worker process, Laravel Cloud or Neon, Inertia pages under RLS other than the shell's switcher, MySQL, and the kit's own feature tables protected under RLS.
+The pooler job in CI runs both checks again through PgBouncer in transaction mode with one server connection per pool (`KIT_RLS_POOLER=pgbouncer`), where `test:rls` also asserts the two runtime clients really shared one backend: `SET LOCAL` carries no workspace from one client to the next. Rerunning by hand, restart PgBouncer between runs: the checks drop and recreate their roles, and a pooled backend keeps the old role's OID.
+
+**Not covered:** Octane, Horizon or a long-running worker process, Laravel Cloud or Neon, Inertia pages under RLS other than the shell's switcher, MySQL, and the kit's own feature tables protected under RLS.

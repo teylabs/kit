@@ -178,6 +178,90 @@ jobs:
           DB_USERNAME: kit
           DB_PASSWORD: kit
 
+  pooler:
+    name: Row-level security through PgBouncer in transaction mode (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kit
+          POSTGRES_PASSWORD: kit
+          POSTGRES_DB: kit_pooler_check
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql
+          coverage: none
+      - run: composer update --prefer-dist --no-interaction --no-progress
+      # PgBouncer on 6432 in transaction mode with one server connection per pool, so two clients of one role share a backend. It looks up each role's SCRAM
+      # secret through the service's superuser (auth_query), as the checks create their roles at run time. Each check runs on a fresh PgBouncer: they drop and
+      # recreate their roles, and a pooled backend keeps the old role's OID.
+      - name: Install PgBouncer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pgbouncer
+          sudo systemctl stop pgbouncer || true
+          mkdir -p "$RUNNER_TEMP/pgbouncer"
+          cat > "$RUNNER_TEMP/pgbouncer/pgbouncer.ini" <<INI
+          [databases]
+          * = host=127.0.0.1 port=5432
+          [pgbouncer]
+          listen_addr = 127.0.0.1
+          listen_port = 6432
+          unix_socket_dir =
+          auth_type = scram-sha-256
+          auth_file = $RUNNER_TEMP/pgbouncer/userlist.txt
+          auth_user = kit
+          auth_query = SELECT usename, passwd FROM pg_shadow WHERE usename = \$1
+          pool_mode = transaction
+          default_pool_size = 1
+          max_prepared_statements = 200
+          logfile = $RUNNER_TEMP/pgbouncer/pgbouncer.log
+          pidfile = $RUNNER_TEMP/pgbouncer/pgbouncer.pid
+          INI
+          echo '"kit" "kit"' > "$RUNNER_TEMP/pgbouncer/userlist.txt"
+          /usr/sbin/pgbouncer --version
+      - name: Row-level security through PgBouncer (the two runtime clients share one backend)
+        run: |
+          /usr/sbin/pgbouncer -d "$RUNNER_TEMP/pgbouncer/pgbouncer.ini" && sleep 1
+          composer test:rls
+          kill "$(cat "$RUNNER_TEMP/pgbouncer/pgbouncer.pid")" && sleep 1
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 6432
+          DB_DATABASE: kit_pooler_check
+          DB_USERNAME: kit
+          DB_PASSWORD: kit
+          KIT_RLS_POOLER: pgbouncer
+      - name: The shell's switcher under RLS through PgBouncer
+        run: |
+          /usr/sbin/pgbouncer -d "$RUNNER_TEMP/pgbouncer/pgbouncer.ini" && sleep 1
+          composer test:switcher-rls
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 6432
+          DB_DATABASE: kit_pooler_check
+          DB_USERNAME: kit
+          DB_PASSWORD: kit
+          KIT_RLS_POOLER: pgbouncer
+      - name: Every check's runtime role logged in through PgBouncer
+        run: |
+          for role in kit_rls_check_runtime kit_switcher_rls_runtime; do
+            grep -q "login attempt: db=kit_pooler_check user=$role" "$RUNNER_TEMP/pgbouncer/pgbouncer.log" || { echo "$role never logged in through PgBouncer"; exit 1; }
+          done
+
   components:
     name: Kit components type-check (vue-tsc)
     runs-on: ubuntu-latest
