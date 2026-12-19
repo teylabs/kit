@@ -3,6 +3,7 @@
 namespace Tey\Kit\Features\Settings;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,8 @@ final class SettingsProvider extends ServiceProvider implements Contributes
     {
         // Workspace mail identity: every FluentMailMessage built inside a workspace takes its sender, address and reply-to from it.
         FluentMailMessage::resolveIdentityUsing(fn (?object $sender): ?array => WorkspaceMailIdentity::resolve($sender));
+        // A workspace's first mail from the shared sending domain keeps its address, whatever its later slug.
+        Event::listen(MessageSent::class, fn (MessageSent $event) => WorkspaceMailIdentity::remember($event));
         // Setup's queue row: when the newest job finished.
         Event::listen(JobProcessed::class, fn () => Cache::forever(SetupChecks::LAST_FINISHED, now()->getTimestamp()));
         // Custom sending domains waiting for DNS are re-checked in the background.

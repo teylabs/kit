@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features\Settings\Mail;
 
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
@@ -11,6 +12,7 @@ use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Settings\Data\MailIdentityView;
+use Tey\Kit\Features\Workspaces\AdoptableTables;
 use Tey\Kit\Features\Workspaces\Workspaces;
 
 /**
@@ -25,7 +27,9 @@ use Tey\Kit\Features\Workspaces\Workspaces;
  *   reply-to address (`fixed`), or an address the workspace sets (`custom`).
  *
  * - Shared domain: with `kit.mail_identity.shared_domain` set (a domain the platform verified once at the provider), a workspace without a verified
- *   domain of its own sends from `<slug>@<shared domain>` in place of the platform address.
+ *   domain of its own sends from `<local>@<shared domain>` in place of the platform address. The local part is the workspace's slug until its first
+ *   mail goes from there, then kept (`shared_local`), so a later slug change never moves the address. The re-check reads the domain at the provider;
+ *   once it has said the domain is not verified, mail keeps the platform address until it says verified again.
  *
  * `resolve()` is the one place every FluentMailMessage reads it from (see SettingsProvider). Its `mode` says which address it chose: `domain` (the
  * workspace's own verified domain), `shared` or `platform`.
@@ -34,7 +38,12 @@ final class WorkspaceMailIdentity
 {
     private const TABLE = 'workspace_mail_identities';
 
+    /** The shared domain's state at the provider, one row in the settings table: `{domain, id, status, records, checked_at, added_at}`. */
+    private const SHARED = ['group' => 'kit', 'name' => 'mail_identity.shared_domain'];
+
     private static ?bool $migrated = null;
+
+    private static ?bool $sharedLocal = null;
 
     public function read(Principal $principal): MailIdentityView
     {
@@ -223,9 +232,90 @@ final class WorkspaceMailIdentity
         if ($row !== null && $row->from_mode === 'domain' && $row->domain_status === 'verified' && filled($row->domain)) {
             return ['domain', $row->from_local.'@'.$row->domain];
         }
-        $shared = strtolower(trim((string) config('kit.mail_identity.shared_domain', '')));
+        $shared = self::sharedDomain();
+        $local = (string) ($row->shared_local ?? '') ?: strtolower($slug);
 
-        return $shared !== '' && $slug !== '' ? ['shared', strtolower($slug).'@'.$shared] : ['platform', (string) config('mail.from.address')];
+        return $shared !== null && $local !== '' ? ['shared', $local.'@'.$shared] : ['platform', (string) config('mail.from.address')];
+    }
+
+    /**
+     * The configured shared domain while mail may go from it: before any check has read it (as it was before the kit checked it), and while the
+     * provider says verified. Null when unset, or when the last check said pending or failed.
+     */
+    private static function sharedDomain(): ?string
+    {
+        $domain = strtolower(trim((string) config('kit.mail_identity.shared_domain', '')));
+        if ($domain === '') {
+            return null;
+        }
+        $state = self::sharedState($domain);
+
+        return $state === null || $state['status'] === 'verified' ? $domain : null;
+    }
+
+    /**
+     * The shared domain's last state at the provider, or null when none was read for this domain (a changed domain starts again).
+     *
+     * @return array{domain: string, id: string, status: string, records: list<array<string, mixed>>, checked_at: ?string, added_at: string}|null
+     */
+    public static function sharedState(?string $domain = null): ?array
+    {
+        $domain ??= strtolower(trim((string) config('kit.mail_identity.shared_domain', '')));
+        // The settings table comes before this one in the settings feature's migrations.
+        self::$migrated ??= Schema::hasTable(self::TABLE);
+        if ($domain === '' || ! self::$migrated) {
+            return null;
+        }
+        $payload = DB::table(AdoptableTables::settingsTable())->where('group', self::SHARED['group'])->where('name', self::SHARED['name'])->value('payload');
+        $state = $payload === null ? null : json_decode((string) $payload, true);
+
+        return is_array($state) && ($state['domain'] ?? null) === $domain ? $state : null;
+    }
+
+    /**
+     * Reads the shared domain at the provider (the background re-check) and records it: by its id (the stored one, else `kit.mail_identity.shared_domain_id`
+     * for a domain already in the provider's account), else by adding it there first. Throws the provider's RuntimeException, leaving the state as it was.
+     *
+     * @return array{domain: string, id: string, status: string, records: list<array<string, mixed>>, checked_at: ?string, added_at: string}|null null with no shared domain
+     */
+    public static function recheckShared(): ?array
+    {
+        $domain = strtolower(trim((string) config('kit.mail_identity.shared_domain', '')));
+        if ($domain === '') {
+            return null;
+        }
+        $state = self::sharedState($domain);
+        $id = (string) ($state['id'] ?? '') ?: trim((string) config('kit.mail_identity.shared_domain_id', ''));
+        $read = $id !== '' ? app(SendingDomains::class)->check($id) : app(SendingDomains::class)->create($domain);
+        $state = ['domain' => $domain, 'id' => $read['id'] ?: $id, 'status' => $read['status'], 'records' => $read['records'], 'checked_at' => now()->toDateTimeString(), 'added_at' => $state['added_at'] ?? now()->toDateTimeString()];
+        DB::table(AdoptableTables::settingsTable())->upsert([['group' => self::SHARED['group'], 'name' => self::SHARED['name'], 'locked' => false, 'payload' => json_encode($state, JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]], ['group', 'name'], ['payload', 'updated_at']);
+
+        return $state;
+    }
+
+    /**
+     * After a mail went (MessageSent): when it went from the current workspace's `<slug>@<shared domain>`, keeps that local part, so the address stays
+     * when the slug changes. Rendering or building a mail writes nothing; only a sent one does, once.
+     */
+    public static function remember(MessageSent $event): void
+    {
+        $workspace = Workspaces::current();
+        self::$migrated ??= Schema::hasTable(self::TABLE);
+        if ($workspace === null || ! self::$migrated || (self::$sharedLocal ??= Schema::hasColumn(self::TABLE, 'shared_local')) === false) {
+            return;
+        }
+        $row = DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->first();
+        if (filled($row->shared_local ?? null)) {
+            return;
+        }
+        [$mode, $address] = self::from($row, (string) $workspace->slug);
+        $sent = $event->message->getFrom()[0] ?? null;
+        if ($mode !== 'shared' || $sent === null || strtolower($sent->getAddress()) !== $address) {
+            return;
+        }
+        $local = strstr($address, '@', true);
+        DB::table(self::TABLE)->insertOrIgnore(['workspace_id' => $workspace->getKey(), 'shared_local' => $local, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->whereNull('shared_local')->update(['shared_local' => $local, 'updated_at' => now()]);
     }
 
     /** @return array{address: string, name: ?string}|null */
