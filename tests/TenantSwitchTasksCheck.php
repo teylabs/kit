@@ -163,6 +163,12 @@ try {
     Feature::define('beta', fn () => true);
 
     httpCheck(config('multitenancy.switch_tenant_tasks') === [Tey\Concierge\Tenancy\Tasks\ConciergeContextTask::class, Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::class], "the kit's multitenancy defaults register both switch tasks");
+    // RLS turned on only in a published config/concierge.php is on for the kit too: its migrations, protect() and the preflight read kit.tenancy.rls.
+    $rls = [config('kit.tenancy.rls'), config('concierge.tenancy.rls')];
+    config(['kit.tenancy.rls.enabled' => false, 'kit.tenancy.rls.admin_connection' => null, 'concierge.tenancy.rls.enabled' => true, 'concierge.tenancy.rls.admin_connection' => 'owner']);
+    (new ReflectionMethod(Tey\Kit\Features\Workspaces\WorkspacesProvider::class, 'rls'))->invoke(null, config());
+    httpCheck(config('kit.tenancy.rls.enabled') === true && config('concierge.tenancy.rls.enabled') === true && config('kit.tenancy.rls.admin_connection') === 'owner', 'RLS on in Concierge\'s config alone is on in the kit\'s too, with the same admin connection, so its migrations and preflight never skip or misread what the runtime enforces');
+    config(['kit.tenancy.rls' => $rls[0], 'concierge.tenancy.rls' => $rls[1]]);
     httpCheck(new Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask instanceof Tey\Concierge\Tenancy\Tasks\ConciergeContextTask && Tey\Kit\Features\Workspaces\Tasks\FlushFeatureCacheTask::flushes() === Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::flushes(), "the kit's deprecated task names still resolve, to Concierge's tasks");
 
     // Make and forget.

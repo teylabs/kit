@@ -47,7 +47,7 @@ final class WorkspacesProvider extends ServiceProvider implements Contributes
     /**
      * Row-level security runs on Concierge's Rls, from the kit's config: `kit.tenancy.rls` becomes `concierge.tenancy.rls` before Concierge boots, so
      * Concierge's provider is the one that binds the queue's RLS job runner, grants the runtime role after every migrate and keeps the transaction
-     * setting's cache honest. On when either config turns it on. The setting and policy stay the kit's (`kit.workspace_id`, `kit_workspace`), which
+     * setting's cache honest. On when either config turns it on, and then both say so. The setting and policy stay the kit's (`kit.workspace_id`, `kit_workspace`), which
      * its migrations created; no tenant tables are stamped (the kit never stamped `media` or `activity_log`). The kit's deprecated switch task names
      * become Concierge's, so inWorkspace() sees the context task configured and enters the workspace once.
      */
@@ -55,10 +55,15 @@ final class WorkspacesProvider extends ServiceProvider implements Contributes
     {
         $kit = (array) $config->get('kit.tenancy.rls', []);
         $concierge = (array) $config->get('concierge.tenancy.rls', []);
-        $config->set('concierge.tenancy.rls', array_replace($concierge, [
+        // One answer each to "is RLS on" and "on which connections": written back to the kit's keys too, so its migrations, protect() and the
+        // preflight never skip what the runtime enforces, nor check another connection.
+        $effective = [
             'enabled' => (bool) ($kit['enabled'] ?? false) || (bool) ($concierge['enabled'] ?? false),
             'connection' => $kit['connection'] ?? $concierge['connection'] ?? null,
             'admin_connection' => $kit['admin_connection'] ?? $concierge['admin_connection'] ?? null,
+        ];
+        $config->set('kit.tenancy.rls', array_replace($kit, $effective));
+        $config->set('concierge.tenancy.rls', array_replace($concierge, $effective, [
             'setting' => Rls::SETTING,
             'policy' => Rls::POLICY,
             'except' => (array) ($kit['except'] ?? $concierge['except'] ?? []),
