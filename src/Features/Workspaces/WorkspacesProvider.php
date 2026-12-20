@@ -4,12 +4,14 @@ namespace Tey\Kit\Features\Workspaces;
 
 use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
-use Illuminate\Queue\CallQueuedHandler;
+use Illuminate\Contracts\Config\Repository;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Multitenancy\Contracts\IsTenant;
 use Tey\Concierge\Concierge;
+use Tey\Concierge\Tenancy\Tasks\ConciergeContextTask;
+use Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask;
 use Tey\Kit\Features\Core\Contributes;
 use Tey\Kit\Features\Core\Defaults;
 use Tey\Kit\Features\Core\Registry;
@@ -39,6 +41,38 @@ final class WorkspacesProvider extends ServiceProvider implements Contributes
         Defaults::apply($this->app, 'permission', 'spatie/laravel-permission');
         // The multitenancy provider may have bound its tenant model before these defaults applied.
         $this->app->bind(IsTenant::class, config('multitenancy.tenant_model'));
+        self::rls($this->app->make('config'));
+    }
+
+    /**
+     * Row-level security runs on Concierge's Rls, from the kit's config: `kit.tenancy.rls` becomes `concierge.tenancy.rls` before Concierge boots, so
+     * Concierge's provider is the one that binds the queue's RLS job runner, grants the runtime role after every migrate and keeps the transaction
+     * setting's cache honest. On when either config turns it on. The setting and policy stay the kit's (`kit.workspace_id`, `kit_workspace`), which
+     * its migrations created; no tenant tables are stamped (the kit never stamped `media` or `activity_log`). The kit's deprecated switch task names
+     * become Concierge's, so inWorkspace() sees the context task configured and enters the workspace once.
+     */
+    private static function rls(Repository $config): void
+    {
+        $kit = (array) $config->get('kit.tenancy.rls', []);
+        $concierge = (array) $config->get('concierge.tenancy.rls', []);
+        $config->set('concierge.tenancy.rls', array_replace($concierge, [
+            'enabled' => (bool) ($kit['enabled'] ?? false) || (bool) ($concierge['enabled'] ?? false),
+            'connection' => $kit['connection'] ?? $concierge['connection'] ?? null,
+            'admin_connection' => $kit['admin_connection'] ?? $concierge['admin_connection'] ?? null,
+            'setting' => Rls::SETTING,
+            'policy' => Rls::POLICY,
+            'except' => (array) ($kit['except'] ?? $concierge['except'] ?? []),
+            'tenant_tables' => [],
+            'grant_in_tests' => (bool) $config->get('kit.deploy.sync_in_tests', false) || (bool) ($concierge['grant_in_tests'] ?? false),
+        ]));
+        $renamed = [Tasks\ConciergeContextTask::class => ConciergeContextTask::class, Tasks\FlushFeatureCacheTask::class => FlushFeatureCacheTask::class];
+        $tasks = $config->get('multitenancy.switch_tenant_tasks');
+        if (is_array($tasks)) {
+            $config->set('multitenancy.switch_tenant_tasks', array_map(fn (mixed $task): mixed => is_string($task) ? ($renamed[ltrim($task, '\\')] ?? $task) : $task, $tasks));
+        }
+        // The deprecated names are aliases, defined when their files load; loaded now, so `instanceof RlsQueuedHandler` (which never autoloads) holds.
+        class_exists(RlsQueuedHandler::class);
+        class_exists(RuntimeGrants::class);
     }
 
     public function boot(): void
@@ -47,10 +81,7 @@ final class WorkspacesProvider extends ServiceProvider implements Contributes
         // A row in operators, on a verified, active account: the one source of truth (Operators), replacing Concierge's platform_owners default.
         Gate::define('concierge.manage-tenants', fn (Authenticatable $user): bool => Operators::allows($user));
         $this->commands([SeedOperatorsCommand::class, RlsRoleCommand::class]);
-        // Row-level security (opt-in, PostgreSQL only): queued jobs run in a transaction carrying their workspace id, and the deploy preflight asks why it is not enforced.
-        if (config('kit.tenancy.rls.enabled', false)) {
-            $this->app->bind(CallQueuedHandler::class, RlsQueuedHandler::class);
-        }
+        // Row-level security (opt-in, PostgreSQL only): the deploy preflight asks why it is not enforced. Concierge binds the queue's job runner (rls()).
         $this->app->instance('kit.rls-problems', fn (): array => Rls::problems());
         // The shell's notification centre, when the app turns it on: each inbox is scoped to the workspace the person is in.
         InboxContext::register();

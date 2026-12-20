@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.170.0
+
+Features affected: workspaces. Pins: workspaces `sha256:ebfc43def41699689cc94df8f36f414e6bfab524a07a49ae9d0e149c71e032e5` to `sha256:9c0fe98ce632473a19848a80cdda29703bed7ad9e815b7f7d1083e1882ef2aa5` (the manifest only: `tey/concierge` `^0.18` to `^0.19.5`). Config: none new (`kit.tenancy.rls` is handed to Concierge as `concierge.tenancy.rls`). No ViewModel changes shape. Routes: none.
+
+The kit's row-level security now runs on Concierge's. `kit.tenancy.rls` keeps working, and there is one runtime path: Concierge's job runner, grants listener and setting cache, each once. `RlsQueuedHandler` and `Workspaces::run()` become deprecated aliases of Concierge's. Isolation stays the same or gets stricter everywhere but Concierge's `concierge.workspace` routes, which now get their own workspace's RLS (Upgrading 3).
+
+### Changed
+
+- **RLS runs on `Tey\Concierge\Tenancy\Rls`.** At boot the kit hands `kit.tenancy.rls` (enabled, connection, admin connection, except) to Concierge as `concierge.tenancy.rls`, with the kit's setting `kit.workspace_id` and policy `kit_workspace`, so existing policies keep working. No tenant tables are stamped, so `media` and `activity_log` stay as they are. `kit.deploy.sync_in_tests` becomes `concierge.tenancy.rls.grant_in_tests`. The kit no longer binds its own queue handler, grants listener or transaction listeners; Concierge's run once. `Rls::within()`, `current()`, `enabled()` and `connection()` call Concierge's. `Rls::protect()`, `unprotected()`, `problems()` and `kit:rls:role` stay the kit's.
+- **A job that isn't tenant-aware, run synchronously inside a workspace, sees no workspace id.** Before, it shared the caller's transaction and id. Now Concierge's runner clears the id for the job and puts it back after. Stricter.
+- **The job runner reads wrapped jobs as spatie does**, through `multitenancy.queueable_to_job`. It no longer reads `->mailable`, `->notification` or `->class` on any job, so a job with a `$class` property is judged by its own class.
+- **A tenant-aware job takes its workspace only from spatie's current tenant.** A leftover Concierge context never stands in for it; the job fails closed with `rls_workspace_required`, as before.
+- **`Workspaces::run()` runs through `Concierge::inWorkspace()`**, which enters the workspace once. It keeps the kit's id lookup (once per request), `workspace_not_tenant` and its one warning per call site for a returned pending dispatch.
+- **A published `config/multitenancy.php` that names the kit's deprecated switch tasks is read as naming Concierge's**, so `inWorkspace()` sees the context task and enters the workspace once.
+- **Routes in Concierge's `concierge.workspace` group get RLS.** Concierge's `concierge.rls` middleware is now on in a kit app with RLS on.
+
+### Deprecated
+
+- `Tey\Kit\Features\Workspaces\RlsQueuedHandler`, now an alias of `Tey\Concierge\Tenancy\RlsQueuedHandler`.
+- `Tey\Kit\Features\Workspaces\RuntimeGrants`, now an alias of `Tey\Concierge\Tenancy\RuntimeGrants`.
+- `Workspaces::run()`. Use `app(Concierge::class)->inWorkspace($workspace, function () { ... })`.
+
+All three are removed in a later release.
+
+### Upgrading
+
+1. **Require `tey/concierge` ^0.19.5**: run `kit:update plan|apply` for `workspaces`, then `composer update tey/concierge`. Keep turning RLS on with `kit.tenancy.rls.enabled` (`KIT_RLS`). Don't set `concierge.tenancy.rls` in a kit app: the kit sets it from `kit.tenancy.rls` at boot.
+2. **A job that isn't tenant-aware and relied on seeing the workspace now needs `TenantAware`.** Run synchronously inside a workspace (`dispatchSync`, the sync queue), it used to share the caller's workspace id. It now runs with none, so protected tables show it nothing and refuse its inserts. Declare it `TenantAware`, or list it in `multitenancy.tenant_aware_jobs`.
+3. **A route in Concierge's `concierge.workspace` group now runs in its membership-checked workspace's RLS transaction.** Before, with the kit's RLS on, it ran with no workspace id and saw nothing on protected tables. The kit's own workspace routes use `ResolveWorkspace` and are unchanged.
+4. **An app that binds its own `CallQueuedHandler`** must extend `Tey\Concierge\Tenancy\RlsQueuedHandler`. A test that turns on the runtime grants with `kit.deploy.sync_in_tests` at run time sets `concierge.tenancy.rls.grant_in_tests` too. Set at boot, `kit.deploy.sync_in_tests` is enough.
+
+Checked by test:rls on PostgreSQL 17, directly and through PgBouncer, which now also covers the config handed to Concierge, one listener for the setting's cache, Concierge's job runner, jobs run synchronously inside a workspace, and a tenant-aware job with Concierge's context but no tenant (fails closed). test:tenant-tasks now covers a plain sync job inside `Workspaces::run()` (no workspace, context or team) and the kit's deprecated task names in a published config. test:switcher-rls and test:workspace-run pass unchanged. Not covered: a consumer app upgraded from Concierge 0.18, and Octane. No UI changes, so no browser QA.
+
 ## v0.169.0
 
 Features affected: workspaces. Pins: workspaces `sha256:b9d980603245c47565b9bf0e49064faf6cb29b9863da5db2be2abe0338e576a4` to `sha256:ebfc43def41699689cc94df8f36f414e6bfab524a07a49ae9d0e149c71e032e5` (the manifest only: `tey/concierge` `^0.8.4 || ^0.9 || ^0.11.1` to `^0.18`). Config: none (the kit's `multitenancy` defaults name Concierge's switch tasks). No ViewModel changes shape.

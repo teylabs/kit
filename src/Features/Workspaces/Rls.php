@@ -7,6 +7,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
+use Tey\Concierge\Tenancy\Rls as ConciergeRls;
 use Throwable;
 
 /**
@@ -16,6 +17,11 @@ use Throwable;
  * A protected table carries the policy `workspace_id = the transaction's kit.workspace_id`. The id is set only with `set_config(..., true)` (SET LOCAL)
  * inside a transaction, never for the session, so it ends with the transaction and cannot reach the next request or job on a reused or pooled
  * connection. With no id set, a protected table shows no rows and refuses every insert.
+ *
+ * At run time this is Concierge's Rls (Tey\Concierge\Tenancy\Rls): WorkspacesProvider gives it `kit.tenancy.rls` (as `concierge.tenancy.rls`, with
+ * this setting and policy name), so the transaction setting has one cache and Concierge's provider is its one listener. The migration helpers, the
+ * guard and the preflight stay the kit's: they report Concierge's own tables too unless `except` lists them, and protect() runs on the migration's
+ * connection.
  */
 final class Rls
 {
@@ -31,13 +37,13 @@ final class Rls
     /** Whether RLS is on and the runtime connection is PostgreSQL. */
     public static function enabled(): bool
     {
-        return (bool) config('kit.tenancy.rls.enabled', false) && self::driver(self::connection()) === 'pgsql';
+        return ConciergeRls::enabled();
     }
 
     /** The runtime (app) connection: NOBYPASSRLS, not the tables' owner. */
     public static function connection(): string
     {
-        return (string) (config('kit.tenancy.rls.connection') ?? config('database.default'));
+        return ConciergeRls::connection();
     }
 
     /**
@@ -52,44 +58,13 @@ final class Rls
      */
     public static function within(int $workspaceId, Closure $fn): mixed
     {
-        if (! self::enabled()) {
-            return $fn();
-        }
-        $db = DB::connection(self::connection());
-        if ($db->transactionLevel() === 0) {
-            return $db->transaction(function () use ($db, $workspaceId, $fn): mixed {
-                self::set($db, (string) $workspaceId);
-
-                return $fn();
-            });
-        }
-        $previous = self::read($db);
-        // Already this workspace's (a page's nested runs for the workspace it is in): nothing to set and nothing to put back. The value is the
-        // transaction's, remembered only while it is known (see $known), so a change made any other way is still seen.
-        if ($previous === (string) $workspaceId) {
-            return $fn();
-        }
-        self::set($db, (string) $workspaceId);
-        try {
-            return $fn();
-        } finally {
-            try {
-                self::set($db, $previous ?? '');
-            } catch (Throwable) {
-                // An aborted transaction refuses every statement; it rolls back, and the setting with it.
-            }
-        }
+        return ConciergeRls::within($workspaceId, $fn);
     }
 
     /** The workspace id the current transaction carries, or null (none set, RLS off, or another driver). */
     public static function current(): ?int
     {
-        if (! self::enabled()) {
-            return null;
-        }
-        $value = self::read(DB::connection(self::connection()));
-
-        return $value === null ? null : (int) $value;
+        return ConciergeRls::current();
     }
 
     /**
@@ -293,61 +268,16 @@ final class Rls
         $db->statement('alter default privileges for role current_user in schema '.$schema.' grant usage, select, update on sequences to '.$role);
     }
 
-    /**
-     * The setting's value in each connection's open transaction, as this class last set or read it, so a page asks the database once rather than at every
-     * Workspaces::current() and nested within(). Keyed by connection object; null is a known empty value. forget() drops it whenever the value could have
-     * changed without this class: a new outermost transaction, the outermost commit, any rollback (a rolled-back savepoint restores the old value), and any
-     * other statement that names set_config or the setting. Outside a transaction nothing is kept: SET LOCAL there does not last.
-     *
-     * @var array<int, ?string>
-     */
-    private static array $known = [];
-
-    private static bool $own = false;
-
-    /** Drops the remembered value for `$db` (FeaturesServiceProvider calls it on transaction events and on a statement that may change the setting). */
+    /** Drops Concierge's remembered setting for `$db`. */
     public static function forget(Connection $db): void
     {
-        unset(self::$known[spl_object_id($db)]);
+        ConciergeRls::forget($db);
     }
 
-    /** Whether a statement that just ran may have changed the setting behind this class's back. */
+    /** Whether a statement that just ran may have changed the setting behind Rls's back. */
     public static function touches(string $sql): bool
     {
-        return ! self::$own && preg_match('/set_config|\\bset\\s+(local\\s+|session\\s+)?kit\\.|\\breset\\b|\\bdiscard\\b/i', $sql) === 1;
-    }
-
-    private static function set(Connection $db, string $value): void
-    {
-        $key = spl_object_id($db);
-        if ($db->transactionLevel() > 0 && array_key_exists($key, self::$known) && self::$known[$key] === ($value === '' ? null : $value)) {
-            return;
-        }
-        // Always a bound parameter, and always `true` (SET LOCAL): never a session-level setting.
-        self::$own = true;
-        try {
-            $db->select('select set_config(?, ?, true)', [self::SETTING, $value]);
-        } finally {
-            self::$own = false;
-        }
-        if ($db->transactionLevel() > 0) {
-            self::$known[$key] = $value === '' ? null : $value;
-        }
-    }
-
-    private static function read(Connection $db): ?string
-    {
-        $key = spl_object_id($db);
-        if ($db->transactionLevel() > 0 && array_key_exists($key, self::$known)) {
-            return self::$known[$key];
-        }
-        $value = $db->selectOne('select nullif(current_setting(?, true), \'\') as id', [self::SETTING])->id;
-        $value = $value === null ? null : (string) $value;
-        if ($db->transactionLevel() > 0) {
-            self::$known[$key] = $value;
-        }
-
-        return $value;
+        return ConciergeRls::touches($sql);
     }
 
     private static function driver(string $connection): ?string
