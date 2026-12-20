@@ -15,9 +15,9 @@ final class TenantBoundary
         });
     }
 
-    /** @deprecated Use FlushFeatureCacheTask::flushes(). */
+    /** @deprecated Use Concierge's FlushFeatureCacheTask::flushes(). */
     public static function flushes(): bool
     {
-        return Tasks\FlushFeatureCacheTask::flushes();
+        return \Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::flushes();
     }
 }
