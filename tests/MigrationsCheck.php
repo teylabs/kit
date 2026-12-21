@@ -466,6 +466,47 @@ try {
         $refusal = $error->getMessage();
     }
     check(str_contains((string) $refusal, 'A signed_in_devices table already exists') && Schema::getColumnListing('signed_in_devices') === ['id', 'push_token'], 'with an app\'s own signed_in_devices table, migrate refuses, naming it, and leaves the app\'s table as it was');
+    // 0.168: Concierge 0.16 creates the same table, foreign key included (concierge.devices). A synthetic copy of its migration runs in a batch of
+    // its own, a device is signed in, then the kit's migrations run: the kit keeps the table and its row, adds no second key, and its rollback leaves
+    // the table to Concierge's migration while that is still recorded.
+    $conciergeMigration = "<?php\n\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration\n{\n    public function up(): void\n    {\n        if (Schema::hasTable('signed_in_devices')) {\n            return;\n        }\n        Schema::create('signed_in_devices', function (\$t) {\n            \$t->id();\n            \$t->foreignId('user_id')->nullable()->constrained('users')->cascadeOnDelete();\n            \$t->char('session_hash', 64)->unique();\n            \$t->text('session_id')->nullable();\n            \$t->string('browser', 40)->nullable();\n            \$t->string('platform', 40)->nullable();\n            \$t->string('ip_prefix', 45)->nullable();\n            \$t->char('country', 2)->nullable();\n            \$t->boolean('remembered')->default(false);\n            \$t->timestamp('created_at');\n            \$t->timestamp('last_seen_at');\n            \$t->index(['user_id', 'last_seen_at']);\n            \$t->index('last_seen_at');\n        });\n    }\n\n    public function down(): void\n    {\n        if (in_array('2026_11_14_000507_create_signed_in_devices_table', app('migration.repository')->getRan(), true)) {\n            return;\n        }\n        Schema::dropIfExists('signed_in_devices');\n    }\n};\n";
+    $concierge = host(['database/migrations/2026_12_18_000001_create_signed_in_devices_table.php' => $conciergeMigration]);
+    migrate($concierge, ['--path' => [$concierge->databasePath('migrations')], '--realpath' => true]);
+    $concierge['db']->table('users')->insert(['id' => 1]);
+    $concierge['db']->table('signed_in_devices')->insert(['user_id' => 1, 'session_hash' => str_repeat('a', 64), 'created_at' => '2026-12-18 09:00:00', 'last_seen_at' => '2026-12-18 09:30:00']);
+    $device = rows('signed_in_devices');
+    $refusal = null;
+    try {
+        $ran = migrate($concierge);
+    } catch (Throwable $error) {
+        $refusal = $error->getMessage();
+    }
+    check($refusal === null && array_intersect(DEVICE_MIGRATIONS, $ran) === DEVICE_MIGRATIONS, 'with Concierge\'s signed_in_devices already there, migrate runs the kit\'s devices pair ('.$refusal.')');
+    check(rows('signed_in_devices') === $device && array_column(Schema::getForeignKeys('signed_in_devices'), 'columns') === [['user_id']], 'and keeps Concierge\'s table, its row and its one foreign key on user_id'.json_encode(array_column(Schema::getForeignKeys('signed_in_devices'), 'columns')));
+    $kernel = $concierge->make(Kernel::class);
+    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 5 + count(CONNECTION_WORKSPACES)]) === 0 && ! Schema::hasTable('mcp_connection_workspaces') && rows('signed_in_devices') === $device && count(Schema::getForeignKeys('signed_in_devices')) === 1, 'rolling the kit\'s devices pair back leaves Concierge\'s table, its row and its foreign key');
+    check(migrate($concierge) === [...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES] && rows('signed_in_devices') === $device, 'and migrating again keeps them');
+    // A key on user_id that is not the kit's (one that sets null on delete, alone or beside the kit's) is refused, and the table, its keys and its
+    // row stay as they were.
+    $otherKeys = [
+        'a user_id key that sets null on delete' => str_replace('->cascadeOnDelete()', '->nullOnDelete()', $conciergeMigration),
+        'a second user_id key, beside the kit\'s, that sets null on delete' => str_replace("\$t->char('session_hash'", "\$t->foreign('user_id', 'signed_in_devices_user_id_other')->references('id')->on('users')->nullOnDelete();\n            \$t->char('session_hash'", $conciergeMigration),
+    ];
+    foreach ($otherKeys as $label => $migration) {
+        $otherKey = host(['database/migrations/2026_12_18_000001_create_signed_in_devices_table.php' => $migration]);
+        migrate($otherKey, ['--path' => [$otherKey->databasePath('migrations')], '--realpath' => true]);
+        $otherKey['db']->table('users')->insert(['id' => 1]);
+        $otherKey['db']->table('signed_in_devices')->insert(['user_id' => 1, 'session_hash' => str_repeat('a', 64), 'created_at' => '2026-12-18 09:00:00', 'last_seen_at' => '2026-12-18 09:30:00']);
+        $device = rows('signed_in_devices');
+        $keys = Schema::getForeignKeys('signed_in_devices');
+        $refusal = null;
+        try {
+            migrate($otherKey);
+        } catch (Throwable $error) {
+            $refusal = $error->getMessage();
+        }
+        check(str_contains((string) $refusal, 'signed_in_devices already has a foreign key on user_id that is not to users.id') && rows('signed_in_devices') === $device && Schema::getForeignKeys('signed_in_devices') === $keys && in_array('set null', array_column($keys, 'on_delete'), true), 'with '.$label.', migrate refuses, naming it, and leaves the table, its keys and its row as they were');
+    }
     // IB's shape (0.48.2): stamped copies of workspaces up to 000210, written by kit:add before 000211 and 000212 existed, and a 0.19 adopt
     // migration that requires kit_meta. On a fresh database the package's 000211 runs after the stamped workspaces copies, not before them, and the
     // adopt migration finds its kit_meta though core's 000102 already named it app_meta; its record ends in app_meta.

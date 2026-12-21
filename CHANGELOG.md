@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.168.0
+
+Features affected: session-ui (its package migrations, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **session-ui migrates beside Concierge's signed-in devices** ([docs/signed-in-devices.md](docs/signed-in-devices.md)). Concierge 0.16 creates the kit's `signed_in_devices` table, same schema and foreign key, when `concierge.devices.enabled` is on. An app that added session-ui after that hit "A signed_in_devices table already exists" from `2026_11_14_000507_create_signed_in_devices_table`. 000507 now keeps a table that has all eleven of its columns, with its rows, and still refuses one that lacks any of them. `2026_11_14_000508` keeps Concierge's `user_id` foreign key when every key on `user_id` is the kit's own (to the user table's key, cascading on delete), refuses the table when any is not, before it touches a row, and adds the key when there is none. Both `down()`s leave the table and its key alone while another `*_create_signed_in_devices_table` migration (Concierge's) is still recorded, so a rollback never drops Concierge's table. An app without Concierge's table migrates and rolls back as before.
+
+What apps do: nothing; run `php artisan migrate` as usual.
+
+Checked by `composer test:migrations`, on SQLite and PostgreSQL: a synthetic app runs a copy of Concierge's migration in a batch of its own and signs a device in, then `migrate` runs the kit's devices pair, keeps the row and leaves one foreign key on `user_id`; rolling the pair back keeps the table, row and key, and migrating again keeps them. The same table with a `user_id` key that sets null on delete, alone or beside the kit's, is refused, with its keys and row left as they were. On v0.166.0 the first step fails ("already exists"); with only 000507 fixed, 000508 adds a second foreign key on SQLite and fails on PostgreSQL ("constraint already exists"); a 000508 that skips any key on `user_id` takes the set-null key, and one that looks for a single matching key takes it beside the kit's; with the old `down()`s, the rollback drops Concierge's table. The existing cases still pass: a fresh app creates and drops the table, and an app's own table without the columns is refused and left as it was. Not covered: the real Concierge package (the kit's dev dependency is `^0.14`), and a consumer app. No UI changes, so no browser run.
+
 ## v0.167.0
 
 Features affected: mcp. Config: none. No ViewModel changes shape. Pins: mcp `sha256:dd2105deeb812ae961f2283b2e43ab7941439c3407a0c8df3b85bccd07c544e3` to `sha256:20443d23b244e47eb62c8a92616c6bd16c51f1184d0dd7725b9f4035ffd497d2` (`pages/Workspace/Settings/Connections/Page.vue`).
