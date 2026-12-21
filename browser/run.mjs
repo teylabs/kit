@@ -7912,7 +7912,7 @@ async function richTextFull(check) {
 test('InputRichText fuller notes: all allow values add their controls; the Table menu and Code block insert through the toolbar and the emitted document holds them', async () => {
     await richTextFull(async tab => {
         const toolbar = tab.getByRole('toolbar', { name: 'Context formatting' });
-        for (const name of ['Heading 1', 'Heading 4', 'Heading 5', 'Heading 6', 'Underline', 'Subscript', 'Superscript', 'Highlight', 'Code block', 'Horizontal rule', 'Table']) {
+        for (const name of ['Heading 1', 'Heading 4', 'Heading 5', 'Heading 6', 'Underline', 'Subscript', 'Superscript', 'Highlight', 'Code block', 'Horizontal rule', 'Table', 'Insert image']) {
             assert.equal(await toolbar.getByRole('button', { name, exact: true }).count(), 1, name);
         }
         await tab.getByRole('textbox', { name: 'Context' }).click();
@@ -7946,6 +7946,34 @@ test('InputRichText fuller notes: all allow values add their controls; the Table
         assert.deepEqual(json.content.find(node => node.type === 'codeBlock'), { type: 'codeBlock', content: [{ type: 'text', text: 'const a = 1;' }] });
         assert.equal(await tab.getByRole('textbox', { name: 'Context' }).getAttribute('aria-invalid'), 'false', 'nothing the toolbar made locked the field');
     });
+});
+
+test('InputRichText fuller notes: Insert image opens the file chooser, and the picked image uploads into the document; at 1280 and 390px', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 } });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.goto(`${url}?rich-text-full`);
+            await tab.waitForSelector('[data-rich-text-content]');
+            await tab.getByRole('textbox', { name: 'Context' }).click();
+            const button = tab.getByRole('toolbar', { name: 'Context formatting' }).getByRole('button', { name: 'Insert image', exact: true });
+            const [chooser] = await Promise.all([tab.waitForEvent('filechooser', { timeout: 3000 }), button.click()]);
+            assert.equal(chooser.isMultiple(), true, `${width}px: the chooser takes several images`);
+            assert.deepEqual(errors, [], `${width}px: the click throws nothing`);
+            const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+            await chooser.setFiles({ name: 'site-photo.png', mimeType: 'image/png', buffer: png });
+            await tab.waitForFunction(() => document.querySelector('[data-full-json]').textContent.includes('"image"'));
+            const json = JSON.parse(await tab.textContent('[data-full-json]'));
+            assert.deepEqual(json.content.find((node) => node.type === 'image')?.attrs, { src: 'media:00000000-0000-4000-8000-000000000001', alt: 'site-photo.png' }, `${width}px: the picked file is uploaded and its image inserted`);
+            assert.equal(await tab.textContent('[data-full-uploads]'), 'site-photo.png', 'uploaded once');
+            assert.equal(await tab.locator('[data-rich-text-image-picker]').count(), 1, 'one hidden picker');
+            if (process.env.KIT_RICH_TEXT_IMAGE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RICH_TEXT_IMAGE_SCREENSHOT}-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
 });
 
 test('InputRichText fuller notes: a field without the allow values shows the default toolbar and no new controls', async () => {
