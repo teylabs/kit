@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.171.5
+
+**Urgent:** closes the last window of the shared-domain spoofing fixed in v0.171.2. Upgrade if you set `kit.mail_identity.shared_domain`.
+
+Features affected: none (the settings feature's provider and class, not its resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **A kept shared address is checked again as the mail goes** ([docs/mail.md](docs/mail.md)). v0.171.2 reserves a kept local part when a mail is resolved, but a mail resolved from `<slug>@<shared domain>` before a rename, queued, and sent after another workspace kept that address could still go out from it once. Just before each mail goes (`MessageSending`), a From on the shared domain whose local part another workspace kept now goes from the platform address (`mail.from`), under the same name. A workspace's own kept address, an address no workspace kept, and mail outside a workspace are unchanged. A failed check fails the send rather than risk it.
+
+Checked by test:mail-identity: with Acme holding `acme`, Beta sends a mail whose From is already `acme@<shared domain>` (as one built before the rename would be), and it goes from the platform address, keeping nothing. It fails on v0.171.2. Not covered: a queued mail through a real queue worker (the check sends through Laravel's mailer to the array transport inside the workspace), and a job that isn't tenant-aware, which has no workspace and is left as it is.
+
 ## v0.171.4
 
 **Urgent:** an app's own error page could show a refused person the breadcrumb trail of the page they were refused, such as the workspace's name. Upgrade if your app renders its own error page (an exception `render()` or `respond()` callback) rather than through `Registry::errorPages()`.

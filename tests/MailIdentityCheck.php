@@ -343,6 +343,10 @@ try {
     $send($other);
     $all = $sent();
     httpCheck(end($all) === 'platform@kit.test' && $shared($other) === null && $mode($workspace)['from']['address'] === 'acme@mail.kit.test', 'its sent mail keeps nothing, and the address stays with the workspace that kept it');
+    // A mail Beta built as acme@ before Acme kept it (queued across the rename) goes from the platform address when it is sent.
+    $send($other, 'acme@mail.kit.test');
+    $all = $sent();
+    httpCheck(end($all) === 'platform@kit.test' && $shared($other) === null, 'a mail from another workspace\'s kept address goes from the platform address when it is sent (got '.end($all).')');
     $refused = null;
     try {
         DB::table('workspace_mail_identities')->insert(['workspace_id' => $other->getKey(), 'shared_local' => 'acme', 'created_at' => now(), 'updated_at' => now()]);
