@@ -62,6 +62,7 @@ use Spatie\Multitenancy\MultitenancyServiceProvider;
 use Spatie\Permission\PermissionServiceProvider;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Tey\Concierge\Concierge;
 use Tey\Concierge\ConciergeServiceProvider;
 use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Enums\MembershipStatus;
@@ -90,6 +91,12 @@ function rlsCheck(bool $ok, string $message): void
         throw new RuntimeException($message);
     }
     echo 'PASS '.$message."\n";
+}
+
+/** Sets kit.tenancy.rls.$key at run time, and Concierge's copy of it that WorkspacesProvider made at boot (the runtime reads that one). */
+function rlsConfig(string $key, mixed $value): void
+{
+    config(['kit.tenancy.rls.'.$key => $value, 'concierge.tenancy.rls.'.$key => $value]);
 }
 
 /** The exception message $fn throws, or null. */
@@ -267,6 +274,12 @@ try {
     $app['router']->aliasMiddleware('auth', Authenticate::class);
     $admin = DB::connection('pgsql_admin');
     echo 'Database: '.$admin->getDriverName().' '.$admin->selectOne('show server_version')->server_version."\n";
+    // One runtime path: kit.tenancy.rls turns on Concierge's RLS, which reads the kit's setting and policy, stamps no tenant tables, and is the only
+    // listener keeping the setting's cache honest (the kit's own were dropped in v0.170.0).
+    $mapped = config('concierge.tenancy.rls');
+    rlsCheck($mapped['enabled'] === true && $mapped['connection'] === null && $mapped['admin_connection'] === 'pgsql_admin' && $mapped['setting'] === 'kit.workspace_id' && $mapped['policy'] === 'kit_workspace' && $mapped['except'] === config('kit.tenancy.rls.except') && $mapped['tenant_tables'] === [] && $mapped['grant_in_tests'] === false, 'kit.tenancy.rls becomes Concierge\'s RLS config, with the kit\'s setting and policy and no tenant tables');
+    $raw = $app['events']->getRawListeners();
+    rlsCheck(count($raw[Illuminate\Database\Events\TransactionCommitted::class] ?? []) === 1, 'one listener drops the remembered setting on commit, not two');
 
     // A clean slate: our schema and our two roles, from any earlier run.
     $drop = function () use ($runtimeRole, $bypassRole, $ownerRole): void {
@@ -411,7 +424,7 @@ try {
     // job runs it) both clients get the same backend, so this is the proof that SET LOCAL never carries a workspace from one client to the next.
     $pooled = getenv('KIT_RLS_POOLER') === 'pgbouncer';
     $turn = function (string $connection, int $workspace) use ($config): array {
-        $config->set('kit.tenancy.rls.connection', $connection);
+        rlsConfig('connection', $connection);
         try {
             return Rls::within($workspace, fn () => [
                 (int) DB::connection($connection)->selectOne("select current_setting('kit.workspace_id', true) as v")->v,
@@ -419,7 +432,7 @@ try {
                 (int) DB::connection($connection)->selectOne('select pg_backend_pid() as pid')->pid,
             ]);
         } finally {
-            $config->set('kit.tenancy.rls.connection', null);
+            rlsConfig('connection', null);
         }
     };
     $outside = fn (string $connection): array => [DB::connection($connection)->selectOne("select coalesce(current_setting('kit.workspace_id', true), '') as v")->v, DB::connection($connection)->table('rls_notes')->count()];
@@ -571,10 +584,10 @@ try {
     $down = $health();
     rlsCheck(str_contains($down, 'the table users cannot be read on the connection pgsql (SQLSTATE 42501)') && str_contains($down, 'the runtime role lacks grants on') && ! str_contains($down, 'is missing'), '/up reports down when the runtime role lacks its grants: '.$down);
     $config->set('database.default', 'pgsql_admin');
-    $config->set('kit.tenancy.rls.connection', 'pgsql');
+    rlsConfig('connection', 'pgsql');
     $down = $health();
     $config->set('database.default', 'pgsql');
-    $config->set('kit.tenancy.rls.connection', null);
+    rlsConfig('connection', null);
     rlsCheck(str_contains($down, 'the table users cannot be read on the connection pgsql') && str_contains($down, 'the runtime role lacks grants on'), '/up reads as the runtime connection also when the default connection is the owner: '.$down);
     rlsCheck(Rls::grantExisting($runtimeRole, $admin) && $health() === 'healthy', 'the grants back (as the next migrate gives them), /up is healthy again');
 
@@ -595,7 +608,7 @@ try {
     $refused = rlsRefusal(fn () => Rls::within($a, fn () => DB::table('rls_owned')->count()));
     rlsCheck($refused !== null && str_contains($refused, 'permission denied'), 'a table another owner login creates is not granted to the runtime role by the admin\'s default privileges');
     $except = $config->get('kit.tenancy.rls.except');
-    $config->set('kit.tenancy.rls.except', array_merge($except, ['rls_orphans']));
+    rlsConfig('except', array_merge($except, ['rls_orphans']));
     $problems = implode("\n", Rls::problems());
     rlsCheck(str_contains($problems, 'lacks SELECT, INSERT, UPDATE and DELETE on 1 tables: rls_owned') && str_contains($problems, 'lacks USAGE on 1 sequences: rls_owned_id_seq'), 'the preflight names the table and the sequence the runtime role lacks: '.str_replace("\n", '; ', $problems));
 
@@ -610,7 +623,7 @@ try {
     $app['events']->listen([MigrationsEnded::class, NoPendingMigrations::class], function (object $event) use ($grants): void {
         $grants->handle($event);
     });
-    $config->set('kit.deploy.sync_in_tests', true);
+    $config->set('concierge.tenancy.rls.grant_in_tests', true);
     $migrations = $base.'/owner-migrations';
     mkdir($migrations);
     $migrator = new Illuminate\Database\Migrations\Migrator(new Illuminate\Database\Migrations\DatabaseMigrationRepository($app['db'], 'rls_migrations'), $app['db'], new Illuminate\Filesystem\Filesystem, $app['events']);
@@ -635,8 +648,8 @@ try {
         $table->id();
     });
     rlsCheck(Rls::within($a, fn () => DB::table('rls_owned_later')->insert(['workspace_id' => $a])) === true && DB::table('rls_owned_after')->insertGetId([]) > 0, 'the table its migration creates is granted, and so is one it creates after, through its own default privileges');
-    $config->set('kit.deploy.sync_in_tests', false);
-    $config->set('kit.tenancy.rls.except', $except);
+    $config->set('concierge.tenancy.rls.grant_in_tests', false);
+    rlsConfig('except', $except);
 
     // Skipped: the runtime role is the migrating login, or does not exist. And kit:rls:role sets the other owner's default privileges where it may.
     rlsCheck(Rls::grantExisting($ownerRole, $owner) === false && Rls::grantExisting('kit_rls_check_missing', $admin) === false && Rls::grantExisting($runtimeRole, $admin) === true, 'grantExisting() skips a role that is the login running it or that does not exist, and grants an existing runtime role');
@@ -698,6 +711,7 @@ try {
         return $failed;
     };
     rlsCheck($app->make(CallQueuedHandler::class) instanceof RlsQueuedHandler, 'with RLS on, queued jobs run through RlsQueuedHandler');
+    rlsCheck(get_class($app->make(CallQueuedHandler::class)) === Tey\Concierge\Tenancy\RlsQueuedHandler::class && RlsQueuedHandler::class !== Tey\Concierge\Tenancy\RlsQueuedHandler::class, 'the runner is Concierge\'s, which the kit\'s deprecated RlsQueuedHandler names');
     RlsProbeJob::$seen = [];
     $request('/@northwind/rls-queue');
     Workspaces::run($b, function (): void {
@@ -725,6 +739,26 @@ try {
     });
     Workspace::forgetCurrent();
     rlsCheck($work() === null && RlsProbeJob::$seen['plain-in-acme'] === [0, null], 'an undeclared job queued inside a workspace does not carry it');
+    // Run synchronously inside a workspace (dispatchSync, the sync queue), a job that isn't tenant-aware no longer shares the caller's id: Concierge's
+    // runner clears it for the job (Rls::outside) and puts it back after. A tenant-aware one still runs in the workspace.
+    $inside = Workspaces::run($a, function () use ($b): array {
+        dispatch_sync(new RlsPlainJob('sync-plain'));
+        dispatch_sync(new RlsCentralJob('sync-central'));
+        dispatch_sync(new RlsAwareJob('sync-aware'));
+
+        return [Rls::current(), DB::table('rls_notes')->count()];
+    });
+    rlsCheck(RlsProbeJob::$seen['sync-plain'] === [0, null] && RlsProbeJob::$seen['sync-central'] === [0, null] && RlsProbeJob::$seen['sync-aware'] === [2, $a] && $inside === [$a, 2], 'run synchronously inside a workspace, a job that isn\'t tenant-aware sees no workspace id and no protected rows (it saw the caller\'s before v0.170.0), a tenant-aware one sees its own, and the caller keeps its id');
+    // With a tenant model, only spatie's current tenant gives a tenant-aware job its workspace: Concierge's context alone, with no tenant, fails closed.
+    $context = $app->make(Concierge::class)->context();
+    $context->enter(Workspace::query()->findOrFail($b));
+    try {
+        $dispatch = new ReflectionMethod($app->make(CallQueuedHandler::class), 'dispatchThroughMiddleware');
+        $refused = rlsRefusal(fn () => $dispatch->invoke($app->make(CallQueuedHandler::class), new Illuminate\Queue\Jobs\SyncJob($app, '{}', 'sync', 'default'), new RlsAwareJob('context-only')));
+    } finally {
+        $context->leave();
+    }
+    rlsCheck(Workspace::current() === null && str_starts_with((string) $refused, 'rls_workspace_required') && ! isset(RlsProbeJob::$seen['context-only']), 'a tenant-aware job with Concierge\'s context but no current tenant fails closed (rls_workspace_required) before handle()');
     dispatch(new RlsCentralJob('central'));
     rlsCheck($work() === null && RlsProbeJob::$seen['central'] === [0, null], 'a NotTenantAware job runs with no workspace id and sees no protected rows');
     $config->set('multitenancy.queues_are_tenant_aware_by_default', true);
@@ -742,37 +776,37 @@ try {
     rlsCheck(count($problems) === 1 && str_contains($problems[0], 'without the RLS policy') && str_contains($problems[0], 'rls_orphans'), 'the preflight problems name the unprotected tables');
     [$code, $out] = $artisan('kit:preflight');
     rlsCheck($code === 1 && str_contains($out, 'Row-level security:') && str_contains($out, 'rls_orphans'), 'kit:preflight prints the RLS problem and fails');
-    $config->set('kit.tenancy.rls.except', array_merge($config->get('kit.tenancy.rls.except'), $unprotected));
+    rlsConfig('except', array_merge($config->get('kit.tenancy.rls.except'), $unprotected));
     rlsCheck(Rls::problems() === [] && Rls::unprotected() === [], 'with every remaining table protected or excepted, there are no problems');
     [, $out] = $artisan('kit:preflight');
     rlsCheck(! str_contains($out, 'Row-level security:'), 'and kit:preflight prints none');
-    $config->set('kit.tenancy.rls.connection', 'pgsql_admin');
+    rlsConfig('connection', 'pgsql_admin');
     $problems = Rls::problems();
     rlsCheck(count($problems) === 1 && str_contains($problems[0], 'is the admin connection'), 'the admin connection as the runtime one is a problem');
-    $config->set('kit.tenancy.rls.admin_connection', 'unused');
+    rlsConfig('admin_connection', 'unused');
     $problems = implode("\n", Rls::problems());
     rlsCheck(str_contains($problems, 'is a superuser') && str_contains($problems, 'owns ') && str_contains($problems, 'rls_notes'), 'a superuser that owns the tables is a problem: '.str_replace("\n", '; ', $problems));
     $admin->statement('create role "'.$bypassRole.'" login bypassrls password '.$admin->getPdo()->quote($password));
     $admin->statement('grant usage on schema kit_rls to "'.$bypassRole.'"');
     $admin->statement('grant select, insert, update, delete on all tables in schema kit_rls to "'.$bypassRole.'"');
     $admin->statement('grant usage on all sequences in schema kit_rls to "'.$bypassRole.'"');
-    $config->set('kit.tenancy.rls.connection', 'bypass');
+    rlsConfig('connection', 'bypass');
     $problems = Rls::problems();
     rlsCheck(count($problems) === 1 && str_contains($problems[0], 'has BYPASSRLS'), 'a runtime role with BYPASSRLS is a problem');
-    $config->set('kit.tenancy.rls.connection', null);
-    $config->set('kit.tenancy.rls.admin_connection', 'pgsql_admin');
+    rlsConfig('connection', null);
+    rlsConfig('admin_connection', 'pgsql_admin');
 
     // Off, or on another driver: a no-op.
-    $config->set('kit.tenancy.rls.enabled', false);
+    rlsConfig('enabled', false);
     rlsCheck(! Rls::enabled() && Rls::within($a, fn () => DB::transactionLevel()) === 0 && Rls::problems() === [] && DB::table('rls_notes')->count() === 0, 'off: within() opens no transaction and sets nothing (the policy still hides every row), and there are no problems');
-    $config->set('kit.tenancy.rls.enabled', true);
-    $config->set('kit.tenancy.rls.connection', 'lite');
+    rlsConfig('enabled', true);
+    rlsConfig('connection', 'lite');
     rlsCheck(! Rls::enabled() && Rls::within($a, fn () => 'ran') === 'ran' && Rls::current() === null && Rls::problems() === [], 'on SQLite: enabled() is false, within() just runs, problems() is empty');
     $config->set('database.default', 'lite');
     Rls::protect('anything');
     rlsCheck(Rls::unprotected('lite') === [], 'protect() and the guard do nothing on SQLite');
     $config->set('database.default', 'pgsql');
-    $config->set('kit.tenancy.rls.connection', null);
+    rlsConfig('connection', null);
 
     echo 'Row-level security on PostgreSQL: runtime role, policy, guard, request, jobs and preflight; '.($pooled ? 'through PgBouncer in transaction mode; ' : 'no pooler; ')."no Octane, Horizon or Laravel Cloud run.\n";
     $code = 0;

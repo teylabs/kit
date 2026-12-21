@@ -12,6 +12,7 @@ use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Spatie\Multitenancy\Contracts\IsTenant;
+use Tey\Concierge\Concierge;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Kit\Features\Core\RequestMemo;
@@ -52,14 +53,18 @@ final class Workspaces
     }
 
     /**
-     * Runs `$fn` with the workspace as the current tenant, through spatie's `execute()`: the switch tasks run (Concierge's context, the
-     * permission team, a Pennant flush), and the tenant that was current before, or none, is restored afterwards, also when `$fn` throws.
-     * A model the caller holds is used as it is, without reading its row again; an id is looked up on the bound model (once per request) and an
-     * unknown one throws `ModelNotFoundException` before anything switches. Pass a block closure, not an arrow function: an arrow function
-     * returns what `dispatch()` returns, and that job is queued only once it is discarded, after the tenant is restored. It fails closed if `$fn` returns a pending dispatch anyway (a `PendingDispatch` or
-     * `PendingClosureDispatch`, a `PendingChain` or a `PendingBatch`), from any closure: the job is dispatched inside the workspace
-     * (the reference dropped, or `dispatch()` called for a chain or batch), `run()` returns null, and one warning per call site names
-     * the job. It never throws there, as the job would still be queued while the exception unwinds.
+     * Runs `$fn` with the workspace as the current tenant, through Concierge::inWorkspace(): spatie's `execute()` runs the switch tasks (Concierge's
+     * context, the permission team, a Pennant flush), with RLS on (PostgreSQL) `$fn` runs in a transaction carrying the workspace id, and the tenant
+     * that was current before, or none, is restored afterwards, also when `$fn` throws. A model the caller holds is used as it is, without reading its
+     * row again; an id is looked up on the bound model (once per request) and an unknown one throws `ModelNotFoundException` before anything switches;
+     * a model that is not a spatie tenant throws `workspace_not_tenant`. Pass a block closure, not an arrow function: an arrow function returns what
+     * `dispatch()` returns, and that job is queued only once it is discarded, after the tenant is restored. It fails closed if `$fn` returns a pending
+     * dispatch anyway (a `PendingDispatch` or `PendingClosureDispatch`, a `PendingChain` or a `PendingBatch`), from any closure: the job is dispatched
+     * inside the workspace (the reference dropped, or `dispatch()` called for a chain or batch), `run()` returns null, and one warning per call site
+     * names the job. It never throws there, as the job would still be queued while the exception unwinds.
+     *
+     * @deprecated Use `app(Concierge::class)->inWorkspace($workspace, function () { ... })`, which does the same for a model. Kept for one release
+     *             with the kit's id lookup, `workspace_not_tenant` and per-call-site warning.
      *
      * @template T
      *
@@ -73,12 +78,12 @@ final class Workspaces
             throw new RuntimeException('workspace_not_tenant');
         }
 
-        // The call site, for the warning below; taken here, as RLS adds frames between it and the closure.
+        // The call site, for the warning below; taken here, as Concierge and RLS add frames between it and the closure.
         $caller = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1)[0] ?? [];
         $site = ($caller['file'] ?? '?').':'.($caller['line'] ?? '?');
 
-        // With RLS on (PostgreSQL), the closure also runs in a transaction carrying the workspace id: a request-wide one from ResolveWorkspace.
-        return $tenant->execute(fn (): mixed => Rls::within((int) $tenant->getKey(), function () use ($fn, $site): mixed {
+        // A returned pending dispatch is dispatched here, so Concierge never sees one and its own warning (naming this file) never fires.
+        return app(Concierge::class)->inWorkspace($tenant, function () use ($fn, $site): mixed {
             $result = $fn();
             if (! $result instanceof PendingDispatch && ! $result instanceof PendingChain && ! $result instanceof PendingBatch) {
                 return $result;
@@ -100,7 +105,7 @@ final class Workspaces
             }
 
             return null;
-        }));
+        });
     }
 
     /** @var array<string, true> the call sites that have already logged a returned pending dispatch */

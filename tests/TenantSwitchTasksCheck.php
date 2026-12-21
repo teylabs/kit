@@ -41,6 +41,19 @@ final class ProbeJob implements Illuminate\Contracts\Queue\ShouldQueue, Spatie\M
     }
 }
 
+/** A job that isn't tenant-aware: what it sees of the workspace when run synchronously inside one. */
+final class PlainProbeJob implements Illuminate\Contracts\Queue\ShouldQueue
+{
+    use Illuminate\Bus\Queueable;
+
+    public static ?array $seen = null;
+
+    public function handle(): void
+    {
+        self::$seen = [app(Tey\Concierge\Concierge::class)->context()->current()?->getKey(), app(PermissionRegistrar::class)->getPermissionsTeamId(), Workspace::current()?->getKey()];
+    }
+}
+
 /** How many results Pennant holds in memory. */
 function pennantCache(): int
 {
@@ -150,6 +163,12 @@ try {
     Feature::define('beta', fn () => true);
 
     httpCheck(config('multitenancy.switch_tenant_tasks') === [Tey\Concierge\Tenancy\Tasks\ConciergeContextTask::class, Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::class], "the kit's multitenancy defaults register both switch tasks");
+    // RLS turned on only in a published config/concierge.php is on for the kit too: its migrations, protect() and the preflight read kit.tenancy.rls.
+    $rls = [config('kit.tenancy.rls'), config('concierge.tenancy.rls')];
+    config(['kit.tenancy.rls.enabled' => false, 'kit.tenancy.rls.admin_connection' => null, 'concierge.tenancy.rls.enabled' => true, 'concierge.tenancy.rls.admin_connection' => 'owner']);
+    (new ReflectionMethod(Tey\Kit\Features\Workspaces\WorkspacesProvider::class, 'rls'))->invoke(null, config());
+    httpCheck(config('kit.tenancy.rls.enabled') === true && config('concierge.tenancy.rls.enabled') === true && config('kit.tenancy.rls.admin_connection') === 'owner', 'RLS on in Concierge\'s config alone is on in the kit\'s too, with the same admin connection, so its migrations and preflight never skip or misread what the runtime enforces');
+    config(['kit.tenancy.rls' => $rls[0], 'concierge.tenancy.rls' => $rls[1]]);
     httpCheck(new Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask instanceof Tey\Concierge\Tenancy\Tasks\ConciergeContextTask && Tey\Kit\Features\Workspaces\Tasks\FlushFeatureCacheTask::flushes() === Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::flushes(), "the kit's deprecated task names still resolve, to Concierge's tasks");
 
     // Make and forget.
@@ -192,6 +211,19 @@ try {
         $loud = true;
     }
     httpCheck($loud && ProbeJob::$seen === [], 'a TenantAware job with no tenant fails loudly and never runs');
+
+    // Workspaces::run() goes through Concierge::inWorkspace(), which enters the workspace once when the context task is configured: a job that isn't
+    // tenant-aware, run synchronously inside, sees no workspace, context or team, as it did under the kit's own run(), and the caller gets them back.
+    $after = Tey\Kit\Features\Workspaces\Workspaces::run($one, function () use ($context, $team): array {
+        dispatch(new PlainProbeJob);
+
+        return [$context(), $team(), Workspace::current()?->getKey()];
+    });
+    httpCheck(PlainProbeJob::$seen === [null, null, null] && $after === [$one->id, $one->id, $one->id] && $context() === null && $team() === null, 'a job that isn\'t tenant-aware, run synchronously inside Workspaces::run(), sees no workspace, context or team, and the caller keeps all three');
+    // A published config naming the kit's deprecated task names is read as Concierge's, so inWorkspace() knows the context task is configured.
+    config(['multitenancy.switch_tenant_tasks' => [Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask::class, '\\'.Tey\Kit\Features\Workspaces\Tasks\FlushFeatureCacheTask::class]]);
+    (new ReflectionMethod(Tey\Kit\Features\Workspaces\WorkspacesProvider::class, 'rls'))->invoke(null, config());
+    httpCheck(config('multitenancy.switch_tenant_tasks') === [Tey\Concierge\Tenancy\Tasks\ConciergeContextTask::class, Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::class], 'a published config naming the kit\'s deprecated switch tasks is read as Concierge\'s');
 
     echo "OK tenant switch tasks\n";
 } catch (Throwable $error) {

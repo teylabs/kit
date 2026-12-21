@@ -22,7 +22,7 @@ final class Savepoint
     public static function run(Closure $fn): mixed
     {
         // The connection the workspace transaction is on: the RLS runtime connection, or the default.
-        $db = DB::connection(config('kit.tenancy.rls.connection'));
+        $db = DB::connection(config('concierge.tenancy.rls.connection'));
         if ($db->transactionLevel() === 0) {
             return $fn();
         }

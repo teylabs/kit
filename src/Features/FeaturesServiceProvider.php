@@ -8,7 +8,6 @@ use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Events\NoPendingMigrations;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
-use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Http\Request;
@@ -37,7 +36,6 @@ use Tey\Kit\Features\Core\QueryReportCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Workspaces\Rls;
-use Tey\Kit\Features\Workspaces\RuntimeGrants;
 use Tey\Kit\Features\Core\ViewModels\PageLayouts;
 use Tey\Kit\Features\Core\ViewModels\PlainPageLayouts;
 use Tey\Kit\Features\Core\Workbench\NullWorkbenchPreferences;
@@ -272,19 +270,6 @@ final class FeaturesServiceProvider extends ServiceProvider
                 app(RequestMemo::class)->flush();
             }
         });
-        // Rls remembers its setting for the open transaction only: a new outermost transaction, the outermost commit, any rollback (a savepoint's restores
-        // the old value) and any other statement that could change it make it ask the database again. Never autoloaded here: a host without workspaces
-        // never loads Rls, and then there is nothing remembered to drop.
-        Event::listen([TransactionBeginning::class, TransactionCommitted::class, TransactionRolledBack::class], static function (TransactionBeginning|TransactionCommitted|TransactionRolledBack $event): void {
-            if (class_exists(Rls::class, false) && ($event instanceof TransactionRolledBack || $event->connection->transactionLevel() <= ($event instanceof TransactionBeginning ? 1 : 0))) {
-                Rls::forget($event->connection);
-            }
-        });
-        Event::listen(QueryExecuted::class, static function (QueryExecuted $query): void {
-            if (class_exists(Rls::class, false) && Rls::touches($query->sql)) {
-                Rls::forget($query->connection);
-            }
-        });
     }
 
     /** The brand reaches mail: the sender is always the product's name, replies go to the hello address, and the mail views are the kit's branded ones. */
@@ -322,14 +307,6 @@ final class FeaturesServiceProvider extends ServiceProvider
         });
         if (in_array('access', $features, true)) {
             Event::listen([MigrationsEnded::class, NoPendingMigrations::class], CatalogSync::class);
-        }
-        // With RLS on, the runtime role is granted the tables again after every migrate (RuntimeGrants), not only when kit:rls:role first ran. Its
-        // connection is read now: during `migrate --database=...` the default connection is the migrator's.
-        if (in_array('workspaces', $features, true)) {
-            $grants = new RuntimeGrants(Rls::connection());
-            Event::listen([MigrationsEnded::class, NoPendingMigrations::class], function (object $event) use ($grants): void {
-                $grants->handle($event);
-            });
         }
         if ($features !== []) {
             // With RLS on (workspaces), /up reads as the runtime role and checks its grants (Rls::ungranted), so a restore that left them out reports down.
