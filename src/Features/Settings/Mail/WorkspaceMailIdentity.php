@@ -2,12 +2,14 @@
 
 namespace Tey\Kit\Features\Settings\Mail;
 
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\Mime\Address;
 use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Principal;
@@ -329,6 +331,30 @@ final class WorkspaceMailIdentity
         DB::table(AdoptableTables::settingsTable())->upsert([['group' => self::SHARED['group'], 'name' => self::SHARED['name'], 'locked' => false, 'payload' => json_encode($state, JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]], ['group', 'name'], ['payload', 'updated_at']);
 
         return $state;
+    }
+
+    /**
+     * Before a mail goes (MessageSending): a From on the shared domain whose local part another workspace kept goes from the platform address, under
+     * the same name. A mail resolved from `<slug>@` before a rename, and sent after another workspace kept that slug's address, never goes as it.
+     * The configured domain counts whatever the provider last said of it, so a mail resolved while it was verified is checked after it is not.
+     */
+    public static function guard(MessageSending $event): void
+    {
+        $workspace = Workspaces::current();
+        $from = $event->message->getFrom()[0] ?? null;
+        $shared = $workspace === null || $from === null ? '' : strtolower(trim((string) config('kit.mail_identity.shared_domain', '')));
+        if ($shared === '' || ! str_ends_with(strtolower($from->getAddress()), '@'.$shared)) {
+            return;
+        }
+        $local = strstr(strtolower($from->getAddress()), '@', true);
+        self::$migrated ??= Schema::hasTable(self::TABLE);
+        // Before shared_local's migration nothing is kept, and reserved() fails closed until its own migration runs.
+        $kept = self::$migrated && (self::$sharedLocal ??= Schema::hasColumn(self::TABLE, 'shared_local'))
+            ? DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->value('shared_local')
+            : null;
+        if ($kept !== $local && self::reserved($local)) {
+            $event->message->from(new Address((string) config('mail.from.address'), $from->getName()));
+        }
     }
 
     /**

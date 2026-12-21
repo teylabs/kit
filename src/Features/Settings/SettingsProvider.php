@@ -3,6 +3,7 @@
 namespace Tey\Kit\Features\Settings;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Cache;
@@ -44,6 +45,9 @@ final class SettingsProvider extends ServiceProvider implements Contributes
         FluentMailMessage::resolveIdentityUsing(fn (?object $sender): ?array => WorkspaceMailIdentity::resolve($sender));
         // A workspace's first mail from the shared sending domain keeps its address, whatever its later slug. The mail has already gone, so a failed
         // write is reported and never fails the send (a retry would send it twice); the next mail tries again.
+        // Just before a mail goes, a From on the shared domain that another workspace kept goes from the platform address instead (a mail resolved
+        // before a rename and sent after another workspace kept that address). A failed check fails the send rather than risk it.
+        Event::listen(MessageSending::class, fn (MessageSending $event) => WorkspaceMailIdentity::guard($event));
         Event::listen(MessageSent::class, function (MessageSent $event): void {
             try {
                 WorkspaceMailIdentity::remember($event);
