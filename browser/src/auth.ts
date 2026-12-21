@@ -53,6 +53,20 @@ const connections = {
     server_url: mcpUrl,
     allowed: true,
     cards: true,
+    // `&sections`: the app's Photo reading and Keys sections placed among the kit's, as ConnectionController sends kit.mcp.page.sections (most used first,
+    // the switch last); else the kit's four in their default order.
+    sections: query.has('sections')
+        ? [
+              { key: 'PhotoReading', component: 'PhotoReading', props: { plan: 'Pro' } },
+              { key: 'connections', component: null, props: {} },
+              { key: 'AgentKeys', component: 'AgentKeys', props: { keys: [{ id: 1, name: 'Stock sync', used: 'Last used today' }, { id: 2, name: 'Nightly export', used: 'Never used' }] } },
+              { key: 'approve', component: null, props: {} },
+              { key: 'add', component: null, props: {} },
+              { key: 'access', component: null, props: {} },
+          ]
+        : ['approve', 'connections', 'add', 'access'].map((key) => ({ key, component: null, props: {} })),
+    // `&toggle`: the app supplies kit.mcp.page.toggle, so the page draws the "Let agents connect" switch (`&readonly`: a viewer without the manage ability).
+    access: query.has('toggle') ? { on: true, save: query.has('readonly') ? null : { label: 'Save', url: '/@acme/settings/connections/allowed', method: 'put' } } : null,
     assistants: [
         { key: 'claude-ai', label: 'Claude', summary: 'In Claude on the web or the desktop app.', install: null, command: null, steps: ['Open Claude, then Settings → Connectors → Add custom connector.', 'Paste the address above and name it "Northwind Farms".', ...steps('Claude')] },
         { key: 'chatgpt', label: 'ChatGPT', summary: 'In ChatGPT on the web.', install: null, command: null, steps: ['Open ChatGPT, then Settings → Connectors, and turn on developer mode if it asks.', 'Create a connector, paste the address above and name it "Northwind Farms".', ...steps('ChatGPT')] },

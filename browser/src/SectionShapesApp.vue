@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ActionCard from '@/components/Kit/Card/ActionCard.vue';
+import Button from '@/components/Kit/Form/Button.vue';
 import ConnectionCard from '@/components/Kit/Layout/ConnectionCard.vue';
 import DetailSection from '@/components/Kit/Layout/DetailSection.vue';
 import List from '@/components/Kit/Layout/List.vue';
@@ -8,7 +10,7 @@ import EmptyState from '@/components/Kit/Feedback/EmptyState.vue';
 
 // The section shapes (?section-shapes, `&dark`; docs/settings-section.md, connection-card.md, detail-section.md, list.md), invented copy: a SettingsSection with
 // a List inside and a footer action, ConnectionCards in each status (connected, not connected, checking, failed), a DetailSection with a List and one with an
-// EmptyState, and a List straight on the page ground.
+// EmptyState, a List straight on the page ground, and an ActionCard whose title and text line up with the sections above it.
 const disconnect = [{ label: 'Disconnect', url: '/@acme/settings/square', method: 'delete', key: 'disconnect' }];
 const connect = [{ label: 'Connect', url: '/@acme/settings/square/connect', method: 'get', key: 'connect' }];
 const save = [{ label: 'Save', url: '/@acme/settings/accounting', method: 'post', key: 'save' }];
@@ -36,6 +38,9 @@ const save = [{ label: 'Save', url: '/@acme/settings/accounting', method: 'post'
         <DetailSection title="Invoices" description="An empty example: nothing raised yet." data-case="detail-empty">
             <EmptyState title="No invoices yet" body="Invoices show here once one is raised." compact />
         </DetailSection>
+        <ActionCard title="Export your data" description="Download every booking and invoice as a spreadsheet." :level="2" data-case="action">
+            <template #actions><Button variant="secondary">Export</Button></template>
+        </ActionCard>
         <section aria-label="Recent imports" class="flex flex-col gap-3">
             <h2 class="text-base font-semibold">Recent imports (a List on the page ground)</h2>
             <List label="Recent imports" data-case="ground-list">

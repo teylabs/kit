@@ -16,7 +16,8 @@ export type DescriptionItem = {
  * beside its description from `sm` up and stacks them on a phone; `stacked` always stacks. An empty value shows `empty` (an em dash). `copy` on an item, or
  * `copyable` on the list, adds a button that copies the value; the result is spoken once through a polite status beside it. `grid` puts the term over its
  * value in `columns` (1 to 3, from `sm` up); `compact` runs the pairs in one wrapping row, term beside value (a dense card). `highlight` on an item marks it
- * as matching what the reader compares it with: the success tone's tint, a check and a spoken "(matches)", never the colour alone. Utilities and tokens only.
+ * as matching what the reader compares it with: the success tone's tint, a check and a spoken "(matches)", never the colour alone. The value leads: the term is
+ * small and muted, the value medium weight in the foreground (Refactoring UI's "labels are secondary"). Utilities and tokens only.
  */
 const props = withDefaults(
     defineProps<{
@@ -93,10 +94,12 @@ async function copy(item: DescriptionItem, index: number): Promise<void> {
                 :data-highlight="item.highlight || undefined"
                 data-description-item
             >
-                <dt class="text-muted-foreground min-w-0 font-normal">
+                <dt class="text-muted-foreground min-w-0 text-xs/5 font-normal">
                     {{ item.term }}
                 </dt>
-                <dd class="text-foreground m-0 flex min-w-0 items-start gap-2">
+                <dd
+                    class="text-foreground m-0 flex min-w-0 items-start gap-2 font-medium"
+                >
                     <span class="min-w-0 break-words"
                         ><slot name="description" :item="item">{{
                             blank(item) ? empty : item.description

@@ -73,6 +73,14 @@ final class KitAllowBroken
     }
 }
 
+final class KitPhotoReadingProps
+{
+    public function __invoke(int $workspaceId): array
+    {
+        return ['plan' => 'pro'];
+    }
+}
+
 final class KitAllowNone
 {
     public function __invoke(int $workspaceId): bool
@@ -545,7 +553,7 @@ try {
     httpCheck(is_string($query($send($people['owner'], 'POST', '/oauth/authorize', ['_token' => $props['csrf_token'], 'auth_token' => $props['auth_token'], 'workspace' => $workspace->id]))['code'] ?? null), 'consent into an allowed workspace still issues a code');
     $closed = $allowedProps();
     httpCheck($closed['allowed'] === false && $closed['approve'] === null && in_array($pending->id, array_column($closed['table']['rows'], 'id'), true), 'a disallowed workspace\'s page still renders and lists its connections to revoke, with allowed false and no Approve');
-    httpCheck(str_contains((string) file_get_contents(dirname(__DIR__).'/resources/features/mcp/pages/Workspace/Settings/Connections/Page.vue.stub'), '<Section v-else'), 'the page hides the address and cards when agents cannot connect');
+    httpCheck(str_contains((string) file_get_contents(dirname(__DIR__).'/resources/features/mcp/pages/Workspace/Settings/Connections/Page.vue.stub'), '<Alert v-else-if="section.key === \'add\' && !allowed"') && str_contains((string) file_get_contents(dirname(__DIR__).'/resources/features/mcp/pages/Workspace/Settings/Connections/Page.vue.stub'), '<SettingsSection v-else-if="section.key === \'add\' && cards"'), 'the page hides the address and cards when agents cannot connect');
     httpCheck(Tey\Kit\Features\Workspaces\Workspaces::run($globex->id, fn () => $app->make(WorkspaceConnection::class)->revoke(new Principal((int) $people['owner']->id), (int) $pending->id)) !== null && DB::table('mcp_connections')->where('id', $pending->id)->value('revoked_at') !== null, 'a connection in a disallowed workspace can still be revoked');
     $config->set('kit.mcp.allowed', KitAllowNone::class);
     httpCheck($mcp($people['member'], $acmeToken, null) === 403, 'an invokable class-string is resolved and asked on each request');
@@ -580,6 +588,66 @@ try {
     $config->set('kit.mcp.page.cards', false);
     httpCheck($allowedProps()['cards'] === false && $allowedProps()['allowed'] === true, 'kit.mcp.page.cards false lists only the connections, while agents may still connect');
     $config->set('kit.mcp.page', ['section' => true, 'parent' => null, 'title' => null, 'cards' => true]);
+    // 0.159: the app's own sections on the page, in order with the kit's, and the "Let agents connect" switch through the app's setter.
+    $plain = $allowedProps();
+    httpCheck(array_column($plain['sections'], 'key') === ['approve', 'connections', 'add', 'access'] && array_unique(array_column($plain['sections'], 'component')) === [null] && $plain['access'] === null, 'by default the page is the kit\'s four sections in order (approve, connections, add, access), and no switch without a toggle');
+    $config->set('kit.mcp.page.order', ['access' => 900, 'connections' => 10]);
+    $config->set('kit.mcp.page.sections', [
+        ['component' => 'AgentKeys', 'order' => 150, 'props' => fn (int $id): array => ['workspace' => $id, 'keys' => 2]],
+        ['component' => 'PhotoReading', 'order' => 50, 'props' => KitPhotoReadingProps::class],
+        ['component' => 'NotForThisPlan', 'order' => 60, 'props' => fn (int $id): ?array => null],
+        ['component' => 'DangerZone', 'order' => 1000],
+    ]);
+    $placed = $allowedProps();
+    httpCheck(array_column($placed['sections'], 'key') === ['connections', 'PhotoReading', 'approve', 'AgentKeys', 'add', 'access', 'DangerZone'], 'app sections and the kit\'s are ordered together by order, with kit.mcp.page.order moving the kit\'s: '.implode(', ', array_column($placed['sections'], 'key')));
+    httpCheck($placed['sections'][3] === ['key' => 'AgentKeys', 'component' => 'AgentKeys', 'props' => ['workspace' => $globex->id, 'keys' => 2]] && $placed['sections'][1]['props'] === ['plan' => 'pro'] && $placed['sections'][6]['props'] === [], 'each app section carries its component and the props its rule gives for this workspace (a closure, an invokable class, none)');
+    httpCheck(! in_array('NotForThisPlan', array_column($placed['sections'], 'key'), true), 'a section whose props rule answers null is left out');
+    foreach ([[['component' => 'agent-keys', 'order' => 1]], [['component' => 'AgentKeys', 'order' => '1']], [['component' => 'AgentKeys'], ['component' => 'AgentKeys']], [['component' => 'AgentKeys', 'props' => 'NoSuchClass']]] as $bad) {
+        $config->set('kit.mcp.page.sections', $bad);
+        try {
+            $allowedProps();
+            httpCheck(false, 'a malformed kit.mcp.page.sections is refused: '.json_encode($bad));
+        } catch (RuntimeException $error) {
+            httpCheck(str_contains($error->getMessage(), 'kit.mcp.page.sections'), 'a malformed kit.mcp.page.sections is refused, naming it: '.json_encode($bad));
+        }
+    }
+    $config->set('kit.mcp.page.sections', []);
+    $config->set('kit.mcp.page.order', []);
+    $switched = [];
+    $config->set('kit.mcp.allowed', fn (int $id): bool => $switched[$id] ?? true);
+    $config->set('kit.mcp.page.toggle', function (int $id, bool $on) use (&$switched, $config): void {
+        $switched[$id] = $on;
+        $config->set('kit.mcp.allowed', fn (int $id): bool => $switched[$id] ?? true);
+    });
+    $owned = $allowedProps();
+    httpCheck($owned['access'] === ['on' => true, 'save' => $owned['access']['save']] && $owned['access']['save']['method'] === 'put' && str_ends_with($owned['access']['save']['url'], '/settings/connections/allowed'), 'with a toggle, an owner\'s page has the switch on, saved by PUT settings/connections/allowed');
+    httpCheck($connectionsProps()['access'] === ['on' => true, 'save' => null], 'a member without the manage ability sees the switch read-only (no save)');
+    $allow = function (HttpUser $as, int $in, mixed $value) use ($app): int {
+        $request = Request::create('https://kit.test/settings/connections/allowed', 'PUT', ['allowed' => $value], [], [], ['HTTP_ACCEPT' => 'text/html']);
+        $app->instance('request', $request);
+        $request->setUserResolver(fn () => $as);
+        try {
+            return Tey\Kit\Features\Workspaces\Workspaces::run($in, fn () => $app->make(Tey\Kit\Features\Mcp\Http\ConnectionAccessController::class)($request, $in))->getStatusCode();
+        } catch (Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $error) {
+            return $error->getStatusCode();
+        } catch (Illuminate\Validation\ValidationException) {
+            return 422;
+        } catch (RuntimeException $error) {
+            return $app->make(Registry::class)->status($error->getMessage()) ?? 500;
+        }
+    };
+    httpCheck($allow($people['owner'], $globex->id, '0') === 302 && $switched[$globex->id] === false && ! Tey\Kit\Features\Mcp\McpProvider::allowed($globex->id), 'an owner turning the switch off calls the app\'s toggle and lands back on the page; kit.mcp.allowed now answers false');
+    $off = $allowedProps();
+    httpCheck($off['access']['on'] === false && $off['allowed'] === false && $off['approve'] === null, 'the page then shows the switch off and agents kept out: allowed false, no Approve');
+    httpCheck(DB::table('audit_events')->where('event', 'workspace.connections.allowed')->where('workspace_id', $globex->id)->where('actor_id', $people['owner']->id)->where('details', 'like', '%"allowed":false%')->exists(), 'the change is audited as workspace.connections.allowed');
+    httpCheck($allow($people['owner'], $globex->id, '1') === 302 && $switched[$globex->id] === true && $allowedProps()['access']['on'] === true && $allowedProps()['allowed'] === true, 'turned back on, the page shows it on and agents may connect again');
+    httpCheck($allow($people['member'], $workspace->id, '0') === 403 && ! array_key_exists($workspace->id, $switched), 'a member without the manage ability is refused (403) and the toggle is never called');
+    httpCheck($allow($people['owner'], $globex->id, 'maybe') === 422 && $switched[$globex->id] === true, 'a value that is not a boolean is refused (422) and changes nothing');
+    $app['router']->getRoutes()->refreshNameLookups();
+    httpCheck(collect($app['router']->getRoutes()->getRoutes())->contains(fn ($route) => in_array('PUT', $route->methods(), true) && str_ends_with($route->uri(), 'settings/connections/allowed') && str_contains((string) $route->getActionName(), 'ConnectionAccessController')), 'the switch posts to a real route: PUT …/settings/connections/allowed');
+    $config->set('kit.mcp.page.toggle', null);
+    $config->set('kit.mcp.allowed', null);
+    httpCheck($allow($people['owner'], $globex->id, '0') === 404 && $allowedProps()['access'] === null, 'with no toggle there is no switch, and the address answers 404');
     // 0.77: choosing workspaces on the consent page.
     $consent = function (array $post) use ($send, $authorize, $inertia, $people, $counts, $query): array {
         $props = json_decode((string) $send($people['owner'], 'GET', $authorize(), [], $inertia)->getContent(), true)['props'];

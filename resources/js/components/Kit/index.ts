@@ -39,6 +39,8 @@ export {
 // One day, rooms down (grouped, collapsible) and hours across on the host's FullCalendar: bars by start and end, drag, resize, "Move to…" and step keys,
 // asked of `beforeMove` first; click-to-book; emits move, create and open, never saves (docs/calendar.md).
 export { default as ResourceTimeline } from './Calendar/ResourceTimeline.vue';
+// A legend's key drawn with a bar's tone and variant, hatch included.
+export { default as TimelineSwatch } from './Calendar/TimelineSwatch.vue';
 export {
     minutesOf,
     resourceTimelinePlugin,
@@ -50,7 +52,23 @@ export {
     type TimelineMoveCheck,
     type TimelineResource,
     type TimelineSlot,
+    type WeekDay,
+    type WeekEvent,
 } from './Calendar/resourceTimeline';
+// Read-only zoom views for a Day / Week / Month / Year switch (docs/calendar.md): the server does the date sums and sends fills, counts and URLs; these
+// draw and link. A week of rooms with bars (a count where bars get too narrow), a month of linked days, a year as a heat map with one tab stop.
+export { default as ResourceWeek } from './Calendar/ResourceWeek.vue';
+export { default as MonthHeat } from './Calendar/MonthHeat.vue';
+export { default as YearHeat } from './Calendar/YearHeat.vue';
+export {
+    BOOKINGS,
+    heatLevel,
+    heatName,
+    type HeatDay,
+    type HeatMonth,
+    type HeatNoun,
+    type HeatWeek,
+} from './Calendar/heat';
 export { TONES, toneOf, type Tone } from './Feedback/tones';
 export { default as FaintBackdrop } from './Surface/FaintBackdrop.vue';
 export { default as EmptyState } from './Feedback/EmptyState.vue';

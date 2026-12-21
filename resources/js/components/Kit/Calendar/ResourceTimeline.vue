@@ -17,7 +17,6 @@ import {
     useMinuteTicker,
     viewerLocale,
 } from '@/components/Kit/Data/useTimezone';
-import { TONE_BADGE } from '@/components/Kit/Feedback/tones';
 import Select from '@/components/Kit/Form/Select.vue';
 import Dropdown from '@/components/Kit/Menu/Dropdown.vue';
 import DropdownItem from '@/components/Kit/Menu/DropdownItem.vue';
@@ -25,10 +24,12 @@ import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import type { CalendarOpen } from './calendar';
 import {
     clockLabel,
+    eventClass,
     freeStretches,
     minutesOf,
     nowIn,
     resourceTimelinePlugin,
+    stackLines,
     timeOf,
     type TimelineBlock,
     type TimelineEvent,
@@ -37,6 +38,7 @@ import {
     type TimelineMoveCheck,
     type TimelineResource,
     type TimelineSlot,
+    VARIANT,
 } from './resourceTimeline';
 
 /*
@@ -44,7 +46,7 @@ import {
  * names the day. A bar sits at its start and end. A click on a free stretch asks to book there (a ghost shows the slot first); a click on a bar opens it.
  * A bar moves by drag (time or room), its right edge resizes it, all snapped to `stepMinutes`; the keyboard path is "Move to…" for another room and the
  * arrow keys for the time (Shift for the length). Every move asks `beforeMove` first, then emits `move`: the bar stays put until the page saves and the
- * server redraws. In a box under 45rem (the md viewport on the kit's own pages), a room picker and that room's day as a list, a free stretch tapped to book.
+ * server redraws. In a box under 45rem (the md viewport on the kit's own pages; 30rem when `compact`, or `listBelow`), a room picker and that room's day as a list, a free stretch tapped to book.
  * `fit` lets the hours shrink to 2.5rem each before the grid scrolls; a bar too narrow for its text shows only its title. Harvested from an app's
  * hand-rolled room timeline.
  */
@@ -68,6 +70,8 @@ const props = withDefaults(
         /** How long the slot under the cursor is drawn, and what a click asks for. */
         defaultMinutes?: number;
         canCreate?: boolean;
+        /** The phone list's word on a free stretch's button, such as 'Reserve'; its name adds the room and time ("Book Studio at 9:00 AM"). */
+        createLabel?: string;
         readOnly?: boolean;
         /** Hours share the width down to 2.5rem each (4.5rem without), so a long day fits a modal; below that the grid scrolls. */
         fit?: boolean;
@@ -75,6 +79,11 @@ const props = withDefaults(
         resourceWidth?: string;
         /** Short rows with one line per bar, for a read-only miniature. */
         compact?: boolean;
+        /**
+         * The box width under which the grid gives way to the room picker and list: '45rem' (the default), '36rem' or '30rem' (the default when `compact`),
+         * or 'never' to keep the grid, scrolling sideways where the hours don't fit.
+         */
+        listBelow?: '45rem' | '36rem' | '30rem' | 'never' | null;
         beforeMove?: (
             move: TimelineMove,
         ) => TimelineMoveCheck | Promise<TimelineMoveCheck>;
@@ -87,10 +96,12 @@ const props = withDefaults(
         resourceLabel: 'Room',
         defaultMinutes: 60,
         canCreate: false,
+        createLabel: 'Book',
         readOnly: false,
         fit: false,
         resourceWidth: '12rem',
         compact: false,
+        listBelow: null,
         beforeMove: undefined,
     },
 );
@@ -115,6 +126,17 @@ const options = computed(() => ({
     toolbarTitleClass: 'text-foreground text-base font-semibold',
     height: 'auto',
 }));
+
+// Whole class strings per breakpoint (Tailwind finds classes by scanning the source): the grid hides under it, the list from it.
+const LIST_BELOW = {
+    '45rem': { grid: '@max-[45rem]:hidden', list: '@min-[45rem]:hidden' },
+    '36rem': { grid: '@max-[36rem]:hidden', list: '@min-[36rem]:hidden' },
+    '30rem': { grid: '@max-[30rem]:hidden', list: '@min-[30rem]:hidden' },
+    never: { grid: '', list: 'hidden' },
+} as const;
+const switchAt = computed(
+    () => LIST_BELOW[props.listBelow ?? (props.compact ? '30rem' : '45rem')],
+);
 
 const from = computed(() => minutesOf(props.dayStarts));
 const to = computed(() => minutesOf(props.dayEnds));
@@ -161,7 +183,6 @@ type Bar = {
     movable: boolean;
     line: number;
 };
-const VARIANT = { held: 'Held', noShow: 'No-show' } as const;
 const barsOf = computed(() => {
     const rows: Record<string, Bar[]> = {};
 
@@ -185,21 +206,7 @@ const barsOf = computed(() => {
     }
 
     // Overlapping bars take lines in the row: each, by start, the first line free by then.
-    for (const row of Object.values(rows)) {
-        const ends: number[] = [];
-
-        for (const bar of [...row].sort(
-            (a, b) => a.start - b.start || a.end - b.end,
-        )) {
-            bar.line = ends.findIndex((end) => end <= bar.start);
-
-            if (bar.line === -1) {
-                bar.line = ends.length;
-            }
-
-            ends[bar.line] = bar.end;
-        }
-    }
+    Object.values(rows).forEach(stackLines);
 
     return rows;
 });
@@ -237,7 +244,8 @@ const clashes = (resourceId: string, start: number, end: number) =>
     takenIn(resourceId).some(([s, e]) => s < end && e > start);
 
 const tick = useMinuteTicker();
-const now = computed(() => {
+// The minute it is now in the location, while that is in the shown day; else null and no now-line.
+const nowMinutes = computed(() => {
     if (!props.timeZone) {
         return null;
     }
@@ -247,9 +255,18 @@ const now = computed(() => {
     return current.date === props.date &&
         current.minutes >= from.value &&
         current.minutes <= to.value
-        ? `${((current.minutes - from.value) / span.value) * 100}%`
+        ? current.minutes
         : null;
 });
+/** The now-line's place across the hours, 0 to 1. */
+const now = computed(() =>
+    nowMinutes.value === null
+        ? null
+        : (nowMinutes.value - from.value) / span.value,
+);
+const nowLabel = computed(() =>
+    nowMinutes.value === null ? null : label(nowMinutes.value),
+);
 
 // The hour axis's width in px, read on mount and on every resize (0 while unknown or hidden): it spaces the hour labels and finds the bars too narrow
 // for their text. Read in the next frame, never inside the observer's callback, so a bar's new layout is no "ResizeObserver loop".
@@ -291,14 +308,40 @@ onBeforeUnmount(() => {
     observer?.disconnect();
     cancelAnimationFrame(measuring);
 });
-/** Every hour keeps its grid line; an hour under 4rem labels every second hour, under 2.75rem every third. */
+/**
+ * Every hour keeps its grid line; an hour under 4rem labels every second hour, under 2.75rem every third. The hour label the now pill would cover is
+ * left out (the pill is its text, 500 weight, with px-1.5; a label its text with px-1).
+ */
 const labels = computed(() => {
     const hour = axisWidth.value / hours.value.length / rem.value;
     const every = !axisWidth.value || hour >= 4 ? 1 : hour >= 2.75 ? 2 : 3;
+    const pill =
+        now.value !== null && nowLabel.value !== null && axisWidth.value
+            ? {
+                  at: now.value * axisWidth.value,
+                  half: (textWidth(nowLabel.value, 500) + 12) / 2 + 2,
+              }
+            : null;
 
     return hours.value
         .map((m, i) => ({ m, i }))
-        .filter(({ i }) => i % every === 0);
+        .filter(({ m, i }) => {
+            if (i % every !== 0) {
+                return false;
+            }
+
+            if (!pill) {
+                return true;
+            }
+
+            const left = ((i * 60) / span.value) * axisWidth.value;
+            const right =
+                left +
+                textWidth(clockLabel(m, clock.value, locale, true), 400) +
+                8;
+
+            return right <= pill.at - pill.half || left >= pill.at + pill.half;
+        });
 });
 /** A hidden span in the header, in the bar's type, that measures a text's width; widths are kept until the next resize or web font load. */
 const ruler = ref<HTMLElement | null>(null);
@@ -318,12 +361,17 @@ const textWidth = (text: string, weight: number) => {
 
     return width ?? 0;
 };
-/** The bars narrower than their title or time (with the button's padding and border): they show the title alone, on up to two lines. */
-const narrow = computed(() => {
-    const ids = new Set<string>();
+/**
+ * The bars narrower than their title or time (with the button's padding and border): they show the title alone, on up to two lines that wrap only
+ * where the browser may (a space or after a hyphen). `tiny` are those narrower than the title's longest such piece: they show no text, since any cut
+ * would leave a fragment ("Boo…", "De s…"); the tooltip and accessible name still give the whole title.
+ */
+const fits = computed(() => {
+    const narrow = new Set<string>();
+    const tiny = new Set<string>();
 
     if (!axisWidth.value) {
-        return ids;
+        return { narrow, tiny };
     }
 
     for (const bar of Object.values(barsOf.value).flat()) {
@@ -340,12 +388,24 @@ const narrow = computed(() => {
         );
 
         if (width - padding < text) {
-            ids.add(bar.event.id);
+            narrow.add(bar.event.id);
+
+            const word = Math.max(
+                ...bar.event.title
+                    .split(/\s+|(?<=-)/)
+                    .map((piece) => textWidth(piece, 500)),
+            );
+
+            if (width - padding < word) {
+                tiny.add(bar.event.id);
+            }
         }
     }
 
-    return ids;
+    return { narrow, tiny };
 });
+const narrow = computed(() => fits.value.narrow);
+const tiny = computed(() => fits.value.tiny);
 
 // Moves: one at a time, asked of beforeMove, a warning confirmed in the Dialog.
 const busy = ref<string | null>(null);
@@ -816,24 +876,17 @@ const book = (start: number, end: number) =>
 const barLabel = (bar: Bar, resource: TimelineResource) =>
     [
         bar.event.title,
-        resource.title,
         range(bar.begins, bar.ends),
-        bar.event.variant ? VARIANT[bar.event.variant] : null,
+        resource.title,
+        bar.event.reason ||
+            (bar.event.variant ? VARIANT[bar.event.variant] : null),
     ]
         .filter(Boolean)
         .join(', ');
 const barClass = (bar: Bar) => [
-    bar.event.tone !== 'primary'
-        ? TONE_BADGE[bar.event.tone ?? 'info']
-        : bar.event.variant === 'noShow'
-          ? 'border-primary text-foreground'
-          : 'border-primary bg-primary text-primary-foreground',
+    ...eventClass(bar.event),
     bar.begins < from.value && 'rounded-l-none',
     bar.ends > to.value && 'rounded-r-none',
-    bar.event.variant === 'held' &&
-        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_18%,transparent)_6px_12px)]',
-    bar.event.variant === 'noShow' &&
-        'border-dashed bg-transparent line-through',
 ];
 </script>
 
@@ -867,7 +920,10 @@ const barClass = (bar: Bar) => [
             {{ refusal }}
         </p>
         <section
-            class="bg-card border-border isolate rounded-xl border text-sm shadow-xs @max-[45rem]:hidden"
+            :class="[
+                'bg-card border-border isolate rounded-xl border text-sm shadow-xs',
+                switchAt.grid,
+            ]"
             :aria-label="caption"
             :style="{
                 '--hours': hours.length,
@@ -876,6 +932,9 @@ const barClass = (bar: Bar) => [
                 '--timeline-width': `calc(${resourceWidth} + ${hours.length} * ${fit ? 2.5 : 4.5}rem)`,
             }"
         >
+            <span v-if="nowLabel !== null" class="sr-only"
+                >Now, {{ nowLabel }}</span
+            >
             <div
                 ref="head"
                 class="bg-card border-border sticky top-(--shell-top,0px) z-20 overflow-hidden rounded-t-xl border-b"
@@ -905,6 +964,13 @@ const barClass = (bar: Bar) => [
                             :style="{ '--at': `${(i * 60 * 100) / span}%` }"
                             >{{ clockLabel(m, clock, locale, true) }}</span
                         >
+                        <span
+                            v-if="now !== null"
+                            class="bg-destructive text-destructive-foreground before:bg-destructive absolute top-1.5 left-(--at) -translate-x-1/2 rounded-full px-1.5 py-0.5 text-xs leading-none font-medium whitespace-nowrap tabular-nums before:absolute before:top-full before:left-1/2 before:-ml-px before:h-4 before:w-0.5"
+                            :style="{ '--at': `${now * 100}%` }"
+                            data-timeline-now-label
+                            >{{ nowLabel }}</span
+                        >
                     </div>
                 </div>
             </div>
@@ -914,7 +980,17 @@ const barClass = (bar: Bar) => [
                 data-timeline-body
                 @scroll="scrolled = ($event.target as HTMLElement).scrollLeft"
             >
-                <div class="min-w-(--timeline-width)">
+                <div class="relative min-h-24 min-w-(--timeline-width)">
+                    <!-- One now-line for the whole grid, through the floors' headings; first, so the bars paint over it and keep their labels. -->
+                    <span
+                        v-if="now !== null"
+                        class="bg-destructive ring-destructive/20 pointer-events-none absolute inset-y-0 left-(--at) -ml-px w-0.5 ring-2"
+                        :style="{
+                            '--at': `calc(var(--resource-width) + (100% - var(--resource-width)) * ${now})`,
+                        }"
+                        aria-hidden="true"
+                        data-timeline-now
+                    />
                     <section
                         v-for="group in groups"
                         :key="group.id"
@@ -1070,6 +1146,9 @@ const barClass = (bar: Bar) => [
                                             narrow.has(bar.event.id) ||
                                             undefined
                                         "
+                                        :data-timeline-tiny="
+                                            tiny.has(bar.event.id) || undefined
+                                        "
                                     >
                                         <button
                                             type="button"
@@ -1095,13 +1174,16 @@ const barClass = (bar: Bar) => [
                                             @auxclick="open(bar, $event)"
                                             @keydown="stepKey(bar, $event)"
                                         >
+                                            <template
+                                                v-if="tiny.has(bar.event.id)"
+                                            />
                                             <span
-                                                v-if="
+                                                v-else-if="
                                                     compact ||
                                                     narrow.has(bar.event.id)
                                                 "
                                                 :class="[
-                                                    'font-medium break-words',
+                                                    'font-medium break-normal',
                                                     compact
                                                         ? 'truncate'
                                                         : 'line-clamp-2',
@@ -1113,6 +1195,8 @@ const barClass = (bar: Bar) => [
                                                     class="truncate font-medium"
                                                     >{{ bar.event.title }}</span
                                                 >
+                                                <!-- A space between the lines, so the visible text reads as the name's opening words (WCAG 2.5.3). -->
+                                                {{ ' ' }}
                                                 <span class="truncate">{{
                                                     range(bar.begins, bar.ends)
                                                 }}</span>
@@ -1203,13 +1287,6 @@ const barClass = (bar: Bar) => [
                                         data-timeline-drop
                                         >{{ range(drag.start, drag.end) }}</span
                                     >
-                                    <span
-                                        v-if="now !== null"
-                                        class="bg-destructive pointer-events-none absolute inset-y-0 left-(--at) z-0 w-0.5"
-                                        :style="{ '--at': now }"
-                                        aria-hidden="true"
-                                        data-timeline-now
-                                    />
                                 </div>
                             </li>
                         </ul>
@@ -1218,7 +1295,7 @@ const barClass = (bar: Bar) => [
             </div>
         </section>
         <section
-            class="flex flex-col gap-3 @min-[45rem]:hidden"
+            :class="['flex flex-col gap-3', switchAt.list]"
             :aria-label="caption"
         >
             <Select
@@ -1253,8 +1330,8 @@ const barClass = (bar: Bar) => [
                             item.bar.event.variant ?? undefined
                         "
                         :aria-label="
-                            item.bar.event.variant
-                                ? `${item.bar.event.title}, ${VARIANT[item.bar.event.variant]}`
+                            item.bar.event.reason || item.bar.event.variant
+                                ? `${item.bar.event.title}, ${item.bar.event.reason || VARIANT[item.bar.event.variant!]}`
                                 : undefined
                         "
                         @click="open(item.bar, $event)"
@@ -1274,11 +1351,11 @@ const barClass = (bar: Bar) => [
                             v-if="canCreate"
                             type="button"
                             class="text-foreground decoration-foreground/40 hover:decoration-foreground focus-visible:outline-ring rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-                            :aria-label="`Book ${titleOf(picked)} at ${label(item.start)}`"
+                            :aria-label="`${createLabel} ${titleOf(picked)} at ${label(item.start)}`"
                             data-timeline-book
                             @click="book(item.start, item.end)"
                         >
-                            Book
+                            {{ createLabel }}
                         </button>
                     </template>
                 </li>

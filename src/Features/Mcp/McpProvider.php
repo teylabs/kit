@@ -32,6 +32,9 @@ final class McpProvider extends ServiceProvider implements Contributes
 {
     public const string REGISTRATION_LIMITER = 'kit-mcp-register';
 
+    /** The Agent Integration page's own sections (kit.mcp.page.order), in their default order: Approve, the connections, the way to add one, the "Let agents connect" switch. */
+    public const array PAGE_ORDER = ['approve' => 100, 'connections' => 200, 'add' => 300, 'access' => 400];
+
     public static function contribute(Registry $registry, array $features, array $routes): void
     {
         $registry->routes(__DIR__.'/routes/connections.php', 'web', $routes)
@@ -94,6 +97,57 @@ final class McpProvider extends ServiceProvider implements Contributes
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /**
+     * The Agent Integration page's sections in order (`kit.mcp.page.order` and `kit.mcp.page.sections`): the kit's, `component` null, and each of the app's, a
+     * component in `resources/js/agent-sections/` with the props its `props` rule gives for this workspace. A rule that answers null leaves its section out.
+     * Equal orders keep the kit's first, then the app's in the order listed.
+     *
+     * @return list<array{key: string, component: ?string, props: array<string, mixed>}>
+     */
+    public static function pageSections(int $workspaceId): array
+    {
+        $order = array_merge(self::PAGE_ORDER, array_intersect_key((array) config('kit.mcp.page.order', []), self::PAGE_ORDER));
+        $sections = [];
+        foreach ($order as $key => $at) {
+            $sections[] = [(int) $at, ['key' => $key, 'component' => null, 'props' => []]];
+        }
+        foreach ((array) config('kit.mcp.page.sections', []) as $section) {
+            $component = is_array($section) ? ($section['component'] ?? null) : null;
+            if (! is_string($component) || ! preg_match('/\A[A-Z][A-Za-z0-9]*\z/', $component) || ! is_int($section['order'] ?? 0)) {
+                throw new RuntimeException('Each kit.mcp.page.sections entry is [\'component\' => \'StudlyName\', \'order\' => int, \'props\' => null|callable|class-string].');
+            }
+            if (in_array($component, array_column(array_column($sections, 1), 'key'), true)) {
+                throw new RuntimeException('kit.mcp.page.sections lists '.$component.' twice.');
+            }
+            $props = ($rule = $section['props'] ?? null) === null ? [] : self::rule($rule, 'kit.mcp.page.sections.props')($workspaceId);
+            if ($props !== null) {
+                $sections[] = [(int) ($section['order'] ?? 0), ['key' => $component, 'component' => $component, 'props' => (array) $props]];
+            }
+        }
+        usort($sections, fn (array $a, array $b): int => $a[0] <=> $b[0]);
+
+        return array_column($sections, 1);
+    }
+
+    /** The app's setter for the "Let agents connect" switch (`kit.mcp.page.toggle`, `fn (int $workspaceId, bool $allowed): void`), or null: no switch on the page. */
+    public static function toggle(): ?\Closure
+    {
+        $toggle = config('kit.mcp.page.toggle');
+
+        return $toggle === null ? null : \Closure::fromCallable(self::rule($toggle, 'kit.mcp.page.toggle'));
+    }
+
+    /** A config rule: a callable, or an invokable class-string resolved from the container. Anything else is a configuration error. */
+    private static function rule(mixed $rule, string $name): callable
+    {
+        $rule = is_string($rule) && class_exists($rule) ? app($rule) : $rule;
+        if (! is_callable($rule)) {
+            throw new RuntimeException($name.' must be null, a callable or an invokable class-string.');
+        }
+
+        return $rule;
     }
 
     /** Whether assistants may register themselves as OAuth clients (`kit.mcp.registration`, RFC 7591). Off by default: the route does not exist. */

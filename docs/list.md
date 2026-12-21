@@ -4,7 +4,7 @@ Divided rows, in place of a hand-bordered `<ul class="rounded-md border">`. Insi
 
 ListRow: `title` and `description` (or the default slot), a `#meta` slot (a Badge, a date) and descriptor `actions` at the end. `label` names the List. `url` links the title to its record: an Inertia Link in the ink tone, underlined on hover, as WidgetRow's title is.
 
-A setting row takes a switch. `v-model:on` draws an InputSwitch between the text and the actions, with its visible On/Off beside it and named by the row's `title` (`aria-labelledby`, so give the row a `title` rather than the default slot); `switch-disabled` leaves it unchangeable. The `#control` slot puts any other control in that place instead. `menu` takes the row's server actions as RowActions, a ⋮ menu drawn last ("Actions for <title>", a destructive one confirmed there, `noun` naming the record in the confirmation). Leave `on` unset (null) and the row is as before. Below `sm` the text takes the line and meta, switch and menu sit on a line under it, at the end; a plain row is unchanged.
+A setting row takes a switch. `v-model:on` draws an InputSwitch between the text and the actions, with its visible On/Off beside it and named by the row's `title` (`aria-labelledby`, so give the row a `title` rather than the default slot); `switch-disabled` leaves it unchangeable, and `switch-readonly` shows the state in words instead (an On or Off Badge, no control), for a viewer who may not switch it. The `#control` slot puts any other control in that place instead. `menu` takes the row's server actions as RowActions, a ⋮ menu drawn last ("Actions for <title>", a destructive one confirmed there, `noun` naming the record in the confirmation). Leave `on` unset (null) and the row is as before. Below `sm` the text takes the line and meta, switch and menu sit on a line under it, at the end; a plain row is unchanged.
 
 ```vue
 <List label="Alerts">
@@ -21,6 +21,8 @@ A setting row takes a switch. `v-model:on` draws an InputSwitch between the text
     />
 </List>
 ```
+
+A row's text takes whatever its switch, `#control`, `menu` and `actions` leave, so they stay on the title's line at any width, at the end; at 390px a long title or description wraps beside them instead. They sit at the top of the row, level with the title's line, so in a tall row (a code panel under the name) they stay by the name. On a phone the `meta` slot goes onto a line of its own under the text, at the end, and `actions` take at most half the row (past that the ActionBar keeps its main action and puts the rest behind its ⌄).
 
 Inside a SortableList, which draws each row's `<li>` itself, give the ListRow `as="div"` so no list item sits inside another (`as` defaults to `li`). A `div` row has no side padding, only `py-3`, so its text keeps its width beside the grip and Move buttons.
 
@@ -45,6 +47,17 @@ Inside a SortableList, which draws each row's `<li>` itself, give the ListRow `a
     </template>
 </SortableList>
 ```
+
+## Read-only switches
+
+A viewer who may read a setting but not change it sees its state, not a dead control. `InputSwitch`'s `readonly` drops the switch and keeps the label (the default slot) and `description`, with the state as a Badge, "On" (success, with a dot) or "Off" (neutral). It submits nothing and takes no focus, so a read-only page has no control that does nothing. ListRow's `switch-readonly` does the same in the row, beside its title and description.
+
+```vue
+<InputSwitch id="digest" v-model="digest" name="digest" :readonly="!save" description="A summary each Monday.">Weekly digest</InputSwitch>
+<ListRow :title="alert.event_label" :description="alert.delivery" :on="alert.enabled" :switch-readonly="!alert.toggle" />
+```
+
+This is different from a locked `LockedForm`, which keeps every control in place, read-only, under one notice: use that for a whole form a viewer may not save, and `readonly` for a switch on its own, such as a list of settings each toggled straight away.
 
 Browser specimen: `?list-sortable` (`&dark`), with `KIT_LIST_SORTABLE_SCREENSHOT=<path prefix>` saving each scheme at 1280 and 390px.
 

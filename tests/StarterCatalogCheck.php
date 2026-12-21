@@ -18,14 +18,14 @@ $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
 
 /** Kept in step with Catalog::FEATURES; a changed manifest or stub must be repinned in both places on purpose. */
 const PINS = [
-    'core' => 'sha256:277586d850c46930f2ce1e11d1bf92657f3a17e839689a26d1db5137ce2b422e',
+    'core' => 'sha256:e9c82ce86009ec4b52d7f6dd27ad719dbfaff8227d2ac2bf0cf3cf3c2b74033c',
     'workspaces' => 'sha256:b9d980603245c47565b9bf0e49064faf6cb29b9863da5db2be2abe0338e576a4',
     'access' => 'sha256:98af2e26dd12f50c7e65dcf10e9692afdbc611248571e12d379e0cc7405a2de6',
-    'settings' => 'sha256:3c1e24b1ef26ec6d19c8b33a84b0974f82ae2e041a5b0a57c853938bc743faf7',
-    'shell' => 'sha256:60d59430c6fc1b9b29da392096049ce0ac3449de23e981bb664dbe16ec232f00',
-    'session-ui' => 'sha256:b7b9545804fedc8f5ab16d7e3cdbef7c805abce05462a779f285a40c03aaf6cf',
-    'workspace-ui' => 'sha256:c8d266ae90541f6e1dc9d12045a275bd0f42e485decde54626f079a093c9edfa',
-    'mcp' => 'sha256:f94e9057e6575fa3c6f6496004dd2ddd1e370f48fb1d86e682badd8bad80e048',
+    'settings' => 'sha256:b822da9279c045de41ab1bf123738e16822c6b6469e304640735a17127e7fc54',
+    'shell' => 'sha256:cc7b87355cd12d2bc2509a9b9bd796df7aa1356da7061701ddb654e468f95bb8',
+    'session-ui' => 'sha256:127cc60fc94d7618eea07ae32db13f3c4970536aef3b4fe0aa34e78f16ccef5e',
+    'workspace-ui' => 'sha256:8281275275418945d229c434fb4ef97b170183f0c4330c1ce8366d7c2066a9d3',
+    'mcp' => 'sha256:20443d23b244e47eb62c8a92616c6bd16c51f1184d0dd7725b9f4035ffd497d2',
     'notes' => 'sha256:9c1c18a6c967b6059b7281d803fae1fcd7614ddbabcf07974cd0f9f69c3ebe65',
     'finalize' => 'sha256:c121af94b55eeb2b20cef7b60d28b7887c3916e7eda8b7d437c80e2ea8e445d6',
     'deliver' => 'sha256:261e32989010829837938a479b88fc0dcb29385b69450898b2b2d2fb9483b6ea',
@@ -252,7 +252,7 @@ try {
     $blocks = array_map(fn (string $id): int => (int) substr($id, 14, 2), $kitRan);
     $sorted = $blocks;
     sort($sorted);
-    starterCheck(count($kitRan) === 31 && $blocks === $sorted && $ran[0] === '0001_01_01_000000_create_users_table', 'the host migrations run first, then the kit migrations in requires order');
+    starterCheck(count($kitRan) === 32 && $blocks === $sorted && $ran[0] === '0001_01_01_000000_create_users_table', 'the host migrations run first, then the kit migrations in requires order');
     foreach (array_keys($files) as $path) {
         if (str_starts_with($path, 'database/migrations/kit/')) {
             [, , , $feature, $name] = explode('/', $path);
@@ -281,7 +281,7 @@ try {
     };
     $app = $configured($configRoot);
     $config = $app['config'];
-    starterCheck($config->get('kit.mcp.connection_ability') === 'settings.read' && $config->get('kit.capabilities') === ['workspace.dashboard' => true, 'workspace.settings' => true] && $config->get('kit.features') === array_keys(PINS), 'kit config defaults merge from the library under the app\'s own keys');
+    starterCheck($config->get('kit.mcp.connection_ability') === 'settings.read' && $config->get('kit.capabilities') === ['workspace.dashboard' => true, 'workspace.settings' => true] && $config->get('kit.features') === array_keys(PINS) && $config->get('kit.legacy_redirects') === false, 'kit config defaults merge from the library under the app\'s own keys, the old addresses\' redirects off');
     starterCheck($config->get('permission.teams') === true && $config->get('permission.column_names.team_foreign_key') === 'workspace_id' && $config->get('permission.column_names.model_morph_key') === 'model_id' && $config->get('permission.table_names.roles') === 'roles', 'permission takes the kit keys over the package defaults, keeping the rest');
     starterCheck($config->get('multitenancy.tenant_model') === Workspace::class && $app->make('config')->get('concierge.models.workspace') === Workspace::class && $app->bound(IsTenant::class), 'the workspace model is the library model for multitenancy and concierge');
     starterCheck($config->get('pennant.default') === 'array' && $config->get('settings.cache.store') === 'array' && $config->get('fortify.home') === '/workspaces' && $config->get('inertia.testing.page_paths') === [$app->resourcePath('js/pages')], 'pennant, settings, fortify and inertia take the kit defaults');

@@ -21,13 +21,15 @@ type Item = {
 };
 type Group = { label: string | null; items: Item[] };
 const page = usePage<{ layout?: { navigation: Group[]; title?: string } }>();
-// `label` names the sidebar (a module's, when <Page> frames a sidebar module); `select` makes it one select on phones with the groups as option groups (a
-// module's sidebar, per the nested-navigation rule), in place of the list at the top that settings keep. `collapse` puts that list behind an "All sections"
-// button on phones, closed at first, so the page's own content comes first (the settings home: its search and shortcuts are the page's job).
+// `label` names the sidebar (a module's, when <Page> frames a sidebar module). On phones the sidebar is one select with the groups as option groups, per the
+// nested-navigation rule (settings pages too: their wrapping list pushed the page down); `select` set by a module sidebar also drops the gear for an item with
+// no icon. `collapse` puts the list behind an "All sections" button on phones instead, closed at first, so the page's own content comes first (the settings
+// home: its search and shortcuts are the page's job); `select` false keeps the list at the top.
 const props = withDefaults(
     defineProps<{ label?: string; select?: boolean; collapse?: boolean }>(),
-    { label: 'Settings sections', select: false, collapse: false },
+    { label: 'Settings sections', select: undefined, collapse: false },
 );
+const phoneSelect = computed(() => props.select ?? !props.collapse);
 const open = ref(false);
 const groupsId = `settings-groups-${useId()}`;
 const options = computed(() =>
@@ -92,7 +94,7 @@ provide('kit.settings.phone-title', phoneTitle);
             class="md:pt-1"
             data-settings-sidebar
         >
-            <div v-if="props.select" class="sm:hidden" data-sidebar-select>
+            <div v-if="phoneSelect" class="sm:hidden" data-sidebar-select>
                 <InputSelect
                     :aria-label="props.label"
                     :model-value="current"
@@ -130,7 +132,7 @@ provide('kit.settings.phone-title', phoneTitle);
                 <div
                     v-for="(group, index) in page.props.layout.navigation"
                     :key="index"
-                    :class="['mb-4 last:mb-0', props.select && 'max-sm:hidden']"
+                    :class="['mb-4 last:mb-0', phoneSelect && 'max-sm:hidden']"
                 >
                     <p
                         v-if="group.label"

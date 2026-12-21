@@ -265,6 +265,11 @@ try {
     [$status] = $get('owner', '/@acme/search?q=ada');
     [, $dashboard] = $get('owner', '/@acme');
     check($status === 404 && ($dashboard['props']['shell']['search'] ?? null) === null, 'with workspace.search off, search is a 404 and the shell offers none');
+    // #992: the short form a one-workspace member's shell links to, as a page and as the palette's JSON, is a 404 too, and the refusal is never reported.
+    [$short] = $get('member', '/search?q=ada');
+    [$shortJson, $palette] = $get('member', '/search?q=ada', true);
+    check($short === 404 && $shortJson === 404, 'with workspace.search off, /search (the short form) is a 404, as a page and as JSON');
+    check(! $app->make(Illuminate\Contracts\Debug\ExceptionHandler::class)->shouldReport(new RuntimeException('capability_unavailable')), 'and the refusal (capability_unavailable) is not reported');
     // Provider gating by capability: dashboard.read's capability off hides its providers even from the owner, while members.manage's still answers.
     $config->set('kit.capabilities', ['workspace.settings' => true, 'workspace.dashboard' => false, 'workspace.search' => true]);
     Feature::flushCache();

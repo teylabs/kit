@@ -29,6 +29,8 @@ export interface WidgetDescriptor {
  * (title, avatar, meta, count badge, actions), then the body. `loading` draws a skeleton and marks the section busy; an `empty` state draws the kit's
  * EmptyState from `widget.empty`. The `actions` slot goes in the header, or in a footer with `action-placement="footer"`. `bare` drops the card and header
  * (the widget sits inside something that already frames it); the section is then labelled by the title. Slots: title, avatar, meta, badge, actions, default.
+ * The card clips its corners with overflow:clip, not hidden: hidden would make it a scroll container, so a sticky child (ResourceTimeline's hour header,
+ * a table's head) would stick to the card at the shell's offset and cover its own rows instead of following the page.
  */
 const props = withDefaults(
     defineProps<{
@@ -57,7 +59,7 @@ const surface = useGroundSurface(() => !props.bare);
             bare
                 ? 'gap-3'
                 : [
-                      'bg-card text-card-foreground border-border overflow-hidden rounded-xl border',
+                      'bg-card text-card-foreground border-border overflow-clip rounded-xl border',
                       state === 'planned' && 'border-dashed',
                   ],
             surface && !bare && groundCard,

@@ -296,6 +296,7 @@ try {
     // The kit's error page without workspace-ui (since 0.152.0; Laravel's bare views before): a 404, a 405 and an expired form (419), in production, for a
     // signed-in person and a guest, on a full page load and an Inertia visit. Through the HTTP kernel, so a URL no route matches goes through the `web` group.
     $app['router']->middleware(['web', Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->post('notes', fn () => 'saved');
+    $app['router']->middleware('web')->get('kit-forbidden', fn () => abort(403));
     $app['router']->getRoutes()->refreshNameLookups();
     file_put_contents($root.'/app.blade.php', '<div id="app" data-page="{{ json_encode($page) }}"></div>');
     Illuminate\Support\Facades\View::addLocation($root);
@@ -327,14 +328,34 @@ try {
                 foreach (['a full page load' => $html, 'an Inertia visit' => $inertia] as $how => $server) {
                     [$got, $page, $robots, $body] = $error($user, $method, $uri, $server);
                     $props = $page['props'] ?? [];
-                    check($got === $status && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($props['status'] ?? null) === $status && ($props['recovery_url'] ?? null) === $home && ($props['recovery_label'] ?? null) === 'Go to the home page'
+                    check($got === $status && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($props['status'] ?? null) === $status && ($props['recovery_url'] ?? null) === $home && ($props['recovery_label'] ?? null) === 'Go to the home page' && ($props['home_url'] ?? null) === $home
                         && str_contains($robots, 'noindex') && ($props['breadcrumbs'] ?? null) === [] && ($props['layout']['breadcrumbs'] ?? null) === [] && ($props['shell']['kind'] ?? null) === 'app',
                         'kit.errors.home_url '.json_encode($homeUrl).': '.$call.' as '.$how.', signed in, is the kit\'s error page ('.$status.') with noindex, no trail, the app shell and "Go to the home page" to '.$home.' (got '.$got.' '.($page['component'] ?? substr($body, 0, 60)).' '.json_encode(array_intersect_key($props, array_flip(['recovery_url', 'recovery_label']))).' robots '.json_encode($robots).')');
                 }
             }
         }
         [$got, $page, $robots] = $error(null, 'GET', '/nowhere', $html);
-        check($got === 404 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($page['props']['shell']['kind'] ?? null) === 'guest' && str_contains($robots, 'noindex'), 'a guest\'s 404 is the same page, with the guest shell (the page swaps in its sign-in copy) and noindex');
+        check($got === 404 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($page['props']['shell']['kind'] ?? null) === 'guest' && str_contains($robots, 'noindex'), 'a guest\'s 404 is the same page, with the guest shell and noindex');
+        // A 404 says the page isn't there; a 403 keeps the refusal's copy. A signed-in viewer and a guest get the same server message.
+        $notFound = 'This page doesn’t exist. It may have moved, or the link may be wrong.';
+        $refused = 'This request is unavailable. Your access or the resource may have changed.';
+        foreach (['signed in' => $user, 'a guest' => null] as $who => $viewer) {
+            foreach (['/nowhere' => [404, $notFound], '/kit-forbidden' => [403, $refused]] as $uri => [$status, $copy]) {
+                [$got, $page] = $error($viewer, 'GET', $uri, $inertia);
+                check($got === $status && ($page['props']['message'] ?? null) === $copy, $who.': a '.$status.' says '.json_encode($copy).' (got '.$got.' '.json_encode($page['props']['message'] ?? null).')');
+            }
+        }
+        // A guest's way home is the public home, kit.errors.guest_home_url ("/" when unset), never the signed-in home_url, which would send them to sign in.
+        foreach ([[null, null, '/'], ['/next', null, '/'], ['/next', '/site', '/site']] as [$homeUrl, $guestHome, $expected]) {
+            config(['kit.errors.home_url' => $homeUrl, 'kit.errors.guest_home_url' => $guestHome]);
+            foreach (['GET /nowhere' => 404, 'GET /kit-forbidden' => 403] as $call => $status) {
+                [, $uri] = explode(' ', $call);
+                [$got, $page] = $error(null, 'GET', $uri, $inertia);
+                check($got === $status && ($page['props']['home_url'] ?? null) === $expected && ($page['props']['recovery_url'] ?? null) === $expected,
+                    'home_url '.json_encode($homeUrl).', guest_home_url '.json_encode($guestHome).': a guest\'s '.$status.' goes home to '.$expected.' (got '.json_encode(array_intersect_key($page['props'] ?? [], array_flip(['home_url', 'recovery_url']))).')');
+            }
+        }
+        config(['kit.errors.home_url' => null, 'kit.errors.guest_home_url' => null]);
         // An expired form: a real CSRF mismatch (ValidateCsrfToken runs outside unit tests, so in production here) is the "Page expired" page with Reload the page.
         foreach (['signed in' => $user, 'a guest' => null] as $who => $viewer) {
             [$got, $page, $robots] = $error($viewer, 'POST', '/notes', $inertia);
@@ -351,7 +372,84 @@ try {
         }
     } finally {
         $app['env'] = $environment;
-        config(['kit.errors.home_url' => null]);
+        config(['kit.errors.home_url' => null, 'kit.errors.guest_home_url' => null]);
+        Auth::guard('web')->logout();
+    }
+
+    // An app that took 0.152 without scaffolding the error page: its root view loads each page's own Vite entry, and the build has no Workspace/Error/Page.vue.
+    // Rendering the kit's page there would throw (the manifest refuses the entry) and turn every error into a 500; instead the error keeps its status as
+    // Laravel's own page, and kit:preflight's probe says the page is missing. Once the page is scaffolded and built, the kit's page is back.
+    mkdir($root.'/vite', 0700);
+    file_put_contents($root.'/vite/app.blade.php', '@vite([\'resources/js/app.ts\', "resources/js/pages/{$page[\'component\']}.vue"])<div id="app" data-page="{{ json_encode($page) }}"></div>');
+    $entry = fn (string $src): array => [$src => ['file' => 'assets/'.basename($src, '.'.pathinfo($src, PATHINFO_EXTENSION)).'.js', 'src' => $src, 'isEntry' => true]];
+    foreach (['build-bare' => $entry('resources/js/app.ts'), 'build-page' => $entry('resources/js/app.ts') + $entry('resources/js/pages/Workspace/Error/Page.vue')] as $directory => $manifest) {
+        mkdir($root.'/public/'.$directory, 0700, true);
+        file_put_contents($root.'/public/'.$directory.'/manifest.json', json_encode($manifest));
+    }
+    $vite = $app->make(Illuminate\Foundation\Vite::class);
+    $app['env'] = 'production';
+    $finder = Illuminate\Support\Facades\View::getFinder();
+    $paths = $finder->getPaths();
+    $finder->setPaths([$root.'/vite', ...$paths]);
+    $finder->flush();
+    // An exception out of the exception handler is a 500 in a real app (its HandleExceptions answers it).
+    $statusOf = function (string $method, string $uri) use ($error, $user, $html): array {
+        try {
+            [$got, $page] = $error($user, $method, $uri, $html);
+
+            return [$got, $page['component'] ?? null];
+        } catch (Throwable $thrown) {
+            return [500, get_class($thrown).': '.$thrown->getMessage()];
+        }
+    };
+    try {
+        $vite->useBuildDirectory('build-bare');
+        foreach (['GET /nowhere' => 404, 'POST /notes' => 419] as $call => $status) {
+            [$got, $component] = $statusOf(...explode(' ', $call));
+            check($got === $status && $component === null, 'without the error page in the Vite build, '.$call.' on a full page load is Laravel\'s own '.$status.' page, not a 500 (got '.$got.' '.$component.')');
+        }
+        check(app('kit.error-page-missing')() === true, 'kit:preflight\'s probe reports the error page missing from the app and its build');
+        // No build at all (public/ has no manifest and no hot file): ErrorPages::built() can't tell, so the kit's page renders and its root view's @vite
+        // throws. The error keeps its status as Laravel's own page (a registered code, its message), and the failure is reported, never a 500.
+        $publicPath = $app->publicPath();
+        mkdir($root.'/public-empty', 0700);
+        $app->usePublicPath($root.'/public-empty');
+        $reported = [];
+        $app->make(ExceptionHandler::class)->reportable(function (Throwable $thrown) use (&$reported) {
+            for (; $thrown !== null; $thrown = $thrown->getPrevious()) {
+                $reported[] = $thrown::class;
+            }
+        });
+        $app['router']->middleware('web')->get('gone', fn () => abort(404));
+        $app['router']->middleware('web')->get('closed', fn () => throw new RuntimeException('test.closed'));
+        $app['router']->getRoutes()->refreshNameLookups();
+        $app->make(Registry::class)->errors(['test.closed' => 410], ['test.closed' => 'This is closed.']);
+        try {
+            foreach (['GET /gone' => 404, 'GET /nowhere' => 404, 'POST /notes' => 419] as $call => $status) {
+                [$got, $component] = $statusOf(...explode(' ', $call));
+                check($got === $status && $component === null, 'with no Vite manifest and no hot file, '.$call.' on a full page load is Laravel\'s own '.$status.' page, not a 500 (got '.$got.' '.$component.')');
+            }
+            [$got, , , $body] = $error($user, 'GET', '/closed', $html);
+            check($got === 410 && $body === 'test.closed', 'with no Vite manifest, a registered code is its message at its status (got '.$got.' '.substr($body, 0, 60).')');
+            check(in_array(Illuminate\Foundation\ViteManifestNotFoundException::class, $reported, true), 'the error page\'s failure to render is reported');
+        } finally {
+            $app->usePublicPath($publicPath);
+        }
+        mkdir($root.'/resources/js/pages/Workspace/Error', 0700, true);
+        file_put_contents($root.'/'.Tey\Kit\Features\SessionUi\ErrorPages::PAGE, '<template><div /></template>');
+        check(app('kit.error-page-missing')() === true, 'kit:preflight\'s probe still reports a scaffolded page the build lacks');
+        $vite->useBuildDirectory('build-page');
+        check(app('kit.error-page-missing')() === false, 'with the page scaffolded and built, the probe is quiet');
+        [$got, $component] = $statusOf('GET', '/nowhere');
+        check($got === 404 && $component === 'Workspace/Error/Page', 'with the page in the Vite build, a 404 is the kit\'s error page again (got '.$got.' '.$component.')');
+        unlink($root.'/'.Tey\Kit\Features\SessionUi\ErrorPages::PAGE);
+        $app->make(Registry::class)->errorPages(fn () => null);
+        check(app('kit.error-page-missing')() === false, 'with the host\'s own errorPages() renderer, the probe is quiet though the kit\'s page is missing');
+    } finally {
+        $app['env'] = $environment;
+        $finder->setPaths($paths);
+        $finder->flush();
+        $vite->useBuildDirectory('build');
         Auth::guard('web')->logout();
     }
 

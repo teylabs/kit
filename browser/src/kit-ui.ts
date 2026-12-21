@@ -42,13 +42,10 @@ export { default as PasskeyOffer } from '@/components/Kit/Feedback/PasskeyOffer.
 export { default as Dialog } from '@/components/Kit/Overlay/Dialog.vue';
 export { default as SearchBox } from '@/components/Kit/Search/SearchBox.vue';
 export { opensSearch } from '@/components/Kit/Search/search';
-import { DropdownMenuContent as HostDropdownMenuContent } from '@/components/ui/dropdown-menu';
-import { SheetContent as HostSheetContent } from '@/components/ui/sheet';
-import { stillWhenReduced } from '@/components/Kit/Overlay/reducedMotion';
 export { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 export { Sheet, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-export const DropdownMenuContent = stillWhenReduced(HostDropdownMenuContent);
-export const SheetContent = stillWhenReduced(HostSheetContent);
+// The kit barrel's own panels (Overlay/stillPanels.ts): still under reduced motion, the menu kept 8px from the screen's edges.
+export { DropdownMenuContent, SheetContent } from '@/components/Kit/Overlay/stillPanels';
 // The workspace list's (workspaces.html).
 export { default as Badge } from '@/components/Kit/Feedback/Badge.vue';
 export { default as CopyButton } from '@/components/Kit/Action/CopyButton.vue';
@@ -100,3 +97,10 @@ export { default as PageEnd } from '@/components/Kit/Layout/PageEnd.vue';
 export { default as Placeholder } from '@/components/Kit/Feedback/Placeholder.vue';
 export { default as SettingFixButton } from '@/components/Kit/Settings/SettingFixButton.vue';
 export { default as DoneState } from '@/components/Kit/Feedback/DoneState.vue';
+// The settings pages built on the section components (forms.html: General, Email sending, Setup and Security).
+export { default as DescriptionList } from '@/components/Kit/Layout/DescriptionList.vue';
+export { default as FormFieldset } from '@/components/Kit/Form/FormFieldset.vue';
+export { default as List } from '@/components/Kit/Layout/List.vue';
+export { default as ListRow } from '@/components/Kit/Layout/ListRow.vue';
+export { default as LockedForm } from '@/components/Kit/Form/LockedForm.vue';
+export { default as Modal } from '@/components/Kit/Overlay/Modal.vue';

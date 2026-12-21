@@ -55,9 +55,11 @@ Route::controller(HomeController::class)->group(function (): void {
         $crumb->url = new UrlResolver(static fn (): string => ($workspace = WorkspaceUrl::currentMemberId()) !== null ? WorkspaceUrl::to($workspace) : '/me/workspaces');
     }
 });
-// The old Dashboard address moved to the workspace's root, for good.
-Route::permanentRedirect('@{workspace}/dashboard', '/@{workspace}')->where(['workspace' => Slugs::PATTERN]);
-Route::permanentRedirect('dashboard', '/');
+// The old Dashboard address moved to the workspace's root, for good. Only with `kit.legacy_redirects` on; off (the default) it is a 404.
+if (filter_var(config('kit.legacy_redirects', false), FILTER_VALIDATE_BOOL)) {
+    Route::permanentRedirect('@{workspace}/dashboard', '/@{workspace}')->where(['workspace' => Slugs::PATTERN]);
+    Route::permanentRedirect('dashboard', '/');
+}
 WorkspaceRoutes::define(function (bool $full) use ($home): void {
     // The full form only: the short form's root is "/", the home route, which serves the dashboard for a user with one workspace.
     if ($full) {

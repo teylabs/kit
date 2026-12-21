@@ -20,6 +20,7 @@ import { DescriptionList } from '@/components/Kit';
 - `layout`:
   - `inline` (the default) puts each term beside its description from `sm` up, and stacks them on a phone;
   - `stacked` always stacks.
+- The value leads: the term (`<dt>`) is small and muted, the value (`<dd>`) medium weight in the foreground, so a reader scans the values, not the labels. Pairs you write in the default slot take your own classes.
 - A blank value (`null` or `''`) shows `empty`, an em dash by default. A long value wraps rather than overflowing.
 - `copy: true` on an item, or `copyable` on the whole list, adds a button labelled "Copy {term}" that copies the value. The result, copied or not, is spoken once through a polite status beside it. A blank value has no copy button.
 
@@ -27,4 +28,4 @@ Tailwind utilities and the kit's tokens only.
 
 ## Coverage
 
-`composer test:js` (`description-empty.test.mjs`) checks the markup, the layouts, the copy button and its status, and the exports, by source. Not covered: no browser renders it, so copying and the phone layout aren't exercised.
+`composer test:js` (`description-empty.test.mjs`) checks the markup, the layouts, the copy button and its status, and the exports, by source. The browser job (`?a11y`) renders it: copying, the grid and compact layouts, the highlight, and the term smaller, lighter and muted beside a medium-weight value in each layout. Not covered: the phone layout.

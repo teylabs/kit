@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useAttrs } from 'vue';
 import { SwitchRoot, SwitchThumb } from 'reka-ui';
+import Badge from '@/components/Kit/Feedback/Badge.vue';
 import { customProperties } from './inputSelect';
 import { useLocked } from './useLocked';
 import { useFieldAria } from './fieldAria';
@@ -13,6 +14,8 @@ import { useFieldAria } from './fieldAria';
 // Inside a locked LockedForm it is read-only, as InputCheckbox is: `aria-readonly`, still in the Tab order, and click, Space, Enter and the label leave it unchanged.
 // Caller attributes land on the switch itself; `class` stays on the row, and only the custom properties (`--*`) of a `style`. `invalid` sets `aria-invalid`.
 // `description` shows under the label as `<id>-hint` and joins the switch's `aria-describedby`, after any the caller gives.
+// `readonly` is for a viewer who may not switch it: no control, only the label, the state in words (a Badge, On or Off) and the description, so the page states the
+// setting rather than offering a control that does nothing. It submits nothing and takes no focus; with an empty default slot it is the Badge alone (ListRow's).
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{
     id: string;
@@ -21,6 +24,7 @@ const props = defineProps<{
     disabled?: boolean;
     invalid?: boolean;
     description?: string;
+    readonly?: boolean;
 }>();
 const model = defineModel<boolean>({ default: false });
 const attrs = useAttrs();
@@ -53,6 +57,34 @@ function guard(event: Event) {
 </script>
 <template>
     <div
+        v-if="readonly"
+        :id="id"
+        :class="['grid gap-1', attrs.class]"
+        :style="customProperties(attrs.style)"
+        data-slot="switch-readonly"
+        :data-state="model ? 'on' : 'off'"
+    >
+        <div class="flex flex-wrap items-center gap-2">
+            <span v-if="$slots.default" class="text-sm leading-none"
+                ><slot
+            /></span>
+            <Badge
+                :tone="model ? 'success' : 'neutral'"
+                dot
+                data-switch-state
+                >{{ model ? 'On' : 'Off' }}</Badge
+            >
+        </div>
+        <p
+            v-if="description"
+            :id="`${id}-hint`"
+            class="text-muted-foreground text-sm"
+        >
+            {{ description }}
+        </p>
+    </div>
+    <div
+        v-else
         :class="['grid gap-1', attrs.class]"
         :style="customProperties(attrs.style)"
         @click.capture="guard"

@@ -17,11 +17,17 @@ import { provideLayer } from '@/components/Kit/Overlay/layer';
 
 // INTERNAL to <Modal>; pages never import it. The panel's insides: a fixed header (title, description, an `actions` slot, the Close button), a body that scrolls, and the footer (FormActions
 // when the modal is a form, the `footer` slot otherwise), capped at the viewport. It asks before closing with unsaved edits, through <Dialog variant="danger"> over the modal.
+// The body's scroll box starts 4px above its first child (-mt-1 pt-1), so that child's focus ring isn't clipped along its top edge.
 const props = defineProps<{
     title: string;
     description?: string;
     formMode: boolean;
-    submit?: { label: string; url: string; method: string };
+    submit?: {
+        label: string;
+        url: string;
+        method: string;
+        destructive?: boolean;
+    };
     busyLabel: string;
     cancelLabel: string;
     showCloseButton: boolean;
@@ -342,7 +348,7 @@ defineExpose({ requestClose, settle, titleId });
         <div
             ref="body"
             :tabindex="initialFocus === 'body' ? -1 : undefined"
-            class="grid min-h-0 gap-4 overflow-y-auto px-6 pb-4 outline-none"
+            class="-mt-1 grid min-h-0 gap-4 overflow-y-auto px-6 pt-1 pb-4 outline-none"
             data-modal-body
         >
             <slot />

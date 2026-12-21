@@ -8,7 +8,7 @@
 // own roles, grants, plan rows and overrides, also with a protected table listed in `except` or a protected permission pivot; the tenant, the Concierge
 // context, the permission team, the RLS setting and the request's memo are restored after each workspace, also when a check throws; and switching
 // workspace mid-request, also after a role or grant changes there, answers from that workspace, never a stale memo.
-// Synthetic users and workspaces only. Not covered: a pooler, Octane, a browser, Pennant's database store.
+// Synthetic users and workspaces only. CI's pooler job runs it again through PgBouncer in transaction mode (KIT_RLS_POOLER=pgbouncer). Not covered: Octane, a browser, Pennant's database store.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
@@ -561,7 +561,7 @@ try {
         app(Concierge::class)->context()->run($member, fn () => $sam->revokePermissionTo('workspace.members.manage'), [$sam]);
     });
 
-    echo "Lazy switcher under PostgreSQL RLS: the page's cost, protected tables read per workspace, restoration after a throw, mid-request switches; no pooler, Octane or browser.\n";
+    echo "Lazy switcher under PostgreSQL RLS: the page's cost, protected tables read per workspace, restoration after a throw, mid-request switches; ".(getenv('KIT_RLS_POOLER') === 'pgbouncer' ? 'through PgBouncer in transaction mode' : 'no pooler')."; no Octane or browser.\n";
     $code = 0;
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

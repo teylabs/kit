@@ -227,8 +227,8 @@ try {
         return [$response->getStatusCode(), $response->headers->get('Location'), json_decode((string) $response->getContent(), true)['component'] ?? null, $request->hasSession() ? $request->session()->getId() : null];
     };
     $home = fn (?object $user, array $session = []): array => array_slice($send($user, 'GET', '/', $session), 0, 3);
-    // Anyone signed in with no workspace to go to lands on /me.
-    $list = [302, 'https://kit.test/me', null];
+    // Anyone signed in with no workspace to go to lands on the workspace list.
+    $list = [302, 'https://kit.test/me/workspaces', null];
 
     // One workspace: "/" redirects to its dashboard in the full form, temporary and never cached (it varies by session).
     httpCheck($home($solo) === [302, 'https://kit.test/@northwind', null], 'one workspace: "/" redirects to /@northwind ('.json_encode($home($solo)).')');
@@ -264,7 +264,7 @@ try {
     httpCheck($opened[0] === 200 && $handler->read($opened[3]) !== '' && data_get(unserialize($handler->read($opened[3])), 'kit.workspace') === $acme->id, 'opening /@acme makes it the session\'s current workspace (kit.workspace)');
 
     // Several, none current: the list.
-    httpCheck($home($many) === $list, 'several workspaces, none current: "/" redirects to /me');
+    httpCheck($home($many) === $list, 'several workspaces, none current: "/" redirects to /me/workspaces ('.json_encode($home($many)).')');
 
     // A workspace the person is not a member of, named in the session: never followed.
     $other = $provision('Other Org', 'other-org');
@@ -382,6 +382,68 @@ try {
     $config->set('fortify.home', '/me/workspaces');
     httpCheck($signIn('many@example.test', ['kit' => ['workspace' => $acme->id]]) === [302, 'https://kit.test/@acme'], 'fortify.home at /me/workspaces: sign-in also goes straight to /@acme');
     $config->set('fortify.home', '/');
+
+    // The landing, end to end: with Fortify's home at "/", each path is followed to the page that finally answers: [status, path, Inertia component].
+    $follow = function (?object $user, string $location, array $session = []) use ($send): array {
+        for ($hop = 0; $hop < 5; $hop++) {
+            $path = str_starts_with($location, 'https://kit.test') ? (substr($location, strlen('https://kit.test')) ?: '/') : $location;
+            [$status, $next, $component] = $send($user, 'GET', $path, $session);
+            $session = [];
+            if ($status < 300 || $status >= 400 || $next === null) {
+                return [$status, $path, $component];
+            }
+            $location = $next;
+        }
+        throw new RuntimeException('more than five redirects from '.$location);
+    };
+    $chooser = [200, '/me/workspaces', 'Workspace/Index/Page'];
+    httpCheck(Fortify::redirects('login') === '/' && Fortify::redirects('register') === '/' && Fortify::redirects('email-verification') === '/', 'Fortify\'s home, and so its login, register and email-verification redirects, is "/"');
+    httpCheck($follow($none, '/') === $chooser, 'no workspace: "/" ends on the workspace chooser, /me/workspaces ('.json_encode($follow($none, '/')).')');
+    httpCheck($follow($many, '/') === $chooser, 'two workspaces, none last used: "/" ends on /me/workspaces ('.json_encode($follow($many, '/')).')');
+    $inSolo = $follow($solo, '/');
+    httpCheck($inSolo[0] === 200 && $inSolo[1] === '/@northwind', 'one workspace: "/" ends in it, /@northwind ('.json_encode($inSolo).')');
+    $signedIn = fn (string $email, object $user, array $session = []): array => $follow($user, $signIn($email, $session)[1]);
+    httpCheck($signedIn('none@example.test', $none) === $chooser, 'no workspace: sign-in ends on /me/workspaces');
+    httpCheck($signedIn('many@example.test', $many) === $chooser, 'two workspaces: sign-in ends on /me/workspaces');
+    httpCheck($signedIn('solo@example.test', $solo)[1] === '/@northwind', 'one workspace: sign-in ends in /@northwind');
+    // Registration and email verification are Fortify's own responses, which redirect to its home ("/"): from there the same landing.
+    $fortifyResponse = function (string $contract, object $user) use ($app): string {
+        $request = Request::create('https://kit.test/register', 'POST');
+        $store = $app['session']->driver();
+        $store->flush();
+        $request->setLaravelSession($store);
+        $request->setUserResolver(fn () => $user);
+        $app->instance('request', $request);
+        Auth::guard('web')->setUser($user);
+
+        return (string) $app->make($contract)->toResponse($request)->headers->get('Location');
+    };
+    foreach ([Laravel\Fortify\Contracts\RegisterResponse::class => 'registration', Laravel\Fortify\Contracts\VerifyEmailResponse::class => 'email verification'] as $contract => $flow) {
+        httpCheck($follow($none, $fortifyResponse($contract, $none)) === $chooser, 'no workspace: '.$flow.' ends on /me/workspaces ('.json_encode($follow($none, $fortifyResponse($contract, $none))).')');
+        httpCheck($follow($many, $fortifyResponse($contract, $many)) === $chooser, 'two workspaces: '.$flow.' ends on /me/workspaces');
+        httpCheck($follow($solo, $fortifyResponse($contract, $solo))[1] === '/@northwind', 'one workspace: '.$flow.' ends in /@northwind');
+    }
+    // An app's own resolver, kit.landing: a class the container builds, or a callable; "/", sign-in and a passkey all follow it, an intended URL still wins.
+    try {
+        $config->set('kit.landing', HomeLandingResolver::class);
+        httpCheck($home($none) === [302, 'https://kit.test/me/profile?for=none%40example.test', null], 'a kit.landing class decides "/" for the signed-in user ('.json_encode($home($none)).')');
+        httpCheck($home($solo)[1] === 'https://kit.test/me/profile?for=solo%40example.test', 'and for a person with one workspace too');
+        httpCheck($signIn('many@example.test', ['kit' => ['workspace' => $acme->id]]) === [302, 'https://kit.test/me/profile?for=many%40example.test'], 'sign-in follows kit.landing, over the last-used workspace');
+        httpCheck($signIn('many@example.test', ['url' => ['intended' => 'https://kit.test/me/password']]) === [302, 'https://kit.test/me/password'], 'an intended URL still wins over kit.landing');
+        httpCheck($passkey([]) === [302, 'https://kit.test/me/profile?for=many%40example.test'], 'passkey sign-in follows kit.landing');
+        Auth::guard('web')->logout();
+        httpCheck($follow($none, '/') === [200, '/me/profile?for=none%40example.test', 'Workspace/Account/Profile/Page'], 'and the person ends on that page ('.json_encode($follow($none, '/')).')');
+        $config->set('kit.landing', fn (object $user, Request $request): string => '/me/password?id='.$user->getKey());
+        httpCheck($home($many)[1] === 'https://kit.test/me/password?id='.$many->id, 'a kit.landing closure decides "/" too');
+        // Fail closed: a resolver that names no URL, or a kit.landing that is not one, is an error, never a guess.
+        $config->set('kit.landing', fn (): ?string => null);
+        httpCheck($home($many)[0] === 500, 'a kit.landing that returns no URL is an error, not a redirect ('.json_encode($home($many)).')');
+        $config->set('kit.landing', 'not a resolver');
+        httpCheck($home($many)[0] === 500, 'a kit.landing that is neither a class nor a callable is an error');
+    } finally {
+        $config->set('kit.landing', null);
+    }
+    httpCheck($home($none) === $list, 'kit.landing back to null: the default landing again');
     // The logo (shell.product.url) and links.home: kit.home for a signed-in person, whose resolver picks the workspace; a guest's shell is as before.
     $shellFor = function (?object $user) use ($app): array {
         Auth::guard('web')->logout();
@@ -442,6 +504,15 @@ try {
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
     exit(1);
+}
+
+/** A synthetic app's own landing, for kit.landing: its profile page, naming who it was for. */
+final class HomeLandingResolver
+{
+    public function __invoke(object $user): string
+    {
+        return '/me/profile?for='.rawurlencode((string) $user->email);
+    }
 }
 
 /** A synthetic app's marketing page, for kit.home_guest. */

@@ -145,7 +145,8 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.reports' => true, 'workspace.projects' => true], 'entitlements' => ['workspace.projects' => ['included' => true, 'limits' => ['projects' => 2]]], 'mcp' => ['ui' => true]],
+        // The old addresses on (kit.legacy_redirects, off by default): the redirect's refusals are checked here, and the switch itself at the end.
+        'kit' => ['legacy_redirects' => true, 'app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.reports' => true, 'workspace.projects' => true], 'entitlements' => ['workspace.projects' => ['included' => true, 'limits' => ['projects' => 2]]], 'mcp' => ['ui' => true]],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
     ]));
     $app->instance('request', Request::create('https://kit.test'));
@@ -253,7 +254,7 @@ try {
         }
         Feature::flushCache();
 
-        return [$response->getStatusCode(), (string) $response->getContent()];
+        return [$response->getStatusCode(), (string) $response->getContent(), $response->headers->get('Location')];
     };
     $membership = (int) ConciergeModels::membership()::query()->where('user_id', $people['admin']->id)->value('id');
     $pages = [
@@ -329,6 +330,48 @@ try {
     [$status, $body] = $request('member', 'GET', '/@acme/settings/people');
     $page = $props($body);
     httpCheck($status === 403 && ($page['message'] ?? null) === $generic && ! str_contains($body, 'Exception') && ! str_contains($body, 'unauthorized'), 'a permission 403 shows the generic message, with no exception detail');
+
+    // kit.legacy_redirects: on, each old address redirects as before 0.162, with its old status; off (the default), each is a 404. The switch is read as the
+    // routes load, so each state is checked on routes loaded under it, and again on those routes compiled the way `route:cache` writes them.
+    $legacy = [
+        'GET /workspaces' => ['GET', '/workspaces', 301, '/me/workspaces'],
+        'GET /workspaces/{id}/settings' => ['GET', '/workspaces/'.$workspace->id.'/settings', 301, '/@acme/settings'],
+        'GET /workspaces/{slug}/settings' => ['GET', '/workspaces/acme/settings', 301, '/@acme/settings'],
+        'GET /tenant-invitations/accept' => ['GET', '/tenant-invitations/accept', 301, '/me/invitations'],
+        'POST /tenant-invitations/accept' => ['POST', '/tenant-invitations/accept', 308, '/me/invitations'],
+        'GET /@acme/dashboard' => ['GET', '/@acme/dashboard', 301, '/@acme'],
+        'GET /dashboard' => ['GET', '/dashboard', 301, '/'],
+    ];
+    $path = fn (?string $location): ?string => $location === null ? null : '/'.ltrim((string) parse_url($location, PHP_URL_PATH), '/');
+    foreach ([true, false] as $on) {
+        $config->set('kit.legacy_redirects', $on);
+        // The kit's route files load again under the switch, on top of Passport's own routes (which mcp's routes extend), as at boot.
+        $fresh = new Illuminate\Routing\RouteCollection;
+        foreach ($passport ??= array_filter($app['router']->getRoutes()->getRoutes(), fn ($route): bool => str_starts_with((string) $route->getName(), 'passport.')) as $route) {
+            $fresh->add($route);
+        }
+        $app['router']->setRoutes($fresh);
+        $registry->loadRoutes();
+        $app['router']->getRoutes()->refreshNameLookups();
+        $app['url']->setRoutes($app['router']->getRoutes());
+        foreach (['loaded', 'cached'] as $form) {
+            if ($form === 'cached') {
+                // What `route:cache` writes (each route prepared for serialization, then compiled and var_export'ed) and the app loads back in place of the route files.
+                foreach ($app['router']->getRoutes() as $route) {
+                    $route->prepareForSerialization();
+                }
+                $app['router']->setCompiledRoutes(eval('return '.var_export($app['router']->getRoutes()->compile(), true).';'));
+                $app['url']->setRoutes($app['router']->getRoutes());
+            }
+            foreach ($legacy as $label => [$method, $old, $status, $target]) {
+                [$got, , $location] = $request('member', $method, $old);
+                httpCheck($on ? ($got === $status && $path($location) === $target) : $got === 404,
+                    "kit.legacy_redirects ".($on ? 'on' : 'off')." ($form routes): $label ".($on ? "is a $status to $target" : 'is a 404')." (got $got".($location === null ? '' : ' to '.$location).')');
+            }
+            [$got] = $request('owner', 'GET', '/@acme');
+            httpCheck($got === 200, "and the workspace's own dashboard, /@acme, still serves ($form routes, $got)");
+        }
+    }
 
     echo "Refusal checks on SQLite memory: JSON through router dispatch without the global middleware stack, no browser.\n";
 } catch (Throwable $error) {

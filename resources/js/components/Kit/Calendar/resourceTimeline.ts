@@ -1,7 +1,7 @@
 import { h } from 'vue';
-import type { Tone } from '@/components/Kit/Feedback/tones';
+import { TONE_BADGE, type Tone } from '@/components/Kit/Feedback/tones';
 import { hourCycle, type Clock } from '@/components/Kit/Data/dateTime';
-import type { BoardMoveCheck } from './resourceBoard';
+import type { BoardDay, BoardMoveCheck } from './resourceBoard';
 
 // ResourceTimeline's types, its FullCalendar plugin and its time arithmetic (docs/calendar.md › ResourceTimeline). FullCalendar is the host's dependency, as
 // for ResourceBoard: it names the day in its toolbar, its own grid collapses to nothing, and the timeline draws rooms × hours itself (FullCalendar's
@@ -23,7 +23,10 @@ export type TimelineGroup = {
 
 /**
  * A bar, from `start` to `end` ('HH:mm', `end` may be '24:00'). `tone` is a kit tone or `primary` (the theme's primary colour, filled; info without one).
- * `variant` is `held` (hatched, read "Held") or `noShow` (outlined and struck through, read "No-show"; it doesn't take the room). `editable: false` keeps one
+ * `variant` is `held` (a provisional booking: hatched, read "Held"), `hold` (staff time that blocks the room, such as cleaning or tear-down: hatched
+ * densely the other way, slate without a tone, read "Unavailable") or `noShow` (outlined and struck through, read "No-show"; it doesn't take the room).
+ * `reason` is read after the title, time and room in place of the variant's word, such as "Closed for cleaning" ("Cleaning, 6:00 AM – 7:30 AM, Nourish
+ * Kitchen, Closed for cleaning"); the kit composes the rest so the name keeps the bar's visible text in order (WCAG 2.5.3). `editable: false` keeps one
  * bar still on a board that moves.
  */
 export type TimelineEvent<Extra = Record<string, unknown>> = {
@@ -33,7 +36,8 @@ export type TimelineEvent<Extra = Record<string, unknown>> = {
     end: string;
     resourceId: string;
     tone?: Tone | 'primary' | null;
-    variant?: 'held' | 'noShow' | null;
+    variant?: 'held' | 'hold' | 'noShow' | null;
+    reason?: string | null;
     editable?: boolean;
     extendedProps: Extra;
 };
@@ -58,6 +62,63 @@ export type TimelineMoveCheck = BoardMoveCheck;
 
 /** A free stretch clicked (or tapped on a phone): where a new booking would go. */
 export type TimelineSlot = { resourceId: string; start: string; end: string };
+
+/** How a screen reader and a tooltip read a bar's variant. */
+export const VARIANT = {
+    held: 'Held',
+    hold: 'Unavailable',
+    noShow: 'No-show',
+} as const;
+
+/** A bar's tone: its own, else slate for a hold (no one's booking; its stripes stand off slate better than neutral) and info for the rest. */
+export const barTone = (event: Pick<TimelineEvent, 'tone' | 'variant'>) =>
+    event.tone ?? (event.variant === 'hold' ? 'slate' : 'info');
+
+// Whole class strings per hatch: stripes of the bar's own text colour at 18% over its fill (the strongest that keeps that text at 4.5:1 on a stripe in every
+// tone, light and dark, while a stripe stands off the fill enough to read at 1x; tests/KitTokenContrastCheck.php). A hold leans the other way at half the
+// period, so a room's staff time never reads as a pending booking.
+const HATCH = {
+    held: 'bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklab,currentColor_18%,transparent)_6px_12px)]',
+    hold: 'bg-[repeating-linear-gradient(45deg,transparent_0_3px,color-mix(in_oklab,currentColor_18%,transparent)_3px_6px)]',
+} as const;
+
+/** A bar's tone and variant classes, shared by ResourceTimeline, ResourceWeek's list and TimelineSwatch. */
+export const eventClass = (event: Pick<TimelineEvent, 'tone' | 'variant'>) => {
+    const tone = barTone(event);
+
+    return [
+        tone !== 'primary'
+            ? TONE_BADGE[tone]
+            : event.variant === 'noShow'
+              ? 'border-primary text-foreground'
+              : 'border-primary bg-primary text-primary-foreground',
+        (event.variant === 'held' || event.variant === 'hold') &&
+            HATCH[event.variant],
+        event.variant === 'noShow' &&
+            'border-dashed bg-transparent line-through',
+    ];
+};
+
+/** Overlapping bars take lines in a row: each, by start, the first line free by then. Sets `line` on each and returns how many lines the row takes. */
+export const stackLines = (
+    row: { start: number; end: number; line: number }[],
+): number => {
+    const ends: number[] = [];
+
+    for (const bar of [...row].sort(
+        (a, b) => a.start - b.start || a.end - b.end,
+    )) {
+        bar.line = ends.findIndex((end) => end <= bar.start);
+
+        if (bar.line === -1) {
+            bar.line = ends.length;
+        }
+
+        ends[bar.line] = bar.end;
+    }
+
+    return Math.max(1, ends.length);
+};
 
 /** 'HH:mm' to minutes after midnight. */
 export const minutesOf = (time: string): number => {
@@ -150,3 +211,11 @@ export function resourceTimelinePlugin() {
         },
     };
 }
+
+/** ResourceWeek's column: ResourceBoard's day, with `href` to that day's own view (the Day zoom) when the page has one. */
+export type WeekDay = BoardDay & { href?: string | null };
+
+/** ResourceWeek's bar: a timeline event on `date` (`YYYY-MM-DD`), read-only, so no `editable` or `extendedProps`. */
+export type WeekEvent = Omit<TimelineEvent, 'editable' | 'extendedProps'> & {
+    date: string;
+};

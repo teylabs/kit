@@ -527,6 +527,15 @@ readonly server_url: string,
 readonly assistants: Tey.Kit.Features.Mcp.Data.AssistantClient[],
 readonly allowed: boolean,
 readonly cards: boolean,
+readonly sections: {
+key: string,
+component: string | null,
+props: Record<string, any>,
+}[],
+readonly access: {
+on: boolean,
+save: Tey.Kit.Features.Core.Data.Action | null,
+} | null,
 };
 }
 }
@@ -894,6 +903,7 @@ readonly status: number,
 readonly message: string,
 readonly recovery_url: string,
 readonly recovery_label: string,
+readonly home_url: string,
 };
 export type InvitationViewModel = {
 readonly title: string,

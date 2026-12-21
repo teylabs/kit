@@ -28,7 +28,10 @@ Route::middleware(['auth:web', 'concierge.active'])->group(function (): void {
         Route::post('', 'store');
     });
     // The old URLs are permanently moved: `/workspaces` to `/me/workspaces`, `/workspaces/{id or slug}/...` to `/@{slug}/...`, and the accept URL to `/me/invitations`.
-    Route::get('workspaces', MovedWorkspaceListController::class);
-    Route::get('workspaces/{workspace}/{path?}', MovedWorkspacePageController::class)->where('path', '.*');
-    Route::match(['GET', 'POST'], 'tenant-invitations/accept', MovedInvitationController::class);
+    // Only with `kit.legacy_redirects` on; off (the default) they are 404s.
+    if (filter_var(config('kit.legacy_redirects', false), FILTER_VALIDATE_BOOL)) {
+        Route::get('workspaces', MovedWorkspaceListController::class);
+        Route::get('workspaces/{workspace}/{path?}', MovedWorkspacePageController::class)->where('path', '.*');
+        Route::match(['GET', 'POST'], 'tenant-invitations/accept', MovedInvitationController::class);
+    }
 });

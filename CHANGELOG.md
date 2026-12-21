@@ -1,5 +1,510 @@
 # Changelog
 
+## v0.167.0
+
+Features affected: mcp. Config: none. No ViewModel changes shape. Pins: mcp `sha256:dd2105deeb812ae961f2283b2e43ab7941439c3407a0c8df3b85bccd07c544e3` to `sha256:20443d23b244e47eb62c8a92616c6bd16c51f1184d0dd7725b9f4035ffd497d2` (`pages/Workspace/Settings/Connections/Page.vue`).
+
+Two phone layouts found on the Agent Integration page at 390px: its address broke mid-word beside its button, and the settings sections wrapped into two rows above the page.
+
+### Fixed
+
+- **The MCP address and the assistant commands break between words** ([docs/mcp-consent.md](docs/mcp-consent.md)). Both used `break-all`, so at 390px the address split as `http://127.0.0.1:8` / `000/mcp` beside Copy address, and a command split inside a word (`workspa` / `ce-starter`). They now use `wrap-anywhere`, which breaks inside a word only when it cannot fit the box, and on a phone the address takes a line of its own with Copy address under it. From `sm` up the address and its button sit on one row, as before.
+- **On a phone, the settings sections are one select** ([docs/settings-section.md](docs/settings-section.md)). The nested-navigation rule makes every level a select on phones, and a sidebar module already followed it, but SettingsFrame kept the settings and Account sections as a list that wrapped above the page (two rows, 96px, for five sections). SettingsFrame now draws the select for every sidebar below `sm`, with the groups as option groups, unless it is the settings home (`collapse`, which keeps All sections) or passes `:select="false"`. From `sm` up nothing changes.
+
+What apps do: run `kit:update plan|apply` for `mcp` to take the new Agent Integration page (an app that edited its copy changes `break-all` to `wrap-anywhere` on the two `<code>` elements, and adds `basis-full sm:basis-0` to the address). The settings select needs nothing: SettingsFrame is a kit component. An app that wants the list back on a settings layout passes `:select="false"`.
+
+Checked by the browser job: the AI assistants page at 1280 and 390px finds no word of the address or a command split across lines, with Copy address under the address on a phone and beside it at 1280 (it fails on v0.166.0's page, where the address splits); a settings page with five sections at 390px shows one select naming the current section, with every section an option, no visible links and a nav at most one control high, and at 1280px the list and no select (it fails on v0.166.0's SettingsFrame, a 116px list); the existing settings home, sidebar module and phone title checks still pass. Browser QA in the starter at 390 and 1280: Agent Integration light and dark, a section picked from the select, and the Account Security page. Not covered: a settings layout between `sm` and `md` (the list shows there, as before), and an app's edited copy of the Agent Integration page.
+
+## v0.166.0
+
+Features affected: settings. Pins: settings `sha256:c975e82c4267cd3b508e912c49c9c95afe6cb7da421f9a54b3bed3790cc14c0e` to `sha256:b822da9279c045de41ab1bf123738e16822c6b6469e304640735a17127e7fc54` (a new migration, `add_shared_local_to_workspace_mail_identities`). Config: `kit.mail_identity.shared_domain_id` (new, `KIT_MAIL_SHARED_DOMAIN_ID`, `null` by default). No ViewModel changes shape. Routes: none.
+
+The shared sending domain becomes a full mode of the workspace mail identity: mail goes out as the workspace from `<local>@<shared domain>`, the address holds when the workspace's slug changes, and the kit reads the domain at the provider so mail never goes from a domain that isn't verified.
+
+### Changed
+
+- **A workspace keeps its shared address** ([docs/mail.md](docs/mail.md)). The first mail sent from `<slug>@<shared domain>` keeps that local part for the workspace (`workspace_mail_identities.shared_local`), so a later slug change no longer moves the address. It is written when a mail is sent (on `MessageSent`, inside the workspace), never when one is built or rendered, and only for the address the resolver chose: a mail an app sends from another address on the shared domain keeps nothing. The mail has already gone when it is written, so a failed write is reported and never fails the send; the next mail tries again. A workspace that never sent follows its slug, as before.
+- **The re-check reads the shared domain.** `kit:mail-domains:recheck` reads `kit.mail_identity.shared_domain` at the provider: at once, every 10 minutes for 72 hours while it isn't verified, then daily. Once it has read the domain, mail goes from it only while the provider says verified, and from `mail.from` otherwise. Before the first read, or while the provider can't be reached, mail keeps going from the shared domain, as in v0.165.0. Each read asks the provider to verify only while the domain isn't verified, and keeps the read, with its records, when the provider refuses to verify yet. Each run prints the domain's status, with its DNS records while it isn't verified, and exits nonzero when the provider could not read it. The state is one row in the settings table (group `kit`).
+
+### Added
+
+- **`kit.mail_identity.shared_domain_id`**, the shared domain's id at the provider when it is already in the provider's account. The re-check reads it by that id; without one, the first re-check adds the domain at the provider. An id the kit already recorded for another domain is ignored, so a changed domain never inherits the last one's verified state.
+
+### Upgrading
+
+1. **Run the new settings migration**, `add_shared_local_to_workspace_mail_identities` (`php artisan migrate`). Until it runs, mail resolves as before and no address is kept.
+2. **Set `KIT_MAIL_SHARED_DOMAIN_ID` if the shared domain is already in Resend**, to its id from Resend's Domains page, and make sure the scheduler runs. Without the id the re-check tries to add the domain, Resend refuses one already in the account, the command exits 1 with Resend's reason, and mail keeps going from the domain unchecked, as before.
+
+An app without `KIT_MAIL_SHARED_DOMAIN` needs only step 1.
+
+Checked by test:mail-identity, which sends real mail through Laravel's mailer to the array transport inside a workspace and a fake provider: building or rendering a mail keeps nothing, nor does one sent from another address on the shared domain or from the platform address, and a send whose write fails still succeeds; the first send keeps `acme`, and after a slug change that workspace still sends from `acme@` while one that never sent follows its new slug. The re-check adds an unread domain at the provider and prints its records, holds mail on the platform address while pending, sends from the shared domain once verified (read by its stored id, with no verify call), keeps the last state and fails the run when the provider can't be read, keeps a pending read with its records when the provider refuses to verify, stops a domain that fails, reads by `shared_domain_id` without adding one, and treats a changed domain as unread, ignoring the last domain's id left in config. The kept address and the verified-only halves fail on v0.165.0. Not covered: a real provider (Resend) and real mail, a queued notification (the send runs in the request), and Postgres with RLS.
+
+## v0.165.0
+
+Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+Two accessibility fixes a new app meets on its first axe and keyboard pass.
+
+### Fixed
+
+- **Closing a modal opened by its URL puts focus on the page's heading** (#1057). A server-driven modal reached directly (a link in an email, a reload) has no opener, and Modal remembered its own panel, which the package had already focused, as the opener; once the modal left, focus fell to `<body>`. Modal now ignores an opener inside its own dialog, and with no opener moves focus to the page's `h1` (made focusable with `tabindex="-1"` for the move, and plain again once focus leaves it), or to `<main>` without one. A modal opened from a button still returns focus to that button.
+- **Repeater's group is no longer named by its add button** (#999). The list's `role="group"` took `add-label` ("Add instalment") as its name, which names an action, not the rows. A new `label` prop names the group ("Instalments"); without it the group has no name of its own, as inside a FormFieldset whose legend names the list.
+
+What apps do: give each Repeater that stands outside a FormFieldset a `label`. Nothing else.
+
+Checked by the browser job: People's Invite member opened by its URL and closed by Escape and by Close, at 1280 and 390px, ends with focus on the `People` heading, or on `<main>` when the page has no heading, which loses its `tabindex` once focus moves on (it fails on v0.163.0's Modal, where focus is on `<body>`); the existing checks that a local Modal returns focus to its opener after Escape and Close still pass; `?repeater-error` reads the groups by their `label`, finds none named by an add button, and an unlabelled one with no name. Not covered: a slideover or drawer opened by its URL (the same code path), and a page with neither an `h1` nor a `<main>`, where focus still falls to `<body>`.
+
+Not changed: #998 (CopyButton's markup) does not reproduce. CopyButton's rendered template, status span included, is the same from v0.18.0's own component through today's TextCopy button form, so a gap row lays it out as before.
+
+## v0.164.0
+
+Features affected: core. Config: none (`kit.brand.link` and `link_dark` now reach the kit's links). No ViewModel changes shape. Pins: core `sha256:277586d850c46930f2ce1e11d1bf92657f3a17e839689a26d1db5137ce2b422e` to `sha256:e9c82ce86009ec4b52d7f6dd27ad719dbfaff8227d2ac2bf0cf3cf3c2b74033c` (`resources/css/kit.css`).
+
+Two looks apps patched for themselves: the kit's links ignored the brand's link colour, and DescriptionList's terms outweighed their values.
+
+### Fixed
+
+- **`text-link` follows the brand's link colour** ([README › Brand](README.md)). Kit components draw links with `text-link` (SegmentLinks, ResourceWeek's and ResourceBoard's day links, a ComputedValue's sources), but no kit.css defined `--color-link`, so Tailwind emitted no such utility and those links took the colour of the text around them, muted in a muted line, whatever `kit.brand.link` said. kit.css now maps `--color-link` to `var(--brand-link, var(--foreground))` at the lowest precedence: the brand's `link` and `link_dark` where set (Brand::css prints them as `--brand-link`), else the foreground, as `config/kit.php` always described. A host's own `--color-link` still wins. A brand with `link` and no `link_dark` now prints `--brand-link: initial` in dark mode, so dark links fall back to the foreground instead of keeping a colour chosen against the light page.
+
+### Changed
+
+- **DescriptionList's values lead** ([docs/description-list.md](docs/description-list.md)). Each term (`<dt>`) is now `text-xs` and muted, and each value (`<dd>`) `font-medium` in the foreground, so a detail page reads by its values (Refactoring UI, "labels are secondary"). Every layout takes it; pairs written in the default slot keep their own classes.
+
+What apps do: run `kit:update plan|apply` for `core` to take the new `css/kit.css` (or add `--color-link: var(--brand-link, var(--foreground));` to an `@theme inline` of the app's own). An app that patched `--color-link` in its `app.css` can keep it or drop it. An app that styled DescriptionList's values itself (`font-medium` in a `description` slot) can drop the workaround.
+
+Checked by the browser job: `?text-link` reads a SegmentLinks link in a muted line, light and dark, with and without `--brand-link`, as the brand's colour or the foreground and never the muted line's (it fails on v0.163.0's kit.css, where the link is the muted colour), with axe and contrast; `?a11y` reads the term smaller, lighter and muted and the value at weight 500 in the foreground in the inline, grid and compact layouts (it fails on v0.163.0's DescriptionList). test:brand checks Brand::css for a light link alone (`.dark{--brand-link:initial}`). Not covered: a host theme with its own `--color-link`, and a brand link colour's contrast, which `Brand::contrastProblems()` already checks.
+
+## v0.163.0
+
+Features affected: none (workspace-ui's controllers and sign-in responses are kit code, not a feature resource; no pins move). Config: `kit.landing` (new, `null` by default). No ViewModel changes shape. Routes: none.
+
+"/" is a neutral landing, and each app decides where it sends people. A signed-in person with no workspace, or several and none last used, reached `/me` from "/"; they now reach the workspace chooser, `/me/workspaces`, as sign-in already sent them.
+
+### Changed
+
+- **"/" sends anyone without a single workspace to `/me/workspaces`** ([docs/catalog.md](docs/catalog.md)). The kit's home (`HomeController`) no longer picks a destination itself: it asks `HomeDestination::landing`, the one resolver sign-in also asks. By default a person with one workspace goes to it (`/@{workspace}`), a person with several to the one they last used while they may still open it, and anyone else, with none or several, to `/me/workspaces` (was `/me` from "/"). Registration and email verification redirect to Fortify's home, so with it at "/" they land there too.
+
+### Added
+
+- **`kit.landing`**, the app's own landing for signed-in people: an invokable class the container builds, or a callable, given the signed-in user and the Request and returning a URL. "/", password and two-factor sign-in, and passkey sign-in (`SignedInResponse`, `PasskeySignedInResponse`, when `fortify.home` is `kit.home` or `/me/workspaces`) all follow it, and an intended URL still wins. A value that is neither, or a return that is not a non-empty string, is an error (500), never a fallback. Null keeps the default above.
+
+What apps do: **set `fortify.home` to "/"** in a published `config/fortify.php` (an app without one already has it). An app that wants another landing sets `'landing' => App\Http\Landing::class` in its `config/kit.php`. An app with neither needs nothing; its people with no workspace or several now see the chooser rather than their account page.
+
+Checked by test:home, which follows each redirect to the page that answers: with Fortify's home at "/", a person with no workspace and one with two end on `/me/workspaces` from "/", from sign-in, from registration and from email verification, one with one workspace ends in `/@northwind`, an intended URL wins over `kit.landing`, and a `kit.landing` class and closure decide "/", sign-in and a passkey sign-in, with a bad one answering 500. The chooser and `kit.landing` halves fail on v0.162.0 ("/" ends on `/me`, and `kit.landing` is ignored). Browser QA: a fresh browser at 1280 and 390, signing in as a person with zero, one and two workspaces. Not covered: registration and email verification in a browser (the harness calls Fortify's responses, not the forms), and a real app's published `config/fortify.php`.
+
+## v0.162.0
+
+Features affected: none (the route files are kit code, not a feature resource; no pins move). Config: `kit.legacy_redirects` (new, `KIT_LEGACY_REDIRECTS`, `false` by default). No ViewModel changes shape. Routes: five old addresses are gone unless the switch is on.
+
+The kit kept redirects from every address it ever moved, in every app, forever. They are now behind one switch, off by default.
+
+### Changed
+
+- **The kit's old addresses answer 404 by default** ([docs/catalog.md](docs/catalog.md)). With `kit.legacy_redirects` off, these are no longer routes:
+  - `GET /workspaces` (was a 301 to `/me/workspaces`, or a 302 to the app's home on an auth-only app);
+  - `GET /workspaces/{id or slug}/{path?}` (was a 301 to `/@{slug}/{path}` for a member, with the query string kept);
+  - `GET|POST /tenant-invitations/accept` (was a 301 for a GET, a 308 for a POST, to `/me/invitations`);
+  - `GET /@{workspace}/dashboard` (was a 301 to `/@{workspace}`);
+  - `GET /dashboard` (was a 301 to `/`).
+
+  With it on, each redirects exactly as in v0.161.1, with the same status. The controllers (`MovedWorkspaceListController`, `MovedWorkspacePageController`, `MovedInvitationController`) stay for that. The routes read the switch as they load, so a cached route file keeps the state it was built with.
+
+What apps do: **an app whose users, mail or bookmarks may still hold an old link sets `KIT_LEGACY_REDIRECTS=true`** (or `'legacy_redirects' => true` in its published `config/kit.php`), then runs `php artisan route:cache` again if it caches routes. Check the app's own `config/fortify.php` too: a `home` of `/workspaces` or `/dashboard`, from an old published copy, now lands a signed-in person on a 404; set it to `/` (`kit.home`) or `/me/workspaces`. An app that links to none of these needs nothing.
+
+Checked by test:workspace-refusal, which loads the kit's routes with the switch on and off, then compiles each set the way `route:cache` writes it and loads it back, and sends each old address as a signed-in member: on, each is its old status (301, or 308 for the POST) to its new address; off, each is a 404, and `/@acme` still serves. The off half fails on v0.161.1's route files (`/workspaces` is a 301 there). test:starter-catalog checks the merged default is `false`, and fails on v0.161.1's `config/kit.php`, which has no key. The checks that exercise the redirects themselves (test:library's controller redirects, test:auth-only, test:workspace-route-scope) now turn the switch on. Not covered: a real app's `route:cache` command run end to end, and an app that defines its own route at one of these addresses (with the switch off it now answers there, as any app route would).
+
+## v0.161.1
+
+Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+v0.160.0's week, month and year views cut their own text in a dashboard's ~42rem main column at 1280px. Phone layouts were fine and are unchanged.
+
+### Fixed
+
+- **YearHeat fits a whole year in a dashboard column** ([docs/calendar.md › YearHeat](docs/calendar.md#yearheat)). From `md` up a square may shrink to 0.5rem (it was 0.75rem), so 53 weeks need a 38rem box, where they needed 51rem and scrolled: in a 675px box the grid was 824px wide, opened scrolled to today, and the first month showed as "lar" for Mar. Now each square is about 9px there, with the same 3px gap and a focus ring that still shows, and every month label is whole. Below `md` squares stay at 0.75rem and the grid scrolls as before.
+- **ResourceWeek's Today never reads "Tod…"** ([docs/calendar.md › ResourceWeek](docs/calendar.md#resourceweek)). In a day heading under 3.5rem wide (the week in a dashboard column, about 3rem at 1280px), today shows the badge's blue dot in place of the badge, with "Today" kept in the heading's name for a screen reader. A wider heading, and ResourceBoard's, keep the badge.
+- **MonthHeat's Nothing booked wraps instead of reading "Nothing bo…"** ([docs/calendar.md › MonthHeat](docs/calendar.md#monthheat)). A card's summary wraps to two lines in a narrow card, and the card grows when it must. Its name ("Tue Dec 8: Nothing booked") is unchanged.
+
+What apps do: nothing.
+
+Checked by a new browser check on `?calendar-zoom&dashboard`, now with the month and year in the main column beside the week, light and dark at 1280 and 1440px, in the column as it is and pinned to a 41.5rem and a 36rem frame, with axe and contrast: the year's grid is no wider than its box and no month label's text crosses the box's edge (from 41.5rem); today's heading shows the whole badge or the dot, never a cut badge, and is still named Today; no empty day's summary is cut or overflows its card; the dot at 1280px; Nothing booked on two lines; and the week alone on a 1280px page keeps the badge. It fails on v0.160.0's YearHeat (824px in a 675px box), MonthHeat (Nothing booked cut at 1280px) and day heading (the badge cut in a 67px heading in the 41.5rem frame), each swapped in alone. Not covered: an app's own font, which may be wider than the test's (the 3.5rem threshold leaves about 10px over the badge's 46px), and the year between `md` and a 38rem box, where it still scrolls and a label can be cut while scrolled.
+
+## v0.161.0
+
+Features affected: none (kit components, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+An app places staff holds (cleaning, prep, tear-down, closed) that block a whole room and wanted them on ResourceTimeline drawn as "room unavailable", not as someone's booking, with a legend key that matches and a word of its own for the phone list's Book button.
+
+### Added
+
+- **A `hold` bar variant** on ResourceTimeline and ResourceWeek ([docs/calendar.md › Holds and the legend](docs/calendar.md#holds-and-the-legend)). It is hatched in the bar's own text colour like `held`, but leaning the other way at half the period (3px stripes at 45° against held's 6px at 135°), so a room's staff time never reads as a pending booking. Without a `tone` it is slate. It takes the room like any bar, and reads "Unavailable" after its title, time and room. ResourceWeek draws it at 45° in its small bars and with the timeline's hatch in its phone list. Kept apart from `held`, not merged with it, because the two mean opposite things to the person booking: held is someone's booking waiting on payment, a hold is the room closed to everyone.
+- **An event's own `reason`**, read in place of the variant's word on any bar, in the grid, the tooltip, the phone list and ResourceWeek: "Cleaning, 6:00 AM – 7:30 AM, Nourish Kitchen, Closed for cleaning". The kit still composes the title, time and room, because the bar shows its title then its time and the name must hold that text in order (WCAG 2.5.3): a whole name of the app's own, such as "Cleaning, Nourish Kitchen, 6:00 AM to 7:30 AM", fails axe's `label-content-name-mismatch` on the bar.
+- **`TimelineSwatch`**: a legend's key, a 24×16px box drawn with a bar's own tone and variant classes, hatch included, `aria-hidden` beside the legend's text.
+- **ResourceTimeline's `create-label`** (`'Book'` by default): the word on the phone list's button for a free stretch, such as `'Reserve'`; its name adds the room and time ("Reserve Nook at 9:30 AM").
+
+### Changed
+
+- **ResourceWeek's counts leave holds out** ([docs/calendar.md › ResourceWeek](docs/calendar.md#resourceweek)). A hold isn't a booking, so a day with one booking and a cleaning reads "1 booking", not "2 bookings". A cell's count and its screen-reader count cover bookings only, and a cell of holds alone draws its bars with no count. A day of holds alone reads Nothing booked (or Day off), or Unavailable when holds cover every room's hours, never "0 bookings".
+- The token contrast check reads both of ResourceTimeline's hatches from the source and prints each one's worst case. Both are at 18%, the most that keeps a bar's text at 4.5:1 on a stripe in every tone, light and dark (4.56:1, dark neutral). A stripe stands off its fill by at least 1.31:1 (light neutral; slate, a hold's default, is 1.40:1 light and 1.50:1 dark), and the browser check now counts the stripes on a 1x screenshot.
+
+What apps do: nothing. To show staff holds, send them as events with `variant: 'hold'` (and `editable: false` when they shouldn't move), optionally a `reason`, and put a TimelineSwatch legend above the timeline.
+
+Checked by a new browser check on `?resource-timeline&holds` and `?calendar-zoom&period=week&holds`, light and dark at 1280 and 390px, each at 1x and 2x, with axe and contrast and no sideways page scroll: each legend swatch's hatch, fill and border equal its bar's; hold and held hatch at 45° and 135°; a hold without a tone takes the slate lease's fill; the names with and without a `reason`; no ghost under a hold; a 1x screenshot of each hatched bar decoded in the page shows its stripes along one row at 1.2:1 or more; on the phone, the Nook's day with the hold in its time, the hold's name and hatch, and "Reserve Nook at 9:30 AM" asking to book. The week reads both holds in its grid and list, and its day summaries read Unavailable (Monday closed in every room), 1 booking (Tuesday's lease and cleaning) and Nothing booked (Friday's tear-down alone); these fail when holds are counted. The token contrast check fails on v0.160.0's source, whose ResourceTimeline has no `hold` hatch. Not covered: Calendar (it has no `hold` variant; its `held` is unchanged), and Windows high-contrast mode, where backgrounds drop and a hold reads by its name alone.
+
+## v0.160.0
+
+Features affected: none (the new views are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+An app's staff dashboard shows today's rooms in a ResourceTimeline and wanted to zoom out to the week, the month and the year, with the period in the URL, without hand-rolling three views. The server does every date sum and sends fills, counts and URLs; the new components draw and link.
+
+### Added
+
+- **ResourceWeek** ([docs/calendar.md › ResourceWeek](docs/calendar.md#resourceweek)): rooms down in ResourceTimeline's groups, seven days across under ResourceBoard's day headings, each booking a bar inside its day at its time, overlapping bars on lines of their own. A cell whose shortest bar would be under 0.75rem shows its count instead ("3", `data-week-counted`), measured on every resize. A screen reader hears the count and every booking either way. A day with `href` links its date to that day's view. Below `md`, ResourceBoard's day-by-day list.
+- **MonthHeat** ([docs/calendar.md › MonthHeat](docs/calendar.md#monthheat)): the server's weeks as rows in its `weekdays` order (Sunday- or Monday-first), each day an Inertia Link to its URL with its count, percent and a toned meter of its 0..1 fill; an empty day reads Nothing booked (Day off when off). Each link is named "Thu Dec 17: 6 bookings, 40% full". Below `md`, a list.
+- **YearHeat** ([docs/calendar.md › YearHeat](docs/calendar.md#yearheat)): a GitHub-style heat map, weeks as columns, months labelled over the week of their 1st, five shades with a legend, every square a named link. One tab stop (a roving tabindex on today, then the last day visited): the arrow keys move a day or a week, Home and End go to the year's ends. Chosen over 365 tab stops and over a `grid` role, so each square stays a plain link; the docs say why.
+- `heatName`, `heatLevel`, `BOOKINGS` and the types `HeatDay`, `HeatWeek`, `HeatMonth`, `HeatNoun`, `WeekDay`, `WeekEvent`.
+- A Day / Week / Month / Year switch is SegmentLinks, documented with the four views; the kit adds no switch component.
+- Adoption: a `calendar.zoom` row (hand-rolled `*Heatmap*`, `*YearHeat*`, `*MonthHeat*`, `*ResourceWeek*`, `*RoomWeek*` views), with an adopted and a hand-rolled fixture; `has-calendars` also counts the three new imports.
+
+### Changed
+
+- **A compact ResourceTimeline keeps its grid down to a 30rem box** ([docs/calendar.md › Props](docs/calendar.md#props)), so a compact, fitted timeline with a 9rem room column draws rooms × hours in a dashboard's main column beside a wide aside (a 42rem box at 1280px), where it showed the room picker. The new `list-below` prop names the switch for any timeline: `'45rem'` (still the default without `compact`), `'36rem'`, `'30rem'` or `'never'`; where the hours don't fit, the grid scrolls sideways in its own box. A host that wanted a compact timeline's list between 30 and 45rem sets `list-below="45rem"`.
+- **Widget clips with `overflow: clip`, not `hidden`** ([docs/widgets.md](docs/widgets.md)). The corners clip as before, but the card is no longer a scroll container.
+- ResourceBoard's day heading is its own component (`ResourceBoardDay`), shared with ResourceWeek; ResourceTimeline's bar colours and overlap lines are shared helpers in `resourceTimeline.ts`. Both render as before; their existing browser checks pass unchanged.
+
+### Fixed
+
+- **ResourceTimeline's hour header no longer covers the first floor inside a Widget.** The Widget's `overflow: hidden` made the card the header's sticky scroller, so at scroll 0 the header sat at the shell's offset inside the card, over the first floor's heading (14px at 1440×900 in the app, 50px in the kit's check). It now ends where the first floor starts, and sticks under the shell as the page scrolls, as it does in a slide-over.
+
+What apps do: nothing. To zoom a calendar, send the days from the server and render the views under a SegmentLinks period switch, as docs/calendar.md shows.
+
+Checked by three new browser checks on `?calendar-zoom` (a dashboard over Dec 2026, today Thu Dec 17), light and dark at 1280 and 390px with axe and contrast and no sideways page scroll. ResourceWeek: two overlapping 90-minute bookings drawn as bars on two lines at their times at 1280px and as a count of 2 at 800px, a 15-minute booking making its cell a count at any width, the screen-reader text, the linked and named day headings, and the phone list by time. MonthHeat: Dec 1 under Tue and Dec 17 under Thu with Monday-first and Sunday-first weeks, the links' names and URLs, the 40% meter, Nothing booked and Day off, the tab order, and the phone list. YearHeat: 365 named links with one tab stop on today, the five shades matching the legend, months over their 1st's week, the arrow keys, Home and End and the year's edges, one Tab out and Shift+Tab back to the last day, Thursday on row 3 or 4 by the first weekday, and the grid scrolling in its own box at 390px with today in view. A fourth check (`?calendar-zoom&dashboard`) puts a compact, fitted, read-only timeline and the week in Widgets in a `main-aside-wide` column under a 111px shell, light and dark at 1280 and 1440px with axe: the timeline keeps its grid in its 42rem box, its header ends where the first floor starts at scroll 0 and sticks at 111px when scrolled, the Widget computes `overflow: clip`, the week's table fits the column without scrolling, an ordinary timeline in a full-width Widget (`&wide`) and a compact one in a 40rem slide-over have their headers flush too, and at 390px the compact timeline is the list. It fails on v0.159.0 twice over: with v0.159.0's Widget the header ends at 280px over a floor at 230px, and with v0.159.0's ResourceTimeline the compact timeline shows the room picker. `composer test:token-contrast` now reads the held hatch from `resourceTimeline.ts`, where it is shared. The browser floor goes from 749 to 753. Not covered: a real Laravel host sending these props, a host's own card with `overflow: hidden` around a timeline (the header still sticks to that card; the docs say to clip), Inertia visits through the real router (the stub Link is a plain anchor), Safari and Firefox, and a real screen reader.
+
+## v0.159.0
+
+Features affected: mcp. `mcp` re-pinned `sha256:d2141697…0a708a` → `sha256:dd2105de…c544e3` (`pages/Workspace/Settings/Connections/Page.vue`). Config: `kit.mcp.page` gains `order`, `sections` and `toggle` (all optional, off by default). `ConnectionsViewModel` gains `sections` and `access`: additive. New route `PUT …/settings/connections/allowed`.
+
+Three requests from an app moving its agent settings onto one page: ConnectionCard's actions sat under the facts at the bottom-left, ActionCard's text sat 4px left of a SettingsSection's beside it, and the Agent Integration page could be moved and retitled but held nothing of the app's own.
+
+### Changed
+
+- **ConnectionCard's actions sit in its header** ([docs/connection-card.md](docs/connection-card.md)). Connect, Reconnect or Disconnect now sit at the header's end after the status badge, centred on the title and description, as an ActionCard's do; below `sm` they stack on their own line under the text, from its start edge, and the badge stays on the title's line. Before, the ActionBar sat at the bottom of the body under the facts. This is the default, with no prop to keep the old place: every card in the kit and its specimens reads better with the action beside the state it changes, and a card with nothing in its body (no facts, state line, error or slot) now has no empty body under its header. A host test that looked for the actions after `[data-connection-facts]` should look in the header (`[data-connection-actions]`).
+- **ActionCard lines up with SettingsSection and ConnectionCard** ([docs/cards.md](docs/cards.md)). Its header and body take the section components' `px-6` at every width (they took the card parts' `px-4 sm:px-5`), so its title, description and body start at the same x as theirs: 4px further in from 640px up, 8px below. `CardHeader` and `CardBody` take `gutter="section"` for this; other cards keep their gutters.
+
+### Added
+
+- **The app's own sections on the Agent Integration page** ([docs/mcp-consent.md › The page's sections](docs/mcp-consent.md#the-pages-sections)). `kit.mcp.page.sections` lists the app's sections (`['component' => 'AgentKeys', 'order' => 150, 'props' => fn (int $workspace): ?array => …]`), each rendering `resources/js/agent-sections/{Name}.vue` with its props; a props rule that answers null leaves the section out. `kit.mcp.page.order` moves the kit's own four (approve 100, connections 200, add 300, access 400). A malformed entry is refused with a message naming the key.
+- **The "Let agents connect" switch** on the same page, when the app sets `kit.mcp.page.toggle` (`fn (int $workspace, bool $allowed): void`). It shows `kit.mcp.allowed`'s answer, saves on change through `PUT …/settings/connections/allowed` for someone with `connections.manage` (owners and admins; anyone else sees it read-only), audits `workspace.connections.allowed`, and takes effect on the next request. Without a toggle there is no switch and the address answers 404.
+
+What apps do: run `kit:update plan|apply` for `mcp` (the page is now a loop over `sections`; with no new config it renders as before). To use the new page, set `kit.mcp.page.sections`, `order` and `toggle`, and point `kit.mcp.allowed` at the same switch the toggle stores. Review any page whose layout depended on a ConnectionCard's actions being at the bottom.
+
+Checked by `composer test:mcp-authorize` (18 new checks: the default order and no switch; app sections and the kit's ordered together, props from a closure and an invokable class, a null rule leaving its section out, four malformed configs refused; the switch on for an owner and read-only for a member; turning it off calls the toggle, flips `allowed`, drops Approve and is audited; back on; a member refused 403 without calling the toggle; a non-boolean 422; the PUT route exists; no toggle answers 404) and four new browser checks: ConnectionCard's actions in the header after the badge at 1280px and stacked under the text from its start edge at 390px, light and dark, with axe and contrast (`?section-shapes`); ActionCard, SettingsSection and ConnectionCard titles, descriptions and bodies on one left edge at 1280 and 390px; the Agent page (`auth.html?auth=Workspace/Settings/Connections&sections&toggle`) drawing two app sections from `resources/js/agent-sections/` with their props in the server's order among the kit's, the switch named "Let agents connect", on, and PUTting `allowed: false` when clicked, light and dark at 1280 and 390px with axe; and the default page with no switch or app section, and the read-only switch. All fail on v0.158.3. The browser floor goes from 745 to 749. Not covered: a real Laravel host app rendering its own section files, the PUT through the full HTTP middleware stack (checked through the controller), Safari and Firefox, and a real screen reader.
+
+## v0.158.3
+
+Features affected: none (ResourceTimeline is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+A narrow ResourceTimeline bar broke its title inside a word: a 60-minute "Booked" at 1024px (51px wide) read "Booke" over "d", and a 15-minute "Desk hold" stacked one letter a line, shown as "De s…" where it was cut. The title span allowed a break anywhere (`break-words`) when a word didn't fit.
+
+### Fixed
+
+- **A narrow bar's title wraps only at a space or after a hyphen** (`break-normal`), still on up to two lines.
+- **A bar narrower than its title's longest word shows no text** and carries `data-timeline-tiny`, alongside `data-timeline-narrow`. No text rather than an ellipsis: in that width a cut word is two or three letters and an ellipsis ("Bo…", "De…"), which reads as a different word, and the bar's tone, edge and hatching still show it is there. Its tooltip and accessible name still give the whole title, time, room and state.
+
+What apps do: nothing. A host test that read a very short bar's text should read its `title` or `aria-label`, as docs/calendar.md already says.
+
+Checked by the browser job: a new check on `?resource-timeline&long-day&fit&booked` (a 60-minute "Booked" in a 9rem room column) and the overlaps desk schedule, light and dark at 1024, 1280 and 390px, reads every visible line of every bar's label off the rendered glyphs and fails on a line break inside a word, reads the 51px "Booked" bar for `data-timeline-tiny`, no text and its full tooltip and name, keeps "Team sync" (as wide, shorter words) narrow but not tiny, marks the 15-minute "Desk hold" tiny, and runs axe with contrast. It fails on v0.158.2 ("Booke" / "d"). The existing ResourceTimeline checks pass unchanged. The browser floor goes from 744 to 745. Not covered: Hubcommons' own desk and Bookings pages, Safari and Firefox (whose line breaking may differ), and a real screen reader.
+
+## v0.158.2
+
+Features affected: none (the menu panels are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+At 390px a ConnectionCard's More actions menu sat flush against the screen's right edge. The ButtonGroup menu is 256px wide, too wide to hang from its trigger either way on a phone, so Reka pushed it into the screen and stopped at the edge itself.
+
+### Fixed
+
+- **Every kit menu keeps 8px from the screen's edges**, the anchored toast's gutter. The kit's menu panel (MenuContent, which ButtonGroup, ActionBar, RowActions, DropdownMenu, InlineDropdown, HeaderActions, DataTable, Repeater, the media pieces, FloatingToolbar and WorkbenchNavigator all open) now defaults `collisionPadding` to 8, and so do the `@kit/ui` barrel's `DropdownMenuContent` and `DropdownMenuSubContent`, which the shell's user menu, workspace switcher and nav use. A caller's own `collisionPadding` still wins. Popover keeps its 16px; Select, InputSelect and the date pickers already kept 8px.
+
+What apps do: nothing. A menu near an edge now opens 8px in from it. An app that builds its menus on its own shadcn-vue `DropdownMenuContent`, not the kit's, gets no change.
+
+Checked by the browser job: on `?menu-inset`, four checks at 1280 and 390px, light and dark, open a ConnectionCard's More actions, menu-only ButtonGroups at the right and left edges, a DropdownMenu, an InlineDropdown and the barrel's DropdownMenuContent, and read each menu for 8px clear of both edges (the ButtonGroup menus still 256px), with axe and contrast on the page and each open menu. They fail on v0.158.1 (the 1280px right-edge ButtonGroup and the 390px ConnectionCard menu end at the screen's edge). The browser floor goes from 740 to 744. Not covered: a real Laravel host's shadcn-vue menu, submenus (no kit menu opens one), Safari and Firefox.
+
+## v0.158.1
+
+Features affected: none (InputNumber is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+InputNumber put its unit in the visible label as well as in the box, because the box's unit is hidden from screen readers: a booking's length read "For, minutes" over a box reading "60 minutes", and a money field "Price, CAD" over "$". The unit now shows once, in the box.
+
+### Fixed
+
+- **InputNumber's label shows only the caller's `label`.** The unit (a `unit` or `suffix`, else the currency code or "percent") moves to the input's `aria-label`, which starts with the visible label, so a screen reader still hears "For, minutes" or "Price, CAD". An `aria-label` the caller passes wins. An sr-only span inside the label would have read "Price , CAD" in Chromium, which spaces an absolutely positioned span off its text. InputMoney is a bare control with no label of its own, and no other kit component builds its label this way.
+
+What apps do: nothing. A test that finds an InputNumber by its accessible name ("Price, CAD") still finds it; one that reads the label's text now gets "Price".
+
+Checked by the browser job: on `?money`, now with a For field in minutes, two checks at 1280 and 390px, light and dark, read the visible label (For, Price, Rate) for no unit, the accessible name for the unit, the box for "60 minutes", "$" and "%", no page overflow, and axe with contrast. Both fail on v0.158.0. The browser floor goes from 738 to 740. Not covered: a real Laravel host's shadcn-vue Label, Safari and Firefox, and a real screen reader.
+
+## v0.158.0
+
+Features affected: none (the menu components and People's table are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape: People's row actions now fill `icon`, a field `Action` already had.
+
+v0.157.0 gave menu rows their verb's icon, but an app's sweep of every Settings menu found two gaps. Settings › People's member menu showed Suspend and Make owner bare beside Remove's trash, and a hand-placed `DropdownAction` took `icon` only as a CSS class for an `<i>`, with no icon font shipped, so its menus could not follow the every-row-an-icon rule at all.
+
+### Added
+
+- **Suspend, Reinstate and Make owner have icons.** The verb map adds Suspend `pause`, Reinstate `play` and Make owner (or Transfer ownership, Concierge's own label) `crown`, by key (`suspend`, `reinstate`, `make-owner`, `transfer-ownership`) or the label's first word. Suspend is a pause rather than a person with a cross, because it is a hold that Reinstate lifts with the roles kept, and it fits a suspended subscription or sync as well as a person; a cross would read as Remove. Make owner never matches Make active (`check`), and "Make owners", "Make ownership report", "Suspended members" and "Transfer funds" get nothing.
+- **`actionIcons` names `crown` and `user-cog`.**
+- **`DropdownAction` draws the kit's icons.** Its `icon` may name one in `actionIcons`, and with no `icon` the verb map picks one from the action's `key` or label, as every descriptor menu does. An `icon` the kit doesn't name is still the older CSS class on an `<i>`. A destructive `DropdownAction` is now red, label and icon, with or without a confirmation (before, only a confirmed one was).
+
+### Changed
+
+- **Settings › People names each row action's icon:** Change role `user-cog`, Suspend `pause`, Reinstate `play`, Make owner `crown`, Remove `trash`; on an invitation, Resend `send`, Copy link `copy`, Revoke `ban`.
+- **docs/single-actions.md › Menu rows** lists the new verbs and drops the advice to give a `DropdownAction` an icon class.
+
+What apps do: nothing for People or for hand-placed menus whose labels the map knows; their rows now show icons. A `DropdownAction` with a verb the map doesn't know needs `icon` set to a kit icon name. An app that passed a CSS class keeps it.
+
+Checked by `composer test:js` (`tests/js/actionbar-wrap.test.mjs`: the new verbs by key and by label, Make owner against Make active and near-misses, People's member menu, the new icons imported, and `DropdownAction`'s icon choice and red rows) and `composer test:people-suspend` (each People row action's `icon`, from the real Concierge). On v0.157.0, four of the nine JS tests and the People check fail. The browser job adds two sets of checks, each at 1280 and 390px, light and dark, with axe and contrast on the page and on the open menu. In People (`people.html`, on the real Inertia and inertiaui Modal), Ana's row menu shows Suspend's pause, Make owner's crown and Remove's red trash. On `?menu-icons`, a hand-placed ButtonGroup of nine `DropdownAction`s (disabled, confirmed, download, new tab and plain rows) shows every icon left of its label, with Revoke access and Remove red, icons too, and a CSS-class `icon` is still drawn as an `<i>`. Both fail on v0.157.0. The browser floor goes from 730 to 738. Not covered: a real Laravel host's shadcn-vue menu, Safari and Firefox.
+
+## v0.157.0
+
+Features affected: none (the action components are kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+The kit says every menu row carries an icon, but its verb map knew only Add, Edit, Delete, Cancel, Reopen, Merge and Download, and `actionIcons` had no names for other common verbs, so an app could not even pass them. An app's split button "Reconnect with Square" opened a menu with Replace and Disconnect bare beside Add connection's plus.
+
+### Added
+
+- **Menu rows get an icon for more verbs.** In every descriptor menu (ActionBar's and ButtonGroup's, a split button's included, a header's More, RowActions, FloatingToolbar) a row with no `icon` takes one from its `key`, else from its label's first word: Revoke and Void `ban`, Connect `plug`, Disconnect `unplug`, Reconnect `refresh-cw`, Replace `replace`, Link `link`, Unlink `unlink`, Pair `link-2`, Approve and Make active `check`, Check `circle-check`, Test `flask-conical`, Resume `play`, Pause `pause`, Archive `archive`, Restore `archive-restore`, Send and Publish `send`. The earlier verbs are unchanged. Only a whole first word counts: "Reconnect with Square" is Reconnect, "Disconnect" is never Connect, and "Connection settings", "Checkout", "Check in guest" and "Resend invoice" get nothing (docs/single-actions.md › Menu rows has the whole table).
+- **`actionIcons` names each of those icons**, so an action can also pass them as its own `icon`.
+
+### Changed
+
+- **The convention is written down.** Every menu row has an icon on the left, from the action's `icon` or the verb map; a destructive row is red with its icon; no menu mixes rows with and without icons (docs/single-actions.md › Menu rows, README › Page header actions).
+
+What apps do: nothing for these verbs; a menu that mixed rows now shows every row's icon. A row whose verb the map doesn't know still needs `icon`. `DropdownAction`, placed by hand, takes `icon` as a CSS class and infers nothing, as before.
+
+Checked by `composer test:js` (`tests/js/actionbar-wrap.test.mjs`): each new verb by key and by label, an explicit `icon` winning and no default inline; the first-word edge cases (Reconnect, Disconnect, Connection, Checkout, Check in, Resend and others); the split menu's four rows; and every default naming an icon `actionIcons` imports. On v0.156.1 all three fail. The browser job builds `?menu-icons` and, at 1280 and 390px, light and dark, opens the split button's menu: Replace, Add connection and Disconnect each show their icon left of the label, none is an icon-sized spacer, Disconnect and its icon are red; a second menu shows all sixteen other verbs' icons, Revoke and Void red. axe runs with contrast on the page and on each open menu. The browser floor goes from 726 to 730. Not covered: a real host's shadcn-vue menu (the job's menu item is reka's with the host's flex layout added), `DropdownAction`, Safari and Firefox.
+
+### Tests
+
+- **The mail snapshots hold on Laravel 13.47.** Its mail theme wraps a body link with `overflow-wrap: break-word` where earlier releases used `word-break: break-all`, so `composer test:mail-render` failed on the highest dependencies. The check now writes and compares that rule in the earlier form, so one snapshot serves every Laravel version composer.json allows; the subcopy URL still breaks anywhere through its own `break-all` span. No mail changes.
+- **Security's row modals are checked refusing a save.** v0.156.0 moved Rename, Remove and Sign out into one Modal per row, but no check ran those modals on the real `@inertiaui/modal-vue`, and none read a refused save. The browser job now builds Account › Security into `people.html` (the real package) and, at 1280 and 390px (the bottom sheet), light and dark: Rename with an empty name is held by the field and not sent; a name of spaces is sent as PATCH to that passkey's URL, refused with a 422-style error, and the error shows inside the modal (`aria-invalid`, `aria-describedby`), which stays open; Cancel discards it, and the next row's modal starts from its own name with no error and renames only that passkey. Sign out works the same way: an empty password is not sent, and a wrong one is sent as DELETE to that device's URL, refused inside the modal, which stays open, with nothing signed out. The other device's modal starts empty and signs out only that device. axe runs on each refused modal. Both tests fail on a Modal that closes on error, and on a page that posts to another row's URL. The browser floor goes from 718 to 726. Not covered: Remove passkey's refusal on the real package (forms.html's stand-in still checks it), a real Laravel host, Safari and Firefox.
+
+## v0.156.1
+
+Features affected: none (TableQuery is kit code, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+TableQuery sorted by one column, so on PostgreSQL rows tied on it came back in any order. In an app, two orders sharing a pickup window swapped places after one was updated, and a tied row could repeat or go missing across pages.
+
+### Fixed
+
+- **Rows tied on the sort column keep a stable order.** After the requested or default sort, TableQuery orders by the model's key in the same direction (ascending with no sort at all), so reversing the sort reverses the rows exactly. A sort already on the key adds nothing. Pagination stays offset-based; it now splits tied rows the same way on every page (docs/data-table.md › Ties).
+
+What apps do: nothing. A test that expected tied rows in insertion order on a descending sort now sees them by key, descending.
+
+Checked by `composer test:tables`: on a synthetic orders table with three rows sharing a pickup time and inserted out of key order, the default and descending sorts return the tied rows by key and emit `ORDER BY "pickup", "orders"."id"` in the sort's direction; an update to a tied row keeps the order; two pages cover the rows with none repeated or skipped; a sort on the key adds no tie-break; no sort orders by the key. On v0.156.0 it fails at the first check. Not covered: PostgreSQL itself (the gate runs on SQLite memory, which returns ties in key order anyway, so the check reads the emitted ORDER BY), and a host's own query that already orders by something before TableQuery's sort.
+
+## v0.156.0
+
+Features affected: settings (re-pinned `sha256:3c1e24b1…43faf7` → `sha256:c975e82c…c14c0e`: General, Email sending and Setup), workspace-ui (re-pinned `sha256:c8d266ae…09edfa` → `sha256:82812752…66a9d3`: Security and People), mcp (re-pinned `sha256:f94e9057…80e048` → `sha256:d2141697…42708a`: Agent Integration). Config: none. No ViewModel changes shape. Form payload: unchanged (every form posts the same fields to the same routes).
+
+An app's Settings audit on 0.154 found the kit's own settings pages breaking the kit's build rules (hand-drawn cards, headings and margins, a card nested in a card, button classes on a link, a field inline in a row), and apps hand-rolling a Badge, a label and muted text for a viewer who may not flip a switch.
+
+### Added
+
+- **A read-only switch states the setting in words.** `InputSwitch`'s `readonly` drops the control and keeps the label and description, with the state as a Badge: "On" (success, with a dot) or "Off". It submits nothing and takes no focus. `ListRow`'s `switch-readonly` does the same in a row (docs/list.md › Read-only switches). A locked `LockedForm` is unchanged: use it for a whole form, and `readonly` for a switch on its own.
+- **DataTable words its first-use empty state with `empty`.** The same fields as a `ListEmptyData` (`title`, `description`, `action`) plus an `icon` name, so a page passes the server's empty state instead of filling the `empty-first-use` slot with its own EmptyState. The slot still wins; `no-results` is unchanged (docs/data-table.md).
+- **A Modal's or FormActions' submit can be destructive.** `submit.destructive` draws it as the destructive button, as the descriptor's own flag says.
+
+### Changed
+
+- **General** is a `LockedForm` round its FormCard: a viewer who may only read sees every control read-only and the kit's notice where Save was, in place of a disabled fieldset and a hand-padded line. Date & time is a `FormFieldset` (an `<h3>` in its legend) rather than a hand-drawn section.
+- **Email sending** reads the same way to a viewer (`LockedForm`). The "Mail will show as" tile is a `DescriptionList` in the FormCard, and the domain is a `SettingsSection` of its own, its DNS records a `List`, with no hand-drawn card, `<h2>` or margins.
+- **Setup** is one `SettingsSection` per group, its rows a `List` with the state Badge on each row's title line; Send a test mail is the Mail section's footer.
+- **Agent Integration**'s "Connect an agent" is a `SettingsSection` with a `List` row per agent; a one-click install is a kit `Button` (secondary) at the row's end, not a primary-coloured `<a>`. With no connection and no way to add one, the table's empty state says "No agents are connected".
+- **Security**'s passkeys and signed-in devices are `SettingsSection`s of `List` rows. Rename, Remove and Sign out open a `Modal` that asks for the name or the password and sends it (Remove and Sign out with a destructive confirm), so no field sits beside a button in a row. Add a passkey is the Passkeys section's footer. "Sign out other sessions" is its own FormCard after the devices, no longer nested in a section.
+- **People**'s Invite is the page's header action and the only-owner EmptyState's action (a `dialog` descriptor, which the kit opens as its modal), with no hand-rolled button classes; the invitations empty state is DataTable's `empty`.
+
+What apps do: nothing for the components. Take the pages (`php artisan kit:scaffold settings --diff`, `workspace-ui --diff --only=resources/js/pages/Workspace/Account/Security/Page.vue,resources/js/pages/Workspace/Settings/People/Page.vue`, `mcp --diff`), or `--force` those never edited. A browser test that typed into a passkey's or device's row field now opens its row's Modal first.
+
+Checked by `tests/js/settings-stubs.test.mjs` (`composer test:js`): each of the six stubs is free of the audit's patterns (a hand-written heading, a hand-drawn card, an outer margin, a hand-padded footer, a bordered list, button classes on a link, a stripped EmptyState, the bare "none" line, a disabled fieldset, a field inline in a row); on v0.154.3 all six fail. The browser job's `?settings-pieces` (light and dark, 1280 and 390px, axe with contrast): read-only switches and rows have no `role=switch`, read On and Off beside their label and description, and submit nothing; DataTable's `empty` shows its title, description and action, and the slot wins. On v0.154.3 it fails at the first check. The passkey, device, Email sending and AI assistants tests read the new pages; the recorded form payloads are unchanged. By hand in a fresh browser at 1280 and 390px, light and dark, with axe and before/after screenshots: General and Email sending as an admin and as a viewer, Setup, Security, Agent Integration, and People (members, only the owner, no invitations); axe reported nothing new and no page errors. Not covered: the pages in a real Laravel host (the browser job's harness only), the real inertiaui Modal for Security's local modals (the auth build uses its stand-in), Safari and Firefox.
+
+## v0.155.1
+
+Features affected: shell (re-pinned `sha256:ac2d61e1…53be3474` → `sha256:cc7b8735…68f95bb8`: `Workspace/Partials/GlobalSearch.vue` keeps its ⌘K hint off the placeholder). Config: none. No ViewModel changes shape.
+
+At 1280px a long workspace name leaves the bar's search field narrow (about 198px in an app), and the ⌘K hint, drawn over the field's right end from `xl`, sat on top of the placeholder ("Search <workspace name>"), which ran under it, with a clipped letter showing past it. It covered the end of a 288px field's placeholder too.
+
+### Fixed
+
+- **The search field's text stops short of the ⌘K hint.** While the hint shows, the field keeps 2.75rem free at its right end, so the placeholder, typed text and the clear button all end before it. The hint now sits 0.75rem from the field's edge, matching the field's own padding, rather than 2rem in, where it had left room for the clear button it now sits beside.
+- **A field too narrow for the hint hides it.** The field's box is a size container: the hint shows from `xl` only while the field is at least 15rem wide. A narrower field (a long name, many pages, the bell) gives the placeholder its whole width; ⌘K, Ctrl+K and `/` still focus it. A bar whose pages hold search at its 160px floor at 1280 now shows no hint.
+
+What apps do: take the partial (`php artisan kit:scaffold shell --diff --only=resources/js/pages/Workspace/Partials/GlobalSearch.vue`, or `--force` it if never edited). It needs Tailwind v4's container queries, which are in core.
+
+Checked by the browser job (`shell.html`, the real Workspace Layout, now with session-ui's "Search <name>" placeholder): at 1280 and 1440, with a long and a short name, with and without the bell, light and dark, the placeholder's text box (its run clipped to the field's content box) and the field's content box end left of a shown hint; a 288px and a 276px field show the hint and a field at its 160px floor does not. On v0.155.0 it fails at the first case (the placeholder runs from 869 to 1131px under a hint at 1088 to 1112px). The existing long-name, switcher-priority and field-contrast checks pass unchanged; the brand-preset contrast check now reads the hint on a four-page bar, since the default bar's field sits at its 160px floor and no longer shows it. By hand in a fresh browser at 1280, 1440 and 390px, light and dark, with a long name and the bell: the placeholder and typed text (with its clear button) stop about 12px short of the hint in a 276px and a 288px field, a field held at 198px and 239px shows no hint and one at 240px does, ⌘K focuses the field, and at 390px the search sheet is unchanged; axe (WCAG 2.2 AA, contrast on) is clean at 1280 and 1440 and reports only a `target-size` node at 390px that v0.155.0 reports too. Not covered: Safari and Firefox, a real app's bar (the 198px case was held by style in the browser job's shell), and a host whose own Tailwind build is older than v4.
+## v0.155.0
+
+Features affected: none (library components `Kit/Layout/CollectionSection.vue`, and so `Kit/Card/CollectionCard.vue`, and `Kit/Layout/ListRow.vue`; docs/collection-section.md, docs/list.md and docs/see-all.md; no resource pins change). Config: none. No ViewModel changes shape.
+
+On a settings page with two CollectionCards, such as Settings › Kiosks, the add button sat top right on one card and dropped under the description on the other. The title and description took their full one-line width in a wrapping row, so a 776px description beside a 146px button at 1280px pushed the button down, while a 738px one did not. On a phone each list row's Revoke fell onto a line of its own, and in a tall row it floated halfway down beside the row's code panel. A minor version, because every ListRow changes.
+
+### Changed
+
+- **The header action stays top right, level with the title.** From a 28rem header (a container query on the header, not the viewport), the title and description take what the actions leave (`flex: 1 1 0`, `min-width: 0`) and the description wraps beside them. The actions keep their size (`shrink-0`, at most two thirds of the header) with their top level with the title's, or centred on a title with no description. In a narrower header the actions wrap under the description, as before.
+- **A ListRow's controls stay on its title's line.** The text takes what the switch, `#control`, `menu` and `actions` leave, so at 390px those stay beside the title at the end, and a long title or description wraps beside them. They sit at the top of the row, so in a tall row they stay by the name, not halfway down. Next to a control the text is at least 32px tall and centred in it, so a one-line row looks as before. On a phone the `meta` slot goes onto a line of its own under the text, at the end, and `actions` take at most half the row: the ActionBar keeps its main action and puts the rest behind its ⌄. A `#leading` grip stays on the text's first line. This changes every ListRow, in cards or not.
+- **A small card's header action is a small button.** Plain GET navigation in the header ("New case") is a secondary `size="sm"` Button (14px, 32px tall) instead of 12px grey text, so it outranks the Sort by menu.
+- **The empty title is one step below the card title.** It is 14px (was 16px): under a `section` card's 16px title, and the size of a `compact` card's.
+- **An empty section has no see-all.** There is no footer link, no header see-all and no title link, because the list behind it is empty. Someone after older items reaches the index from the menu instead.
+
+What apps do: nothing. A page that put its own controls in a ListRow's default slot with `ml-auto` to push them right can move them to `#control`. Wide content that can't wrap in a row's default slot has less room on a phone beside a control: at 390px a `whitespace-nowrap` 36px code (a pairing code panel) runs past its own panel, so such a page lets it wrap or steps its size down below `sm`. A test that expected an empty card's see-all, or a row's control on its own line at 390px, expects the new layout.
+
+Checked by the browser job. The new `?kiosks` page (two `section` CollectionCards with ListRows, modelled on a host's Settings › Kiosks) passes at 1280px, where each card's button top is level with the title beside a description that wraps to two lines. At 390px Revoke shares each desk name's line, and at 1280px it stays by the name in the tall row with its pairing code. Revoke asks, then folds the row away. An empty card pairs a desk from its header. Axe passes with contrast, light and dark. On `?collection-section` an empty card has no see-all, title link or footer, its empty title is no larger than the card title, and the header's "New case" is a 14px button at least 32px tall. The existing ListRow checks (switch, sortable, intercepted menu, leading grip, axe at 1280 and 390px) pass with the controls on the title's line. On v0.154.3 the header, row and empty see-all checks fail (at 390px the centre of each Revoke sat 64px or more from its name's, and the empty card still linked "All overdue cases"). By hand in a fresh browser at 1280 and 390px, light and dark, on `?kiosks`, `&empty` and `&pairing`, the page was used as a person would use it: pair a desk, add a kiosk, revoke one, open the folded lists. Not covered: a consumer app (HC picks this up on its next kit update), the dashboard's widget cards by hand (their browser checks pass), Safari and Firefox.
+
+## v0.154.3
+
+Features affected: none (library components `Kit/Feedback/Toaster.vue` and `Kit/Feedback/toastPlacement.ts`, and docs/toasts.md; no resource pins change). Config: none. No ViewModel changes shape.
+
+An `anchored` toast's bubble was centred on its trigger and never held inside the screen, so a trigger near a screen edge drew part of it off screen. An app saw its bubble start at x = -21px on a 390px phone, for a button at a drawer's left edge, over the drawer's description.
+
+### Fixed
+
+- **The anchored bubble stays on screen.** It is still centred 8px above its trigger, but its centre is held between half its width plus 8px and the screen's width less that, so the whole bubble sits at least 8px inside each edge and still over the trigger. The Toaster renders it unseen first to read its size, then places it (`bubblePlace()`, internal to the Toaster). The bubble has no arrow, so nothing else moves.
+- **A bubble that can't fit beside its trigger is a list toast.** When it is wider than the screen less both gaps, has no room above the trigger, or would be held off the trigger's centre, the toast shows in its list at the shell position, like a toast with no trigger. The bubble's text no longer wraps.
+
+What apps do: nothing.
+
+Checked by `tests/js/toast.test.mjs` (centred with room, held 8px in at the left and right edges at 390px, the exact fit, too wide, no room above, a trigger whose centre is off screen) and the browser job (`shell.html?module=1&toasts`, the real Workspace Layout): a trigger flush with the left and right edges at 1280 and 390px keeps the whole bubble on screen and over the trigger, with no list toast, and a message too long for 390px shows as one list toast. On v0.154.2 it fails at the first case (the bubble spans x = -60 to 104px at 1280). By hand in a fresh browser at 1280 and 390px, light and dark: a drawer flush with the left edge whose Copy link button was clicked, and a Save button at the right edge, each drew the bubble 8px inside the edge, with axe (contrast on) clean and no page errors. Not covered: the bubble's place after a scroll or resize while it shows (it stays where it was drawn, as before), the inertiaui driver's bubble (the same code path), Safari and Firefox.
+
+## v0.154.2
+
+Features affected: none (library `Tey\Kit\Honeypot\Honeypot` and docs/honeypot.md; no resource pins change). Config: none. No ViewModel changes shape.
+
+A person on a public form with the kit's bot trap who got any validation error and sent again within `kit.honeypot.min_seconds` (3 by default) was taken for a bot: thanked, and nothing kept. The page's render after the error gave them a brand-new start time, so their clock restarted. The long-open message ("This form was open for a long time. Send it again.") asks for exactly that quick resend, so it always went this way.
+
+### Fixed
+
+- **Sending again after an error is kept.** `Honeypot::field()` reads the start time the person sent from Laravel's old input, flashed with the error. It keeps their clock running from the first page, but never starts it later than `min_seconds` ago, so a quick fix-and-send is not caught, and sending again at once after the long-open message is neither caught nor refused again. A send still inside the minimum keeps its own clock (still caught), and a tampered or missing start time gives a fresh one, as before. `field()` takes an optional `minSeconds`, for a form whose `caught()` uses its own.
+- **The `useForm()` recipe sends the new start time.** docs/honeypot.md now copies `props.honeypot.started` into the form's data on each render. Without it, a `useForm()` form kept its first start time and, once open too long, was refused with the same message on every send until the page was reloaded. `<Form>` posts the hidden field, which already follows the prop.
+
+What apps do: nothing for `<Form>`. A page that builds a `useForm()` with `form_started` adds the `watch` from docs/honeypot.md › The page. A form with `Honeypot::caught($request, minSeconds: n)` passes the same `minSeconds` to `Honeypot::field()`.
+
+Checked by `composer test:honeypot` on Laravel's real validator, encrypter and an array session with a frozen clock: a page rendered again after an error with the old input lets a send a second later through, a form open a day and a second is refused and then sent again at once is neither caught nor refused, a send inside the minimum is still caught, a tampered or absent start time gives a fresh one, and `field(minSeconds:)` matches `caught(minSeconds:)`. On v0.154.1 the first of these fails (caught). By hand in a minimal Laravel host (a public contact page with `Honeypot::field()`, `new Honeypot` and `caught()` as docs/honeypot.md shows, 3 s minimum, 10 s maximum) in a fresh signed-out browser at 1280 and 390px: a person who left out their name, typed it and sent at once, and one who left the form open past the limit and pressed Send again, were both kept; on v0.154.1 both were thanked and nothing was kept. Not covered: an Inertia `useForm()` page in a browser (the docs change), Safari and Firefox.
+
+## v0.154.1
+
+Features affected: session-ui (re-pinned `sha256:aa60e5d9…8fc7ff` → `sha256:127cc60f…ccef5e`: `Workspace/Error/Page.vue` takes a guest's home from the server and words a 404 as not found). Config: `kit.errors.guest_home_url` (new, `"/"` by default). `ErrorViewModel` gains `home_url`; `types/kit.d.ts` regenerated.
+
+A real visitor on a public site, signed out, hit a 404 on 0.152.0 through 0.153.2, read "Your access or the resource may have changed" as if they had been refused, and pressed "Go to the home page" to land on the sign-in page.
+
+### Fixed
+
+- **A guest's "Go to the home page" goes to the public home.** The page hard-coded `/`, which on a host whose `/` is the kit's home with no `kit.home_guest` sends a guest to sign in, and `kit.errors.home_url` only ever applied to a signed-in viewer. The server now sends the way home: `kit.errors.guest_home_url` for a guest (`"/"` when unset, so nothing moves until an app sets it), and the signed-in way back (`home_url`, "your workspaces" or `fortify.home`) for everyone else. A guest's `recovery_url` and `recovery_label` are that public home too ("Go to the home page"), so a host's own page that reads them no longer sends a guest to `/me/workspaces`; the kit's page still offers a guest Sign in first. An empty or non-string `guest_home_url` stops the boot, as `home_url` does. One key beside `home_url`, rather than `home_url` for guests too: the signed-in home (`/next`, `/me/workspaces`) is usually behind sign-in.
+- **A 404 says the page isn't there.** Its message is "This page doesn't exist. It may have moved, or the link may be wrong." and its heading "We can't find this page", signed in or not; a guest's 404 no longer swaps in the sign-in copy. A 403 (and 401) keeps the refusal's copy: "This request is unavailable…" signed in, and for a guest "This page may not exist, or you may need to sign in to see it."
+
+What apps do: set `kit.errors.guest_home_url` to the public page a guest should land on (a marketing page, `/` when it is public) when `/` sends a guest to sign in. Take the page (`php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Workspace/Error/Page.vue`, or `--force` it if never edited) and regenerate the app's TypeScript types (`php artisan types:generate`, or the app's own command) so the page declares `home_url`; with stale types the link falls back to `/`. A test that reads a 404's message looks for the new copy.
+
+Checked by `composer test:session-ui-core` through the HTTP kernel, signed in and as a guest, on a full page load and an Inertia visit: a 404 carries the not-found message and a 403 the refusal's; a guest's `home_url` and recovery link are `/` with `guest_home_url` unset (with `home_url` `/next` too) and `/site` when set, while a signed-in viewer's stay `home_url`. On v0.153.2 the first check fails (no `home_url`). `composer test:host-boot` refuses a blank `guest_home_url`. The browser job's guest error tests (1280 and 390px, light and dark) read a 404's not-found copy and heading, a 403's guest copy, and "Go to the home page" to `&guest-home=/site`; on v0.153.2's page all four fail (the link is `/`). By hand in a consumer app (workspace-ui, `/` the kit's home with no `home_guest`) in a fresh signed-out browser at 1280 and 390px, light and dark: an unknown URL reads the not-found copy and "Go to the home page" lands on the app's public page (`guest_home_url` `/privacy`); on v0.153.2 it landed on `/login`. Signed in, the same URL reads the not-found copy and "Return to your workspaces" lands there. Not covered: a 403 in that app by hand (a guest is sent to sign in before one), a host's own `errorPages()` renderer, Safari and Firefox.
+
+## v0.154.0
+
+Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+ResourceTimeline's now-line was hard to see. It was drawn once per row, so it broke at every row border and floor heading and was a short tick when one room showed. It was 2px under the bars, so it disappeared behind them, and the hour axis didn't mark it.
+
+### Changed
+
+- **One now-line for the whole grid.** It runs from the hour axis to the bottom of the grid, through the floor headings, and is at least 6rem tall when one room shows. It still sits under the bars, as in v0.152.1, so a bar's label stays readable, and a faint destructive halo keeps it visible beside a bar.
+- **The hour axis shows the time.** A red pill on the axis, centred on the line, reads the current time ("2:30 PM", in the viewer's clock). The hour label it would cover is left out. The head stays hidden from screen readers; instead the grid reads "Now, 2:30 PM" after its caption.
+
+### Added
+
+- `data-timeline-now-label` on the pill. `data-timeline-now` is now one element for the grid, not one per row.
+
+What apps do: nothing. A test that counted one `data-timeline-now` per row now finds one.
+
+Checked by the browser job's new `ResourceTimeline now-line` test (`?resource-timeline` and `&single`, one floor with one room) in light and dark at 1280 and 390px. It checks that one line sits at 2:30 pm on a fixed clock, is at least 96px tall, spans every row and floor heading without a break and paints over each heading. It checks that the pill reads 2:30 PM, is centred on the line within 1.5px, matches the line's colour and sits inside the head, with no hour label under it. It checks that the grid reads "Now, 2:30 PM" and that axe passes with contrast. On v0.152.2 the test fails: it finds five lines in two floors, and the one-room line is a single row tall. The v0.152.1 overlaps test passes unchanged, including its hit test where the line crosses a bar. The browser floor goes from 711 to 712. Not covered: a consumer app's own pages, Safari and Firefox.
+
+## v0.153.2
+
+Features affected: core (`CoreProvider`'s error rendering), shell (re-pinned `sha256:60d59430…232f00` → `sha256:ac2d61e1…be3474`: `Workspace/Partials/PublicShell.vue` provides `kit.public.top`) and session-ui (re-pinned `sha256:29407029…515770` → `sha256:aa60e5d9…8fc7ff`: `Workspace/Error/Page.vue` takes it). Config: none. No ViewModel changes shape.
+
+An app on core, shell and session-ui (no workspace-ui) on 0.152.2 through 0.153.1 still answered a 404 with a 500 when its public directory had no Vite build at all, and its guest error page's heading sat flush under a PublicShell header mounted with `:padded="false"`.
+
+### Fixed
+
+- **An error keeps its status when the error page can't render.** 0.152.2 renders the kit's page while no Vite manifest is found, for hot and test runs, so with no `public/build/manifest.json` and no `public/hot` its root view's `@vite` threw and `abort(404)` became a 500. Now, if rendering an error page throws (the kit's or a host's own `Registry::errorPages()` renderer), the failure is reported and the error falls back at its own status: Laravel's page for an HTTP error, the code's message for a registered code. ErrorPages::built() is unchanged, so tests and `npm run dev` keep the kit's page.
+  Features affected: core
+- **A guest's error page keeps its gap under the PublicShell's header.** A branded site mounts the shell with `:padded="false"` and spaces its own pages; the kit's error page relied on the shell's padding, so its heading sat flush under the header at every width. The shell now hands the top padding it dropped to its page (`pt-8 sm:pt-12`, `pt-8` with `align-bars`), and the error page takes it: the heading sits as far under the header as in a padded shell. Side padding stays the host's.
+  Features affected: shell, session-ui
+
+What apps do: nothing for the status fix. For the gap, take both stubs: `php artisan kit:scaffold shell --diff --only=resources/js/pages/Workspace/Partials/PublicShell.vue` and `php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Workspace/Error/Page.vue` (or `--force` either if never edited). Either one alone changes nothing; both keep working.
+
+Checked by `composer test:session-ui-core` with the public path swapped to an empty directory (no manifest, no hot file) on a host whose root view loads each page's Vite entry: `abort(404)` from a route, a URL no route matches, and a POST with no CSRF token are Laravel's own 404, 404 and 419, a registered code is its message at its status (410), and the Vite failure is reported. On v0.153.1 the `abort(404)` is a 500. The browser job's new error-gap tests put the guest error page in the PublicShell padded and with `:padded="false"` (with and without `align-bars`, in a host's `px-6 pb-10` wrapper) at 1280 and 390px, light and dark: the heading starts 48px under the header at 1280 (32px with `align-bars`) and 32px at 390 in both, with no sideways scroll and axe (contrast on) clean on the unpadded pages; on v0.153.1 the unpadded heading is 0px under it. Not covered: a consumer app's own root view and layout, Safari and Firefox.
+
+## v0.153.1
+
+Features affected: none (library components `Kit/Calendar/ResourceTimeline.vue`, `Kit/Form/PeriodPicker.vue`, `Kit/Layout/CollectionSection.vue` and `Kit/Media/ItemStack.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+The browser job's axe-core goes from 4.11.0 to 4.14.1, whose `label-content-name-mismatch` (WCAG 2.5.3) now reads a name word by word, drops bracketed text and joins neighbouring elements' text with no space. Four components gave a control a name that did not contain the words it shows, so speech input ("click New 4") could miss it.
+
+### Fixed
+
+- **A ResourceTimeline bar's name starts with what it shows.** It reads title, time, room, then state ("Pending workshop, 1:00 PM – 3:00 PM, Loft, Held"); the room came between the title and the time. The tooltip is the same text.
+- **A month in InputMonth's grid is named as it is shown.** "Jan 2026", not "January 2026", in the popover and in the phone's bottom sheet.
+- **A CollectionSection segment tab is named by its text.** A tab with a count is "New 4", what it shows; its `aria-label` "New (4)" is gone.
+- **An ItemStack fanout row is named by its content.** "Open Shot 1: One" and its meta, where "Shot 1" is hidden text; the `aria-label` "Open Shot 1 (One)" is gone. Move and Remove keep their names: they show an icon only.
+
+What apps do: nothing. A test or script that finds a bar, a month, a segment tab or a fanout row by its old name looks for the new one. A CollectionSection header action's `ariaLabel` should start with its visible label ("New case in Open cases"), as docs/collection-section.md now says.
+
+Checked by the browser job on axe-core 4.14.1, light and dark at 1280 and 390px: its axe runs on the ResourceTimeline pages, the date pickers' phone sheets, CollectionSection and CollectionCard, Small pieces and the ItemStack fanout drop zone pass. On v0.153.0 13 tests fail on 4.14.1. The harness's Small pieces page now paints `bg-background`, so its dark ActionBars are read on the dark surface, not the browser's white, and its header action fixture's `ariaLabel` starts with its label. The browser floor stays at 707. Not covered: a consumer app's own pages, screen readers, Safari and Firefox.
+
+## v0.153.0
+
+Features affected: none (library components `Kit/Card/ActionCard.vue`, `Kit/Card/CardHeader.vue`, `Kit/Form/Composer.vue` and `Kit/Overlay/ModalPanel.vue`; no resource pins change). Config: none. No ViewModel changes shape.
+
+An app using ActionCard as a floating drawer pinned its own ghost X and padded `[data-card-header]` for it, and couldn't make the card's body scroll under a height cap. Its Composer couldn't take `data-1p-ignore` or `autocomplete="off"` on the field. And a slideover Modal clipped the top of its first field's focus ring.
+
+### Added
+
+- **ActionCard closes like a drawer.** `dismissible` puts a ghost close X, named by `dismissLabel` (`Close` by default), in the header's top-right corner and emits `dismiss`; `#dismiss` replaces it with your own button. It sits outside `#actions`, at the same spot in every card, and the header keeps room for it (56px, 64px on a phone), so a long title truncates before it and the actions end left of it. `CardHeader` has the same `#dismiss` slot.
+- **`body="scroll"` on ActionCard.** The card becomes a flex column and its body takes `min-h-0 flex-1 overflow-y-auto`, so a card capped in height keeps its header in view and scrolls its body. The scrolling body takes focus, so it scrolls by keyboard.
+- **docs/cards.md** shows the drawer, sets a drawer's title size with the existing `--kit-card-title` token on the card, and says a confirm-step ActionCard may hold the filled red button with `tone` unset.
+
+### Changed
+
+- **Composer's attributes go to its field.** Anything not a prop (`data-1p-ignore`, `autocomplete`, `spellcheck`, a `data-*` hook, a listener) now lands on the `<textarea>` (`[data-composer-field]`), as on `Input`; `class` and `style`'s custom properties stay on the box. Before, all of them landed on the box.
+
+### Fixed
+
+- **A modal's first field keeps its whole focus ring.** ModalPanel's body had no top padding, so its scroll box clipped the top of the first field's ring (a kit Input in a slideover, say). The body now starts 4px higher with 4px of padding (`-mt-1 pt-1`), so the field stays where it was and its ring shows in full.
+
+What apps do: a drawer can drop its own X and header padding for `dismissible` (or `#dismiss`) and `body="scroll"`. An app that put a `data-*` attribute or a listener on `<Composer>` to reach the box, such as a test selector or a `@click`, now gets it on the field: wrap the Composer in an element of its own for the box, or select `[data-composer]`. The kit's own Composers (notes, comments, the dashboard's Post widget) pass none.
+
+Checked by the browser job: `?card-drawer`, light and dark at 1280 and 390px, reads three height-capped drawers' X at one corner spot outside `#actions`, a long title and the actions kept clear of it, a click and Enter emitting `dismiss`, `body="scroll"` keeping a `max-h-80` card within its cap with the header in view and the body scrolling, `--kit-card-title` at 14px, a Composer's `data-1p-ignore` and `autocomplete="off"` on its field and not its box, and axe with contrast, the confirm step's filled red button included. `?modal-focus=0&kit-input`, at 1280 and 390px, reads the focused first Input's 2px ring inside the body's scroll box. `tests/js/card-names.test.mjs` pins the new props, event and slot. On v0.152.2 the drawer and modal checks fail (no X; the ring's top 0px inside the box), and so do three of the source checks. Composer's chat fixture now wraps each Composer to find its buttons. Not covered: a consumer app's own drawer, the real `@inertiaui/modal` slideover (the check uses the panel in the kit's stand-in modal; the clipping is the panel body's own), Safari and Firefox.
+
+## v0.152.2
+
+**Urgent:** production bug — error responses become 500 when the error page isn't scaffolded. v0.152.0 and v0.152.1 are affected: upgrade to v0.152.2.
+
+Features affected: session-ui (re-pinned `sha256:b7b95458…aaf6cf` → `sha256:29407029…515770`: `Workspace/Error/Page.vue` groups its actions in an ActionGroup) and core (`Registry::defaultErrorPages()` takes a readiness check; `Registry::hasOwnErrorPage()`). Config: none. No ViewModel changes shape.
+
+From v0.152.0 session-ui renders `Workspace/Error/Page` for every error. An app that took 0.152 without running `kit:scaffold session-ui` for that page (any app without workspace-ui, which scaffolded it before) has no Vite entry for it, so on a full page load its root view's `@vite` refused the entry and every 404, 405, 419 and registered refusal became a 500.
+
+### Fixed
+
+- **An error keeps its status while the error page isn't built.** session-ui's error page is the default only while the app's Vite manifest lists `resources/js/pages/Workspace/Error/Page.vue`. Without it, core has no error page, as before 0.152.0: an HTTP error is Laravel's own page at its real status, and a registered code its message at its status. While Vite runs hot, or no manifest is built (tests, local work), the kit can't tell and renders its page as before. A host's own `Registry::errorPages()` renderer is unchanged.
+  Features affected: core, session-ui
+- **The error page's actions are one group.** A guest's Sign in (or Reload the page) and Go to the home page sit in an `ActionGroup`, centred, so tey/standards' `ui.action-group` advisory passes on the scaffolded page. They look as before, 12px apart, and wrap centred at phone width.
+  Features affected: session-ui
+
+### Added
+
+- **`kit:preflight` warns when the error page is missing.** It names `kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue` when the page is missing from the app or from its Vite build, unless the app registers its own renderer. A warning, never a failure, as the errors keep their status. `kit:status` and `kit:update`, which 0.18 removed, are not back: `kit:preflight` is the check a deploy runs.
+  Features affected: session-ui
+
+What apps do: an app without workspace-ui that has not scaffolded the page runs `php artisan kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue` and rebuilds; until then its errors are Laravel's plain pages. An app that has the page can take the new stub with `kit:scaffold session-ui --diff --only=resources/js/pages/Workspace/Error/Page.vue` (or `--force` it if never edited); the old one keeps working.
+
+Checked by `composer test:session-ui-core` on a core, shell and session-ui host in production mode, whose root view loads each page's Vite entry: with a built manifest that lacks the page, a signed-in full page load of a URL no route matches is a 404 and a POST with no CSRF token a 419, both Laravel's own page; once the page is built, the 404 is the kit's page again. Its probe reports the page missing with no file and no build entry, and with the file but no build entry; it is quiet once built, and when the host registers its own renderer. On v0.152.1 the 404 is a 500. `composer test:preflight-exit` checks the warning's wording, that it never fails the run, and that a probe that throws stays quiet. `tests/js/error-page.test.mjs` checks the ActionGroup, and the browser job's error pages (guest and app-solo, light and dark, 1280 and 390px) pass unchanged. Not covered: a consumer app's own root view, an Inertia visit to an unbuilt page (it gets Laravel's page, which Inertia shows in its error modal), Safari and Firefox.
+
 ## v0.152.1
 
 Features affected: none (library component `Kit/Calendar/ResourceTimeline.vue`; no resource pins change). Config: none. No ViewModel changes shape.

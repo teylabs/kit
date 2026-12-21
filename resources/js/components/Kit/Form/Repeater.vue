@@ -46,6 +46,7 @@ const props = withDefaults(
         limits?: { min?: number; max?: number };
         addLabel: string;
         itemLabel: string;
+        label?: string;
         reorderable?: boolean;
         draggable?: boolean;
         actionsInMenu?: boolean;
@@ -69,6 +70,8 @@ const props = withDefaults(
         gridClass: '',
     },
 );
+// `label` names the list's group ("Instalments"); without it the group has no name of its own, as inside a FormFieldset whose legend names the list. Never the
+// add button's text, which names an action, not the rows (#999).
 // `columns` switches to the input-grid layout: one header row, each row's slot renders one cell per column, actions last. Narrow containers stack (container query, so a narrow pane stacks too); gridClass uses @lg:grid-cols-[…].
 const table = computed(() => !!props.columns?.length);
 // Room on the leading edge for the pinned grip in the table layout, on the rows and the header alike, so the columns still line up.
@@ -302,7 +305,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
         ref="root"
         :class="table ? '@container grid min-w-0 gap-2' : 'grid min-w-0 gap-4'"
         role="group"
-        :aria-label="addLabel"
+        :aria-label="label"
         :aria-describedby="listError ? listErrorId : undefined"
         :aria-invalid="listError ? 'true' : undefined"
         :data-field-name="listError ? name : undefined"

@@ -200,6 +200,32 @@ async function openFocusModal(query, { cpu, beforeTrap } = {}) {
     return focused;
 }
 
+// The body scrolls, so it clips what overflows it: the first field's focus ring (the kit Input's ring-2, a box-shadow outside the field) must sit inside its
+// scroll box, at the top as on the sides, at 1280 and 390px.
+test('a modal\'s focused first Input keeps its whole focus ring: the body\'s scroll box starts at least the ring\'s width above it', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?modal-focus=0&kit-input`);
+            await tab.click('[data-open]');
+            await tab.waitForFunction(() => window.trapFocused === true);
+            await tab.waitForTimeout(150);
+            const seen = await tab.evaluate(() => {
+                const field = document.activeElement, body = document.querySelector('[data-modal-body]');
+                const spread = Math.max(0, ...[...getComputedStyle(field).boxShadow.matchAll(/(-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px/g)].map(m => parseFloat(m[4])));
+                const f = field.getBoundingClientRect(), b = body.getBoundingClientRect();
+                return { first: field.hasAttribute('data-first-field'), visible: field.matches(':focus-visible'), spread, top: f.top - b.top, left: f.left - b.left, overflow: getComputedStyle(body).overflowY };
+            });
+            assert.equal(seen.first, true, 'the first Input has focus');
+            assert.ok(seen.visible && seen.spread >= 2, `its focus ring shows (${JSON.stringify(seen)})`);
+            assert.equal(seen.overflow, 'auto', 'the body is a scroll box, which clips');
+            assert.ok(seen.top >= seen.spread, `${width}: the ring's top edge is inside the body's scroll box (${JSON.stringify(seen)})`);
+            assert.ok(seen.left >= seen.spread, `${width}: and its left edge (${JSON.stringify(seen)})`);
+        } finally { await context.close(); }
+    }
+});
+
 test('a modal whose enter animation outlasts 400ms (2s, CPU throttled 6x) ends with focus on its first field, not the trap\'s Close button', async () => {
     assert.equal(await openFocusModal('modal-focus=2000', { cpu: 6 }), 'first');
 });
@@ -946,6 +972,49 @@ test('a percentage submits percentage points as typed, and an accounting negativ
         await tab.close();
     }
 });
+
+// ── InputNumber's unit shown once: in the box, not again in the visible label; the accessible name still ends with it ─────────────────────────────────────────
+// The text a sighted person reads: the label's text nodes, less any in an sr-only (1×1, clipped) box.
+const seenText = (el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const box = node.parentElement.getBoundingClientRect();
+        if (box.width > 1 || box.height > 1) text += node.textContent;
+    }
+    return text.replace(/\s+/g, ' ').trim();
+};
+async function unitShownOnce(width) {
+    for (const scheme of ['light', 'dark']) {
+        const tab = await browser.newPage({ viewport: { width, height: 900 } });
+        try {
+            await tab.goto(`${url}?money${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.locator('[data-test-for]').waitFor();
+            for (const [key, label, name, box] of [
+                ['for', 'For', 'For, minutes', '60 minutes'],
+                ['price', 'Price', 'Price, CAD', '$'],
+                ['rate', 'Rate', 'Rate, percent', '%'],
+            ]) {
+                const input = tab.locator(`[data-test-${key}]`);
+                const id = await input.getAttribute('id');
+                assert.equal(await tab.locator(`label[for="${id}"]`).evaluate(seenText), label, `${scheme} ${width}px: the visible label reads "${label}", no unit`);
+                assert.equal(await tab.getByRole('textbox', { name, exact: true }).getAttribute('id'), id, `${scheme} ${width}px: the accessible name is "${name}"`);
+                const shown = await input.evaluate(el => [...el.parentElement.childNodes].map(n => (n === el ? el.value : n.textContent)).join(' ').replace(/\s+/g, ' ').trim());
+                assert.equal(shown, box, `${scheme} ${width}px: the box reads "${box}"`);
+            }
+            assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${scheme} ${width}px: no page overflow`);
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })));
+            assert.deepEqual(violations, [], `axe with contrast, ${scheme} ${width}px`);
+            const shots = process.env.KIT_UNIT_LABEL_SCREENSHOT;
+            if (shots) await tab.locator('main').screenshot({ path: `${shots}unit-label-${scheme}-${width === 390 ? 'phone' : 'desktop'}.png` });
+        } finally {
+            await tab.close();
+        }
+    }
+}
+test('InputNumber at 1280px shows its unit once, in the box, and names it in the accessible name (minutes, CAD, percent), light and dark, axe clean', () => unitShownOnce(1280));
+test('InputNumber at 390px shows its unit once, in the box, and names it in the accessible name (minutes, CAD, percent), light and dark, axe clean', () => unitShownOnce(390));
 
 // ── TextMarkdown: GFM as prose, h3 headings, rel on links, payloads inert, axe in light and dark, no page overflow at 390px ─────────────────────────────────
 test('TextMarkdown renders GFM in the prose styling, headings from h3, links with rel, and runs none of its payloads', async () => {
@@ -4097,12 +4166,12 @@ test('InputMonth and InputYear: a 3×4 grid with the APG keys; PageUp turns the 
     try {
         await tab.click('[data-slot="input-month"] button');
         await tab.waitForSelector('[role="grid"]');
-        await tab.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'October 2026', null, { timeout: 2000 });
+        await tab.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Oct 2026', null, { timeout: 2000 });
         await tab.keyboard.press('ArrowDown');
-        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'January 2027', 'down from the last row turns the year, same column');
+        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Jan 2027', 'down from the last row turns the year, same column');
         await tab.keyboard.press('PageUp');
         await tab.keyboard.press('PageUp');
-        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'January 2025');
+        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Jan 2025');
         await tab.keyboard.press('End');
         await tab.keyboard.press('Enter');
         await tab.waitForSelector('[role="grid"]', { state: 'detached' });
@@ -4469,7 +4538,7 @@ test('AI assistants page: the Amp card sits after Claude Code with its amp mcp r
         await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections`);
         await tab.waitForSelector('[data-assistant="amp"]');
         assert.deepEqual(await tab.$$eval('[data-assistant]', (cards) => cards.map((card) => card.dataset.assistant)), ['claude-ai', 'chatgpt', 'claude-code', 'amp', 'cursor', 'vscode']);
-        assert.deepEqual(await tab.$eval('[data-assistant="amp"]', (card) => ({ title: card.querySelector('h3').textContent, command: card.querySelector('code').textContent, install: card.querySelectorAll('[data-install]').length, steps: card.querySelectorAll('ol li').length })), { title: 'Amp', command: 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', install: 0, steps: 3 }, 'the Amp card is a command to copy and three steps');
+        assert.deepEqual(await tab.$eval('[data-assistant="amp"]', (card) => ({ title: card.querySelector('[data-assistant-name]').textContent, command: card.querySelector('code').textContent, install: card.querySelectorAll('[data-install]').length, steps: card.querySelectorAll('ol li').length })), { title: 'Amp', command: 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', install: 0, steps: 3 }, 'the Amp card is a command to copy and three steps');
         await tab.click('[data-copy="amp"]');
         await tab.waitForFunction(() => document.querySelector('[data-copy="amp"]').textContent.trim() === 'Copied');
         assert.equal(await tab.evaluate(() => navigator.clipboard.readText()), 'amp mcp remote --personal add northwind-farms https://northwind.example.com/mcp', 'Copy command copies the command');
@@ -4478,8 +4547,84 @@ test('AI assistants page: the Amp card sits after Claude Code with its amp mcp r
         for (const width of [1280, 390]) {
             await tab.setViewportSize({ width, height: 900 });
             assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: no sideways scroll`);
+            // The address and each command break only between words: every word sits on one line (break-all split the address beside its button on a phone).
+            const split = await tab.$$eval('[data-mcp-address] code, [data-assistant] code', (codes) => codes.flatMap((code) => {
+                const text = code.firstChild;
+                const words = [];
+                for (const match of text.textContent.matchAll(/\S+/g)) {
+                    const range = document.createRange();
+                    range.setStart(text, match.index);
+                    range.setEnd(text, match.index + match[0].length);
+                    if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) words.push(match[0]);
+                }
+                return words;
+            }));
+            assert.deepEqual(split, [], `${width}px: no address or command word is split across lines`);
+            const address = await tab.evaluate(() => {
+                const code = document.querySelector('[data-mcp-address] code').getBoundingClientRect();
+                const button = document.querySelector('[data-copy="address"]').getBoundingClientRect();
+                return { below: button.top >= code.bottom, beside: Math.abs(button.top - code.top) < 8 };
+            });
+            assert.deepEqual(address, width < 640 ? { below: true, beside: false } : { below: false, beside: true }, `${width}px: Copy address ${width < 640 ? 'under' : 'beside'} the address`);
             if (process.env.KIT_MCP_CARDS_SCREENSHOT) await tab.locator('[data-assistant="amp"]').scrollIntoViewIfNeeded().then(() => tab.screenshot({ path: `${process.env.KIT_MCP_CARDS_SCREENSHOT}-${width}.png`, fullPage: true }));
         }
+    } finally {
+        await context.close();
+    }
+});
+
+// ── The Agent Integration page's own and app sections (auth.html?auth=Workspace/Settings/Connections&sections&toggle, docs/mcp-consent.md › The page's
+// sections, 0.159): the app's Photo reading and Keys sections render from resources/js/agent-sections/ with their props, among the kit's in the order the
+// server sends, and the "Let agents connect" switch (kit.mcp.page.toggle) renders last, named, and PUTs `allowed` when turned off; read-only without `save`.
+// Light and dark at 1280 and 390px, axe with contrast. KIT_AGENT_PAGE_SCREENSHOT=<path prefix> saves each scheme and width.
+test('Agent Integration page: app sections render in the server\'s order among the kit\'s, and the Let agents connect switch renders and posts', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            const context = await browser.newContext({ viewport: { width, height: 1000 } });
+            const tab = await context.newPage();
+            try {
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                const puts = [];
+                await tab.route(/\/@acme\/settings\/connections\/allowed$/, async (route) => {
+                    puts.push({ method: route.request().method(), body: route.request().postDataJSON() });
+                    const page = await tab.evaluate(() => window.kitInitialPage);
+                    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, props: { ...page.props, allowed: false, access: { ...page.props.access, on: false }, errors: {} } }) });
+                });
+                await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections&sections&toggle${dark ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-mcp-access]');
+                const order = await tab.$$eval('main section[aria-label], main [data-mcp-not-allowed]', (els) => els.filter((el) => !el.parentElement.closest('section[aria-label]')).map((el) => el.getAttribute('aria-label') ?? 'not-allowed'));
+                assert.deepEqual(order, ['Photo reading', 'Keys', 'Connect an agent', 'Agent access'], `the app's sections first, in the server's order, then the kit's: ${order}`);
+                assert.equal(await tab.locator('[data-photo-plan]').textContent(), 'Included on the Pro plan.', 'an app section gets its props');
+                assert.deepEqual(await tab.$$eval('section[aria-label="Keys"] [data-list-row]', (rows) => rows.map((row) => row.querySelector('h3, h4, [data-list-row-title], span')?.textContent.trim())), ['Stock sync', 'Nightly export'], 'and renders them');
+                const toggle = tab.getByRole('switch', { name: 'Let agents connect' });
+                assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'the switch is on, named by its row');
+                assert.deepEqual(await axeWithContrast(tab).then((v) => v.filter((violation) => violation.id !== 'page-has-heading-one')), [], `axe with contrast ${dark ? 'dark' : 'light'} ${width}`);
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no page overflow');
+                if (process.env.KIT_AGENT_PAGE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AGENT_PAGE_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
+                await toggle.click();
+                await tab.waitForFunction(() => document.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'false');
+                assert.deepEqual(puts, [{ method: 'PUT', body: { allowed: false } }], 'turning it off PUTs allowed: false to the switch\'s address');
+                await tab.waitForSelector('[data-mcp-not-allowed]');
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
+
+test('Agent Integration page: by default the kit\'s sections only and no switch; a viewer without the manage ability sees the switch read-only', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections`);
+        await tab.waitForSelector('[data-assistant-cards]');
+        assert.equal(await tab.locator('[data-mcp-access], [data-agent-section], [role="switch"]').count(), 0, 'no toggle, no switch and no app section');
+        await tab.goto(`${authUrl}auth.html?auth=Workspace/Settings/Connections&toggle&readonly`);
+        await tab.waitForSelector('[data-mcp-access]');
+        assert.equal(await tab.locator('[role="switch"]').count(), 0, 'read-only: no control');
+        assert.match(await tab.locator('[data-mcp-access]').textContent(), /Let agents connect.*On/s, 'the state in words');
     } finally {
         await context.close();
     }
@@ -4643,6 +4788,321 @@ test('ResourceBoard: labelled cells, "Move to…" and drag asking beforeMove (go
     }, { width: 1280, height: 900 });
 });
 
+// The zoom views (?calendar-zoom&period=week|month|year, &sunday, &dark; docs/calendar.md › ResourceWeek, › MonthHeat, › YearHeat): read-only summaries the
+// server feeds (CalendarZoomApp stands in for it), under a SegmentLinks Day / Week / Month / Year switch. Each runs light and dark at 1280 and 390px with axe
+// and contrast and no sideways page scroll. KIT_CALENDAR_ZOOM_SCREENSHOT=<path prefix> saves each period, scheme and width.
+const zoomShot = async (tab, name) => {
+    if (process.env.KIT_CALENDAR_ZOOM_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_CALENDAR_ZOOM_SCREENSHOT}-${name}.png`, fullPage: true });
+};
+const zoomCommon = async (tab, label) => {
+    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: no sideways page scroll`);
+    assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+};
+
+test('ResourceWeek: rooms down, days across, each booking a bar in its day, a count where bars get too narrow, linked day headings, a list on a phone', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`calendar-zoom&period=week${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            await tab.waitForSelector('[data-resource-week]');
+            assert.equal(await tab.locator('[data-segment-links] [aria-current="page"]').textContent().then((t) => t.trim()), 'Week', 'the period switch marks Week');
+            assert.deepEqual(await tab.$$eval('[data-segment-links] a', (as) => as.map((a) => a.getAttribute('href'))), ['?calendar-zoom&period=day', '?calendar-zoom&period=week', '?calendar-zoom&period=month', '?calendar-zoom&period=year'].map((h) => scheme === 'dark' ? `${h}&dark` : h), 'each period is a link that keeps the page');
+            const cell = (key) => tab.locator(`[data-week-cell="${key}"]`);
+            const counted = async (key) => (await cell(key).getAttribute('data-week-counted')) !== null;
+            // 1280px: Wednesday's two overlapping 90-minute bookings are bars on two lines, at their times.
+            assert.equal(await counted('board|2026-12-16'), false, `${scheme} 1280px: Wednesday's Board room draws bars`);
+            const bars = await tab.$$eval('[data-week-cell="board|2026-12-16"] [data-week-event]', (ls) => ls.map((l) => { const b = l.getBoundingClientRect(); const t = l.closest('[data-week-track]').getBoundingClientRect(); return { id: l.dataset.weekEvent, left: Math.round(((b.left - t.left) / t.width) * 100), width: Math.round((b.width / t.width) * 100), top: Math.round(b.top - t.top) }; }));
+            assert.deepEqual(bars.map((b) => [b.id, b.left, b.width]), [['w6', 10, 15], ['w7', 15, 15]], 'each bar sits at its time between 8 am and 6 pm');
+            assert.equal(bars[0].top !== bars[1].top, true, 'overlapping bars take lines of their own');
+            assert.equal(await tab.locator('[data-week-cell="board|2026-12-16"] [data-week-count]').count(), 0);
+            // Thursday's Studio holds a 15-minute booking (2.5% of the day): too narrow at any width, so the cell shows its count.
+            assert.equal(await counted('studio|2026-12-17'), true, `${scheme}: a cell with a bar under 0.75rem shows its count`);
+            assert.equal(await cell('studio|2026-12-17').locator('[data-week-count]').textContent(), '3');
+            assert.equal(await cell('studio|2026-12-17').locator('ul').evaluate((u) => u.getBoundingClientRect().width <= 1), true, 'and no bars (their list is for a screen reader only)');
+            assert.match(await cell('studio|2026-12-17').evaluate((c) => c.textContent.replace(/\s+/g, ' ')), /3 bookings:\s*Desk hold, 9:00 AM – 9:15 AM, Studio, Thu Dec 17/, 'a screen reader hears the count and every booking');
+            assert.match(await tab.locator('[data-week-event="w8"]').evaluate((l) => l.textContent), /Pending call, 11:00 AM – 1:00 PM, Phone pod, Thu Dec 17, Held/, 'a bar names its title, time, room, day and state');
+            assert.equal(await tab.locator('[data-week-event="w8"]').getAttribute('data-calendar-variant'), 'held');
+            // The day headings: ResourceBoard's, today aria-current, days off read, each date a link to its day.
+            assert.equal(await tab.locator('th[aria-current="date"] [data-board-today]').textContent().then((t) => t.trim()), 'Today');
+            assert.equal(await tab.locator('th[aria-current="date"] [data-board-day-link]').getAttribute('href'), '/calendar?period=day&date=2026-12-17');
+            assert.equal(await tab.getByRole('link', { name: 'Thu Dec 17', exact: true }).count(), 1, 'the date link is named in full');
+            assert.equal(await tab.locator('[data-board-day-off]').count(), 2, 'the weekend reads Day off');
+            assert.deepEqual(await tab.$$eval('[data-week-group] th[scope="colgroup"]', (ths) => ths.map((t) => t.textContent.replace(/\s+/g, ' ').trim())), ['Main floor · 3', 'Second floor · 2'], 'rooms under their groups');
+            await zoomCommon(tab, `week ${scheme} 1280px`);
+            await zoomShot(tab, `week-${scheme}-1280`);
+            // 800px: the same overlapping bars would be under 12px, so Wednesday shows its count.
+            await tab.setViewportSize({ width: 800, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await counted('board|2026-12-16'), true, `${scheme} 800px: narrower days fall back to a count`);
+            assert.equal(await cell('board|2026-12-16').locator('[data-week-count]').textContent(), '2');
+            assert.equal(await counted('loft|2026-12-17'), false, 'a long booking stays a bar');
+            // 390px: a day-by-day list in time order.
+            await tab.setViewportSize({ width: 390, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await tab.locator('[data-resource-week] table').isVisible(), false, 'no grid on a phone');
+            const days = await tab.$$eval('[data-week-day] h3', (hs) => hs.map((h) => h.innerText.replace(/\s+/g, ' ').trim()));
+            assert.deepEqual(days, ['Mon, Dec 14 1 booking', 'Tue, Dec 15 1 booking', 'Wed, Dec 16 2 bookings', 'Thu, Dec 17 Today 5 bookings', 'Fri, Dec 18 1 booking', 'Sat, Dec 19 Day off', 'Sun, Dec 20 Day off'], `${scheme} 390px: each day with its count`);
+            assert.deepEqual(await tab.$$eval('[data-week-day]:nth-child(4) [data-week-item]', (ls) => ls.map((l) => l.dataset.weekItem)), ['w9', 'w2', 'w3', 'w8', 'w4'], 'a day lists its bookings by time');
+            await zoomCommon(tab, `week ${scheme} 390px`);
+            await zoomShot(tab, `week-${scheme}-390`);
+        }, { width: 1280, height: 900 });
+    }
+});
+
+test('MonthHeat: a first-day-aware grid of linked days with count, fill and tone, Nothing booked and Day off, a list on a phone', async () => {
+    for (const [first, query] of [['Mon', ''], ['Sun', '&sunday']]) {
+        await onPage(`calendar-zoom&period=month${query}`, async (tab) => {
+            await tab.waitForSelector('[data-month-heat]');
+            const heads = await tab.$$eval('[data-month-heat] thead th', (ths) => ths.map((t) => t.textContent.trim()));
+            assert.equal(heads[0], first, `the week starts on ${first}`);
+            const columnOf = (date) => tab.locator(`td:has([data-month-day="${date}"])`).evaluate((td) => td.cellIndex);
+            // Dec 1, 2026 is a Tuesday: the second column from Monday, the third from Sunday; Dec 17 a Thursday.
+            assert.equal(await columnOf('2026-12-01'), first === 'Mon' ? 1 : 2, `${first}-first: Dec 1 under Tue`);
+            assert.equal(await columnOf('2026-12-17'), first === 'Mon' ? 3 : 4, `${first}-first: Dec 17 under Thu`);
+            assert.equal(heads[await columnOf('2026-12-17')], 'Thu');
+        }, { width: 1280, height: 900 });
+    }
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`calendar-zoom&period=month${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            await tab.waitForSelector('[data-month-heat]');
+            const today = tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true });
+            assert.equal(await today.count(), 1, `${scheme}: a day's link is named \"Thu Dec 17: 6 bookings, 40% full\"`);
+            assert.equal(await today.getAttribute('href'), '/calendar?period=day&date=2026-12-17', "and goes to the day's URL");
+            assert.equal(await today.getAttribute('data-stub-link'), '', 'as an Inertia Link');
+            assert.equal(await today.getAttribute('aria-current'), 'date');
+            assert.equal(await tab.locator('[data-month-day="2026-12-17"] [data-month-fill]').evaluate((f) => Math.round((f.getBoundingClientRect().width / f.parentElement.getBoundingClientRect().width) * 100)), 40, 'the meter fills 40%');
+            assert.equal(await tab.locator('[data-month-day="2026-12-08"] [data-month-summary]').textContent(), 'Nothing booked', 'an empty day reads Nothing booked');
+            assert.equal(await tab.getByRole('link', { name: 'Tue Dec 8: Nothing booked', exact: true }).count(), 1);
+            assert.equal(await tab.getByRole('link', { name: 'Sat Dec 19: Day off', exact: true }).count(), 1, 'an empty day off reads Day off');
+            assert.equal(await tab.locator('[data-month-heat] table [data-month-day]').count(), 31, 'every day of the month, padding unlinked');
+            const tones = await tab.$$eval('[data-month-day="2026-12-11"] [data-month-fill], [data-month-day="2026-12-17"] [data-month-fill]', (fs) => fs.map((f) => getComputedStyle(f).backgroundColor));
+            assert.notEqual(tones[0], tones[1], 'a toned day (danger) colours its meter');
+            await tab.locator('table [data-month-day="2026-12-01"]').focus();
+            await tab.keyboard.press('Tab');
+            assert.equal(await tab.evaluate(() => document.activeElement.dataset.monthDay), '2026-12-02', 'each day is a tab stop in order');
+            await zoomCommon(tab, `month ${scheme} 1280px`);
+            await zoomShot(tab, `month-${scheme}-1280`);
+            await tab.setViewportSize({ width: 390, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await tab.locator('[data-month-heat] table').isVisible(), false, 'no grid on a phone');
+            assert.equal(await tab.locator('[data-month-item]').count(), 31, 'a list of the days');
+            assert.equal(await tab.locator('[data-month-item]').nth(16).innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'Thu Dec 17 6 bookings, 40% full');
+            assert.equal(await tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true }).isVisible(), true, 'with the same names');
+            await zoomCommon(tab, `month ${scheme} 390px`);
+            await zoomShot(tab, `month-${scheme}-390`);
+        }, { width: 1280, height: 900 });
+    }
+});
+
+test('YearHeat: weeks as columns, months labelled, five shades with a legend, named links, one tab stop with arrow keys, first-day aware', async () => {
+    for (const scheme of ['light', 'dark']) {
+        await onPage(`calendar-zoom&period=year${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+            await tab.waitForSelector('[data-year-heat]');
+            const squares = tab.locator('[data-year-day]');
+            assert.equal(await squares.count(), 365, 'one square a day');
+            assert.deepEqual(await tab.$$eval('[data-year-day]', (as) => [...new Set(as.map((a) => a.getAttribute('tabindex')))].sort()), ['-1', '0'], 'a roving tabindex');
+            assert.equal(await tab.locator('[data-year-day][tabindex="0"]').getAttribute('data-year-day'), '2026-12-17', 'today is the one tab stop');
+            const today = tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true });
+            assert.equal(await today.getAttribute('href'), '/calendar?period=day&date=2026-12-17', `${scheme}: each square links, named in full`);
+            assert.equal(await today.getAttribute('aria-current'), 'date');
+            assert.equal(await tab.getByRole('link', { name: 'Sat Dec 19: Day off', exact: true }).count(), 1);
+            assert.equal(await tab.getByRole('group', { name: 'Bookings by day, 2026' }).getAttribute('aria-describedby') !== null, true, 'the grid is a named group that says how its keys work');
+            // Shades: five levels, the legend's five swatches the same colours.
+            const levels = await tab.$$eval('[data-year-day]', (as) => Object.fromEntries([0, 1, 2, 3, 4].map((l) => [l, [...new Set(as.filter((a) => a.dataset.level === String(l)).map((a) => getComputedStyle(a).backgroundColor))]])));
+            const legend = await tab.$$eval('[data-legend-level]', (ls) => ls.map((l) => getComputedStyle(l).backgroundColor));
+            assert.deepEqual(Object.values(levels).map((c) => c.length), [1, 1, 1, 1, 1], 'one colour a level');
+            assert.deepEqual(Object.values(levels).map((c) => c[0]), legend, 'the legend shows the same five shades');
+            assert.equal(new Set(legend).size, 5, 'five distinct shades');
+            assert.equal(await tab.locator('[data-year-day="2026-12-17"]').getAttribute('data-level'), '2', '40% full is the third shade');
+            // Months over the column their first day falls in.
+            const months = await tab.$$eval('[data-year-month]', (ms) => ms.map((m) => m.textContent.trim()));
+            assert.deepEqual(months, ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+            for (const [label, date] of [['Mar', '2026-03-01'], ['Dec', '2026-12-01']]) {
+                const x = await tab.locator('[data-year-month]', { hasText: label }).evaluate((m) => Math.round(m.getBoundingClientRect().left));
+                const sx = await tab.locator(`[data-year-day="${date}"]`).evaluate((a) => Math.round(a.getBoundingClientRect().left));
+                assert.equal(x, sx, `${label} sits over the week of its first day`);
+            }
+            // Keyboard: Tab lands on today; ↓ a day, → a week, ← back, Home and End the year's ends; off the edge stays put; Tab leaves the grid.
+            await tab.locator('[data-segment-links] a').last().focus();
+            await tab.keyboard.press('Tab');
+            const at = () => tab.evaluate(() => document.activeElement.dataset.yearDay);
+            assert.equal(await at(), '2026-12-17', 'one Tab reaches the grid, on today');
+            await tab.keyboard.press('ArrowDown');
+            assert.equal(await at(), '2026-12-18', '↓ the next day');
+            await tab.keyboard.press('ArrowRight');
+            assert.equal(await at(), '2026-12-25', '→ a week later');
+            await tab.keyboard.press('ArrowLeft');
+            await tab.keyboard.press('ArrowUp');
+            assert.equal(await at(), '2026-12-17', '← a week earlier, ↑ the day before');
+            await tab.keyboard.press('Home');
+            assert.equal(await at(), '2026-01-01', 'Home: the first day');
+            await tab.keyboard.press('ArrowUp');
+            assert.equal(await at(), '2026-01-01', 'nothing before the first day');
+            await tab.keyboard.press('End');
+            assert.equal(await at(), '2026-12-31', 'End: the last day');
+            assert.equal(await tab.locator('[data-year-day][tabindex="0"]').getAttribute('data-year-day'), '2026-12-31', 'the tab stop follows');
+            await tab.keyboard.press('Tab');
+            assert.equal(await tab.evaluate(() => document.activeElement.closest('[data-year-heat]') === null), true, 'one Tab leaves the grid');
+            await tab.keyboard.press('Shift+Tab');
+            assert.equal(await at(), '2026-12-31', 'and Shift+Tab comes back to the last day visited');
+            await zoomCommon(tab, `year ${scheme} 1280px`);
+            await zoomShot(tab, `year-${scheme}-1280`);
+            await tab.setViewportSize({ width: 390, height: 900 });
+            await tab.waitForTimeout(300);
+            assert.equal(await tab.getByRole('group', { name: 'Bookings by day, 2026' }).evaluate((g) => g.scrollWidth > g.clientWidth), true, `${scheme} 390px: the grid scrolls in its own box`);
+            await tab.reload();
+            await tab.waitForSelector('[data-year-heat]');
+            await tab.waitForTimeout(300);
+            const inView = await tab.locator('[data-year-day="2026-12-17"]').evaluate((a) => { const r = a.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; });
+            assert.equal(inView, true, 'opened on a phone, today is scrolled into view');
+            await zoomCommon(tab, `year ${scheme} 390px`);
+            await zoomShot(tab, `year-${scheme}-390`);
+        }, { width: 1280, height: 900 });
+    }
+    // Sunday first: Dec 17 (a Thursday) is the fifth row; from Monday, the fourth. Jan 1 (a Thursday) is the first column either way.
+    for (const [query, row] of [['', 3], ['&sunday', 4]]) {
+        await onPage(`calendar-zoom&period=year${query}`, async (tab) => {
+            await tab.waitForSelector('[data-year-heat]');
+            const rowOf = (date) => tab.locator(`[data-year-day="${date}"]`).evaluate((a) => Number(getComputedStyle(a).getPropertyValue('--row')) - 2);
+            assert.equal(await rowOf('2026-12-17'), row, `${query || 'Monday'} first: Thursday on row ${row}`);
+            assert.equal(await rowOf('2026-12-13'), query ? 0 : 6, 'Sunday first or last');
+        }, { width: 1280, height: 900 });
+    }
+});
+
+// The zoom views on a staff dashboard (?calendar-zoom&dashboard; &wide, &slideover): a 111px pinned shell (--shell-top), a main-aside-wide PageGrid whose
+// ~42rem main column holds a compact, fit, read-only ResourceTimeline (9rem room column) and the week, each in a Widget card. v0.160: a compact timeline keeps
+// its grid down to a 30rem box (`list-below`), the week's table fits the column, and a Widget clips with overflow:clip, so the hour header sticks to the page
+// under the shell instead of to the card, where it covered the first floor's heading. Light and dark at 1280 and 1440px (and 390px), with axe and contrast.
+test('ResourceTimeline and ResourceWeek on a dashboard: the grid in a 42rem Widget column, the hour header flush on the first floor and sticking under the shell', async () => {
+    const measure = (tab) => tab.evaluate(() => {
+        const timeline = document.querySelector('[data-resource-timeline]');
+        const head = timeline.querySelector('[data-timeline-head]')?.getBoundingClientRect();
+        const group = timeline.querySelector('[data-timeline-group]')?.getBoundingClientRect();
+        return {
+            box: timeline.getBoundingClientRect().width / 16,
+            grid: !!timeline.querySelector('[data-timeline-body]')?.offsetParent,
+            picker: !!timeline.querySelector('[data-timeline-picker]')?.offsetParent,
+            headBottom: head && Math.round(head.bottom),
+            headTop: head && Math.round(head.top),
+            groupTop: group && Math.round(group.top),
+            page: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    });
+    for (const scheme of ['light', 'dark']) {
+        for (const width of scheme === 'light' ? [1440, 1280] : [1280]) {
+            await onPage(`calendar-zoom&dashboard${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+                await tab.waitForSelector('[data-resource-timeline]');
+                const at = await measure(tab);
+                assert.equal(at.box > 38 && at.box < 45, true, `${scheme} ${width}px: the timeline's box is under 45rem (${at.box.toFixed(1)}rem)`);
+                assert.deepEqual([at.grid, at.picker], [true, false], `${scheme} ${width}px: a compact timeline keeps its grid in the dashboard's column`);
+                assert.equal(at.headBottom, at.groupTop, `${scheme} ${width}px: at scroll 0 the hour header ends where the first floor starts`);
+                assert.equal(await tab.locator('[data-widget="rooms"]').evaluate((w) => getComputedStyle(w).overflow), 'clip', 'the Widget clips without becoming a scroller');
+                const body = await tab.locator('[data-timeline-body]').evaluate((b) => b.scrollWidth <= b.clientWidth + 1);
+                assert.equal(body, true, 'ten fitted hours fit the column');
+                const week = await tab.locator('[data-resource-week] table').evaluate((t) => ({ visible: !!t.offsetParent, scrolls: t.parentElement.scrollWidth > t.parentElement.clientWidth + 1 }));
+                assert.deepEqual(week, { visible: true, scrolls: false }, `${scheme} ${width}px: the week keeps its grid in the column, without scrolling`);
+                assert.equal(at.page, false, 'no sideways page scroll');
+                await tab.evaluate(() => window.scrollTo(0, 260));
+                await tab.waitForTimeout(150);
+                const scrolled = await measure(tab);
+                assert.equal(scrolled.headTop, 111, `${scheme} ${width}px: scrolled, the header sticks under the 111px shell`);
+                await tab.evaluate(() => window.scrollTo(0, 0));
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                await zoomShot(tab, `dashboard-${scheme}-${width}`);
+            }, { width, height: 900 });
+        }
+    }
+    // An ordinary timeline in a full-width Widget: on v0.159.0 the card (overflow:hidden) was the sticky scroller and the header sat 50px over the first floor.
+    await onPage('calendar-zoom&dashboard&wide', async (tab) => {
+        await tab.waitForSelector('[data-timeline-head]');
+        const at = await measure(tab);
+        assert.equal(at.grid, true);
+        assert.equal(at.headBottom, at.groupTop, 'a full-width Widget: the header ends where the first floor starts');
+    }, { width: 1440, height: 900 });
+    // A 40rem slide-over: the compact grid at a 37rem box, the header flush as before.
+    await onPage('calendar-zoom&dashboard&slideover', async (tab) => {
+        await tab.waitForSelector('[data-timeline-head]');
+        const at = await measure(tab);
+        assert.deepEqual([at.grid, at.picker], [true, false], 'a compact timeline keeps its grid in a slide-over');
+        assert.equal(at.headBottom, at.groupTop, 'and its header ends where the first floor starts');
+    }, { width: 1440, height: 900 });
+    // A phone: the box is under 30rem, so the compact timeline is the room picker and list, and the week its day list.
+    await onPage('calendar-zoom&dashboard', async (tab) => {
+        await tab.waitForSelector('[data-resource-timeline]');
+        const at = await measure(tab);
+        assert.deepEqual([at.grid, at.picker, at.page], [false, true, false], '390px: the list, no sideways page scroll');
+        assert.equal(await tab.locator('[data-resource-week] table').isVisible(), false);
+        assert.deepEqual(await axeWithContrast(tab), [], '390px: axe with contrast');
+        await zoomShot(tab, 'dashboard-light-390');
+    }, { width: 390, height: 900 });
+});
+
+// The week, month and year in the same dashboard column (?calendar-zoom&dashboard), as an app's 7/5 main column (~42rem at 1280 and 1440px) and pinned to a
+// 41.5rem and a 36rem frame. v0.160.0 cut all three there: the year's 53 weeks at 0.75rem were 824px in a 675px box, so it scrolled with Mar read as "lar";
+// the week's Today badge read "Tod…" in a narrow heading; a month card read "Nothing bo…". Light and dark, with axe and contrast.
+test('The zoom views in a dashboard column: the whole year with every month label, Today never cut, Nothing booked whole', async () => {
+    const read = (tab) => tab.evaluate(() => {
+        const clipped = (el) => el.scrollWidth > el.clientWidth + 0.5;
+        const group = document.querySelector('[data-year-heat] [role="group"]');
+        const box = group.getBoundingClientRect();
+        const cutMonths = [...group.querySelectorAll('[data-year-month]')].filter((m) => {
+            const range = document.createRange();
+            range.selectNodeContents(m);
+            const r = range.getBoundingClientRect();
+            return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+        }).map((m) => m.textContent);
+        const head = document.querySelector('[data-resource-week] th[aria-current="date"]');
+        const badge = head.querySelector('[data-board-today]');
+        const dot = head.querySelector('[data-board-today-dot]');
+        const empty = [...document.querySelectorAll('[data-month-heat] table [data-month-empty] [data-month-summary]')].filter((s) => {
+            const r = s.getBoundingClientRect(), card = s.closest('a').getBoundingClientRect();
+            return clipped(s) || r.right > card.right || r.bottom > card.bottom;
+        }).map((s) => s.closest('a').dataset.monthDay);
+        return {
+            box: Math.round(box.width),
+            yearFits: group.scrollWidth <= group.clientWidth,
+            cutMonths,
+            today: badge?.offsetParent ? 'badge' : dot?.offsetParent ? 'dot' : 'none',
+            badgeCut: !!badge?.offsetParent && [badge, ...badge.querySelectorAll('*')].some(clipped),
+            heading: Math.round(head.getBoundingClientRect().width),
+            cutEmpty: empty,
+        };
+    });
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 1440]) {
+            await onPage(`calendar-zoom&dashboard${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
+                await tab.waitForSelector('[data-year-heat]');
+                for (const frame of ['', '41.5rem', '36rem']) {
+                    await tab.locator('[data-zoom-frame]').evaluate((f, w) => { f.style.width = w; }, frame);
+                    await tab.waitForTimeout(150);
+                    const at = await read(tab);
+                    const label = `${scheme} ${width}px${frame ? ` in a ${frame} frame` : ''}`;
+                    // The year only from a 41.5rem frame (a ~38rem box): narrower, it scrolls as on a phone.
+                    if (frame !== '36rem') {
+                        assert.equal(at.yearFits, true, `${label}: the year fits its ${at.box}px box without scrolling`);
+                        assert.deepEqual(at.cutMonths, [], `${label}: no month label is cut`);
+                    }
+                    assert.equal(at.today === 'none' || at.badgeCut, false, `${label}: today's ${at.heading}px heading shows the whole Today badge or its dot (${at.today})`);
+                    assert.equal(await tab.getByRole('columnheader', { name: /^Thu\s*Today\b/ }).count(), 1, `${label}: the heading is still named Today`);
+                    assert.deepEqual(at.cutEmpty, [], `${label}: Nothing booked is never cut`);
+                    assert.equal(await tab.locator('[data-widget="month"]').getByRole('link', { name: 'Tue Dec 8: Nothing booked', exact: true }).count(), 1, 'and keeps its whole name');
+                }
+                await tab.locator('[data-zoom-frame]').evaluate((f) => { f.style.width = ''; });
+                // At 1280px the heading is under 3.5rem, so the dot; the month's empty day on two lines.
+                if (width === 1280) assert.equal((await read(tab)).today, 'dot', `${scheme} 1280px: a ~3rem heading shows the dot`);
+                assert.equal(await tab.locator('table [data-month-day="2026-12-08"] [data-month-summary]').evaluate((s) => Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight))), 2, 'Nothing booked wraps to two lines');
+                assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px: axe with contrast`);
+                await zoomShot(tab, `column-${scheme}-${width}`);
+            }, { width, height: 900 });
+        }
+    }
+    // The week alone on a 1280px page: a wide heading keeps the badge.
+    await onPage('calendar-zoom&period=week', async (tab) => {
+        await tab.waitForSelector('[data-resource-week]');
+        assert.equal(await tab.locator('th[aria-current="date"] [data-board-today]').isVisible(), true, 'a wide heading keeps the Today badge');
+        assert.equal(await tab.locator('th[aria-current="date"] [data-board-today-dot]').isVisible(), false, 'and no dot');
+    }, { width: 1280, height: 900 });
+});
+
 // ResourceTimeline (?resource-timeline): one day, rooms down in collapsible floors, hours across, on the host's FullCalendar (docs/calendar.md). Bars sit by
 // start and end; a blocked span is hatched and read; the now-line sits at the location's time (the clock is fixed at 2:30 pm in Toronto). A free stretch
 // shows a ghost and a click asks to book it; a bar opens on a click (ctrl and middle carried). Drag moves (time and room) and the right edge resizes, in
@@ -4675,12 +5135,13 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
             assert.equal(await tab.getByRole('heading', { level: 2 }).textContent(), 'Thursday, Dec 10, 2026', 'FullCalendar names the day');
             assert.deepEqual(await share('studio', '[data-timeline-event]'), [10, 10], '9 to 10 am on an 8 am to 6 pm day');
             assert.deepEqual(await share('pod', '[data-timeline-event]'), [30, 15], '11 to 12:30');
-            assert.equal(plain(await tab.locator('[data-timeline-event="b3"] > button').getAttribute('aria-label')), 'Pending workshop, Loft, 1:00 PM – 3:00 PM, Held', 'a bar reads its room, time and state');
+            assert.equal(plain(await tab.locator('[data-timeline-event="b3"] > button').getAttribute('aria-label')), 'Pending workshop, 1:00 PM – 3:00 PM, Loft, Held', 'a bar reads its room, time and state');
             assert.equal(await tab.locator('[data-timeline-event="b3"]').evaluate((e) => getComputedStyle(e).backgroundImage.includes('repeating-linear-gradient')), true, 'held is hatched');
             assert.equal(await tab.locator('[data-timeline-event="b4"]').evaluate((e) => getComputedStyle(e).textDecorationLine), 'line-through', 'a no-show is struck through');
             assert.equal(plain(await tab.locator('[data-timeline-row="board"] [data-timeline-blocked]').textContent()), 'Blocked by Studio, 9:00 AM – 10:00 AM', 'a blocked span is read');
-            assert.equal(await tab.locator('[data-timeline-now]').count(), 5, 'a now-line in every row');
-            assert.deepEqual((await share('studio', '[data-timeline-now]'))[0], 65, 'at 2:30 pm in the location, whatever the browser zone');
+            assert.equal(await tab.locator('[data-timeline-now]').count(), 1, 'one now-line for the grid');
+            const nowLine = await tab.locator('[data-timeline-now]').boundingBox(), studio = await lane('studio').boundingBox();
+            assert.equal(Math.round(((nowLine.x + nowLine.width / 2 - studio.x) / studio.width) * 1000) / 10, 65, 'at 2:30 pm in the location, whatever the browser zone');
             assert.deepEqual(await axeWithContrast(tab), [], `${scheme}: axe with contrast`);
             if (scheme === 'light') {
                 const toggle = tab.getByRole('button', { name: /Second floor/ });
@@ -4720,7 +5181,7 @@ test('ResourceTimeline: bars by start and end, blocked and now-line, ghost and c
                 await tab.locator('h1').click();
                 assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, 'leaving the lane drops the ghost');
                 const shortBar = tab.locator('[data-timeline-event="b4"] > button');
-                assert.equal(plain(await shortBar.getAttribute('title')), 'Missed call, Nook, 10:00 AM – 10:30 AM, No-show', 'a short bar shows its whole title and time on hover');
+                assert.equal(plain(await shortBar.getAttribute('title')), 'Missed call, 10:00 AM – 10:30 AM, Nook, No-show', 'a short bar shows its whole title and time on hover');
                 assert.equal(await shortBar.getAttribute('title'), await shortBar.getAttribute('aria-label'), 'as its name');
 
                 await tab.locator('[data-timeline-event="b2"] > button').click();
@@ -4913,13 +5374,13 @@ test('ResourceTimeline: a click after a drop on another row still books or opens
                     const gala = tab.locator('[data-timeline-event="b6"]');
                     const probe = await tab.evaluate(() => { const p = document.createElement('span'); p.className = 'bg-primary text-primary-foreground'; document.body.append(p); const s = getComputedStyle(p); const c = [s.backgroundColor, s.color]; p.remove(); return c; });
                     assert.deepEqual(await gala.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]), probe, `${scheme}: tone primary is the primary colour and its foreground`);
-                    assert.equal(plain(await gala.locator('> button').getAttribute('aria-label')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'a bar past day-ends reads its real times');
-                    assert.equal(plain(await gala.locator('> button').getAttribute('title')), 'Gala, Studio, 5:00 PM – 9:00 PM', 'in its tooltip too');
+                    assert.equal(plain(await gala.locator('> button').getAttribute('aria-label')), 'Gala, 5:00 PM – 9:00 PM, Studio', 'a bar past day-ends reads its real times');
+                    assert.equal(plain(await gala.locator('> button').getAttribute('title')), 'Gala, 5:00 PM – 9:00 PM, Studio', 'in its tooltip too');
                     assert.equal(plain(await gala.locator('> button').innerText()), 'Gala', 'its hour in view is too narrow for the time, so its text is the title alone');
                     assert.deepEqual(await gala.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['end'], 'a chevron marks the clipped end');
                     assert.equal(await gala.evaluate((e) => getComputedStyle(e).borderTopRightRadius), '0px', 'square on that edge');
                     const setup = tab.locator('[data-timeline-event="b7"]');
-                    assert.equal(plain(await setup.locator('> button').getAttribute('aria-label')), 'Early setup, Phone pod, 7:00 AM – 8:30 AM', 'a bar before day-starts reads its real times');
+                    assert.equal(plain(await setup.locator('> button').getAttribute('aria-label')), 'Early setup, 7:00 AM – 8:30 AM, Phone pod', 'a bar before day-starts reads its real times');
                     assert.deepEqual(await setup.locator('[data-timeline-continues]').evaluateAll((cs) => cs.map((c) => c.dataset.timelineContinues)), ['start'], 'a chevron marks the clipped start');
                     assert.equal(await tab.locator('[data-timeline-event="b1"] [data-timeline-continues]').count(), 0, 'a bar inside the day has none');
                     assert.equal(await gala.locator('[data-timeline-resize]').count(), 0, 'no resize handle on an edge that is past the day');
@@ -4977,14 +5438,14 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
                     const axis = await tab.locator('[data-timeline-head] .relative').boundingBox();
                     const hour = axis.width / 16;
                     assert.equal(hour < 64 && hour >= 40, true, `${scheme}: an hour is between 2.5rem and 4rem (${hour}px)`);
-                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span:not(.opacity-0)', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
+                    assert.deepEqual(await tab.$$eval('[data-timeline-head] .relative span:not(.opacity-0):not([data-timeline-now-label])', (ss) => ss.map((s) => s.textContent.trim())), ['7 AM', '9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM', '9 PM'], 'every second hour labelled');
                     assert.equal(await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').evaluate((l) => getComputedStyle(l).backgroundImage.includes('repeating-linear-gradient') && getComputedStyle(l.closest('section')).getPropertyValue('--hours').trim()), '16', 'a grid line on every hour');
                     const pi = tab.locator('[data-timeline-event="b9"]');
                     assert.equal(await pi.getAttribute('data-timeline-narrow'), 'true', 'a 90-minute bar is too narrow for its text');
                     assert.equal(plain(await pi.locator('> button').innerText()), 'Pi Reyes (Pi-Valencia Studio)', 'it shows the holder alone, no time');
                     const lines = await pi.locator('> button > span').evaluate((s) => Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)));
                     assert.equal(lines, 2, 'on two lines');
-                    assert.equal(plain(await pi.locator('> button').getAttribute('title')), 'Pi Reyes (Pi-Valencia Studio), Loft, 10:30 AM – 12:00 PM', 'its tooltip keeps the room and time');
+                    assert.equal(plain(await pi.locator('> button').getAttribute('title')), 'Pi Reyes (Pi-Valencia Studio), 10:30 AM – 12:00 PM, Loft', 'its tooltip keeps the room and time');
                     assert.equal(await pi.locator('> button').getAttribute('aria-label'), await pi.locator('> button').getAttribute('title'), 'and so does its name');
                     const lease = tab.locator('[data-timeline-event="b5"]');
                     assert.equal(await lease.getAttribute('data-timeline-narrow'), null, 'a 6-hour bar has room');
@@ -5055,11 +5516,78 @@ test('ResourceTimeline fit: a 16-hour day fits an 80rem box at 1280 and 390, eve
         assert.equal(Math.round((await tab.locator('[data-timeline-row="studio"] [data-timeline-lane]').boundingBox()).height), 32, 'compact rows are 2rem');
         assert.equal(await tab.locator('[data-timeline-row="studio"]').innerText().then((t) => t.includes('20 people')), false, 'without the room\'s detail');
         assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').innerText()), 'Lease', 'one line a bar, its title');
-        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').getAttribute('title')), 'Lease, Board room, 12:00 PM – 6:00 PM', 'the tooltip keeps the rest');
+        assert.equal(plain(await tab.locator('[data-timeline-event="b5"] > button').getAttribute('title')), 'Lease, 12:00 PM – 6:00 PM, Board room', 'the tooltip keeps the rest');
         assert.deepEqual(await sideways(tab), { body: 0, page: 0 }, 'compact: no sideways scroll');
         assert.deepEqual(await axeWithContrast(tab), [], 'compact: axe with contrast');
         if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-compact-light-1280.png`, fullPage: true });
     });
+});
+
+// ResourceTimeline narrow labels (?resource-timeline&long-day&fit&booked, and the overlaps desk schedule): a narrow bar's title wraps only at a space or after
+// a hyphen, never inside a word ("Booke/d", "De s…"). A bar narrower than the title's longest word (a 60-minute "Booked", 51px at 1024px with a 9rem room
+// column) shows no text and carries data-timeline-tiny; its tooltip and name keep the whole title, room and time. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path
+// prefix> saves each scheme at 1024, 1280 and 390px.
+test('ResourceTimeline narrow labels: no line breaks inside a word, a bar narrower than its longest word is tiny and shows no text', async () => {
+    // Each visible line of a bar's label, read off the rendered glyphs; a line that ends without a space or hyphen was broken inside a word.
+    const lines = (tab) => tab.$$eval('[data-timeline-event]', (bars) => bars.filter((b) => b.offsetParent).map((b) => {
+        const span = b.querySelector(':scope > button > span');
+        const text = span?.firstChild;
+        const box = span?.getBoundingClientRect();
+        const out = [];
+        const range = document.createRange();
+        let top = null;
+        for (let i = 0; i < (text?.length ?? 0); i++) {
+            range.setStart(text, i);
+            range.setEnd(text, i + 1);
+            const r = range.getClientRects()[0];
+            if (!r || r.bottom > box.bottom + 1) continue;
+            if (top === null || Math.abs(r.top - top) > 2) out.push('');
+            top = r.top;
+            out[out.length - 1] += text.data[i];
+        }
+        return { id: b.dataset.timelineEvent, tiny: b.hasAttribute('data-timeline-tiny'), lines: out };
+    }));
+    for (const scheme of ['light', 'dark']) {
+        for (const query of ['resource-timeline&long-day&fit&booked', 'resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps']) {
+            const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+            await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+            const tab = await context.newPage();
+            try {
+                await tab.goto(`${url}?${query}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+                for (const width of [1024, 1280, 390]) {
+                    await tab.setViewportSize({ width, height: 900 });
+                    await tab.waitForTimeout(300);
+                    if (width !== 390) {
+                        for (const bar of await lines(tab)) {
+                            for (const line of bar.lines.slice(0, -1)) {
+                                assert.match(line, /[\s-]$/, `${scheme} ${width}px ${query}: ${bar.id}'s label breaks only at a space or hyphen (${JSON.stringify(bar.lines)})`);
+                            }
+                            if (bar.tiny) assert.deepEqual(bar.lines, [], `${scheme} ${width}px: tiny ${bar.id} shows no text`);
+                        }
+                        if (query.includes('booked') && width === 1024) {
+                            const booked = tab.locator('[data-timeline-event="b10"]');
+                            assert.equal(Math.round((await booked.boundingBox()).width), 51, `${scheme}: a 60-minute bar is 51px`);
+                            assert.equal(await booked.getAttribute('data-timeline-tiny'), 'true', `${scheme}: narrower than "Booked", so tiny`);
+                            assert.equal((await booked.locator('> button').innerText()).trim(), '', `${scheme}: and shows no fragment of it`);
+                            assert.equal(await booked.locator('> button').getAttribute('title'), 'Booked, 3:00 PM – 4:00 PM, Phone pod', `${scheme}: its tooltip keeps the title, time and room`);
+                            assert.equal(await booked.locator('> button').getAttribute('aria-label'), 'Booked, 3:00 PM – 4:00 PM, Phone pod', `${scheme}: and so does its name`);
+                            const sync = tab.locator('[data-timeline-event="b1"]');
+                            assert.deepEqual([await sync.getAttribute('data-timeline-narrow'), await sync.getAttribute('data-timeline-tiny')], ['true', null], `${scheme}: a bar as wide with shorter words is narrow, not tiny`);
+                            assert.equal((await sync.locator('> button').innerText()).replace(/\s+/g, ' ').trim(), 'Team sync', `${scheme}: and shows its title`);
+                        }
+                        if (query.includes('overlaps') && width === 1024) {
+                            assert.equal(await tab.locator('[data-timeline-event="o2"]').getAttribute('data-timeline-tiny'), 'true', `${scheme}: a 15-minute "Desk hold" shows no "De s…"`);
+                        }
+                    }
+                    assert.deepEqual(await axeWithContrast(tab), [], `${scheme} ${width}px ${query}: axe with contrast`);
+                    if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT && query.includes('booked')) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-narrow-${scheme}-${width}.png`, fullPage: true });
+                }
+            } finally {
+                await context.close();
+            }
+        }
+    }
 });
 
 // ResourceTimeline overlaps (?resource-timeline&long-day&modal&fit&hide-title&read-only&overlaps): a read-only desk schedule. Bookings that overlap in one row
@@ -5103,7 +5631,7 @@ test('ResourceTimeline overlaps: overlapping bars in their own lanes, the now-li
                     const under = await tab.evaluate(() => [...document.querySelectorAll('[data-timeline-now]')].flatMap((line) => {
                         line.style.pointerEvents = 'auto';
                         const x = line.getBoundingClientRect();
-                        const crossed = [...line.closest('[data-timeline-lane]').querySelectorAll('[data-timeline-event]')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < x.left && r.right > x.right; });
+                        const crossed = [...document.querySelectorAll('[data-timeline-event]')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < x.left && r.right > x.right; });
                         const hits = crossed.map((b) => { const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(x.left + x.width / 2, r.top + r.height / 2); return `${b.dataset.timelineEvent}: ${b.contains(hit) ? 'bar' : hit?.hasAttribute('data-timeline-now') ? 'now-line' : hit?.tagName}`; });
                         line.style.pointerEvents = '';
                         return hits;
@@ -5127,6 +5655,210 @@ test('ResourceTimeline overlaps: overlapping bars in their own lanes, the now-li
             }
         } finally {
             await context.close();
+        }
+    }
+});
+
+// ResourceTimeline holds (?resource-timeline&holds, ?calendar-zoom&period=week&holds; docs/calendar.md › Holds): staff time that blocks a whole room
+// (cleaning, prep, tear-down) is variant `hold`, hatched the other way from `held` at half its period, slate without a tone, read "Unavailable" or by the
+// event's own `reason` after its title, time and room (so the name keeps the visible text, axe label-content-name-mismatch); it takes the room. A legend's TimelineSwatch draws the bar's own classes. The phone list reads the hold by its reason and its
+// free-stretch button by `create-label`. Light and dark at 1280 and 390px, each at 1x and 2x, with axe and contrast; at 1x a 1280px screenshot of each
+// hatched bar is decoded in the page and its stripes counted along one row. KIT_TIMELINE_HOLD_SCREENSHOT=<path prefix> saves each page, scheme, width
+// and scale.
+test('ResourceTimeline holds: a hold hatched apart from held and seen at 1x, its own reason, a matching legend swatch, create-label, and ResourceWeek too', async () => {
+    const shot = async (tab, name) => {
+        if (process.env.KIT_TIMELINE_HOLD_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TIMELINE_HOLD_SCREENSHOT}-${name}.png`, fullPage: true });
+    };
+    const plain = (t) => t.replace(/\s+/g, ' ').trim();
+    const look = (tab, selector) => tab.locator(selector).first().evaluate((e) => {
+        const s = getComputedStyle(e);
+        return { image: s.backgroundImage, fill: s.backgroundColor, border: s.borderTopColor, text: s.color };
+    });
+    // One row of a bar's own screenshot, 2px above its bottom border (under the text): how many stripes cross it, and the contrast between its lightest
+    // and darkest pixel (WCAG luminance), read off the PNG in the page's canvas.
+    const stripes = async (tab, selector) => {
+        const png = (await tab.locator(selector).screenshot()).toString('base64');
+        return tab.evaluate(async (data) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const row = context.getImageData(3, image.height - 4, image.width - 6, 1).data;
+            const lum = [];
+            for (let i = 0; i < row.length; i += 4) {
+                const [r, g, b] = [row[i], row[i + 1], row[i + 2]].map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+                lum.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
+            const [low, high] = [Math.min(...lum), Math.max(...lum)];
+            const middle = (low + high) / 2;
+            let runs = 0;
+            lum.forEach((l, i) => { if (l < middle !== lum[i - 1] < middle && i > 0) runs++; });
+            return { width: lum.length, stripes: Math.floor(runs / 2), contrast: Math.round(((high + 0.05) / (low + 0.05)) * 100) / 100 };
+        }, png);
+    };
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            for (const scale of [1, 2]) {
+                const label = `${scheme} ${width}px ${scale}x`;
+                const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: scale });
+                await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+                const tab = await context.newPage();
+                try {
+                    await tab.goto(`${url}?resource-timeline&holds${scheme === 'dark' ? '&dark' : ''}`);
+                    await tab.waitForSelector('[data-timeline-legend]');
+                    await tab.waitForTimeout(300);
+                    const swatch = (n) => look(tab, `[data-timeline-legend] li:nth-child(${n}) [data-timeline-swatch]`);
+                    const [booking, held, hold, prep] = [await swatch(1), await swatch(2), await swatch(3), await swatch(4)];
+                    assert.match(held.image, /^repeating-linear-gradient\(135deg/, `${label}: a held swatch leans 135deg`);
+                    assert.match(hold.image, /^repeating-linear-gradient\(45deg/, `${label}: a hold swatch leans the other way`);
+                    assert.notEqual(hold.image, held.image, `${label}: hold and held hatch apart`);
+                    assert.equal(booking.image, 'none', `${label}: a booking's swatch is plain`);
+                    if (width === 1280) {
+                        for (const [id, key, name] of [['h1', hold, 'the Nook\'s cleaning (no tone)'], ['h2', prep, 'the Loft\'s prep (warning)'], ['b3', held, 'the held workshop']]) {
+                            assert.deepEqual(await look(tab, `[data-timeline-event="${id}"]`), key, `${label}: ${name} is drawn as its legend swatch`);
+                        }
+                        assert.equal((await look(tab, '[data-timeline-event="h1"]')).fill, (await look(tab, '[data-timeline-event="b5"]')).fill, `${label}: a hold without a tone is slate, like the slate lease`);
+                        assert.equal((await look(tab, '[data-timeline-event="h2"]')).fill, (await look(tab, '[data-timeline-event="b3"]')).fill, `${label}: a hold and a held bar in one tone share the fill; only the hatch tells them apart`);
+                        assert.equal(await tab.locator('[data-timeline-event="h1"]').getAttribute('data-calendar-variant'), 'hold');
+                        const h1 = tab.locator('[data-timeline-event="h1"] > button');
+                        assert.equal(plain(await h1.getAttribute('aria-label')), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Closed for cleaning', `${label}: a hold reads its own reason last`);
+                        assert.equal(await h1.getAttribute('title'), await h1.getAttribute('aria-label'), `${label}: and shows it as the tooltip`);
+                        assert.equal(plain(await tab.locator('[data-timeline-event="h2"] > button').getAttribute('aria-label')), 'Prep, 3:00 PM – 4:30 PM, Loft, Unavailable', `${label}: a hold without one reads "Unavailable"`);
+                        assert.equal(await tab.locator('[data-timeline-event="h1"] [data-timeline-resize]').count(), 0, `${label}: editable false keeps the hold still`);
+                        const lane = await tab.locator('[data-timeline-row="nook"] [data-timeline-lane]').boundingBox();
+                        await tab.mouse.move(lane.x + lane.width * 0.08, lane.y + lane.height / 2);
+                        assert.equal(await tab.locator('[data-timeline-ghost]').count(), 0, `${label}: a hold takes the room, so nothing offers to book under it`);
+                        await tab.mouse.move(0, 0);
+                        if (scale === 1) {
+                            for (const [id, period, name] of [['h1', 6, 'hold, slate'], ['h2', 6, 'hold, warning'], ['b3', 12, 'held, warning']]) {
+                                const row = await stripes(tab, `[data-timeline-event="${id}"]`);
+                                // A stripe repeats every period / sin 45° along a row; the antialiased edges never reach the full colours at 1x, so 1.2:1 is
+                                // the floor for a stripe that reads (the colours themselves are 1.31:1 or more, tests/KitTokenContrastCheck.php).
+                                assert.ok(row.stripes >= Math.floor(row.width / (period * Math.SQRT2)) - 1, `${label}: the ${name} bar shows its stripes at 1x (${row.stripes} across ${row.width}px)`);
+                                assert.ok(row.contrast >= 1.2, `${label}: the ${name} bar's stripes stand off its fill at 1x (${row.contrast}:1)`);
+                            }
+                        }
+                    } else {
+                        assert.equal(await tab.locator('[data-timeline-lane]').first().isVisible(), false, `${label}: the list`);
+                        await tab.locator('[data-timeline-picker]').click();
+                        await tab.getByRole('option', { name: 'Nook · Second floor' }).click();
+                        await tab.waitForTimeout(200);
+                        const items = await tab.$$eval('[data-timeline-item]', (is) => is.filter((i) => i.offsetParent).map((i) => `${i.dataset.timelineItem}: ${i.innerText.replace(/\s+/g, ' ').trim()}`));
+                        assert.deepEqual(items, ['event: 8:00 AM – 9:30 AM Cleaning', 'free: 9:30 AM – 6:00 PM Free Reserve', 'event: 10:00 AM – 10:30 AM Missed call'], `${label}: the Nook's day, the hold taking its time`);
+                        const item = tab.locator('[data-timeline-item="event"] button', { hasText: 'Cleaning' });
+                        assert.equal(await item.getAttribute('aria-label'), 'Cleaning, Closed for cleaning', `${label}: the list reads the hold's own reason`);
+                        assert.deepEqual(await item.evaluate((e) => getComputedStyle(e).backgroundImage), hold.image, `${label}: and draws its hatch`);
+                        const reserve = tab.getByRole('button', { name: 'Reserve Nook at 9:30 AM' });
+                        assert.equal(plain(await reserve.textContent()), 'Reserve', `${label}: create-label names the free stretch's button`);
+                        if (scheme === 'light' && scale === 1) {
+                            await reserve.click();
+                            await tab.waitForTimeout(250);
+                            assert.deepEqual(await tab.evaluate(() => window.kitTimelineLog.splice(0)), [{ create: { resourceId: 'nook', start: '09:30', end: '10:30' } }], 'and still asks to book there');
+                        }
+                    }
+                    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: no sideways page scroll`);
+                    assert.deepEqual(await axeWithContrast(tab), [], `${label}: axe with contrast`);
+                    await shot(tab, `timeline-${scheme}-${width}-${scale}x`);
+
+                    await tab.goto(`${url}?calendar-zoom&period=week&holds${scheme === 'dark' ? '&dark' : ''}`);
+                    await tab.waitForSelector('[data-resource-week]');
+                    await tab.waitForTimeout(300);
+                    if (width === 1280) {
+                        const cleaning = tab.locator('[data-week-event="w11"]');
+                        assert.equal(plain(await cleaning.textContent()), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Tue Dec 15, Closed for cleaning', `${label}: the week reads a hold's own reason last`);
+                        assert.equal(plain(await cleaning.getAttribute('title')), 'Cleaning, 8:00 AM – 9:30 AM, Nook, Tue Dec 15, Closed for cleaning');
+                        assert.equal(plain(await tab.locator('[data-week-event="w12"]').textContent()), 'Tear-down, 3:00 PM – 6:00 PM, Loft, Fri Dec 18, Unavailable', `${label}: and "Unavailable" without one`);
+                        // A hold is no one's booking: a cell's count leaves it out, and a cell of holds alone draws its bars, never a count.
+                        assert.equal(plain(await tab.locator('[data-week-cell="nook|2026-12-15"]').textContent()).startsWith('Cleaning'), true, `${label}: a cell with only a hold reads no booking count`);
+                        assert.equal(plain(await tab.locator('[data-week-cell="board|2026-12-15"]').textContent()).startsWith('1 booking:'), true, `${label}: the lease's cell still counts it`);
+                        assert.equal(await tab.locator('[data-week-cell="studio|2026-12-17"] [data-week-count]').textContent(), '3', `${label}: Thursday's Studio still counts its three bookings`);
+                        assert.equal(await tab.locator('[data-week-cell="studio|2026-12-14"]').getAttribute('data-week-counted'), null, `${label}: Monday's all-day closure is a bar, not a count`);
+                        assert.equal(plain(await tab.locator('[data-week-cell="studio|2026-12-14"]').textContent()), 'Closed, 8:00 AM – 6:00 PM, Studio, Mon Dec 14, Unavailable');
+                        assert.match(await cleaning.evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(45deg/, `${label}: a week hold leans the other way from held`);
+                        assert.match(await tab.locator('[data-week-event="w8"]').evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(135deg/);
+                    } else {
+                        const cleaning = tab.locator('[data-week-item="w11"]');
+                        assert.equal(plain(await cleaning.ariaSnapshot()).replace(/ ,/g, ','), '- listitem: 8:00 AM – 9:30 AM Cleaning, Nook, Closed for cleaning', `${label}: the week's list reads the hold's own reason`);
+                        assert.match(await cleaning.locator('[data-calendar-variant="hold"]').evaluate((e) => getComputedStyle(e).backgroundImage), /^repeating-linear-gradient\(45deg/, `${label}: and draws its hatch`);
+                        assert.equal(plain(await tab.locator('[data-week-item="w12"]').ariaSnapshot()).replace(/ ,/g, ','), '- listitem: 3:00 PM – 6:00 PM Tear-down, Loft, Unavailable', `${label}: "Unavailable" without one`);
+                        const summaries = await tab.$$eval('[data-week-day] [data-week-summary]', (ss) => ss.map((s) => s.textContent.trim()));
+                        assert.deepEqual(summaries, ['Unavailable', '1 booking', '2 bookings', '5 bookings', 'Nothing booked', 'Day off', 'Day off'], `${label}: each day counts its bookings, not its holds: Monday held in every room all day, Tuesday a lease and a cleaning, Friday only a tear-down`);
+                    }
+                    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: week, no sideways page scroll`);
+                    assert.deepEqual(await axeWithContrast(tab), [], `${label}: week, axe with contrast`);
+                    await shot(tab, `week-${scheme}-${width}-${scale}x`);
+                } finally {
+                    await context.close();
+                }
+            }
+        }
+    }
+});
+
+// ResourceTimeline now-line (?resource-timeline, &single for one floor with one room): one line for the whole grid at the location's time (2:30 pm in
+// Toronto on a fixed clock), top to bottom through the floors' headings, painted over each heading, and at least 6rem tall on a one-room day. The hour axis
+// marks it with a destructive pill reading the time, centred on the line, and leaves out the hour label it would cover; the grid's name reads "Now, 2:30 PM"
+// to a screen reader. At 390px the list shows instead. KIT_RESOURCE_TIMELINE_SCREENSHOT=<path prefix> saves each scheme and width.
+test('ResourceTimeline now-line: one line through every row and floor heading, at least 6rem on a one-room day, a time pill on the hour axis', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const query of ['resource-timeline', 'resource-timeline&single']) {
+            const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+            await context.clock.install({ time: new Date('2026-12-10T19:30:00Z') });
+            const tab = await context.newPage();
+            const name = `${scheme} ${query.includes('single') ? 'one room' : 'two floors'}`;
+            try {
+                await tab.goto(`${url}?${query}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-timeline-event]', { state: 'attached' });
+                for (const width of [1280, 390]) {
+                    await tab.setViewportSize({ width, height: 900 });
+                    await tab.waitForTimeout(300);
+                    if (width === 1280) {
+                        const read = await tab.evaluate(() => {
+                            const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, x: r.left + r.width / 2, height: r.height }; };
+                            const lines = [...document.querySelectorAll('[data-timeline-now]')];
+                            const line = lines[0];
+                            const pill = document.querySelector('[data-timeline-now-label]');
+                            const head = document.querySelector('[data-timeline-head]');
+                            const bands = [...document.querySelectorAll('[data-timeline-group] > :first-child, [data-timeline-row]')].map((b) => ({ heading: !b.matches('[data-timeline-row]'), what: b.matches('[data-timeline-row]') ? b.dataset.timelineRow : b.textContent.replace(/\s+/g, ' ').trim(), ...box(b) }));
+                            // The line ignores the pointer; let it take one here, so a hit test shows what paints on top at its x in each floor's heading.
+                            if (line) line.style.pointerEvents = 'auto';
+                            const headings = line ? [...document.querySelectorAll('[data-timeline-group] > :first-child')].map((h) => { const r = h.getBoundingClientRect(); return document.elementFromPoint(box(line).x, r.top + r.height / 2)?.hasAttribute('data-timeline-now') ?? false; }) : [];
+                            if (line) line.style.pointerEvents = '';
+                            const labels = pill ? [...head.querySelectorAll('.relative > span:not(.opacity-0):not([data-timeline-now-label])')].filter((s) => { const a = s.getBoundingClientRect(), b = pill.getBoundingClientRect(); return a.left < b.right && a.right > b.left; }).map((s) => s.textContent.trim()) : null;
+                            return {
+                                count: lines.length,
+                                line: line ? box(line) : null,
+                                lane: box(document.querySelector('[data-timeline-row="studio"] [data-timeline-lane]')),
+                                head: box(head),
+                                bands,
+                                headings,
+                                pill: pill ? { ...box(pill), text: pill.textContent.trim(), bg: getComputedStyle(pill).backgroundColor, lineBg: line && getComputedStyle(line).backgroundColor } : null,
+                                labels,
+                                spoken: [...document.querySelectorAll('[data-timeline-body]')].map((b) => b.closest('section').querySelector(':scope > .sr-only')?.textContent.replace(/\s+/g, ' ').trim()),
+                            };
+                        });
+                        assert.equal(read.count, 1, `${name}: one now-line for the whole grid, not one a row`);
+                        assert.equal(Math.round(((read.line.x - read.lane.left) / (read.lane.right - read.lane.left)) * 1000) / 10, 65, `${name}: at 2:30 pm on an 8 am to 6 pm day`);
+                        assert.equal(read.line.height >= 96, true, `${name}: at least 6rem tall under the head (${read.line.height}px)`);
+                        for (const band of read.bands) assert.equal(read.line.top <= band.top + 0.5 && read.line.bottom >= band.bottom - 0.5, true, `${name}: unbroken past ${band.what} (${JSON.stringify([read.line, band])})`);
+                        assert.deepEqual(read.headings, read.bands.filter((b) => b.heading).map(() => true), `${name}: drawn over each floor's heading`);
+                        assert.equal(read.pill?.text, '2:30 PM', `${name}: the hour axis marks the time`);
+                        assert.equal(Math.abs(read.pill.x - read.line.x) <= 1.5, true, `${name}: centred on the line (${read.pill.x} against ${read.line.x})`);
+                        assert.equal(read.pill.bg, read.pill.lineBg, `${name}: in the line's colour`);
+                        assert.equal(read.pill.top >= read.head.top && read.pill.bottom <= read.head.bottom, true, `${name}: inside the head`);
+                        assert.deepEqual(read.labels, [], `${name}: no hour label under the pill`);
+                        assert.deepEqual(read.spoken, ['Now, 2:30 PM'], `${name}: the grid reads the time`);
+                    } else {
+                        assert.equal(await tab.locator('[data-timeline-picker]').isVisible(), true, `${name} 390px: the list`);
+                    }
+                    assert.deepEqual(await axeWithContrast(tab), [], `${name} ${width}px: axe with contrast`);
+                    if (process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RESOURCE_TIMELINE_SCREENSHOT}-now-${query.includes('single') ? 'single' : 'floors'}-${scheme}-${width}.png`, fullPage: true });
+                }
+            } finally {
+                await context.close();
+            }
         }
     }
 });
@@ -6806,6 +7538,17 @@ test('DescriptionList: grid lays out three columns, compact runs pairs in one ro
         assert.match(await match.textContent(), /\(matches\)/);
         assert.notEqual(await match.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'the match is tinted');
         assert.match(await tab.locator('[data-dl-grid] [data-description-item]').nth(2).textContent(), /—/, 'an empty value shows the em dash');
+        // The value leads (Refactoring UI, "labels are secondary"): the term is smaller and muted, the value medium weight in the foreground, in every layout.
+        for (const section of ['[data-details]', '[data-dl-grid]', '[data-dl-compact]']) {
+            const pair = await tab.locator(`${section} [data-description-item]`).first().evaluate((item) => {
+                const read = (el) => ({ size: parseFloat(getComputedStyle(el).fontSize), weight: Number(getComputedStyle(el).fontWeight), colour: getComputedStyle(el).color });
+                return { dt: read(item.querySelector('dt')), dd: read(item.querySelector('dd')), ink: getComputedStyle(document.querySelector('h1')).color };
+            });
+            assert.ok(pair.dt.size < pair.dd.size && pair.dt.weight < pair.dd.weight && pair.dd.weight === 500, `${section}: the term is smaller and lighter than the value: ${JSON.stringify(pair)}`);
+            assert.ok(pair.dt.colour !== pair.ink && pair.dd.colour === pair.ink, `${section}: the term muted, the value in the foreground: ${JSON.stringify(pair)}`);
+        }
+        const shots = process.env.KIT_DESCRIPTION_LIST_SCREENSHOT;
+        if (shots) for (const width of [1280, 390]) { await tab.setViewportSize({ width, height: 900 }); for (const section of ['details', 'dl-grid']) await tab.locator(`[data-${section}]`).screenshot({ path: `${shots}-${section}-${width}.png` }); }
     });
 });
 
@@ -9711,11 +10454,9 @@ test('a see-all card\'s title links to the same URL as its see-all; with linkTit
         assert.deepEqual(await titleLinks(tab), [
             { card: 'list', title: 'Ongoing cases', link: { href: '/@acme/cases?status=ongoing', name: 'Ongoing cases', title: true }, seeAll: '/@acme/cases?status=ongoing' },
             { card: 'stat', title: 'Cases this week', link: null, seeAll: '/@acme/cases?week=current' },
-            { card: 'empty', title: 'Overdue cases', link: { href: '/@acme/cases?overdue=1', name: 'Overdue cases', title: true }, seeAll: '/@acme/cases?overdue=1' },
             { card: 'grid', title: 'Active projects', link: { href: '/@acme/projects?status=active', name: 'Active projects', title: true }, seeAll: '/@acme/projects?status=active' },
-            { card: 'grid-empty', title: 'Archived projects', link: { href: '/@acme/projects?status=archived', name: 'Archived projects', title: true }, seeAll: '/@acme/projects?status=archived' },
-        ], 'CollectionCard and bare CollectionSection: a list card, an empty card and both bare sections link their titles to the filtered index; the opted-out stat card\'s is plain text');
-        assert.equal(await tab.locator('[data-case="empty-slot"] h2 a').count(), 0, 'a card with no see-all keeps a plain title');
+        ], 'CollectionCard and bare CollectionSection: a list card and a ready bare section link their titles to the filtered index; the opted-out stat card\'s is plain text');
+        assert.equal(await tab.locator('[data-case="empty-slot"] h2 a, [data-case="empty"] h2 a, [data-case="grid-empty"] h2 a').count(), 0, 'a card with no see-all, and an empty one, keep a plain title');
     });
 });
 
@@ -9773,7 +10514,7 @@ test('CollectionSection: segment tabs are links named by the card, the current o
                 ['/@acme/cases?status=ongoing&segment=new', null],
                 ['/@acme/cases?status=ongoing&segment=progress', null],
             ], `${mode}: one link per segment, to the same index filtered to it, only the current one marked`);
-            for (const name of ['All (30)', 'New (4)', 'In progress (26)']) assert.equal(await nav.getByRole('link', { name, exact: true }).count(), 1, `${mode}: a segment is named with its count, "${name}"`);
+            for (const name of ['All 30', 'New 4', 'In progress 26']) assert.equal(await nav.getByRole('link', { name, exact: true }).count(), 1, `${mode}: a segment is named with its count, "${name}"`);
             const tabs = await tab.evaluate(() => {
                 const header = document.querySelector('[data-case="list"] header').getBoundingClientRect();
                 const nav = document.querySelector('[data-case="list"] [data-collection-segments]').getBoundingClientRect();
@@ -9782,7 +10523,10 @@ test('CollectionSection: segment tabs are links named by the card, the current o
                 return { below: nav.top >= header.bottom - 0.5 && nav.bottom <= body.top + 0.5, distinct: on !== off };
             });
             assert.ok(tabs.below && tabs.distinct, `${mode}: between the header and the items, the current one drawn apart`);
-            assert.equal(await card.getByRole('link', { name: 'New case', exact: true }).count(), 1, `${mode}: the header action`);
+            const newCase = card.getByRole('link', { name: 'New case', exact: true });
+            assert.equal(await newCase.count(), 1, `${mode}: the header action`);
+            const look = await newCase.evaluate((el) => { const s = getComputedStyle(el); return { size: parseFloat(s.fontSize), height: el.getBoundingClientRect().height, edge: s.borderTopWidth !== '0px' || s.backgroundColor !== 'rgba(0, 0, 0, 0)' }; });
+            assert.ok(look.size >= 14 && look.height >= 32 && look.edge, `${mode}: the header action is a small button, not 12px text (${JSON.stringify(look)})`);
             const control = card.getByRole('button', { name: /^Sort by/ });
             assert.equal((await control.locator('[data-inline-dropdown-label]').innerText()).trim(), 'Last touched', `${mode}: the current order shows`);
             assert.equal(await tab.locator('[data-case="stat"] [data-collection-sort], [data-case="stat"] [data-collection-segments]').count(), 0, `${mode}: a card that sends neither has no menu and no tabs`);
@@ -9800,13 +10544,17 @@ test('CollectionSection: segment tabs are links named by the card, the current o
     }
 });
 
-test('CollectionSection: an empty card shows the descriptor\'s empty state, or its #empty slot, never the items; its see-all stays', async () => {
+test('CollectionSection: an empty card shows the descriptor\'s empty state, or its #empty slot, never the items, and no see-all; its empty title is one step below the card title', async () => {
     await collectionPage('', async (tab) => {
         const read = (key) => tab.evaluate((k) => {
             const card = document.querySelector(`[data-case="${k}"]`);
             return { state: card.dataset.state, empty: card.querySelector('[data-collection-empty]')?.innerText.replace(/\s+/g, ' ').trim() ?? null, items: card.textContent.includes('never shown'), footer: card.querySelector('[data-collection-footer] a[data-see-all]')?.textContent.trim() ?? null };
         }, key);
-        assert.deepEqual(await read('empty'), { state: 'empty', empty: 'Nothing overdue Cases past their due date show up here.', items: false, footer: 'All overdue cases' }, 'the descriptor\'s title and description, no items, the see-all still in the footer');
+        assert.deepEqual(await read('empty'), { state: 'empty', empty: 'Nothing overdue Cases past their due date show up here.', items: false, footer: null }, 'the descriptor\'s title and description, no items, no see-all');
+        const seeAlls = await tab.locator('[data-case="empty"] a[data-see-all], [data-case="empty"] a[data-see-all-title], [data-case="empty"] [data-collection-footer]').count();
+        assert.equal(seeAlls, 0, 'an empty card has no see-all link, no title link and no footer band');
+        const sizes = await tab.evaluate(() => { const card = document.querySelector('[data-case="empty"]'); return [card.querySelector('h2'), card.querySelector('[data-collection-empty] p')].map((el) => parseFloat(getComputedStyle(el).fontSize)); });
+        assert.ok(sizes[1] <= sizes[0], `the empty title (${sizes[1]}px) is no larger than the card title (${sizes[0]}px)`);
         assert.deepEqual(await read('empty-slot'), { state: 'empty', empty: 'Flag a case to keep it here.', items: false, footer: null }, 'the #empty slot in its place');
         assert.equal(await tab.locator('[data-case="list"] [data-collection-empty]').count(), 0, 'a ready card has none');
     });
@@ -9919,13 +10667,13 @@ test('CollectionSection, bare: no card, a grid of cards as its items, the linked
     }
 });
 
-test('CollectionSection, bare: an empty section shows its empty state in place of the grid, and keeps its see-all under it', async () => {
+test('CollectionSection, bare: an empty section shows its empty state in place of the grid, with no see-all under it', async () => {
     await collectionPage('', async (tab) => {
         const read = await tab.evaluate(() => {
             const section = document.querySelector('[data-case="grid-empty"]');
             return { border: getComputedStyle(section).borderTopWidth, empty: section.querySelector('[data-collection-empty]')?.innerText.replace(/\s+/g, ' ').trim() ?? null, items: section.textContent.includes('never shown'), footer: section.querySelector('[data-collection-footer] a[data-see-all]')?.textContent.trim() ?? null, last: section.querySelector('[data-collection-footer]') === section.lastElementChild };
         });
-        assert.deepEqual(read, { border: '0px', empty: 'Nothing archived Projects you archive show up here.', items: false, footer: 'All archived projects', last: true });
+        assert.deepEqual(read, { border: '0px', empty: 'Nothing archived Projects you archive show up here.', items: false, footer: null, last: false });
     });
 });
 
@@ -9994,7 +10742,7 @@ test('CollectionSection: header actions keep their descriptor: a confirmed POST 
         // At rest, before any action runs (a running action is dimmed while its visit is in flight, and this page's router never finishes one).
         assert.deepEqual(await notesAxe(tab), [], 'axe');
         const card = tab.locator('[data-case="actions"]');
-        const plainLink = card.getByRole('link', { name: 'Add an open case', exact: true });
+        const plainLink = card.getByRole('link', { name: 'New case in Open cases', exact: true });
         assert.deepEqual([await plainLink.getAttribute('href'), (await plainLink.innerText()).trim()], ['/@acme/cases/new', 'New case'], 'a plain GET stays a link, named by its ariaLabel');
         // The ActionBar places it (inline or behind its More menu); either way it is a button or a menu item, never a link.
         assert.equal(await card.getByRole('link', { name: 'Close all' }).count(), 0, 'a confirmed POST is not a link');
@@ -10036,7 +10784,7 @@ test('CollectionSection: header actions keep their descriptor: a confirmed POST 
             const card = document.querySelector('[data-case="bare-empty"]');
             return { state: card.querySelector('[data-collection-section]').dataset.state, items: card.textContent.includes('never shown'), body: card.querySelector('[data-collection-empty]') !== null, seeAll: card.querySelector('[data-collection-footer] a[data-see-all]')?.textContent.trim() ?? null };
         });
-        assert.deepEqual(empty, { state: 'empty', items: false, body: true, seeAll: 'All stalled cases' }, 'an empty card with no copy and no slot still never shows its items, and keeps its see-all');
+        assert.deepEqual(empty, { state: 'empty', items: false, body: true, seeAll: null }, 'an empty card with no copy and no slot still never shows its items, and has no see-all');
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -10075,6 +10823,90 @@ test('CollectionSection at 390px: a long item in the header\'s #actions slot shr
     } finally {
         await context.close();
     }
+});
+
+// ── Settings › Kiosks (?kiosks, `&empty`, `&pairing`, `&dark`): two section-size CollectionCards with an add button in #actions and ListRows whose Revoke is
+// in #control. The header's button stays level with the title beside a long description; Revoke shares the name's line at 390px and stays by the name in a
+// tall row; axe with contrast. On v0.154.3 the button drops under the description at 1280 and Revoke takes a line of its own at 390.
+async function kiosksPage(query, width, check) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?kiosks${query}`);
+        await tab.waitForSelector('[data-host-desks] [data-collection-header]');
+        await check(tab);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+}
+const headerLevel = (tab, card) => tab.evaluate((c) => {
+    const header = document.querySelector(`${c} [data-collection-header]`);
+    const title = header.querySelector('h2').getBoundingClientRect();
+    const description = header.querySelector('[data-collection-description]').getBoundingClientRect();
+    const button = header.querySelector('[data-collection-actions] button').getBoundingClientRect();
+    return { titleTop: Math.round(title.top), buttonTop: Math.round(button.top), buttonBelowDescription: button.top >= description.bottom - 0.5, besideRight: Math.round(header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight) - button.right), descriptionLines: Math.round(description.height / parseFloat(getComputedStyle(header.querySelector('[data-collection-description]')).lineHeight)) };
+}, card);
+
+test('CollectionCard header: at 1280px the action stays top right, level with the title, beside a long description that wraps; at 390px it wraps under it', async () => {
+    for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
+        await kiosksPage(dark, 1280, async (tab) => {
+            for (const card of ['[data-host-desks]', '[data-kiosks]']) {
+                const at = await headerLevel(tab, card);
+                assert.ok(Math.abs(at.buttonTop - at.titleTop) <= 8 && !at.buttonBelowDescription && Math.abs(at.besideRight) <= 1, `${mode} ${card}: the button's top is level with the title's and at the header's right (${JSON.stringify(at)})`);
+            }
+            assert.ok((await headerLevel(tab, '[data-host-desks]')).descriptionLines >= 2, `${mode}: the long description wraps beside the button`);
+            assert.deepEqual(await notesAxe(tab), [], `${mode} axe`);
+        });
+    }
+    await kiosksPage('', 390, async (tab) => {
+        const at = await headerLevel(tab, '[data-host-desks]');
+        assert.ok(at.buttonBelowDescription, `at 390px the button goes under the description (${JSON.stringify(at)})`);
+        assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+    });
+});
+
+test('ListRow: a row action shares the name\'s line at 390px and stays by the name in a tall row; Revoke asks, then folds the row away; axe light and dark', async () => {
+    const read = (tab) => tab.$$eval('[data-desk-row]', rows => rows.filter(r => r.querySelector('[data-revoke]')).map(r => {
+        const name = r.querySelector('[data-desk-name]').getBoundingClientRect();
+        const revoke = r.querySelector('[data-revoke]').getBoundingClientRect();
+        return { id: r.dataset.deskRow, sameLine: revoke.top < name.bottom && revoke.bottom > name.top, offset: Math.round(Math.abs((revoke.top + revoke.bottom) / 2 - (name.top + name.bottom) / 2)) };
+    }));
+    for (const [mode, dark] of [['light', ''], ['dark', '&dark']]) {
+        await kiosksPage(`&pairing${dark}`, 390, async (tab) => {
+            const rows = await read(tab);
+            assert.ok(rows.length === 3 && rows.every(r => r.sameLine && r.offset <= 6), `${mode} 390: Revoke is on each desk name's line (${JSON.stringify(rows)})`);
+            assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+            assert.deepEqual(await notesAxe(tab), [], `${mode} axe 390`);
+        });
+    }
+    await kiosksPage('&pairing', 1280, async (tab) => {
+        const tall = (await read(tab)).find(r => r.id === '5');
+        assert.ok(tall.sameLine && tall.offset <= 6, `1280: in the tall row with its code, Revoke is by the name, not halfway down (${JSON.stringify(tall)})`);
+        await tab.getByRole('button', { name: 'Revoke Front desk Mac' }).click();
+        const dialog = tab.getByRole('alertdialog', { name: 'Revoke Front desk Mac?' });
+        await dialog.waitFor();
+        await dialog.getByRole('button', { name: 'Revoke', exact: true }).click();
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await tab.getByRole('button', { name: 'Revoke Front desk Mac' }).count(), 0, 'the revoked desk leaves the live list');
+        assert.equal((await tab.getByRole('button', { name: /^Revoked and expired/ }).innerText()).trim(), 'Revoked and expired (3)', 'and folds under the toggle');
+    });
+});
+
+test('CollectionCard empty: no see-all, the add button stays in the header, and pairing a desk from it fills the card', async () => {
+    await kiosksPage('&empty', 1280, async (tab) => {
+        const card = tab.locator('[data-host-desks]');
+        assert.equal(await card.locator('[data-collection-empty]').innerText().then(t => t.replace(/\s+/g, ' ').trim()), 'No host desks yet Pair the desk computer and it opens straight to the host desk.');
+        assert.equal(await card.locator('a[data-see-all], [data-collection-footer]').count(), 0, 'no see-all');
+        await card.getByRole('button', { name: 'Pair a host desk' }).click();
+        await tab.getByRole('textbox', { name: 'Name' }).fill('Reception iPad');
+        await tab.getByRole('button', { name: 'Get a code' }).click();
+        await card.locator('[data-desk-short-code]').waitFor();
+        assert.equal(await card.locator('[data-collection-empty]').count(), 0, 'the card is ready, with the new desk and its code');
+        assert.deepEqual(await notesAxe(tab), [], 'axe');
+    });
 });
 
 test('CollectionCard: changing `size` after it mounts restyles its section, compact to section and back: the padding of the header, body and footer, and the title\'s and description\'s type', async () => {
@@ -10680,6 +11512,58 @@ const translucency = async (scheme) => {
 test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (light)', () => translucency('light'));
 test('every kit toast is a mostly opaque blurred surface with AA contrast over black and white, and opaque under prefers-reduced-transparency (dark)', () => translucency('dark'));
 
+// ── The anchored bubble at a screen edge (shell.html?module=1&toasts): a trigger flush with the left or right edge, at 1280 and 390px, keeps the whole bubble
+// on screen and over the trigger; a message too long to fit beside the trigger shows as a list toast instead. KIT_ANCHORED_SCREENSHOT=<path prefix> saves each.
+const anchoredAt = async (tab, viewport, edge, message) => {
+    await tab.setViewportSize(viewport);
+    await tab.goto(`${authUrl}shell.html?module=1&toasts`);
+    await tab.waitForSelector('[data-first-card]');
+    await tab.evaluate(({ edge, message }) => {
+        const trigger = document.createElement('button');
+        trigger.dataset.action = 'copy-link';
+        trigger.textContent = 'Copy';
+        trigger.style.cssText = `position:fixed;${edge}:0;top:320px;width:44px;height:36px`;
+        document.body.append(trigger);
+        window.kitToastShow({ id: `edge-${edge}`, type: 'success', message, from: 'copy-link', style: 'anchored', duration: null });
+    }, { edge, message });
+    await tab.waitForTimeout(500);
+    return tab.evaluate(() => {
+        const bubble = document.querySelector('[data-kit-toast-anchored]')?.getBoundingClientRect();
+        const trigger = document.querySelector('[data-action="copy-link"]').getBoundingClientRect();
+        return {
+            bubble: bubble && { left: bubble.left, right: bubble.right, top: bubble.top, bottom: bubble.bottom },
+            triggerCentre: trigger.left + trigger.width / 2, triggerTop: trigger.top,
+            width: document.documentElement.clientWidth,
+            listToasts: document.querySelectorAll('[data-kit-toaster] [data-sonner-toast]').length,
+        };
+    });
+};
+test('an anchored bubble on a trigger at the screen\'s left or right edge stays fully on screen over its trigger at 1280 and 390px, and one too long to fit there is a list toast', async () => {
+    const context = await browser.newContext({ viewport: desktop });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        for (const viewport of [desktop, phone])
+            for (const edge of ['left', 'right']) {
+                const at = await anchoredAt(tab, viewport, edge, 'Link copied to clipboard');
+                const where = `${viewport.width}px, ${edge} edge`;
+                assert.ok(at.bubble, `${where}: the bubble shows`);
+                assert.ok(at.bubble.left >= 0 && at.bubble.right <= at.width, `${where}: the bubble (${at.bubble.left}–${at.bubble.right}) is inside 0–${at.width}`);
+                assert.ok(at.bubble.left <= at.triggerCentre && at.bubble.right >= at.triggerCentre, `${where}: the bubble sits over the trigger's centre (${at.triggerCentre})`);
+                assert.ok(at.bubble.bottom <= at.triggerTop, `${where}: above the trigger`);
+                assert.equal(at.listToasts, 0, `${where}: no list toast`);
+                if (process.env.KIT_ANCHORED_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_ANCHORED_SCREENSHOT}-${viewport.width}-${edge}.png`, clip: { x: 0, y: 240, width: viewport.width, height: 140 } });
+            }
+        const long = await anchoredAt(tab, phone, 'left', 'This link has been copied to your clipboard and is ready to paste anywhere');
+        assert.equal(long.bubble, undefined, 'too long for a 390px screen: no bubble');
+        assert.equal(long.listToasts, 1, 'too long for a 390px screen: a list toast');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 // ── DataTable's sticky header (shell.html?module=1&table, #2092): one page scroll; the header sticks under the shell's bar and nothing inside scrolls ──
 for (const scheme of ['light', 'dark'])
     test(`a DataTable's header sticks under the bar as the window scrolls, with no scroll box of its own (${scheme})`, async () => {
@@ -10803,6 +11687,49 @@ for (const scheme of ['light', 'dark'])
             }
         }
     });
+
+// ── The ⌘K hint never sits over search's placeholder (shell.html?name=…): at 1280 a long workspace name leaves the field about 198px, and the hint (from xl)
+// covered the end of "Search <name>" with a clipped letter showing past it. While the hint shows, the field's text stops short of it; where the field is
+// too narrow for both (under 15rem), the hint hides. Read at 1280 and 1440 with a long and a short name, with and without the bell, light and dark: the
+// placeholder's text box (its run, clipped to the field's content box) and the field's content box both end left of a shown hint; a 288px and a 276px
+// field show it, and a field at its 160px floor does not. ──
+test('global search\'s ⌘K hint does not overlap the placeholder with a long workspace name at 1280, light and dark', async () => {
+    for (const scheme of ['light', 'dark']) {
+        const long = '10C Shared Space Long Workspace Name';
+        const unread = { items: [], nextCursor: null, counts: { unread: 2, unseen: 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+        // [width, query, name, whether the hint shows]: four pages leave the field 288px at 1280 (276px with the bell), the default pages its 160px floor.
+        for (const [width, query, name, shows] of [[1280, 'pages=four', long, true], [1280, 'pages=four&notifications', long, true], [1280, '', long, false], [1280, 'notifications', long, false], [1440, 'pages=four', long, true], [1440, 'pages=four', 'Acme', true], [1280, '', 'Acme', false]]) {
+            const context = await browser.newContext({ viewport: { width, height: 700 }, colorScheme: scheme });
+            try {
+                const tab = await context.newPage();
+                await tab.route(/\/_inertia-notifications(\/|\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
+                await tab.goto(`${authUrl}shell.html?${query}&name=${encodeURIComponent(name)}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-global-search] [data-search-input]');
+                await tab.evaluate(() => document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+                const seen = await tab.evaluate(() => {
+                    const input = document.querySelector('[data-global-search] [data-search-input]');
+                    const kbd = document.querySelector('[data-global-search] kbd');
+                    const style = getComputedStyle(input);
+                    const box = input.getBoundingClientRect();
+                    const ctx = document.createElement('canvas').getContext('2d');
+                    ctx.font = style.font;
+                    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+                    const contentRight = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+                    const hint = kbd && kbd.getClientRects().length ? kbd.getBoundingClientRect() : null;
+                    return { field: Math.round(box.width), placeholder: input.placeholder, text: { left, right: Math.min(left + ctx.measureText(input.placeholder).width, contentRight) }, contentRight, hint: hint && { left: hint.left, right: hint.right } };
+                });
+                const where = `${width} ?${query}, "${name}", field ${seen.field}px`;
+                assert.equal(seen.hint !== null, shows, `${where}: the hint ${shows ? 'shows' : 'hides'}`);
+                if (seen.hint) {
+                    assert.ok(seen.text.right <= seen.hint.left || seen.text.left >= seen.hint.right, `${where}: the placeholder's text (${seen.text.left.toFixed(1)}–${seen.text.right.toFixed(1)}) does not overlap the hint (${seen.hint.left.toFixed(1)}–${seen.hint.right.toFixed(1)})`);
+                    assert.ok(seen.contentRight <= seen.hint.left, `${where}: the field's text stops (${seen.contentRight.toFixed(1)}) before the hint (${seen.hint.left.toFixed(1)})`);
+                }
+            } finally {
+                await context.close();
+            }
+        }
+    }
+});
 
 // ── The switcher's name has priority from lg (shell.html?name=…, Fleet #8764): v0.148.0's bell took the row and cut a 24-character name to "Ra…" at 1280. Search
 // gives way first (to its floor), then the pages (into More, down to the current page and More), and the name last. At 1024, 1280 and 1440, with and
@@ -11235,7 +12162,7 @@ test('the first-deploy pages draw EmptyState for nothing-yet and a button for th
         await visit('error');
         assert.equal(await tab.locator('[data-error-state][data-empty-state]').count(), 1, 'the error page is an EmptyState');
         assert.equal(await tab.locator('[data-error-state]').getByRole('link', { name: 'Sign in' }).count(), 1, 'a guest is offered signing in');
-        assert.match(await tab.getByRole('alert').textContent(), /sign in/i, 'a guest gets guest copy');
+        assert.match(await tab.getByRole('alert').textContent(), /doesn’t exist/, 'a 404 says the page doesn\'t exist');
         await visit('error-app');
         assert.equal(await tab.getByRole('link', { name: 'Return to your workspaces' }).count(), 1, 'a member is offered their workspaces');
         await visit('search-blank');
@@ -11393,7 +12320,8 @@ test('the shell bar\'s ⌘K hint and the rest of the bar pass axe contrast under
     for (const [name, css] of Object.entries(presets)) {
         for (const dark of [false, true]) {
             const scheme = `${name} ${dark ? 'dark' : 'light'}`;
-            const { context, tab, errors } = await openShell('', 1280, dark);
+            // Four pages leave the field wide enough for the hint (288px); with the default pages it sits at its 160px floor and hides the hint.
+            const { context, tab, errors } = await openShell('pages=four', 1280, dark);
             try {
                 if (css) await tab.addStyleTag({ content: css });
                 const kbd = tab.locator('[data-global-search] kbd');
@@ -12439,7 +13367,9 @@ function emailForm({ domain = null, status = 'none', checkedAt = null, guide = f
 }
 const checkedRadio = (tab, name) => tab.locator(`input[type=radio][name=${name}]:checked`).inputValue();
 const fromLineText = async (tab) => (await tab.textContent('[data-from-line]')).trim();
-const currentText = async (tab) => (await tab.textContent('[data-current-sender]')).replace(/\s+/g, ' ').trim();
+// A summary line as read: its term and its value (DescriptionList's <dt> and <dd>), one space between.
+const pairText = (tab, selector) => tab.$eval(selector, (el) => el.closest('[data-description-item]').innerText.replace(/\s+/g, ' ').trim());
+const currentText = (tab) => pairText(tab, '[data-current-sender]');
 
 test('Email sending: a person picks Your own domain (recommended), fills the domain inline under it, sends replies to another address and presses Save; the domain itself is posted as root and every value comes back', async () => {
     const email = emailForm();
@@ -12464,7 +13394,7 @@ test('Email sending: a person picks Your own domain (recommended), fills the dom
             assert.equal(await tab.inputValue('#from-local'), 'news', when);
             assert.equal(await checkedRadio(tab, 'reply_to_mode'), 'custom', when);
             assert.equal(await tab.inputValue('#reply-to-address'), 'help@northwind.example', when);
-            assert.equal(await tab.textContent('#domain-heading'), 'northwind.example', when);
+            assert.equal(await tab.textContent('[data-domain] h2'), 'northwind.example', when);
             assert.equal((await tab.textContent('[data-domain-status]')).trim(), 'Waiting for DNS', when);
             assert.equal(await currentText(tab), 'Until northwind.example is verified, mail goes from Northwind Support <acme@mail.example.com>', `${when}: the server's effective_from`);
             if (when === 'after the redirect') await reload();
@@ -12489,13 +13419,13 @@ test('Email sending, Mail will show as: the From and Replies-to lines follow the
         await tab.getByRole('radiogroup', { name: 'A send. subdomain of your domain' }).getByText('A send. subdomain of your domain').click();
         assert.equal(await fromLineText(tab), 'Northwind Support <news@send.northwind.example>', 'the send. subdomain once chosen');
         assert.equal(await tab.inputValue('#domain'), 'Northwind.Example', 'the typed domain moves with the choice');
-        assert.match(await tab.textContent('[data-replies-line]'), /Replies go to the member who sent it/);
+        assert.match(await pairText(tab, '[data-replies-line]'), /^Replies go to the member who sent it$/);
         await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('The fixed address', { exact: true }).click();
-        assert.match(await tab.textContent('[data-replies-line]'), /Replies go to support@example\.com/);
+        assert.match(await pairText(tab, '[data-replies-line]'), /^Replies go to support@example\.com$/);
         await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('Another address').click();
         assert.equal(await tab.locator('[data-custom-reply] #reply-to-address').count(), 1, 'the custom reply-to field is indented under its choice');
         await tab.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('desk@northwind.example');
-        assert.match(await tab.textContent('[data-replies-line]'), /Replies go to desk@northwind\.example/);
+        assert.match(await pairText(tab, '[data-replies-line]'), /^Replies go to desk@northwind\.example$/);
         assert.equal(await currentText(tab), 'Right now, mail goes from Acme Workshop <acme@mail.example.com>', 'the Right now line never follows the form');
         assert.equal(posts.length, 0, 'nothing is posted while typing');
     });
@@ -12537,7 +13467,7 @@ test('Email sending: Advanced, the send. subdomain choice posts domain, as recor
         await tab.getByRole('button', { name: 'Save' }).click();
         assert.equal(await toast('Email sending saved.'), 1);
         payloadFixture('email', posts[0].body);
-        assert.equal(await tab.textContent('#domain-heading'), 'send.northwind.example');
+        assert.equal(await tab.textContent('[data-domain] h2'), 'send.northwind.example');
     });
 });
 
@@ -12820,6 +13750,7 @@ async function accountPage({ start, pages, routes, seed = 0, query = '', init = 
         assert.equal(await tab.locator('dialog, iframe').count(), 0, 'no error page (Inertia\'s error modal) appeared');
         assert.deepEqual(pageErrors, []);
     } finally {
+        await Promise.all(context.pages().map((p) => p.unrouteAll({ behavior: 'ignoreErrors' })));
         await context.close();
     }
 }
@@ -13276,6 +14207,40 @@ test('Settings phone title: at 390px the page title shows once (SettingsFrame dr
     });
 });
 
+// Settings pages follow the nested-navigation rule (docs/shell.md): on a phone the sections are one select over the page, not a list wrapping above it.
+test('Settings sections on a phone: one select naming the current section, the list hidden; at 1280px the list and no select', async () => {
+    const security = securityAccount({ events: securityEvents });
+    const sections = ['Profile', 'Security', 'Notifications', 'Sessions', 'Connected apps'];
+    const page = () => {
+        const shown = security.pages.Security();
+        const navigation = [{ label: null, items: sections.map((label) => ({ label, url: `/forms.html?form=${label}`, current: label === 'Security', icon: null, badge: null })) }];
+        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, breadcrumbs: [], navigation, navigationHeader: null } } };
+    };
+    await accountPage({ ...security, query: '&shell', pages: { Security: page } }, async ({ tab }) => {
+        const seen = () => tab.evaluate(() => {
+            const shown = (el) => !!el && el.offsetParent !== null && el.getBoundingClientRect().height > 0;
+            return {
+                select: shown(document.querySelector('[data-sidebar-select]')),
+                links: [...document.querySelectorAll('[data-settings-sidebar] a')].filter(shown).length,
+                nav: Math.round(document.querySelector('[data-settings-sidebar]').getBoundingClientRect().height),
+            };
+        });
+        await tab.setViewportSize({ width: 390, height: 900 });
+        await tab.locator('[data-settings-sidebar]').waitFor();
+        const phone = await seen();
+        assert.deepEqual([phone.select, phone.links], [true, 0], `390px: one select, no list: ${JSON.stringify(phone)}`);
+        assert.ok(phone.nav <= 48, `390px: the sections take one control's height (${phone.nav}px)`);
+        assert.equal(await tab.getByRole('combobox', { name: 'Settings sections' }).inputValue(), 'Security', 'the select names the current section');
+        await tab.getByRole('combobox', { name: 'Settings sections' }).click();
+        assert.deepEqual(await tab.$$eval('[role="listbox"] [role="option"]', (options) => options.map((option) => option.textContent.trim())), sections, 'every section is an option');
+        if (formsShots) await tab.screenshot({ path: `${formsShots}/settings-select-390.png` });
+        await tab.keyboard.press('Escape');
+        await tab.setViewportSize({ width: 1280, height: 900 });
+        const wide = await seen();
+        assert.deepEqual([wide.select, wide.links], [false, sections.length], `1280px: the list, no select: ${JSON.stringify(wide)}`);
+    });
+});
+
 // "Two-factor authentication is on" is a Section with a title and description and nothing in it: the header alone, with no divider and no empty strip under it.
 test('Security with two-factor on, at 1280 and 390px: the "is on" card is its header alone, with no divider or empty strip under it', async () => {
     const security = securityAccount({ twoFactor: 'on' });
@@ -13521,23 +14486,26 @@ test('Passkeys: Add a passkey asks for the options, hands them to the browser (n
         payloadFixture('passkey-add', posts[2].body);
         assert.equal(await tab.locator('[data-passkey-add-failed]').count(), 0);
         await reload();
-        assert.deepEqual(await tab.locator('[data-passkey] > span > .font-medium').allTextContents(), ['MacBook passkey', 'macOS passkey']);
+        assert.deepEqual(await tab.locator('[data-passkey] [data-passkey-name]').allTextContents(), ['MacBook passkey', 'macOS passkey']);
     });
 });
 
 test('Passkeys: Rename posts the new name for that passkey only, and the list shows it after the redirect and a reload', async () => {
     const security = securityAccount({ passkeys: [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }, { id: 9, name: 'Phone passkey', created: '2026-10-02T09:00:00+00:00', last_used: '2026-11-01T09:00:00+00:00' }] });
     await accountPage(security, async ({ tab, posts, reload, settle }) => {
-        const row = tab.locator('[data-passkey="9"]');
-        await row.getByRole('textbox', { name: 'Name', exact: true }).fill('Work phone');
-        await row.getByRole('button', { name: 'Rename', exact: true }).click();
+        await tab.locator('[data-passkey="9"]').getByRole('button', { name: 'Rename Phone passkey', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Rename passkey' });
+        assert.equal(await modal.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Phone passkey', 'the modal starts from the passkey\'s name');
+        await modal.getByRole('textbox', { name: 'Name', exact: true }).fill('Work phone');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
         await settle(1);
+        await modal.waitFor({ state: 'detached' });
         assert.deepEqual([posts.length, posts[0].method, posts[0].url], [1, 'PATCH', '/me/security/passkeys/9']);
         assert.deepEqual({ ...posts[0].body }, { name: 'Work phone' });
         payloadFixture('passkey-rename', posts[0].body);
         for (const when of ['after the redirect', 'after a reload']) {
-            await tab.locator('[data-passkey="9"] > span > .font-medium', { hasText: 'Work phone' }).waitFor();
-            assert.deepEqual(await tab.locator('[data-passkey] > span > .font-medium').allTextContents(), ['MacBook passkey', 'Work phone'], when);
+            await tab.locator('[data-passkey="9"] [data-passkey-name]', { hasText: 'Work phone' }).waitFor();
+            assert.deepEqual(await tab.locator('[data-passkey] [data-passkey-name]').allTextContents(), ['MacBook passkey', 'Work phone'], when);
             if (when === 'after the redirect') await reload();
         }
     });
@@ -13546,14 +14514,16 @@ test('Passkeys: Rename posts the new name for that passkey only, and the list sh
 test('Passkeys: Remove asks first, posts the password, and the passkey is gone after a reload; a wrong password is refused inline first', async () => {
     const security = securityAccount();
     await accountPage(security, async ({ tab, posts, reload, confirm, settle }) => {
-        const row = tab.locator('[data-passkey="7"]');
-        await row.locator('#passkey-password-7').fill('not it at all');
-        await confirm(row, 'Remove', 'Remove passkey');
+        await tab.locator('[data-passkey="7"]').getByRole('button', { name: 'Remove MacBook passkey', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Remove MacBook passkey?' });
+        assert.equal(await modal.getByRole('button', { name: 'Remove passkey', exact: true }).evaluate((b) => b.className.includes('bg-destructive')), true, 'the confirm is the destructive button');
+        await modal.locator('#passkey-password-7').fill('not it at all');
+        await modal.getByRole('button', { name: 'Remove passkey', exact: true }).click();
         await tab.waitForSelector('#passkey-password-7-error');
-        assert.equal(await tab.textContent('#passkey-password-7-error'), 'That password is not right.');
+        assert.equal(await tab.textContent('#passkey-password-7-error'), 'That password is not right.', 'refused in the modal, which stays open');
         assert.equal(security.store.passkeys.length, 1, 'not removed');
-        await row.locator('#passkey-password-7').fill(PASSWORD);
-        await confirm(row, 'Remove', 'Remove passkey');
+        await modal.locator('#passkey-password-7').fill(PASSWORD);
+        await modal.getByRole('button', { name: 'Remove passkey', exact: true }).click();
         await settle(2);
         await tab.waitForSelector('[data-passkeys-empty]');
         assert.deepEqual(posts.map(({ method, url }) => [method, url]), [['DELETE', '/me/security/passkeys/7'], ['DELETE', '/me/security/passkeys/7']]);
@@ -13592,7 +14562,7 @@ test('Signed-in devices: each other device has a Sign out with the password and 
             await tab.setViewportSize({ width, height: 900 });
             await tab.locator('[data-sessions] [data-device]').first().waitFor();
             const rows = await tab.$$eval('[data-sessions] [data-device]', (items) => items.map((li) => ({ id: li.dataset.device, current: Boolean(li.querySelector('[data-this-device]')), button: [...li.querySelectorAll('button')].map((b) => b.textContent.trim()).filter(Boolean), password: Boolean(li.querySelector('input[type=password]')) })));
-            assert.deepEqual(rows, [{ id: '1', current: true, button: [], password: false }, { id: '2', current: false, button: ['Sign out'], password: true }, { id: '3', current: false, button: ['Sign out'], password: true }], `${width}: this device without a button, each other with its own`);
+            assert.deepEqual(rows, [{ id: '1', current: true, button: [], password: false }, { id: '2', current: false, button: ['Sign out'], password: false }, { id: '3', current: false, button: ['Sign out'], password: false }], `${width}: this device without a button, each other with its own, and no field in the row (the password is asked in the modal)`);
             assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false, `${width}: no sideways scroll`);
             const text = await tab.textContent('[data-device="2"]');
             assert.match(text, /198\.51\.100\.0\/24 · CA · Signed in/, `${width}: the network's prefix, the country and when it signed in`);
@@ -13602,13 +14572,11 @@ test('Signed-in devices: each other device has a Sign out with the password and 
             if (accountShots) await tab.locator('[data-sessions]').locator('xpath=ancestor::section[1]').screenshot({ path: `${accountShots}/security-devices-section-${width}.png` });
         }
         await tab.setViewportSize({ width: 1280, height: 900 });
-        const row = tab.locator('[data-device="2"]');
-        await row.locator('#device-password-2').fill(PASSWORD);
-        await row.getByRole('button', { name: 'Sign out', exact: true }).click();
-        const dialog = tab.getByRole('alertdialog');
-        assert.equal(await dialog.getByRole('heading').textContent(), 'Sign out Safari on iOS?');
+        await tab.locator('[data-device="2"]').getByRole('button', { name: 'Sign out Safari on iOS', exact: true }).click();
+        const dialog = tab.getByRole('dialog', { name: 'Sign out Safari on iOS?' });
+        await dialog.locator('#device-password-2').fill(PASSWORD);
         assert.match(await dialog.textContent(), /your other devices will ask you to sign in again next time/, 'a remembered device: the dialog says the other devices sign in again next time');
-        const dialogAxe = await axeScopedContrast(tab, '[role=alertdialog]');
+        const dialogAxe = await axeScopedContrast(tab, '[role=dialog], dialog[open]');
         assert.deepEqual(dialogAxe.violations, [], 'the dialog passes axe');
         if (accountShots) await tab.screenshot({ path: `${accountShots}/security-devices-dialog.png` });
         await dialog.getByRole('button', { name: 'Sign out device', exact: true }).click();
@@ -13621,14 +14589,170 @@ test('Signed-in devices: each other device has a Sign out with the password and 
         await reload();
         assert.deepEqual(await tab.$$eval('[data-sessions] [data-device]', (items) => items.map((li) => li.dataset.device)), ['1', '3'], 'after a reload the list keeps this device and the other one');
         // A wrong password is refused inline on that device's field, and nothing is signed out.
-        await tab.locator('#device-password-3').fill('not it at all');
-        await confirm(tab.locator('[data-device="3"]'), 'Sign out', 'Sign out device');
+        await tab.locator('[data-device="3"]').getByRole('button', { name: 'Sign out Firefox on Windows', exact: true }).click();
+        const second = tab.getByRole('dialog', { name: 'Sign out Firefox on Windows?' });
+        await second.locator('#device-password-3').fill('not it at all');
+        await second.getByRole('button', { name: 'Sign out device', exact: true }).click();
         await tab.waitForSelector('#device-password-3-error');
         assert.equal(await tab.textContent('#device-password-3-error'), 'That password is not right.');
         assert.equal(security.store.devices.length, 1, 'not signed out');
+        await tab.keyboard.press('Escape');
+        await second.waitFor({ state: 'detached' });
         if (accountShots) await accountShot(tab, 'security-devices');
     });
 });
+
+// The row modals refused (#1523 moved Rename, Remove and Sign out into one Modal per action): the error shows inside the modal, which stays open, and the
+// next row's modal starts clean and posts to its own row. Run as a person would at 1280 and 390px (the phone's bottom sheet), light and dark, on people.html's
+// build, so the Modal is the real @inertiaui/modal-vue (forms.html has the stand-in). Each write is answered from securityAccount's store, as accountPage does.
+async function securityModalPage({ pages, routes }, { width, query }, run) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        if (query) await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark')));
+        const tab = await context.newPage();
+        const pageErrors = [];
+        tab.on('pageerror', error => pageErrors.push(error.message));
+        const posts = [];
+        const html = readFileSync(path.join(here, 'dist-people/people.html'), 'utf8');
+        const answer = (errors = {}) => {
+            const { component, props } = pages.Security();
+            return { component, props: { ...props, errors }, url: '/me/security', version: null, flash: {}, clearHistory: false, encryptHistory: false };
+        };
+        await tab.route((u) => u.pathname.startsWith('/me/'), async (route) => {
+            const request = route.request();
+            const at = new URL(request.url());
+            if (!request.headers()['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+            const method = request.method();
+            if (method === 'GET') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(answer()) });
+            const found = routes.find(([m, p]) => m === method && (typeof p === 'string' ? p === at.pathname : p.test(at.pathname)));
+            if (!found) throw new Error(`no write at ${method} ${at.pathname}`);
+            const body = request.postDataJSON() ?? {};
+            posts.push({ url: at.pathname, method, body });
+            const result = found[2](body, typeof found[1] === 'string' ? null : at.pathname.match(found[1]));
+            await route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(answer(result.errors)) });
+        });
+        await tab.goto(`${peopleUrl}/me/security`);
+        await tab.locator('[data-passkeys]').waitFor();
+        const settle = async (count) => { for (let i = 0; i < 200 && posts.length < count; i++) await tab.waitForTimeout(20); await tab.waitForLoadState('networkidle'); };
+        await run({ tab, posts, settle });
+        assert.equal(await tab.locator('iframe').count(), 0, 'no error page (Inertia\'s error modal) appeared');
+        assert.deepEqual(pageErrors, []);
+    } finally {
+        await context.close();
+    }
+}
+// The modal is still up a beat after the refusal, not only at the moment it was read.
+async function stillOpen(tab, modal, what) {
+    await tab.waitForTimeout(300);
+    assert.equal(await modal.isVisible(), true, `${what}: the modal stays open`);
+}
+// Cancel with unsaved edits asks first; Discard & close closes it.
+async function discard(tab, modal) {
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const ask = tab.getByRole('alertdialog');
+    if (await ask.isVisible().catch(() => false)) await ask.getByRole('button', { name: 'Discard & close', exact: true }).click();
+    await modal.waitFor({ state: 'detached' });
+}
+
+const renameRefused = ({ width, query }) => async () => {
+    const security = securityAccount({ passkeys: [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }, { id: 9, name: 'Phone passkey', created: '2026-10-02T09:00:00+00:00', last_used: '2026-11-01T09:00:00+00:00' }] });
+    await securityModalPage(security, { width, query }, async ({ tab, posts, settle }) => {
+        await tab.locator('[data-passkey="9"]').getByRole('button', { name: 'Rename Phone passkey', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Rename passkey' });
+        const name = modal.getByRole('textbox', { name: 'Name', exact: true });
+        await name.fill('');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
+        await stillOpen(tab, modal, 'an empty name');
+        assert.equal(posts.length, 0, 'an empty name is held by the field and not sent');
+
+        await name.fill('   ');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
+        await settle(1);
+        const error = modal.locator('#passkey-name-9-error');
+        await error.waitFor();
+        assert.deepEqual(posts.map(({ method, url, body }) => [method, url, { ...body }]), [['PATCH', '/me/security/passkeys/9', { name: '   ' }]], 'sent to that passkey\'s url with PATCH');
+        assert.equal(await error.textContent(), 'The name field is required.');
+        await stillOpen(tab, modal, 'a refused name');
+        assert.equal(await error.isVisible(), true, 'the error is visible inside the modal');
+        assert.equal(await name.getAttribute('aria-invalid'), 'true');
+        assert.match(await name.getAttribute('aria-describedby') ?? '', /passkey-name-9-error/, 'the field names its error');
+        assert.equal(await tab.locator('#passkey-name-9-error').count(), 1, 'the error is shown once, in the modal');
+        assert.equal(security.store.passkeys.find((key) => key.id === 9).name, 'Phone passkey', 'not renamed');
+        const sheet = await modal.boundingBox();
+        const shown = await error.boundingBox();
+        assert.ok(shown.y >= sheet.y && shown.y + shown.height <= sheet.y + sheet.height && shown.y + shown.height <= 900, `the error sits inside the modal on screen (${JSON.stringify({ sheet, shown })})`);
+        assert.deepEqual((await axeScopedContrast(tab, '[role=dialog], dialog[open]')).violations, [], 'the refused modal passes axe');
+        if (accountShots) await tab.screenshot({ path: `${accountShots}/security-rename-refused-${width}${query ? '-dark' : ''}.png` });
+
+        await discard(tab, modal);
+        assert.equal(await tab.locator('#passkey-name-9-error').count(), 0, 'closed, the error goes with it');
+        await tab.locator('[data-passkey="7"]').getByRole('button', { name: 'Rename MacBook passkey', exact: true }).click();
+        await modal.waitFor();
+        assert.equal(await name.inputValue(), 'MacBook passkey', 'the next row\'s modal starts from its own name');
+        assert.equal(await modal.locator('[id$="-error"]').count(), 0, 'and with no error from the row before');
+        assert.equal(await name.getAttribute('aria-invalid'), null);
+        await name.fill('Laptop');
+        await modal.getByRole('button', { name: 'Rename', exact: true }).click();
+        await settle(2);
+        await modal.waitFor({ state: 'detached' });
+        assert.deepEqual(posts.map(({ method, url }) => [method, url]).slice(1), [['PATCH', '/me/security/passkeys/7']], 'sent to the second row\'s url');
+        await tab.locator('[data-passkey="7"] [data-passkey-name]', { hasText: 'Laptop' }).waitFor();
+        assert.deepEqual(await tab.locator('[data-passkey] [data-passkey-name]').allTextContents(), ['Laptop', 'Phone passkey']);
+    });
+};
+const signOutRefused = ({ width, query }) => async () => {
+    const security = securityAccount();
+    security.store.sessions = 3;
+    await securityModalPage(security, { width, query }, async ({ tab, posts, settle }) => {
+        await tab.locator('[data-device="3"]').getByRole('button', { name: 'Sign out Firefox on Windows', exact: true }).click();
+        const modal = tab.getByRole('dialog', { name: 'Sign out Firefox on Windows?' });
+        const password = modal.locator('#device-password-3');
+        await modal.getByRole('button', { name: 'Sign out device', exact: true }).click();
+        await stillOpen(tab, modal, 'an empty password');
+        assert.equal(posts.length, 0, 'an empty password is held by the field and not sent');
+
+        await password.fill('not it at all');
+        await modal.getByRole('button', { name: 'Sign out device', exact: true }).click();
+        await settle(1);
+        const error = modal.locator('#device-password-3-error');
+        await error.waitFor();
+        assert.deepEqual(posts.map(({ method, url, body }) => [method, url, { ...body }]), [['DELETE', '/me/security/devices/3', { password: 'not it at all' }]], 'sent to that device\'s url with DELETE');
+        assert.equal(await error.textContent(), 'That password is not right.');
+        await stillOpen(tab, modal, 'a wrong password');
+        assert.equal(await error.isVisible(), true, 'the error is visible inside the modal');
+        assert.equal(await password.getAttribute('aria-invalid'), 'true');
+        assert.equal(await tab.locator('#device-password-3-error').count(), 1, 'the error is shown once, in the modal');
+        assert.equal(security.store.devices.length, 2, 'nothing signed out');
+        assert.equal(await tab.locator('[data-account-notice]').count(), 0, 'no notice on the page');
+        const sheet = await modal.boundingBox();
+        const shown = await error.boundingBox();
+        assert.ok(shown.y >= sheet.y && shown.y + shown.height <= sheet.y + sheet.height && shown.y + shown.height <= 900, `the error sits inside the modal on screen (${JSON.stringify({ sheet, shown })})`);
+        assert.deepEqual((await axeScopedContrast(tab, '[role=dialog], dialog[open]')).violations, [], 'the refused modal passes axe');
+        if (accountShots) await tab.screenshot({ path: `${accountShots}/security-device-refused-${width}${query ? '-dark' : ''}.png` });
+
+        await discard(tab, modal);
+        await tab.locator('[data-device="2"]').getByRole('button', { name: 'Sign out Safari on iOS', exact: true }).click();
+        const other = tab.getByRole('dialog', { name: 'Sign out Safari on iOS?' });
+        await other.waitFor();
+        assert.equal(await other.locator('#device-password-2').inputValue(), '', 'the other device\'s modal starts empty');
+        assert.equal(await other.locator('[id$="-error"]').count(), 0, 'and with no error from the device before');
+        await other.locator('#device-password-2').fill(PASSWORD);
+        await other.getByRole('button', { name: 'Sign out device', exact: true }).click();
+        await settle(2);
+        await other.waitFor({ state: 'detached' });
+        await tab.waitForSelector('[data-account-notice]');
+        assert.deepEqual(posts.map(({ method, url }) => [method, url]).slice(1), [['DELETE', '/me/security/devices/2']], 'sent to the other device\'s url');
+        assert.deepEqual(await tab.$$eval('[data-sessions] [data-device]', (items) => items.map((li) => li.dataset.device)), ['1', '3'], 'only that device is gone');
+    });
+};
+test(`Passkeys at 1280px: an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 1280, query: '' }));
+test(`Passkeys at 1280px (dark): an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 1280, query: '&dark' }));
+test(`Passkeys at 390px: an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 390, query: '' }));
+test(`Passkeys at 390px (dark): an empty Rename is not sent, a name of spaces is refused inside the modal, which stays open; the next row's modal starts clean and renames its own passkey`, renameRefused({ width: 390, query: '&dark' }));
+test(`Signed-in devices at 1280px: an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 1280, query: '' }));
+test(`Signed-in devices at 1280px (dark): an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 1280, query: '&dark' }));
+test(`Signed-in devices at 390px: an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 390, query: '' }));
+test(`Signed-in devices at 390px (dark): an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 390, query: '&dark' }));
 
 // Account › Delete account (AccountDeletionController): the password, then signed out and sent to `/`.
 function deleteAccount({ owned = [] } = {}) {
@@ -13936,11 +15060,11 @@ function memberActions(store, m) {
     const at = peopleAt(`/members/${m.id}`);
     const active = m.status === 'active';
     return [
-        active && { key: 'change-role', label: 'Change role', url: at, method: 'put', destructive: false, confirm: null },
-        active && { key: 'suspend', label: 'Suspend', url: `${at}/suspend`, method: 'post', destructive: false, confirm: { title: `Suspend ${m.name}?`, description: 'They lose access until reinstated. Their roles are kept.', label: 'Suspend member' } },
-        !active && { key: 'reinstate', label: 'Reinstate', url: `${at}/reinstate`, method: 'post', destructive: false, confirm: { title: `Reinstate ${m.name}?`, description: 'They get their access and roles back.', label: 'Reinstate member' } },
-        active && { key: 'transfer-ownership', label: 'Make owner', url: `${at}/transfer`, method: 'post', destructive: false, confirm: { title: `Transfer ownership to ${m.name}?`, description: 'They become the owner and you become an admin.', label: 'Transfer ownership' } },
-        { key: 'remove', label: 'Remove', url: at, method: 'delete', destructive: true, confirm: { title: `Remove ${m.name}?`, description: 'They lose access to this workspace straight away. You can invite them again later.', label: 'Remove member' } },
+        active && { key: 'change-role', label: 'Change role', url: at, method: 'put', destructive: false, confirm: null, icon: 'user-cog' },
+        active && { key: 'suspend', label: 'Suspend', url: `${at}/suspend`, method: 'post', destructive: false, confirm: { title: `Suspend ${m.name}?`, description: 'They lose access until reinstated. Their roles are kept.', label: 'Suspend member' }, icon: 'pause' },
+        !active && { key: 'reinstate', label: 'Reinstate', url: `${at}/reinstate`, method: 'post', destructive: false, confirm: { title: `Reinstate ${m.name}?`, description: 'They get their access and roles back.', label: 'Reinstate member' }, icon: 'play' },
+        active && { key: 'transfer-ownership', label: 'Make owner', url: `${at}/transfer`, method: 'post', destructive: false, confirm: { title: `Transfer ownership to ${m.name}?`, description: 'They become the owner and you become an admin.', label: 'Transfer ownership' }, icon: 'crown' },
+        { key: 'remove', label: 'Remove', url: at, method: 'delete', destructive: true, confirm: { title: `Remove ${m.name}?`, description: 'They lose access to this workspace straight away. You can invite them again later.', label: 'Remove member' }, icon: 'trash' },
     ].filter(Boolean);
 }
 function peopleProps(store, tab) {
@@ -13949,8 +15073,8 @@ function peopleProps(store, tab) {
     const rows = members
         ? store.members.map((m) => ({ id: String(m.id), member: { name: m.name, email: m.email, initials: m.name.split(' ').map((w) => w[0]).join(''), avatar: null, is_you: m.id === 1, invited_as: null }, roles: badge(m.role), role: m.role, status: m.status, joined: '2026-10-01T09:00:00+00:00', actions: memberActions(store, m) }))
         : store.invitations.map((i) => ({ id: i.id, email: i.email, roles: badge(i.role), role: i.role, status: 'pending', invitedBy: 'Robin Park', sent: i.sent, delivery: i.delivery ?? (i.sent ? 'sent' : 'not_sent'), expires: i.expires, actions: [
-            { key: 'resend', label: 'Resend', url: peopleAt(`/invitations/${i.id}`), method: 'put', destructive: false, confirm: null },
-            { key: 'revoke', label: 'Revoke', url: peopleAt(`/invitations/${i.id}`), method: 'delete', destructive: true, confirm: { title: `Revoke the invitation to ${i.email}?`, description: 'The link stops working. You can invite them again later.', label: 'Revoke invitation' } },
+            { key: 'resend', label: 'Resend', url: peopleAt(`/invitations/${i.id}`), method: 'put', destructive: false, confirm: null, icon: 'send' },
+            { key: 'revoke', label: 'Revoke', url: peopleAt(`/invitations/${i.id}`), method: 'delete', destructive: true, confirm: { title: `Revoke the invitation to ${i.email}?`, description: 'The link stops working. You can invite them again later.', label: 'Revoke invitation' }, icon: 'ban' },
         ] }));
     const columns = members
         ? [peopleColumn('member', 'Member'), peopleColumn('roles', 'Role'), peopleColumn('status', 'Status', { hideable: true, hiddenByDefault: true }), peopleColumn('joined', 'Joined', { date: 'date' }), peopleColumn('actions', 'Actions', { align: 'end', srOnlyLabel: true })]
@@ -14048,9 +15172,10 @@ function peopleServe(store, method, at, body, posts) {
     throw new Error(`no write at ${method} ${at.pathname}`);
 }
 const peopleModals = ['Workspace/Settings/Email/ReplyTo/Page', 'Workspace/Settings/People/ChangeRole/Page', 'Workspace/Settings/People/Invite/Page', 'Workspace/Settings/People/Transfer/Page'];
-async function peoplePage(store, start, run) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+async function peoplePage(store, start, run, { width = 1280, dark = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
     try {
+        if (dark) await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark')));
         const tab = await context.newPage();
         const pageErrors = [];
         tab.on('pageerror', error => pageErrors.push(error.message));
@@ -14493,6 +15618,35 @@ test('People, Invite member on a phone (Inertia Modal v4): a bottom sheet; Back 
     });
 });
 
+// A modal opened by its URL (a link from an email, a reload) has no opener: closing it puts focus on the page's heading, or <main> with none, not <body> (#1057).
+test('People, Invite member opened by its URL: Escape closes it and focus lands on the page heading, not on <body>; Close does the same; with no heading, <main>', async () => {
+    for (const how of ['Escape', 'Close', 'Escape, no heading']) {
+        for (const width of [1280, 390]) {
+            const store = peopleStore();
+            await peoplePage(store, peopleAt('/invitations'), async ({ tab }) => {
+                const modal = tab.getByRole('dialog', { name: 'Invite member' });
+                await modal.waitFor();
+                await tab.waitForSelector('[data-inertiaui-modal-entered="true"]');
+                await tab.getByRole('heading', { level: 1, name: 'People' }).waitFor({ state: 'attached' });
+                // A page with no heading: the People h1 becomes a <p>, leaving the page's <main> as the fallback.
+                const heading = how.endsWith('no heading') ? await tab.evaluate(() => { const h1 = document.querySelector('h1'); const p = document.createElement('p'); p.textContent = h1.textContent; h1.replaceWith(p); return Boolean(document.querySelector('main')) && !document.querySelector('h1'); }) : true;
+                assert.equal(heading, true, `${how} at ${width}px: the page has a <main>, and the heading is gone when asked`);
+                if (how.startsWith('Escape')) await tab.keyboard.press('Escape');
+                else await modal.getByRole('button', { name: 'Close', exact: true }).click();
+                await modal.waitFor({ state: 'detached' });
+                await tab.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 3000 }).catch(() => {});
+                const target = how.endsWith('no heading') ? 'main' : 'h1';
+                const focus = await tab.evaluate((selector) => ({ on: document.activeElement === document.querySelector(selector), tag: document.activeElement?.tagName }), target);
+                assert.deepEqual(focus, { on: true, tag: target.toUpperCase() }, `${how} at ${width}px: focus is on the page's ${target}`);
+                if (formsShots) await tab.screenshot({ path: `${formsShots}/modal-by-url-${how.toLowerCase().replace(/\W+/g, '-')}-${width}.png` });
+                assert.equal(new URL(tab.url()).pathname, peopleAt(), `${how} at ${width}px: back on People`);
+                await tab.keyboard.press('Tab');
+                assert.equal(await tab.evaluate((selector) => document.querySelector(selector).hasAttribute('tabindex'), target), false, `${how} at ${width}px: the ${target} is plain again once focus moves on`);
+            }, { width });
+        }
+    }
+});
+
 test('People, Invite member: a person opens Invite member, fills the address, role and message and presses Send invitation; the modal closes, the link shows once, and the invitation is listed, also after a reload', async () => {
     const store = peopleStore();
     await peoplePage(store, peopleAt(), async ({ tab, posts, reload }) => {
@@ -14560,6 +15714,30 @@ test('People, Invite member: a role refused on send comes back inline on the Rol
         assert.equal(store.invitations.length, 1, 'nothing sent');
     });
 });
+
+// People's member row menu as a person opens it (docs/single-actions.md › Menu rows), at 1280 and 390px, light and dark: Ana's menu shows Suspend's pause, Make
+// owner's crown (never Make active's check) and Remove's trash, each left of its label, none an iconless spacer; Remove is red, its icon too; axe runs on it.
+const peopleMenuIcons = (width, dark) => async () => {
+    await peoplePage(peopleStore(), peopleAt(), async ({ tab }) => {
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on People, menus closed');
+        await peopleRow(tab, 'Ana Lopez').getByRole('button', { name: 'Actions for Ana Lopez', exact: true }).click();
+        const menu = tab.getByRole('menu');
+        await menu.waitFor();
+        const rows = await readMenuRows(menu);
+        assert.deepEqual(rows.map(row => [row.label, row.icon]), [['Suspend', 'pause'], ['Make owner', 'crown'], ['Remove', 'trash']], 'every row of the member menu has its icon');
+        assert.ok(rows.every(row => row.iconLeft && !row.spacer), 'each icon sits left of its label, no spacer');
+        const red = await tab.evaluate(() => { const probe = Object.assign(document.createElement('span'), { className: 'text-destructive-text' }); document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; });
+        assert.equal(rows.at(-1).colour, red, 'Remove is red');
+        assert.equal(rows.at(-1).iconColour, red, 'and so is its icon');
+        assert.ok(rows.slice(0, -1).every(row => row.colour !== red && row.iconColour !== red), 'Suspend and Make owner are not');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/people-menu-icons-${width}${dark ? '-dark' : ''}.png` });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open member menu');
+    }, { width, dark });
+};
+test('People member menu icons (1280px, light): Suspend a pause, Make owner a crown, Remove a red trash', peopleMenuIcons(1280, false));
+test('People member menu icons (1280px, dark): the same under the dark tokens', peopleMenuIcons(1280, true));
+test('People member menu icons (390px, light): the same at phone width', peopleMenuIcons(390, false));
+test('People member menu icons (390px, dark): the same at phone width under the dark tokens', peopleMenuIcons(390, true));
 
 test('People, Suspend: a person picks Suspend on a member, confirms, and the row offers Reinstate instead, also after a reload', async () => {
     const store = peopleStore();
@@ -15030,7 +16208,7 @@ async function securityPasskeys(run, { confirmation = true, page: auth = 'Worksp
         await context.close();
     }
 }
-const passkeyNames = (tab) => tab.locator('[data-passkey] > span > .font-medium').allTextContents();
+const passkeyNames = (tab) => tab.locator('[data-passkey] [data-passkey-name]').allTextContents();
 
 test('Security, Add a passkey: the password is asked for inline and confirmed with Fortify first; then the browser creates the passkey, it is stored and listed', async () => {
     await securityPasskeys(async ({ tab, requests }) => {
@@ -15477,6 +16655,158 @@ const wrapBar = async (theme) => {
 test('ActionBar wrap (light): every action wraps onto rows at phone width; the default More menu keeps Cancel red and its labels aligned', () => wrapBar('light'));
 test('ActionBar wrap (dark): the same under the dark tokens', () => wrapBar('dark'));
 
+// ── Menu row icons (?menu-icons, `&dark`, docs/single-actions.md › Menu rows), at 1280 and 390px: the split button "Reconnect with Square" opens a menu whose
+// rows each show the verb map's icon on the left of the label (Replace, Add connection, and Disconnect's unplug, not Connect's plug), none an icon-sized spacer,
+// and the destructive Disconnect is red, its icon too; a menu of every other verb the map names shows each one's icon. axe runs with contrast on each open menu ──
+const menuRowIcons = async (tab, part) => {
+    await tab.locator(`[data-${part}] [data-button-group-menu]:visible`).click();
+    const menu = tab.getByRole('menu');
+    await menu.waitFor();
+    return { menu, rows: await readMenuRows(menu) };
+};
+// Each open menu row: its label, the lucide icon it draws (by the svg's class) and whether that sits left of the label, an iconless spacer, and the label's and
+// the icon's colours (the label's, since a DropdownItem's red is on its inner control, not the menuitem).
+const readMenuRows = menu => menu.locator('[role="menuitem"]').evaluateAll(els => els.map(el => {
+    const icon = el.querySelector('svg');
+    const label = [...el.querySelectorAll('*')].find(node => node.tagName !== 'svg' && !node.closest('svg') && node.textContent.trim() && !node.children.length);
+    return {
+        label: label.textContent.trim(), icon: icon?.getAttribute('class')?.match(/\blucide-([a-z0-9-]+?)(?:-icon)?(?:\s|$)/)?.[1] ?? null,
+        iconLeft: icon ? icon.getBoundingClientRect().right <= label.getBoundingClientRect().left : false, spacer: Boolean(el.querySelector('[data-menu-icon-spacer]')),
+        colour: getComputedStyle(label).color, iconColour: icon ? getComputedStyle(icon).color : null,
+    };
+    }));
+// The menu is modal, so axe runs on it alone (the page behind it is aria-hidden); axe has already run on the page with the menus closed.
+const openMenuAxe = tab => tab.evaluate(async () => (await window.axe.run(document.querySelector('[role="menu"]'), { rules: { 'color-contrast': { enabled: true } } })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+const menuIcons = async (width, theme) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?menu-icons${theme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-verbs] [data-action-bar]');
+        // The stand-in menu item is reka's bare item; give it the host's shadcn item layout (a flex row, icon and label 8px apart), as ?wrap-bar does.
+        await tab.addStyleTag({ content: '[role="menuitem"] { display: flex; align-items: center; gap: 8px; }' });
+        const destructive = await tab.$eval('[data-destructive-probe]', el => getComputedStyle(el).color);
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on the page, menus closed');
+        const split = await menuRowIcons(tab, 'split');
+        assert.deepEqual(split.rows.map(row => [row.label, row.icon]), [['Replace', 'replace'], ['Add connection', 'plus'], ['Disconnect', 'unplug']], 'every row has its icon');
+        assert.ok(split.rows.every(row => row.iconLeft && !row.spacer), 'each icon sits left of its label, and no row is an iconless spacer');
+        const disconnect = split.rows.at(-1);
+        assert.equal(disconnect.colour, destructive, 'Disconnect is red');
+        assert.equal(disconnect.iconColour, destructive, 'and so is its icon');
+        assert.ok(split.rows.slice(0, 2).every(row => row.colour !== destructive), 'the other rows are not');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-icons-split-${width}${theme === 'dark' ? '-dark' : ''}.png` });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open split menu');
+        await tab.keyboard.press('Escape');
+        await split.menu.waitFor({ state: 'detached' });
+        const verbs = await menuRowIcons(tab, 'verbs');
+        // The svg's class is lucide's current name for the glyph: the kit's link-2, unlink and archive-restore draw link-horizontal, link-broken and archive-arrow-up.
+        assert.deepEqual(verbs.rows.map(row => [row.label, row.icon]), [
+            ['Connect Square', 'plug'], ['Pair device', 'link-horizontal'], ['Link account', 'link'], ['Unlink account', 'link-broken'], ['Check connection', 'circle-check'],
+            ['Test webhook', 'flask-conical'], ['Approve request', 'check'], ['Make active', 'check'], ['Resume sync', 'play'], ['Pause sync', 'pause'],
+            ['Send invoice', 'send'], ['Publish page', 'send'], ['Archive project', 'archive'], ['Restore project', 'archive-arrow-up'], ['Revoke access', 'ban'],
+            ['Void invoice', 'ban'],
+        ]);
+        assert.ok(verbs.rows.every(row => row.iconLeft && !row.spacer));
+        assert.ok(verbs.rows.slice(-2).every(row => row.colour === destructive && row.iconColour === destructive), 'Revoke and Void are red, icons too');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-icons-verbs-${width}${theme === 'dark' ? '-dark' : ''}.png`, fullPage: true });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open verbs menu');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('menu row icons (1280px, light): a split button\'s menu shows every row\'s icon from the verb map, the destructive row red with its icon', () => menuIcons(1280, 'light'));
+test('menu row icons (1280px, dark): the same under the dark tokens', () => menuIcons(1280, 'dark'));
+test('menu row icons (390px, light): the same at phone width', () => menuIcons(390, 'light'));
+test('menu row icons (390px, dark): the same at phone width under the dark tokens', () => menuIcons(390, 'dark'));
+
+// A ButtonGroup placed by hand with a menu of DropdownActions (?menu-icons' [data-hand]): every row draws its lucide icon left of its label, from the verb map or a
+// named `icon`, in each of DropdownAction's row kinds; Make owner is a crown and Make active a check; Revoke access (no confirm) and Remove (a confirm) are red,
+// icons too. An `icon` the kit doesn't name is still the older CSS class on an <i> ([data-legacy]). axe runs with contrast on the open menu.
+const handMenu = async (width, theme) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?menu-icons${theme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-hand] [data-button-group]');
+        const destructive = await tab.$eval('[data-destructive-probe]', el => getComputedStyle(el).color);
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on the page, menus closed');
+        const hand = await menuRowIcons(tab, 'hand');
+        assert.deepEqual(hand.rows.map(row => [row.label, row.icon]), [
+            ['Edit details', 'pencil'], ['Suspend Ana', 'pause'], ['Make owner', 'crown'], ['Make active', 'check'], ['Download PDF', 'download'],
+            ['Open receipt', 'file-text'], ['Archive project', 'archive'], ['Revoke access', 'ban'], ['Remove', 'trash'],
+        ], 'every hand-placed row has its icon');
+        assert.ok(hand.rows.every(row => row.iconLeft && !row.spacer), 'each icon sits left of its label');
+        assert.ok(hand.rows.slice(-2).every(row => row.colour === destructive && row.iconColour === destructive), 'Revoke access and Remove are red, icons too');
+        assert.ok(hand.rows.slice(0, -2).every(row => row.colour !== destructive && row.iconColour !== destructive), 'no other row is');
+        await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-icons-hand-${width}${theme === 'dark' ? '-dark' : ''}.png`, fullPage: true });
+        assert.deepEqual(await openMenuAxe(tab), [], 'axe with contrast on the open hand-placed menu');
+        await tab.keyboard.press('Escape');
+        await hand.menu.waitFor({ state: 'detached' });
+        await tab.locator('[data-legacy] [data-button-group-menu]:visible').click();
+        const legacy = tab.getByRole('menuitem', { name: 'Star', exact: true });
+        await legacy.waitFor();
+        assert.equal(await legacy.locator('i.legacy-glyph[aria-hidden="true"]').count(), 1, 'an unknown icon is the older CSS class on an <i>');
+        assert.equal(await legacy.locator('svg').count(), 0, 'and draws no lucide icon');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('hand-placed menu icons (1280px, light): a ButtonGroup of DropdownActions shows every row\'s icon, the destructive rows red with theirs', () => handMenu(1280, 'light'));
+test('hand-placed menu icons (1280px, dark): the same under the dark tokens', () => handMenu(1280, 'dark'));
+test('hand-placed menu icons (390px, light): the same at phone width', () => handMenu(390, 'light'));
+test('hand-placed menu icons (390px, dark): the same at phone width under the dark tokens', () => handMenu(390, 'dark'));
+
+// ── Menu edge inset (?menu-inset, `&dark`), at 1280 and 390px: every kit menu keeps 8px from both edges of the screen, the anchored toast's gutter. A
+// ConnectionCard's More actions (the 256px ButtonGroup menu, too wide to hang from its trigger either way at 390px), a menu-only ButtonGroup flush against
+// the right edge and one flush against the left, a DropdownMenu, an InlineDropdown and the `@kit/ui` barrel's menu flush right. axe runs with contrast on the page and each open menu ──
+const menuInset = async (width, theme) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        await tab.goto(`${url}?menu-inset${theme === 'dark' ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-card] [data-connection]');
+        assert.deepEqual(await axeWithContrast(tab), [], 'axe with contrast on the page, menus closed');
+        const triggers = {
+            card: '[data-card] [data-button-group-menu]:visible',
+            right: '[data-right] [data-button-group-menu]',
+            left: '[data-left] [data-button-group-menu]',
+            dropdown: '[data-dropdown] button',
+            inline: '[data-inline] button',
+            barrel: '[data-barrel] button',
+        };
+        for (const [name, trigger] of Object.entries(triggers)) {
+            await tab.locator(trigger).click();
+            const menu = tab.getByRole('menu');
+            await menu.waitFor();
+            // Measured once the open animation (a zoom from 95%) has finished, so the box is the menu's own.
+            await tab.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+            const box = await menu.evaluate(el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, viewport: document.documentElement.clientWidth }; });
+            if (name === 'card' || name === 'right' || width === 390) await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/menu-inset-${name}-${width}${theme === 'dark' ? '-dark' : ''}.png` });
+            assert.ok(box.left >= 8 - 0.5, `${name}: the menu keeps 8px from the left edge (left ${box.left})`);
+            assert.ok(box.viewport - box.right >= 8 - 0.5, `${name}: the menu keeps 8px from the right edge (right ${box.right} of ${box.viewport})`);
+            if (name === 'card' || name === 'right' || name === 'barrel') assert.equal(Math.round(box.width), 256, `${name}: the ButtonGroup menu keeps its 256px`);
+            assert.deepEqual(await openMenuAxe(tab), [], `${name}: axe with contrast on the open menu`);
+            await tab.keyboard.press('Escape');
+            await menu.waitFor({ state: 'detached' });
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('menu edge inset (1280px, light): every kit menu opened from a trigger at a screen edge keeps 8px from both edges', () => menuInset(1280, 'light'));
+test('menu edge inset (1280px, dark): the same under the dark tokens', () => menuInset(1280, 'dark'));
+test('menu edge inset (390px, light): the same at phone width, the 256px ButtonGroup menu included', () => menuInset(390, 'light'));
+test('menu edge inset (390px, dark): the same at phone width under the dark tokens', () => menuInset(390, 'dark'));
+
 // ── ActionGroup (?action-group, docs/action-group.md), at 1280 and 390px: a column stacks its actions in the order written, the primary first, each the group's
 // full width (a link's own `w-auto self-start` included), 12px apart; the default row keeps three short Buttons on one line, each its own width, 12px apart ──
 const actionGroupBoxes = (tab, selector) => tab.$eval(selector, (group) => {
@@ -15623,6 +16953,90 @@ const cardNames = async (theme) => {
 };
 test('ActionCard panel (light): text left, actions right (centred, or pinned top), stacked at phone width; empty slots render nothing, SummaryCard has no empty body; axe with contrast on the danger tone', () => cardNames('light'));
 test('ActionCard panel (dark): the same under the dark tokens', () => cardNames('dark'));
+
+// ── ActionCard as a floating drawer (?card-drawer, `&dark`), at 1280 and 390px: `dismissible` and `#dismiss` put the close X in the header's top-right corner,
+// outside #actions, at the same spot in every card, with the title and actions kept clear of it; the X is named, and a click and Enter emit `dismiss`.
+// `body="scroll"` keeps a max-h-80 card within its cap with the header in view and the body scrolling; `--kit-card-title` sets a drawer's title size. A
+// confirm step holds the filled red button with tone unset. A Composer's `data-1p-ignore` and `autocomplete="off"` land on its field, its class and style on
+// the box. axe passes with contrast checked on the confirm step's buttons. SCREENSHOT_DIR saves each scheme and width. ─────────────────────────────────────
+const cardDrawer = async (theme) => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 1400 } });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.message));
+            await tab.goto(`${url}?card-drawer${theme === 'dark' ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-composer-field]');
+            const seen = await tab.evaluate(() => Object.fromEntries(['scroll', 'long', 'slot', 'confirm'].map(name => {
+                const card = document.querySelector(`[data-case="${name}"]`);
+                const x = card.querySelector('[data-card-dismiss] button');
+                const rect = el => el?.getBoundingClientRect();
+                const c = rect(card), b = rect(x), title = card.querySelector('h3'), actions = card.querySelector('[data-action-card-actions]');
+                return [name, {
+                    found: !!x,
+                    name: x?.getAttribute('aria-label') ?? null,
+                    inActions: !!x?.closest('[data-action-card-actions]'),
+                    right: b && c.right - b.right,
+                    top: b && b.top - c.top,
+                    // The heading's box (a long title truncates inside it) and the actions' right edge, each against the X's left.
+                    titleClear: b && b.left - rect(title).right,
+                    actionsClear: b && actions ? b.left - rect(actions).right : null,
+                    titleSize: parseFloat(getComputedStyle(title).fontSize),
+                }];
+            })));
+            for (const [name, card] of Object.entries(seen)) {
+                assert.ok(card.found, `${theme} ${width}: ${name} has a dismiss button in the header's corner`);
+                assert.equal(card.inActions, false, `${name}: the dismiss is outside #actions`);
+                assert.ok(Math.abs(card.right - seen.scroll.right) < 1 && Math.abs(card.top - seen.scroll.top) < 1, `${theme} ${width}: ${name}'s X sits at the same spot as the others (${JSON.stringify(seen)})`);
+                assert.ok(card.right <= 10 && card.top <= 10, `${name}: the X is in the top-right corner (${card.right}, ${card.top})`);
+                assert.ok(card.titleClear >= 4, `${theme} ${width}: ${name}'s title stays clear of the X (${card.titleClear}px)`);
+                if (card.actionsClear !== null && width === 1280) assert.ok(card.actionsClear >= 4, `${name}'s actions stay clear of the X (${card.actionsClear}px)`);
+            }
+            assert.deepEqual([seen.scroll.name, seen.long.name, seen.slot.name, seen.confirm.name], ['Close booking details', 'Close', 'Hide filters', 'Cancel']);
+            assert.equal(seen.long.titleSize, 14, '--kit-card-title sets a drawer\'s title size');
+            assert.equal(seen.scroll.titleSize, 16, 'the default title is 16px');
+            // body="scroll": the card keeps its max-h-80 cap, its header whole, and only its body scrolls.
+            const scroll = await tab.$eval('[data-case="scroll"]', card => {
+                const body = card.querySelector('[data-action-card-body]'), header = card.querySelector('[data-card-header]');
+                const before = body.scrollTop; body.scrollTop = 1000;
+                return { height: card.getBoundingClientRect().height, cardScrolls: card.scrollHeight > card.clientHeight + 1, bodyOverflow: body.scrollHeight - body.clientHeight, moved: body.scrollTop > before, headerBottom: header.getBoundingClientRect().bottom, bodyBottom: body.getBoundingClientRect().bottom, cardBottom: card.getBoundingClientRect().bottom, tabindex: body.tabIndex };
+            });
+            assert.ok(scroll.height <= 320 + 0.5, `the card keeps its cap (${scroll.height}px)`);
+            assert.ok(scroll.bodyOverflow > 0 && scroll.moved, `the body scrolls (${JSON.stringify(scroll)})`);
+            assert.equal(scroll.cardScrolls, false, 'nothing below the body is clipped by the card');
+            assert.ok(scroll.headerBottom < scroll.cardBottom && Math.abs(scroll.bodyBottom - scroll.cardBottom) <= 1.5, `the header stays in view and the body ends at the card's edge (${JSON.stringify(scroll)})`);
+            assert.equal(scroll.tabindex, 0, 'the scrolling body takes focus, so it scrolls by keyboard');
+            // The X emits dismiss by click and by keyboard; a #dismiss of the page's own runs its handler.
+            await tab.getByRole('button', { name: 'Close booking details' }).click();
+            await tab.getByRole('button', { name: 'Close', exact: true }).focus();
+            await tab.keyboard.press('Enter');
+            await tab.getByRole('button', { name: 'Hide filters' }).click();
+            assert.deepEqual(await tab.evaluate(() => window.kitDismissed()), ['scroll', 'long', 'slot']);
+            // Composer: the caller's attributes are on the field, its class and style on the box.
+            const field = await tab.$eval('[data-composer-field]', f => ({ ignore: f.hasAttribute('data-1p-ignore'), autocomplete: f.getAttribute('autocomplete'), rootIgnore: f.closest('[data-composer]').hasAttribute('data-1p-ignore'), rootAutocomplete: f.closest('[data-composer]').getAttribute('autocomplete'), rootClass: f.closest('[data-composer]').classList.contains('max-w-md'), rootStyle: f.closest('[data-composer]').style.getPropertyValue('--composer-probe').trim(), fieldClass: f.classList.contains('max-w-md') }));
+            assert.deepEqual(field, { ignore: true, autocomplete: 'off', rootIgnore: false, rootAutocomplete: null, rootClass: true, rootStyle: '1', fieldClass: false }, JSON.stringify(field));
+            await tab.screenshot({ path: `${process.env.SCREENSHOT_DIR ?? '/tmp'}/card-drawer-${width}${theme === 'dark' ? '-dark' : ''}.png`, fullPage: true });
+            await tab.addScriptTag({ path: axeSource });
+            const result = await tab.evaluate(async () => {
+                const run = await window.axe.run(document, { elementRef: true });
+                return {
+                    violations: run.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })),
+                    details: run.violations.flatMap(v => v.nodes.map(n => `${n.target.join(' ')}: ${n.any.map(c => c.message).join('; ')}`)),
+                    confirm: run.passes.filter(p => p.id === 'color-contrast').flatMap(p => p.nodes).filter(n => n.element.matches('[data-case="confirm"] [data-action-card-actions] button')).length,
+                };
+            });
+            if (result.violations.length) console.log(theme, width, result.details.join('\n'));
+            assert.deepEqual(result.violations, []);
+            assert.equal(result.confirm, 2, `${theme}: axe checked the confirm step's buttons, the filled red one included`);
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+};
+test('ActionCard drawer (light): the dismiss X at one corner spot outside #actions, body="scroll" inside a height cap, a confirm step with the filled red; Composer attributes on its field; axe with contrast', () => cardDrawer('light'));
+test('ActionCard drawer (dark): the same under the dark tokens', () => cardDrawer('dark'));
 
 // ── ActionBar `item-class` (?item-class): each row of its More menu takes the host's classes (min-h-12, 48px), and Cancel keeps the destructive colour and the
 // disabled row its dimming ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -18761,6 +20175,64 @@ test('section shapes pass axe with contrast, light and dark, at 1440 and 390px',
     }
 });
 
+// ── ConnectionCard's actions in its header (?section-shapes, docs/connection-card.md, 0.159): at 1280 Connect, Reconnect or Disconnect sit at the header's end
+// after the status badge, centred on the title and description, never under the facts; at 390 they stack on their own line under the text, from its start
+// edge, the badge kept on the title's line. Light and dark, axe with contrast. KIT_CONNECTION_HEADER_SCREENSHOT=<path prefix> saves each scheme and width.
+test('ConnectionCard: its actions sit in the header after the badge at 1280px and stack under the text at 390px, light and dark, axe passes', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            await sectionShapes(dark, async (tab) => {
+                const cards = await tab.evaluate(() => [...document.querySelectorAll('[data-connection]')].map((card) => {
+                    const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+                    const header = card.firstElementChild;
+                    const actions = card.querySelector('[data-action-bar]');
+                    const badge = [...header.querySelectorAll('span')].find((span) => /^(Connected|Not connected|Checking…|Failed)$/.test(span.textContent.trim()));
+                    return { name: card.dataset.case, inHeader: header.contains(actions), header: box(header), text: box(header.querySelector('h2')), title: box(header.querySelector('h2')), column: box(header.querySelector('[data-section-header]')), badge: box(badge), actions: box(actions) };
+                }));
+                assert.equal(cards.length, 4);
+                for (const card of cards) {
+                    const where = `${dark ? 'dark' : 'light'} ${width}px, ${card.name}`;
+                    assert.ok(card.inHeader, `${where}: the actions are in the header, not under the facts`);
+                    if (width === 1280) {
+                        assert.ok(card.actions.left >= card.badge.right, `${where}: the actions come after the badge (${card.actions.left} ≥ ${card.badge.right})`);
+                        assert.ok(card.header.right - card.actions.right <= 25, `${where}: the actions end at the header's end gutter (${card.header.right - card.actions.right}px)`);
+                        assert.ok(card.actions.top < card.column.bottom && card.actions.bottom > card.column.top, `${where}: the actions sit on the title's row`);
+                    } else {
+                        assert.ok(card.actions.top >= card.column.bottom - 0.5, `${where}: the actions stack under the text (${card.actions.top} ≥ ${card.column.bottom})`);
+                        assert.ok(Math.abs(card.actions.left - card.column.left) < 1, `${where}: from the text's start edge (${card.actions.left} vs ${card.column.left})`);
+                        assert.ok(card.badge.top < card.column.bottom, `${where}: the badge stays on the title's line`);
+                    }
+                }
+                assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast ${dark ? 'dark' : 'light'} ${width}`);
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no page overflow');
+                if (process.env.KIT_CONNECTION_HEADER_SCREENSHOT) await tab.locator('[data-case="connected"]').screenshot({ path: `${process.env.KIT_CONNECTION_HEADER_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png` });
+            }, { width, height: 1800 });
+        }
+    }
+});
+
+// ── One left edge (?section-shapes, docs/cards.md): an ActionCard's title and description start at the same x as a SettingsSection's and a ConnectionCard's
+// on the same page, at 1280 and 390px, and so does a body line in each. ──
+test('ActionCard, SettingsSection and ConnectionCard: titles, descriptions and bodies share one left edge at 1280 and 390px', async () => {
+    for (const width of [1280, 390]) {
+        await sectionShapes(false, async (tab) => {
+            const edges = await tab.evaluate(() => {
+                const left = (el) => Math.round(el.getBoundingClientRect().left * 10) / 10;
+                const of = (selector) => document.querySelector(selector);
+                return {
+                    title: { action: left(of('[data-case="action"] h2')), settings: left(of('[data-case="settings"] h2')), connection: left(of('[data-case="connected"] h2')) },
+                    description: { action: left(of('[data-case="action"] [data-action-card-description]')), settings: left(of('[data-case="settings"] [data-section-description]')), connection: left(of('[data-case="connected"] [data-section-description]')) },
+                    body: { settings: left(of('[data-case="settings"] [data-list-row]')), connection: left(of('[data-case="connected"] [data-connection-facts]')) },
+                };
+            });
+            const one = (values, what) => assert.equal(new Set(Object.values(values)).size, 1, `${width}px: ${what} share one left edge: ${JSON.stringify(values)}`);
+            one(edges.title, 'titles');
+            one(edges.description, 'descriptions');
+            one({ ...edges.body, title: edges.title.action }, 'bodies and titles');
+        }, { width, height: 1800 });
+    }
+});
+
 
 // ── ListRow with a switch (?list-switch, `&dark`; docs/list.md): each switch is named by its row's title, keeps its visible On/Off, toggles by click and Space,
 // sits between the text and the ⋮ menu, keeps List/ListRow's spacing in a card and on the ground, wraps at 390px without overflow, and passes axe with contrast.
@@ -18918,25 +20390,26 @@ test('ListRow menu: an intercepted action emits act and makes no visit, another 
 });
 
 
-test('ListRow on a phone: the text takes at least 70% of the row; meta, switch and menu wrap under it at the end; a plain row is unchanged', async () => {
+test('ListRow on a phone: the switch and menu stay on the title\'s line at the end, the text keeps most of the row; a plain row is unchanged', async () => {
     const measure = (tab) => tab.$$eval('[data-list-row]', rows => rows.map(r => {
         const s = getComputedStyle(r); const inner = r.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
         const col = r.querySelector(':scope > :not([data-list-row-leading])'); const c = col.getBoundingClientRect();
+        const title = (col.querySelector('[data-list-row-title]') ?? col.firstElementChild).getBoundingClientRect();
         const ctl = r.querySelector('[data-list-row-control]')?.getBoundingClientRect();
-        return { share: c.width / inner, below: ctl ? ctl.top >= c.bottom - 1 : null, end: ctl ? Math.abs(r.getBoundingClientRect().right - parseFloat(s.paddingRight) - ctl.right) < 1 : null, plain: !ctl && r.children.length === 1 };
+        return { share: c.width / inner, sameLine: ctl ? ctl.top < title.top + title.height && ctl.bottom > title.top : null, end: ctl ? Math.abs(r.getBoundingClientRect().right - parseFloat(s.paddingRight) - ctl.right) < 1 : null, plain: !ctl && r.children.length === 1 };
     }));
     for (const [run, query] of [[listSwitch, 'list-switch'], [listSortable, 'list-sortable']]) {
         await run(false, async (tab) => {
             const rows = await measure(tab);
             const rich = rows.filter(r => !r.plain);
-            assert.ok(rich.length > 0 && rich.every(r => r.share >= 0.7), `${query}: the text column is at least 70% of the row at 390px: ${JSON.stringify(rows)}`);
-            assert.ok(rich.every(r => r.below && r.end), `${query}: the switch and menu sit under the text, at the end: ${JSON.stringify(rows)}`);
+            assert.ok(rich.length > 0 && rich.every(r => r.share >= 0.4), `${query}: the text column keeps at least 40% of the row at 390px: ${JSON.stringify(rows)}`);
+            assert.ok(rich.every(r => r.sameLine && r.end), `${query}: the switch and menu share the title's line, at the end: ${JSON.stringify(rows)}`);
             assert.ok(rows.filter(r => r.plain).every(r => Math.abs(r.share - 1) < 0.01), `${query}: a plain row's text fills it`);
         }, { width: 390, height: 1000 });
     }
     await listSwitch(false, async (tab) => {
         const rows = await measure(tab);
-        assert.ok(rows.filter(r => !r.plain).every(r => !r.below), 'at 1280 the switch and menu stay on the text\'s line');
+        assert.ok(rows.filter(r => !r.plain).every(r => r.sameLine), 'at 1280 the switch and menu stay on the text\'s line');
     });
 });
 test('ListRow in a SortableList passes axe with contrast (list markup), light and dark, at 1280 and 390px, without overflow', async () => {
@@ -19107,6 +20580,28 @@ test('TextLink: ink, underlined at rest like a table href cell, internal an Iner
     }
 });
 
+// `text-link` (kit.css's --color-link): a SegmentLinks link in a muted line is the brand's --brand-link where the brand sets it, else the foreground, not
+// the muted text around it. Light and dark, axe with contrast. KIT_LINK_SCREENSHOT=<prefix> saves each case at 1280 and 390px.
+test('text-link: the brand\'s --brand-link when set, else the foreground, never the colour of the text around it', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const brand of [false, true]) {
+            const query = ['text-link', scheme === 'dark' && 'dark', brand && 'brand-link'].filter(Boolean).join('&');
+            await onPage(query, async (tab) => {
+                const read = await tab.evaluate(() => {
+                    const colour = (el) => getComputedStyle(el).color;
+                    return { link: colour(document.querySelector('[data-segment="overdue"]')), line: colour(document.querySelector('[data-case="segments"]')), ink: colour(document.querySelector('h1')) };
+                });
+                const expected = brand ? (scheme === 'dark' ? 'rgb(147, 197, 253)' : 'rgb(29, 78, 216)') : read.ink;
+                assert.equal(read.link, expected, `${query}: ${JSON.stringify(read)}`);
+                assert.notEqual(read.link, read.line, `${query}: not the muted line's colour`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${query}: axe with contrast`);
+                const shots = process.env.KIT_LINK_SCREENSHOT;
+                if (shots) for (const width of [1280, 390]) { await tab.setViewportSize({ width, height: 900 }); await tab.locator('main').screenshot({ path: `${shots}-${scheme}${brand ? '-brand' : ''}-${width}.png` }); }
+            }, { width: 1280, height: 900 });
+        }
+    }
+});
+
 // ── LineItems `stack` (?line-items): under 32rem its box shows one block per line (the name, then each column as a label and value), the totals as pairs, and
 // nothing scrolls sideways; at 1280 it is the table. KIT_LINE_ITEMS_STACK_SCREENSHOT=<prefix> saves each scheme at 1280 and 390px.
 test('LineItems stack: at 390px every money value is in view, one block per line with its labels, totals as pairs; at 1280 the table', async () => {
@@ -19165,7 +20660,7 @@ test('SwatchPicker: a Field\'s error and a standalone `error` (the FormError lin
 });
 
 // ── A list's own error (?repeater-error, docs/form-fields.md): a Repeater shows the form's error on its own name, or its `error`, as the kit FormError line
-// under its rows, describing the list's group, which is aria-invalid; the form's FormActions doesn't repeat it. A FormFieldset's `error` is its last line and
+// under its rows, describing the list's group (named by `label`, never by its add button), which is aria-invalid; the form's FormActions doesn't repeat it. A FormFieldset's `error` is its last line and
 // describes it beside its description. Without an error a Repeater stays valid. Light and dark, 1280 and 390px, axe with contrast. KIT_REPEATER_ERROR_SCREENSHOT=<prefix>.
 test('Repeater and FormFieldset: the list\'s own error is a FormError line under the rows that describes the group and makes it aria-invalid', async () => {
     for (const scheme of ['light', 'dark']) {
@@ -19178,9 +20673,9 @@ test('Repeater and FormFieldset: the list\'s own error is a FormError line under
                     const add = el.parentElement.querySelector(':scope > [data-repeater-add]');
                     return Boolean(rows && rows.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && (!add || el.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING));
                 });
-                for (const [key, name, message] of [['context', 'Add instalment', 'The shares must add up to 100%.'], ['prop', 'Add tier', 'Add at least one tier above $500.']]) {
+                for (const [key, name, message] of [['context', 'Instalments', 'The shares must add up to 100%.'], ['prop', 'Sponsorship tiers', 'Add at least one tier above $500.']]) {
                     const group = tab.getByRole('group', { name, exact: true });
-                    assert.equal(await group.count(), 1, `${where} ${key}: the list is a group named by its add label`);
+                    assert.equal(await group.count(), 1, `${where} ${key}: the list is a group named by its \`label\``);
                     assert.equal(await group.getAttribute('aria-invalid'), 'true', `${where} ${key}: invalid while it has an error`);
                     assert.deepEqual(await described(group), [message], `${where} ${key}: described by its error line`);
                     assert.equal(await tab.locator(`[data-case="${key}"] [data-repeater-error]`).getAttribute('role'), 'alert');
@@ -19189,7 +20684,9 @@ test('Repeater and FormFieldset: the list\'s own error is a FormError line under
                 }
                 assert.deepEqual(await tab.locator('[data-case="context"] [data-form-error]').allInnerTexts(), ['The shares must add up to 100%.'], `${where}: FormActions doesn't repeat the list's error`);
                 assert.deepEqual(await tab.locator('[data-case="context"] [data-repeater-row] [role="alert"]').allInnerTexts(), ['1 problems in Instalment 2', 'Enter a share of at least 1%.'], `${where}: the row's own errors stay on its row`);
-                const valid = tab.getByRole('group', { name: 'Add contact', exact: true });
+                for (const name of ['Add instalment', 'Add tier', 'Add contact']) assert.equal(await tab.getByRole('group', { name, exact: true }).count(), 0, `${where}: no group is named by its add button (#999)`);
+                const valid = tab.locator('[data-case="valid"] [role="group"]').first();
+                assert.equal(await valid.getAttribute('aria-label'), null, `${where}: without \`label\` the group has no name of its own`);
                 assert.equal(await valid.getAttribute('aria-invalid'), null, `${where}: valid without an error`);
                 assert.equal(await valid.getAttribute('aria-describedby'), null, `${where}: described by nothing without an error`);
                 assert.equal(await tab.locator('[data-case="valid"] [data-form-error]').count(), 0, `${where}: no error line without an error`);
@@ -20232,9 +21729,11 @@ const reducedMotionDrawer = (scheme) => async () => {
 test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, light)', reducedMotionDrawer('light'));
 test('the mobile drawer and the account menu open without motion under prefers-reduced-motion, and the drawer still slides without it (390px, dark)', reducedMotionDrawer('dark'));
 
-// ── The error page as a guest (error.html, the PublicShell): the guest copy replaces the server's message only where the error could tell a guest that a
-// page exists (403, 404); an expired page (419) keeps its message, that it was open too long, and offers its reload first. With no logomark (`&mark=none`:
-// the kit's placeholder with no file) the header names the product instead of drawing a monogram or an image. `KIT_ERROR_GUEST_SCREENSHOT=<path prefix>`.
+// ── The error page as a guest (error.html, the PublicShell): the guest copy replaces the server's message only where a refusal could tell a guest that a
+// page exists (403); a 404 says the page doesn't exist (the server's message), and an expired page (419) keeps its message, that it was open too long, and
+// offers its reload first. "Go to the home page" is the public home the server sends (`kit.errors.guest_home_url`, here `/site`), never sign-in. With no
+// logomark (`&mark=none`: the kit's placeholder with no file) the header names the product instead of drawing a monogram or an image.
+// `KIT_ERROR_GUEST_SCREENSHOT=<path prefix>`.
 const guestError = (width, scheme) => async () => {
     const context = await browser.newContext({ viewport: { width, height: 800 } });
     try {
@@ -20242,12 +21741,13 @@ const guestError = (width, scheme) => async () => {
             const tab = await context.newPage();
             const errors = [];
             tab.on('pageerror', (error) => errors.push(error.message));
-            await tab.goto(`${authUrl}error.html?shell=public&status=${status}&mark=none${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.goto(`${authUrl}error.html?shell=public&status=${status}&mark=none&guest-home=%2Fsite${scheme === 'dark' ? '&dark' : ''}`);
             await tab.getByRole('alert').waitFor();
             const shown = await tab.evaluate(() => ({
                 message: document.querySelector('[role="alert"]').textContent.trim(),
                 heading: document.querySelector('[data-error-state] h2')?.textContent.trim(),
                 primary: [document.querySelector('[data-error-recovery]').textContent.trim(), document.querySelector('[data-error-recovery]').getAttribute('href')],
+                home: [document.querySelector('[data-error-home]')?.textContent.trim(), document.querySelector('[data-error-home]')?.getAttribute('href')],
                 mark: (() => {
                     const link = document.querySelector('[data-shell-wordmark]');
                     const named = link.querySelector('[data-shell-lockup]');
@@ -20258,13 +21758,19 @@ const guestError = (width, scheme) => async () => {
                 assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message, not the guest copy');
                 assert.equal(shown.heading, 'This page expired');
                 assert.deepEqual(shown.primary, ['Reload the page', '/invoices/42/edit'], '419: Reload the page comes first, to a guest too');
+            } else if (status === 404) {
+                assert.equal(shown.message, 'This page doesn’t exist. It may have moved, or the link may be wrong.', '404: the page isn\'t there, not a refusal');
+                assert.equal(shown.heading, 'We can’t find this page');
+                assert.deepEqual(shown.primary, ['Sign in', '/login'], '404: Sign in first');
             } else {
-                assert.equal(shown.message, 'This page may not exist, or you may need to sign in to see it.', `${status}: the guest copy hides whether the page exists`);
-                assert.deepEqual(shown.primary, ['Sign in', '/login'], `${status}: Sign in first`);
+                assert.equal(shown.message, 'This page may not exist, or you may need to sign in to see it.', '403: the guest copy hides whether the page exists');
+                assert.equal(shown.heading, 'This is unavailable');
+                assert.deepEqual(shown.primary, ['Sign in', '/login'], '403: Sign in first');
             }
+            assert.deepEqual(shown.home, ['Go to the home page', '/site'], `${status}: the home link is the public home, not sign-in`);
             assert.deepEqual(shown.mark, { images: 0, text: 'Example Product', named: true }, `${status}: no logomark, so the header names the product (no image, no monogram)`);
             const shots = process.env.KIT_ERROR_GUEST_SCREENSHOT;
-            if (shots && status === 419) await tab.screenshot({ path: `${shots}-419-${width}-${scheme}.png`, fullPage: true });
+            if (shots) await tab.screenshot({ path: `${shots}-${status}-${width}-${scheme}.png`, fullPage: true });
             await axeClean(tab, `error ${status} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
             assert.deepEqual(errors, []);
             await tab.close();
@@ -20273,10 +21779,53 @@ const guestError = (width, scheme) => async () => {
         await context.close();
     }
 };
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, light)', guestError(1280, 'light'));
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
-test('a guest\'s error page keeps an expired page\'s message and Reload, hides only a 403 or 404, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (1280px, light)', guestError(1280, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (1280px, dark)', guestError(1280, 'dark'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (390px, light)', guestError(390, 'light'));
+test('a guest\'s error page keeps an expired page\'s message and Reload, says a 404 isn\'t there, hides only a 403, goes home to the public home, and names the product when it has no logomark (390px, dark)', guestError(390, 'dark'));
+
+// ── The error page's gap under the PublicShell's header (error.html?shell=public): a branded site mounts the shell with `padded` false (its own pages set
+// their spacing), and the heading sat flush under the header. With `&unpadded` the shell hands its top padding to the page, so the heading starts the same
+// distance below the header as in a padded shell: 48px at 1280 (32px with `&align-bars`) and 32px at 390. No sideways scroll, and axe with contrast on the
+// unpadded pages.
+// `KIT_ERROR_GAP_SCREENSHOT=<path prefix>`.
+const errorGap = (width, scheme) => async () => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    try {
+        for (const bars of ['', '&align-bars']) {
+            const gaps = {};
+            for (const padding of ['', '&unpadded']) {
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                await tab.goto(`${authUrl}error.html?shell=public${bars}${padding}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.getByRole('alert').waitFor();
+                const shown = await tab.evaluate(() => ({
+                    gap: Math.round(document.querySelector('[data-error-heading]').getBoundingClientRect().top - document.querySelector('[data-public-header]').getBoundingClientRect().bottom),
+                    overflow: document.documentElement.scrollWidth - window.innerWidth,
+                    dark: document.documentElement.classList.contains('dark'),
+                }));
+                gaps[padding || 'padded'] = shown.gap;
+                assert.equal(shown.dark, scheme === 'dark');
+                assert.ok(shown.overflow <= 0, `${bars}${padding}: no sideways scroll at ${width}px (${shown.overflow}px over)`);
+                const shots = process.env.KIT_ERROR_GAP_SCREENSHOT;
+                if (shots) await tab.screenshot({ path: `${shots}${(bars + padding).replaceAll('&', '-')}-${width}-${scheme}.png`, fullPage: true });
+                // The padded shell's error page already runs axe in the guest error tests above.
+                if (padding) await axeClean(tab, `error gap ${bars}${padding} ${width} ${scheme}`, { rules: { 'color-contrast': { enabled: true } } });
+                assert.deepEqual(errors, []);
+                await tab.close();
+            }
+            const expected = width >= 640 && !bars ? 48 : 32;
+            assert.deepEqual(gaps, { padded: expected, '&unpadded': expected }, `${bars || 'default bars'}: the heading starts ${expected}px under the header, padded or not`);
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (1280px, light)', errorGap(1280, 'light'));
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (1280px, dark)', errorGap(1280, 'dark'));
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (390px, light)', errorGap(390, 'light'));
+test('a guest\'s error page keeps its gap under the PublicShell\'s header when the shell isn\'t padded (390px, dark)', errorGap(390, 'dark'));
 
 // ── The error page on a host with session-ui and no workspace-ui (error.html?shell=app-solo, since 0.152.0): a signed-in person in the app shell with no
 // workspace, switcher or navigation. A 404 and a 405 offer `kit.errors.home_url` ("/next") as "Go to the home page"; a 419 keeps its message and offers its
@@ -20306,7 +21855,7 @@ const soloError = (width, scheme) => async () => {
                 assert.equal(shown.message, 'This page was open too long, so it expired. Reload it and try again.', '419: the server\'s message');
                 assert.deepEqual(shown.actions, [['Reload the page', '/invoices/42/edit']], '419: Reload the page, and nothing else');
             } else {
-                assert.equal(shown.message, 'This request is unavailable. Your access or the resource may have changed.', `${status}: the server's message, not the guest copy`);
+                assert.equal(shown.message, status === 404 ? 'This page doesn’t exist. It may have moved, or the link may be wrong.' : 'This request is unavailable. Your access or the resource may have changed.', `${status}: the server's message, not the guest copy`);
                 assert.deepEqual(shown.actions, [['Go to the home page', '/next']], `${status}: the configured way back, and nothing else`);
             }
             assert.equal(shown.trail, 0, `${status}: no breadcrumb trail`);
@@ -20499,5 +22048,42 @@ test('Account › Notifications follows the browser and the server at 1280 and 3
             await tab.locator('[data-kit-notification-preferences-unavailable]').waitFor();
             assert.equal(await tab.locator('[data-inbox-preferences]').count(), 0, `${viewport.width}px unbridged: no preferences`);
         });
+    }
+});
+
+// ── Settings pieces (?settings-pieces, `&dark`; docs/list.md, docs/data-table.md): InputSwitch `readonly` and ListRow `switch-readonly` show the state in words (an On or
+// Off Badge) beside the same label and description, with no switch to press and nothing submitted; DataTable's `empty` words its first-use state (title, body, an
+// action) and the `empty-first-use` slot still wins. axe with contrast at 1280 and 390px, light and dark. On v0.154.3 the first assertion fails (a role=switch).
+test('Settings pieces: read-only switches state On or Off in words with no control and submit nothing; DataTable `empty` words its first-use state; axe at 1280 and 390px, light and dark', async () => {
+    for (const dark of [false, true]) {
+        for (const width of [1280, 390]) {
+            const context = await browser.newContext({ viewport: { width, height: 1000 } });
+            try {
+                const tab = await context.newPage();
+                const errors = [];
+                tab.on('pageerror', (error) => errors.push(error.message));
+                await tab.goto(`${url}?settings-pieces${dark ? '&dark' : ''}`);
+                await tab.waitForSelector('[data-case="switches"]');
+                const when = `${dark ? 'dark' : 'light'} ${width}px`;
+                assert.deepEqual(await tab.$$eval('[data-case="switches"] [role="switch"]', (els) => els.map((el) => el.id)), ['editable'], `${when}: only the editable switch is a control`);
+                assert.deepEqual(await tab.$$eval('[data-case="switches"] [data-slot="switch-readonly"]', (els) => els.map((el) => [el.id, el.dataset.state, el.querySelector('[data-switch-state]').textContent.trim(), el.textContent.includes(el.id === 'digest' ? 'Weekly digest' : 'Booking reminders')])), [['digest', 'on', 'On', true], ['reminders', 'off', 'Off', true]], `${when}: the label and the state in words`);
+                assert.match(await tab.textContent('#digest-hint'), /A summary of the week's bookings each Monday\./, `${when}: the description stays`);
+                await tab.click('[data-submit]');
+                assert.equal(await tab.textContent('[data-sent]'), 'editable', `${when}: a read-only switch submits nothing`);
+                assert.equal(await tab.locator('[data-case="rows"] [role="switch"]').count(), 0, `${when}: a read-only row has no switch`);
+                assert.deepEqual(await tab.$$eval('[data-case="rows"] [data-list-row]', (rows) => rows.map((row) => row.querySelector('[data-switch-state]')?.textContent.trim())), ['On', 'Off'], `${when}: each row states its setting`);
+                const empty = tab.locator('[data-case="empty-prop"] [data-empty="first-use"]');
+                assert.match(await empty.textContent(), /No rooms yet.*Rooms you add show up here, with their floor and capacity\./s, `${when}: the prop's title and description`);
+                assert.equal(await empty.getByRole('link', { name: 'Add a room' }).getAttribute('href'), '/@acme/rooms/create', `${when}: the prop's action`);
+                assert.equal(await tab.locator('[data-case="empty-slot"] [data-own-empty]').count(), 1, `${when}: the slot wins`);
+                assert.equal(await tab.locator('[data-case="empty-slot"]').getByText('No rooms yet').count(), 0, `${when}: and the prop is not drawn beside it`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `${when}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast`);
+                if (process.env.KIT_SETTINGS_PIECES_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SETTINGS_PIECES_SCREENSHOT}-${dark ? 'dark' : 'light'}-${width}.png`, fullPage: true });
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
     }
 });

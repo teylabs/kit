@@ -33,7 +33,7 @@ const contacts = [{ id: 'c1', email: 'ada@example.test' }];
         <form aria-label="Fee instalments" class="grid gap-4 rounded-lg border" data-case="context" @submit.prevent>
             <div class="grid gap-4 p-4">
                 <h2 class="font-medium">Fee instalments</h2>
-                <Repeater name="fee_instalments" :rows="instalments" :template="{ share: '' }" item-label="Instalment" add-label="Add instalment">
+                <Repeater name="fee_instalments" :rows="instalments" :template="{ share: '' }" item-label="Instalment" add-label="Add instalment" label="Instalments">
                     <template #row="{ row, name }">
                         <Field :id="`share-${row.id}`" :name="name('share')" label="Share (%)"><Input :id="`share-${row.id}`" :name="name('share')" :model-value="row.share" /></Field>
                     </template>
@@ -43,7 +43,7 @@ const contacts = [{ id: 'c1', email: 'ada@example.test' }];
         </form>
         <section class="grid gap-4" data-case="prop">
             <h2 class="font-medium">Sponsorship tiers</h2>
-            <Repeater name="sponsorship_tiers" :rows="tiers" :template="{ name: '', amount: '' }" :columns="['Name', 'Amount']" grid-class="@lg:grid-cols-[1fr_8rem_auto]" item-label="Tier" add-label="Add tier" error="Add at least one tier above $500.">
+            <Repeater name="sponsorship_tiers" :rows="tiers" :template="{ name: '', amount: '' }" :columns="['Name', 'Amount']" grid-class="@lg:grid-cols-[1fr_8rem_auto]" item-label="Tier" add-label="Add tier" label="Sponsorship tiers" error="Add at least one tier above $500.">
                 <template #row="{ row, name }">
                     <Field :id="`tier-name-${row.id}`" :name="name('name')" label="Name"><Input :id="`tier-name-${row.id}`" :name="name('name')" :model-value="row.name" /></Field>
                     <Field :id="`tier-amount-${row.id}`" :name="name('amount')" label="Amount"><Input :id="`tier-amount-${row.id}`" :name="name('amount')" :model-value="row.amount" /></Field>

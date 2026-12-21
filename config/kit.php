@@ -112,7 +112,7 @@ return [
         // accent_strong with 3:1 on the ink. Checked at 3:1 on the ink either way.
         'bar_marker' => null,
         // Surfaces, each a #rrggbb, null leaves the theme's neutral (page `background`, `card`, `border`, `muted`, and `input` for a control's edge, 3:1 against the card; the `_dark` twin for dark mode). `link` and `link_dark` set `--brand-link`,
-        // for links (`text-(--brand-link)`); null leaves links as plain text. `contrastProblems()` reads the accent and the links against these.
+        // which the kit's `text-link` reads (kit.css's `--color-link`); null leaves links in the foreground. `contrastProblems()` reads the accent and the links against these.
         'background' => null,
         'card' => null,
         'border' => null,
@@ -209,10 +209,13 @@ return [
     // keys in the order offered. `title` names the landing, its crumb and its sidebar item. Off, the landing is the card grid.
     'settings' => ['home' => false, 'title' => 'Settings', 'shortcuts' => []],
 
-    // Workspace mail identity (Settings › Email). `shared_domain`: a sending domain the platform verified once at the mail provider (e.g. mail.example.com).
-    // Set, a workspace without a verified domain of its own sends from `<slug>@<shared_domain>` in place of mail.from; null keeps mail.from.
+    // Workspace mail identity (Settings › Email). `shared_domain`: a sending domain for every workspace (e.g. mail.example.com). Set, a workspace without
+    // a verified domain of its own sends from `<slug>@<shared_domain>` in place of mail.from, keeping that address after a slug change; null keeps mail.from.
+    // kit:mail-domains:recheck reads it at the provider and mail falls back to mail.from while it is not verified. `shared_domain_id`: its id at the
+    // provider when it is already there; without one the first re-check adds it there and prints the DNS records to publish.
     'mail_identity' => [
         'shared_domain' => env('KIT_MAIL_SHARED_DOMAIN'),
+        'shared_domain_id' => env('KIT_MAIL_SHARED_DOMAIN_ID'),
     ],
 
     // The kit's dashboard widgets to keep: you, activity, people and setup (docs/dashboard.md). An app registers its own with Registry::widget().
@@ -381,17 +384,28 @@ return [
     // `passkey-offer` and `demo-login`. An unknown key under session-ui stops the boot.
     'routes' => [],
 
+    // The kit's old addresses, kept as redirects for links made before they moved: /workspaces (to /me/workspaces), /workspaces/{id or slug}/... (to /@{slug}/...),
+    // /tenant-invitations/accept (to /me/invitations), /@{workspace}/dashboard (to /@{workspace}) and /dashboard (to /). Off by default (since 0.162): each is a 404.
+    // Read when the routes load, so run `php artisan route:cache` again after changing it.
+    'legacy_redirects' => filter_var(env('KIT_LEGACY_REDIRECTS', false), FILTER_VALIDATE_BOOL),
+
     // The kit's home (workspace-ui): "/" by default. An app with its own public landing page at "/" moves the kit's home elsewhere ("/app"); its breadcrumbs root there.
     // Without workspace-ui (session-ui alone, the sign-in) the kit serves nothing here: it is the app's own page, where sign-in lands (fortify.home).
     'home' => env('KIT_HOME', '/'),
 
     // The kit's error page (session-ui's, with or without workspace-ui). `home_url` is its way back for a signed-in viewer ("Go to the home page"), such as "/next".
     // Null: "Return to your workspaces" (/me/workspaces) with workspace-ui, else the app's own home (fortify.home, which is kit.home by default).
-    'errors' => ['home_url' => null],
+    // `guest_home_url` is a signed-out visitor's "Go to the home page": a public page ("/" by default, or when unset), never one that sends them to sign in.
+    'errors' => ['home_url' => null, 'guest_home_url' => '/'],
 
     // What a guest sees at the kit's home: the app's marketing page, as an invokable class (taking the Request) the container builds. Null sends a guest to sign in.
-    // Anyone signed in is always redirected (302, no-store) to their workspace, else /me.
+    // Anyone signed in is always redirected (302, no-store) to where `landing` sends them.
     'home_guest' => null,
+
+    // Where a signed-in person lands from the kit's home and from sign-in (workspace-ui; an intended URL still wins). Null: a person with one workspace
+    // goes to it (or to the one they last used and may still open), anyone with none or several to the workspace list, /me/workspaces. Or the app decides:
+    // an invokable class the container builds, or a callable, given the signed-in user (and the Request) and returning a URL. A class name survives config:cache.
+    'landing' => null,
 
     // The home route's name: "home" by default. An app that already names its own landing page `home` sets another ("app.home"); the kit's breadcrumbs follow it.
     'home_name' => env('KIT_HOME_NAME', 'home'),
@@ -481,7 +495,9 @@ return [
         'allowed' => null,
         // The connections page: `section` false leaves it out of the settings sections (the app links to it itself); `parent` is its breadcrumb parent's route name and
         // `title` its heading and crumb (null keeps the workspace settings and "Agent Integration"); `cards` false lists only the connections, without the address and the
-        // "add an agent" cards, for a page placed under the app's own connect page.
-        'page' => ['section' => true, 'parent' => null, 'title' => null, 'cards' => true],
+        // "add an agent" cards, for a page placed under the app's own connect page. `sections` adds the app's own (`['component' => 'Name', 'order' => int,
+        // 'props' => null|callable|class-string]`, rendering resources/js/agent-sections/Name.vue), `order` moves the kit's (approve 100, connections 200, add 300,
+        // access 400), and `toggle` (`fn (int $workspaceId, bool $allowed): void`) draws the "Let agents connect" switch (docs/mcp-consent.md › The page's sections).
+        'page' => ['section' => true, 'parent' => null, 'title' => null, 'cards' => true, 'order' => [], 'sections' => [], 'toggle' => null],
     ],
 ];

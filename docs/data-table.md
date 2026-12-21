@@ -18,6 +18,7 @@ TableQuery::for(Member::query(), $request)
 
 - **Typed:** TableQuery is generic over its model (`@template TModel`). With `Builder<Member>`, `build(fn (Member $m) => …)` passes PHPStan, and a closure for another model is refused.
 - **Sorting:** `defaultSort('joinedAt')` takes a column *key* and sorts by the SQL column the key was declared with (`created_at`). A requested `?sort=` wins.
+- **Ties:** rows that tie on the sort column are ordered by the model's key, in the sort's direction (ascending with no sort), so they keep their places after an update and a page never repeats or skips one. Reversing the sort reverses the rows exactly. A sort on the key itself adds nothing.
 - **Past the last page:** a request beyond the last page (a bookmark, or rows deleted since) redirects to the last page. It keeps the rest of the query and the session's flashed toast.
 - **The generated TypeScript:** a row is `{ id; actions? } & Record<string, unknown>`, and `emptyState` is `'first-use' | 'no-results' | null`.
 
@@ -143,9 +144,21 @@ Both variants keep the same contract: the menu trigger is named "Actions for <ro
 
 One page shows one DataTable. When a page has several lists (members and invitations, open and closed), make each list a **tab** (`TableData` `tabs`, or separate routes behind PaneTabs), not several tables stacked on one page. Each tab keeps its own URL state, search, sort and pagination, and the page keeps one toolbar and one bulk bar.
 
+## The first-use empty state: `empty`
+
+`emptyState: 'first-use'` (nothing exists yet) shows a compact EmptyState in the table's place. Word it with `empty`, the same fields as a `ListEmptyData` (`title`, `description`, `action`) plus an `icon` name, instead of filling the `empty-first-use` slot with your own EmptyState:
+
+```vue
+<DataTable :table="table" :empty="{ title: 'No invitations yet', description: 'Invite someone and they show up here until they join.', icon: 'mail' }" />
+```
+
+- Pass the server's `ListEmptyData` straight through (`:empty="invitations_empty"`); its `variant` is ignored, since the table's own `emptyState` says which state shows.
+- `action` is a descriptor drawn under the text, as EmptyState's `actions` are (a dialog intent opens its modal).
+- Without `empty` the state reads "Nothing here yet", as before. The `empty-first-use` slot still wins over both. The `no-results` state (a search or filter matched nothing) keeps its own wording and Clear search.
+
 ## Coverage
 
-- `composer test:tables`: TableQuery (sorting, the key-to-column default sort, the past-the-last-page redirect and its toast, filters, selection, and the generic docblocks).
+- `composer test:tables`: TableQuery (sorting, the key-to-column default sort, ties broken by the key, the past-the-last-page redirect and its toast, filters, selection, and the generic docblocks).
 - `composer test:typescript`: TableData's generated type.
 - `composer test:js` (`table-2604.test.mjs`): the row label, links versus buttons, and Badge.
 - `composer test:js` (`row-action-layout.test.mjs`): the split and overflow layouts, the default between them, the clamp, the accessible name and the confirmation title.

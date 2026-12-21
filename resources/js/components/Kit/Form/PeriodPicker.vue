@@ -80,7 +80,6 @@ function resetPage() {
 }
 resetPage();
 const months = computed(() => monthNames(locale, 'short'));
-const longMonths = computed(() => monthNames(locale, 'long'));
 const cells = computed(() =>
     Array.from({ length: 12 }, (_, i) => {
         const key =
@@ -88,10 +87,8 @@ const cells = computed(() =>
                 ? `${page.value}-${String(i + 1).padStart(2, '0')}`
                 : String(page.value + i).padStart(4, '0');
         const text = props.mode === 'month' ? months.value[i] : key;
-        const full =
-            props.mode === 'month'
-                ? `${longMonths.value[i]} ${page.value}`
-                : key;
+        // The name starts with the visible text (WCAG 2.5.3), so the month stays short.
+        const full = props.mode === 'month' ? `${text} ${page.value}` : key;
         const outOfRange =
             (props.min !== undefined && key < props.min) ||
             (props.max !== undefined && key > props.max);

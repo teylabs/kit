@@ -48,6 +48,7 @@ use Tey\Concierge\Contracts\Member;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\FeaturesServiceProvider;
 use Tey\Kit\Features\Mcp\Http\ConnectionController;
+use Tey\Kit\Features\Mcp\Http\ConnectionAccessController;
 use Tey\Kit\Features\Mcp\Http\ConnectionGrantController;
 use Tey\Kit\Features\Notes\Http\NoteController;
 use Tey\Kit\Features\Notes\Http\NoteMediaController;
@@ -104,6 +105,7 @@ class_alias(HttpUser::class, 'App\Models\User');
 const UNSWITCHED_CONTROLLERS = [
     ConnectionController::class,
     ConnectionGrantController::class,
+    ConnectionAccessController::class,
     NoteController::class,
     NoteMediaController::class,
     DashboardController::class,
@@ -207,7 +209,8 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.notes' => true], 'mcp' => ['ui' => true]],
+        // The old addresses on (kit.legacy_redirects), so their redirect to a workspace's page is held to the same rules.
+        'kit' => ['legacy_redirects' => true, 'app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.notes' => true], 'mcp' => ['ui' => true]],
         'filesystems' => ['default' => 'local', 'disks' => ['local' => ['driver' => 'local', 'root' => $base.'/storage/app/private', 'throw' => false]]],
         'logging' => ['default' => 'test', 'channels' => ['test' => ['driver' => 'monolog', 'handler' => TestHandler::class]]],
     ]));
@@ -248,10 +251,10 @@ try {
     sort($unswitched);
     $listed = UNSWITCHED_CONTROLLERS;
     sort($listed);
-    scopeCheck($unswitched === $listed, 'the 25 listed controllers are exactly the kit controllers on ResolveWorkspace routes that do not switch tenant themselves'.($unswitched === $listed ? '' : ': reached '.implode(', ', array_diff($unswitched, $listed)).'; listed but not reached '.implode(', ', array_diff($listed, $unswitched))));
+    scopeCheck($unswitched === $listed, 'the 26 listed controllers are exactly the kit controllers on ResolveWorkspace routes that do not switch tenant themselves'.($unswitched === $listed ? '' : ': reached '.implode(', ', array_diff($unswitched, $listed)).'; listed but not reached '.implode(', ', array_diff($listed, $unswitched))));
     $checked = array_values(array_filter($routes, fn (Route $route): bool => in_array(scopeController($route), UNSWITCHED_CONTROLLERS, true)));
     $covered = array_unique(array_map('scopeController', $checked));
-    scopeCheck(count($covered) === 25, 'every listed controller has a registered route ('.count($checked).' routes to them)');
+    scopeCheck(count($covered) === 26, 'every listed controller has a registered route ('.count($checked).' routes to them)');
     $general = array_filter($routes, fn (Route $route): bool => in_array('workspace', $route->parameterNames(), true) && str_starts_with((string) scopeController($route), 'Tey\\Kit\\'));
     $problems = scopeProblems($router);
     scopeCheck($problems === [], 'each route to them runs ResolveWorkspace and carries {workspace} or is the short-form twin of one that does, and every {workspace} route to a kit controller ('.count($general).', bar the listed exceptions) runs ResolveWorkspace'.($problems === [] ? '' : ":\n".implode("\n", $problems)));

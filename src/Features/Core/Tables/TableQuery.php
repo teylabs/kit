@@ -222,6 +222,13 @@ final class TableQuery
             // Spatie reads a string default sort as its own column name; the key's declared SQL column is what the sort runs on.
             $builder->defaultSort(AllowedSort::field($this->defaultSort, $this->sorts[$this->defaultSort] ?? $this->defaultSort)->defaultDirection($this->defaultDescending ? SortDirection::Descending : SortDirection::Ascending));
         }
+        // Rows tied on the sort column come back in any order on PostgreSQL, and a row can move among its ties after an update. The model's key breaks the tie,
+        // in the last sort's direction (ascending with no sort), so the order and its pages hold still. A sort already on the key needs no tie-break.
+        $model = $this->query->getModel();
+        $orders = $builder->getQuery()->orders ?? [];
+        if (array_filter($orders, fn (array $order) => in_array($order['column'] ?? null, [$model->getKeyName(), $model->getQualifiedKeyName()], true)) === []) {
+            $builder->orderBy($model->getQualifiedKeyName(), ($orders === [] ? null : end($orders)['direction'] ?? null) === 'desc' ? 'desc' : 'asc');
+        }
         $perPage = min(max((int) $this->request->query('per_page', self::DEFAULT_PER_PAGE), 1), self::MAX_PER_PAGE);
         $paginator = $builder->paginate($perPage, ['*'], 'page', max((int) $this->request->query('page', 1), 1));
         // lastPage() is 1 for an empty result, so an empty page past 1 lands on page 1.
