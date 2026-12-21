@@ -376,7 +376,7 @@ try {
     httpCheck(($app['router']->getMiddleware()['concierge.active'] ?? null) === Tey\Kit\Features\Core\Http\Middleware\EnsureAccountActive::class, 'concierge.active is the kit\'s, reading the account through RequestMemo');
     $accountReads = 0;
     Illuminate\Support\Facades\DB::listen(function ($query) use (&$accountReads): void {
-        $accountReads += str_contains($query->sql, 'account_statuses') ? 1 : 0;
+        $accountReads += str_contains($query->sql, 'user_statuses') ? 1 : 0;
     });
     $app->forgetScopedInstances();
     $probe = Request::create('https://kit.test/mcp', 'POST');
@@ -387,7 +387,7 @@ try {
 
         return response('ok');
     }));
-    httpCheck($accountReads === 1, 'concierge.active and a later read share one account_statuses query ('.$accountReads.')');
+    httpCheck($accountReads === 1, 'concierge.active and a later read share one user_statuses query ('.$accountReads.')');
     // Round 2 (Hubcommons): a list or call gates every registered tool; the bound connection's scopes are read once per request, not once per tool.
     $scopeReads = 0;
     Illuminate\Support\Facades\DB::listen(function ($query) use (&$scopeReads): void {

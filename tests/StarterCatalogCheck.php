@@ -19,7 +19,7 @@ $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
 /** Kept in step with Catalog::FEATURES; a changed manifest or stub must be repinned in both places on purpose. */
 const PINS = [
     'core' => 'sha256:e9c82ce86009ec4b52d7f6dd27ad719dbfaff8227d2ac2bf0cf3cf3c2b74033c',
-    'workspaces' => 'sha256:9c0fe98ce632473a19848a80cdda29703bed7ad9e815b7f7d1083e1882ef2aa5',
+    'workspaces' => 'sha256:45e2aa2f955670e9faede4a51c3d016d76c2f27d470dab95399793a3f64f75b2',
     'access' => 'sha256:98af2e26dd12f50c7e65dcf10e9692afdbc611248571e12d379e0cc7405a2de6',
     'settings' => 'sha256:b822da9279c045de41ab1bf123738e16822c6b6469e304640735a17127e7fc54',
     'shell' => 'sha256:cc7b87355cd12d2bc2509a9b9bd796df7aa1356da7061701ddb654e468f95bb8',

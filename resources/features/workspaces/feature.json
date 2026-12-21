@@ -74,7 +74,7 @@
       "lorisleiva/laravel-actions": "^2.12",
       "spatie/laravel-multitenancy": "^4.2",
       "spatie/laravel-query-builder": "^7.3",
-      "tey/concierge": "^0.19.5",
+      "tey/concierge": "^0.20",
       "spatie/laravel-tags": "^4.12"
     }
   },

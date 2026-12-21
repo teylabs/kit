@@ -79,7 +79,7 @@ Restore as the owner, then run `php artisan migrate` on the admin connection (or
 
 Some tables have a `workspace_id` column but are read before a workspace is chosen, or hold rows for no workspace. They stay unprotected and are listed in `kit.tenancy.rls.except`:
 
-- Concierge's membership tables, which admission reads before the workspace transaction starts;
+- Concierge's membership tables (`workspace_memberships`, `membership_scopes`, `workspace_ownerships`, `member_invitations`, `owner_invitations`; Concierge 0.20 names), which admission reads before the workspace transaction starts;
 - Concierge's support-session tables (`support_grants`, `support_sessions`, 0.14+), which an operator starts and ends a session from outside the workspace;
 - the permission tables (`roles`, `model_has_roles`, `model_has_permissions`), whose team column is `workspace_id` and which hold global roles;
 - `mcp_connection_workspaces` (0.76), the workspaces each MCP connection covers, which `/mcp` reads to choose the workspace a call runs in before entering it ([MCP workspaces](mcp-workspaces.md)).

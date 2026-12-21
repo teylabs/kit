@@ -207,7 +207,7 @@ try {
     // Full adoption keeps today's behaviour.
     $full = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui']);
     $message = health($full);
-    check($message !== null && str_contains($message, 'the table workspaces is missing') && str_contains($message, 'memberships') && str_contains($message, 'roles') && str_contains($message, 'app_meta'), 'full adoption: the health checks name every table');
+    check($message !== null && str_contains($message, 'the table workspaces is missing') && str_contains($message, 'workspace_memberships') && str_contains($message, 'roles') && str_contains($message, 'app_meta'), 'full adoption: the health checks name every table');
     // Unset brand_mail with the brand still at its placeholders: mail stays the host's, and /up never fails on placeholders (a default never takes /up red).
     check($full['config']->get('mail.from.name') === 'Host Own Name', 'full adoption with an unfilled brand: mail stays the host\'s');
     check($message === null || ! str_contains($message, 'brand'), 'full adoption with an unfilled brand: /up does not fail on brand placeholders');
