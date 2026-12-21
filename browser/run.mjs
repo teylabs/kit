@@ -7971,8 +7971,63 @@ test('InputRichText fuller notes: Insert image opens the file chooser, and the p
             const json = JSON.parse(await tab.textContent('[data-full-json]'));
             assert.deepEqual(json.content.find((node) => node.type === 'image')?.attrs, { src: 'media:00000000-0000-4000-8000-000000000001', alt: 'site-photo.png' }, `${width}px: the picked file is uploaded and its image inserted`);
             assert.equal(await tab.textContent('[data-full-uploads]'), 'site-photo.png', 'uploaded once');
-            assert.equal(await tab.locator('[data-rich-text-image-picker]').count(), 1, 'one hidden picker');
+            assert.equal(await tab.locator('[data-full] [data-rich-text-image-picker]').count(), 1, 'one hidden picker');
             if (process.env.KIT_RICH_TEXT_IMAGE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RICH_TEXT_IMAGE_SCREENSHOT}-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+test('InputRichText images: a HEIC photo (typed or with no type) the field does not take is said under it, an upload error shows its message, and image-types takes HEIC; at 1280 and 390px', async () => {
+    const refused = "This file type can't be added; use a JPEG or PNG photo.";
+    // Files made in the page, so a HEIC can have the empty type some browsers give it.
+    const give = (tab, selector, kind, files) => tab.locator(selector).evaluate((el, [kind, files]) => {
+        const data = new DataTransfer();
+        for (const file of files) data.items.add(new File([new Uint8Array([1, 2, 3])], file.name, { type: file.type }));
+        if (kind === 'paste') return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        const box = el.getBoundingClientRect();
+        for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: box.left + 12, clientY: box.top + 12 }));
+    }, [kind, files]);
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?rich-text-full`);
+            await tab.waitForSelector('[data-rich-text-content]');
+            const error = tab.locator('[data-full] [data-rich-text-image-error]');
+            await tab.locator('#full').click();
+            await give(tab, '#full', 'drop', [{ name: 'IMG_0001.HEIC', type: '' }]);
+            await error.waitFor();
+            assert.equal(await error.textContent().then((t) => t.trim()), refused, `${width}px: a dropped HEIC with no type is said under the field`);
+            assert.equal(await error.getAttribute('role'), 'alert');
+            assert.match(await tab.locator('#full').getAttribute('aria-describedby'), /\bfull-image-error\b/, 'and the field is described by it');
+            assert.equal(await tab.locator('#full').getAttribute('aria-readonly'), 'false', 'without locking the field');
+            assert.equal(await tab.textContent('[data-full-intents]'), 'IMG_0001.HEIC', 'it is still the host\'s file-intent');
+            if (process.env.KIT_RICH_TEXT_HEIC_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RICH_TEXT_HEIC_SCREENSHOT}-refused-${width}.png` });
+            await give(tab, '#full', 'paste', [{ name: 'notes.pdf', type: 'application/pdf' }]);
+            await tab.waitForFunction(() => document.querySelector('[data-full-intents]').textContent.endsWith('notes.pdf'));
+            assert.equal(await error.count(), 0, 'any other file is the host\'s alone, with no error');
+            await give(tab, '#full', 'paste', [{ name: 'IMG_0002.heic', type: 'image/heic' }]);
+            await error.waitFor();
+            assert.equal(await error.textContent().then((t) => t.trim()), refused, 'a pasted HEIC typed image/heic too');
+            await give(tab, '#full', 'paste', [{ name: 'fail.png', type: 'image/png' }]);
+            await tab.waitForFunction(() => document.querySelector('[data-full-image-errors]').textContent === '1');
+            assert.equal(await error.textContent().then((t) => t.trim()), 'The photo server is busy. Try again in a minute.', 'a failed upload shows its message');
+            if (process.env.KIT_RICH_TEXT_HEIC_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_RICH_TEXT_HEIC_SCREENSHOT}-upload-${width}.png` });
+            const [refusedPick] = await Promise.all([tab.waitForEvent('filechooser'), tab.getByRole('toolbar', { name: 'Context formatting' }).getByRole('button', { name: 'Insert image', exact: true }).click()]);
+            await refusedPick.setFiles({ name: 'IMG_0003.heic', mimeType: 'image/heic', buffer: Buffer.from([1, 2, 3]) });
+            await tab.waitForFunction((text) => document.querySelector('[data-full] [data-rich-text-image-error]')?.textContent.trim() === text, refused);
+            assert.equal(await tab.textContent('[data-full-uploads]'), '', 'nothing the field refused was uploaded');
+            // A field whose image-types name HEIC: the picker accepts it, and a HEIC with no type uploads.
+            const photos = tab.locator('[data-photos] [data-rich-text-image-picker]');
+            assert.equal(await photos.getAttribute('accept'), 'image/png,.png,image/jpeg,.jpg,.jpeg,image/heic,.heic,image/heif,.heif');
+            assert.equal(await tab.locator('[data-full] [data-rich-text-image-picker]').getAttribute('accept'), 'image/png,.png,image/jpeg,.jpg,.jpeg,image/gif,.gif,image/webp,.webp,image/avif,.avif', 'the default types as before, with their extensions');
+            await tab.locator('#photos').click();
+            await give(tab, '#photos', 'drop', [{ name: 'IMG_0004.HEIC', type: '' }]);
+            await tab.waitForFunction(() => document.querySelector('[data-photos-json]').textContent.includes('"image"'));
+            assert.equal(JSON.parse(await tab.textContent('[data-photos-json]')).content.find((node) => node.type === 'image')?.attrs.alt, 'IMG_0004.HEIC', `${width}px: with image/heic a HEIC with no type uploads`);
+            assert.equal(await tab.locator('[data-photos] [data-rich-text-image-error]').count(), 0);
         } finally {
             await context.close();
         }

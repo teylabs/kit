@@ -164,6 +164,13 @@ test('pasted or dropped files split into the images the editor uploads and the r
     const svg = file('c.svg', 'image/svg+xml');
     const pdf = file('d.pdf', 'application/pdf');
     assert.deepEqual(splitImageFiles([png, pdf, jpg, svg]), { images: [png, jpg], rest: [pdf, svg] }, 'SVG is not an image here: it can carry script');
+    // A HEIC photo, typed or with no type (some browsers give it none), is taken only when the field's types name it; SVG never is.
+    const heic = file('IMG_0001.HEIC', 'image/heic');
+    const untyped = file('IMG_0002.heic', '');
+    const legacy = file('e.jpg', 'image/jpg');
+    assert.deepEqual(splitImageFiles([heic, untyped, legacy]), { images: [legacy], rest: [heic, untyped] }, 'the default types take no HEIC, typed or not');
+    assert.deepEqual(splitImageFiles([heic, untyped, png, svg], ['image/png', 'image/heic', 'image/svg+xml']), { images: [heic, untyped, png], rest: [svg] }, 'image/heic takes a HEIC file by its type or, with none, by its extension; SVG still never');
+    assert.deepEqual(splitImageFiles([file('f.pdf', ''), file('g.heif', '')], ['image/heic']), { images: [], rest: [file('f.pdf', ''), file('g.heif', '')] }, 'an untyped file is matched only by an extension of a type the field takes');
 });
 
 

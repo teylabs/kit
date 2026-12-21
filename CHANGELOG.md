@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.171.3
+
+**Urgent:** InputRichText silently dropped a HEIC photo from an iPhone or Mac, and said nothing when an image upload failed. Upgrade if a field has `allow` with `image`.
+
+Features affected: none (a kit component, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Added
+
+- **`image-types` on InputRichText** ([docs/rich-text-images.md](docs/rich-text-images.md)): the image types a field takes, for its picker's `accept` and for pasted or dropped files. The default is unchanged (PNG, JPEG, GIF, WebP, AVIF). A host whose server converts iPhone and Mac photos adds `image/heic` and `image/heif`. A file the browser gives no type, as some do for HEIC, is matched by its extension. SVG is never taken. `splitImageFiles()` takes the same list as an optional second argument.
+
+### Fixed
+
+- **A file the field can't take says so.** An image the field doesn't take (a HEIC photo without `image/heic`, say), picked, pasted or dropped, now shows "This file type can't be added; use a JPEG or PNG photo." under the field instead of nothing. A failed upload shows the error's message there. Neither locks the field, and the next file clears it. `image-error` and `file-intent` are emitted as before. A file that isn't an image (a PDF) is still the host's `file-intent` alone, with no message.
+- **An image with no type but the right extension is taken** (a `.png` the browser gave no type, say), where it used to go to `file-intent`.
+
+Checked by `tests/js/rich-text.test.mjs` (the split: HEIC by type and by extension, only when listed; SVG never) and a browser check at 1280 and 390px. It drops a HEIC with an empty type and pastes one typed `image/heic`, reads the message under the field (role alert, described by it, not locked) and the `file-intent`. It pastes a PDF (no message), fails an upload (its message), and picks a HEIC (the message, nothing uploaded). With `image-types` naming HEIC, it reads the picker's `accept` and uploads a HEIC with an empty type. It fails without this change. Not covered: a real iPhone or Safari, which give HEIC its own type, and a real host upload endpoint.
+
 ## v0.171.2
 
 **Urgent:** a security fix for the shared sending domain (v0.166.0). Upgrade and run the new settings migration now if you set `kit.mail_identity.shared_domain`.

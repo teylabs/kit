@@ -743,13 +743,64 @@ export function fileIntent(
     };
 }
 
-/** A paste or drop split for an editor that uploads its own images: the image files it inserts itself, and the rest, still the host's file-intent. */
-export function splitImageFiles(files: readonly File[]): {
+/** The image types an editor takes unless its `image-types` says otherwise. */
+export const IMAGE_TYPES: readonly string[] = [
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/avif',
+];
+
+const IMAGE_EXTENSIONS: Record<string, readonly string[]> = {
+    'image/png': ['png'],
+    'image/jpeg': ['jpg', 'jpeg'],
+    'image/gif': ['gif'],
+    'image/webp': ['webp'],
+    'image/avif': ['avif'],
+    'image/heic': ['heic'],
+    'image/heif': ['heif'],
+};
+
+/**
+ * Whether `file` is one of `types`: by its type, or by its extension when the browser gave it none (some give a HEIC photo no type). Never SVG,
+ * which can carry script, whatever `types` says.
+ */
+export function isImageFile(
+    file: File,
+    types: readonly string[] = IMAGE_TYPES,
+): boolean {
+    const allowed = types
+        .map((type) => type.toLowerCase())
+        .filter((type) => type !== 'image/svg+xml');
+    const type = file.type.toLowerCase().replace(/^image\/jpg$/, 'image/jpeg');
+    if (type !== '') return allowed.includes(type);
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    return allowed.some((each) =>
+        (IMAGE_EXTENSIONS[each] ?? []).includes(extension),
+    );
+}
+
+/** The image picker's `accept` for `types`: each type and its extensions, so a HEIC file the browser gives no type can still be picked. */
+export function imageAccept(types: readonly string[] = IMAGE_TYPES): string {
+    return types
+        .flatMap((type) => [
+            type,
+            ...(IMAGE_EXTENSIONS[type.toLowerCase()] ?? []).map(
+                (extension) => `.${extension}`,
+            ),
+        ])
+        .join(',');
+}
+
+/** A paste or drop split for an editor that uploads its own images: the image files it inserts itself (`types`), and the rest, still the host's file-intent. */
+export function splitImageFiles(
+    files: readonly File[],
+    types: readonly string[] = IMAGE_TYPES,
+): {
     images: File[];
     rest: File[];
 } {
-    const images = files.filter((file) =>
-        /^image\/(png|jpe?g|gif|webp|avif)$/i.test(file.type),
-    );
+    const images = files.filter((file) => isImageFile(file, types));
     return { images, rest: files.filter((file) => !images.includes(file)) };
 }
