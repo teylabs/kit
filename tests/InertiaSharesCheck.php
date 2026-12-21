@@ -515,10 +515,17 @@ try {
         // Not 'testing': under it Laravel skips the CSRF check, and this host must have one.
         $app->instance('env', 'local');
         $app->make(Registry::class)->errorPages(fn (string $code, int $status, ?string $message, Request $request) => Inertia::render('Workspace/Error/Page', ['status' => $status]));
-        // Sessions on disk, so a fresh store per request finds the signed-in session by its cookie alone.
-        $files = $app->storagePath('framework/sessions');
-        mkdir($files, 0700, true);
-        $app['config']->set(['session.driver' => 'file', 'session.files' => $files]);
+        // Sessions in the database, as a host on a serverless database has them: a fresh store per request finds the signed-in session by its cookie alone,
+        // and every read or write of the store is a query the checks below can count.
+        $app['config']->set(['session.driver' => 'database', 'session.table' => 'sessions']);
+    });
+    Schema::create('sessions', function (Blueprint $table) {
+        $table->string('id')->primary();
+        $table->foreignId('user_id')->nullable();
+        $table->string('ip_address', 45)->nullable();
+        $table->text('user_agent')->nullable();
+        $table->longText('payload');
+        $table->integer('last_activity');
     });
     Route::middleware('web')->get('/sign-in-as/{id}', function (string $id) {
         Auth::guard('web')->login(SharesUser::findOrFail((int) $id));
@@ -565,6 +572,27 @@ try {
     $post = $http(Request::create('https://kit.test/only-put', 'POST', cookies: ['s' => $cookie], server: $inertia));
     $renews = fn (Response $response): bool => array_filter($response->headers->getCookies(), fn ($set) => $set->getName() === 's') !== [];
     sharesCheck($post->getStatusCode() === 405 && (sharesProps($post)['shell']['kind'] ?? null) !== 'guest' && $renews($post), 'unmatched routes: a POST with no CSRF token to a PUT-only URL is the 405 page with the signed-in shell, not a 419, and it went through the whole `web` group (the session cookie is renewed)');
+
+    // A request with no session cookie (a scanner's probe) can't be anyone signed in: its page is the same guest page, but the session store is never read or
+    // written (no query wakes a sleeping database) and no session cookie is set. A guest who does carry a cookie (an expired session, here an unknown id) is
+    // the control: the store is read and the cookie renewed, and its page is what every guest got before.
+    $queries = function (Request $request) use ($http, $app): array {
+        $app['db']->connection()->flushQueryLog();
+        $app['db']->connection()->enableQueryLog();
+        $response = $http($request);
+        $app['db']->connection()->disableQueryLog();
+
+        return [$response, count($app['db']->connection()->getQueryLog())];
+    };
+    foreach (['GET /a/b/c' => ['GET', '/a/b/c', 404], 'GET /only-put' => ['GET', '/only-put', 405], 'POST /only-put' => ['POST', '/only-put', 405]] as $label => [$method, $path, $status]) {
+        [$bare, $bareQueries] = $queries(Request::create('https://kit.test'.$path, $method, server: $inertia));
+        [$stale, $staleQueries] = $queries(Request::create('https://kit.test'.$path, $method, cookies: ['s' => str_repeat('a', 40)], server: $inertia));
+        sharesCheck($stale->getStatusCode() === $status && $staleQueries > 0 && $renews($stale), 'unmatched routes: '.$label.' with a session cookie reads the session store and renews the cookie (control; '.$staleQueries.' queries)');
+        sharesCheck($bare->getStatusCode() === $status && $bareQueries === 0 && ! $renews($bare), 'unmatched routes: '.$label.' with no session cookie is the '.$status.' page with no query and no session cookie (got '.$bareQueries.' queries)');
+        sharesCheck($bare->getContent() === $stale->getContent() && (sharesProps($bare)['hostThing'] ?? null) === 'from the host' && (sharesProps($bare)['shell']['kind'] ?? null) === 'guest', 'unmatched routes: '.$label.' with no session cookie is byte for byte a guest\'s page through the whole `web` group, the host\'s own shares included');
+    }
+    [$remembered, $rememberedQueries] = $queries(Request::create('https://kit.test/a/b/c', 'GET', cookies: ['remember_web_'.sha1(Illuminate\Auth\SessionGuard::class) => 'stale'], server: $inertia));
+    sharesCheck($remembered->getStatusCode() === 404 && $rememberedQueries > 0 && $renews($remembered), 'unmatched routes: a request with only a remember-me cookie still goes through the whole `web` group, so a remembered viewer can be signed back in');
 
     echo "Inertia shares: synthetic core, shell and session-ui hosts on SQLite memory with real Fortify and Inertia. No Octane worker, browser or consumer acceptance.\n";
 } catch (Throwable $error) {

@@ -15,6 +15,9 @@ use Illuminate\Pipeline\Pipeline;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Session\Store;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
 use Spatie\QueryBuilder\Exceptions\InvalidFilterQuery;
@@ -189,11 +192,13 @@ final class CoreProvider extends ServiceProvider implements Contributes
             };
             // A URL that matches no route (a 404, or a 405 for a method it doesn't take) fails in route matching, before the `web` group runs: no session, so a signed-in
             // viewer's page would look signed out ("Sign in"). Its page is rendered through the `web` group instead, so the session and the shell know who is there.
+            // A request with no session or remember-me cookie (a scanner's /a/b/c) can't be anyone signed in: it gets the same group with an in-memory session,
+            // so it never reads or writes the session store (a serverless database stays asleep) and sets no cookie.
             // An error page that can't render (its root view's `@vite` finds no manifest: no build and no hot file) leaves the error to Laravel's own page at
             // its status, never a 500.
             try {
                 if ($request->route() === null && ! $request->hasSession()) {
-                    return self::throughWebGroup($request, $render) ?? $render($request);
+                    return self::throughWebGroup($request, $render, self::carriesSession($request)) ?? $render($request);
                 }
 
                 return $render($request);
@@ -224,9 +229,10 @@ final class CoreProvider extends ServiceProvider implements Contributes
     /**
      * Runs `$render` through the host's `web` group, minus the middleware that needs a matched route (SubstituteBindings) or a CSRF token (a POST to a URL with no
      * POST route has none; it is still a 405, never a 419). Null when there is no `web` group, or when that group fails: the page then renders as it would
-     * have without a session, as a guest, and never errors in turn.
+     * have without a session, as a guest, and never errors in turn. Without `$stored` (no session cookie), StartSession is skipped too and the request gets an
+     * in-memory session instead: the rest of the group (the host's Inertia shares, the errors bag) runs as for any guest, and the session store is never touched.
      */
-    private static function throughWebGroup(Request $request, \Closure $render): mixed
+    private static function throughWebGroup(Request $request, \Closure $render, bool $stored): mixed
     {
         $router = app('router');
         $group = $router->getMiddlewareGroups()['web'] ?? null;
@@ -234,6 +240,9 @@ final class CoreProvider extends ServiceProvider implements Contributes
             return null;
         }
         $skip = ['Illuminate\\Routing\\Middleware\\SubstituteBindings', 'Illuminate\\Foundation\\Http\\Middleware\\PreventRequestForgery', 'Illuminate\\Foundation\\Http\\Middleware\\VerifyCsrfToken', 'Illuminate\\Foundation\\Http\\Middleware\\ValidateCsrfToken'];
+        if (! $stored) {
+            $skip[] = StartSession::class;
+        }
         $middleware = array_values(array_filter($router->resolveMiddleware($group), function (mixed $entry) use ($skip): bool {
             if (! is_string($entry)) {
                 return true;
@@ -248,9 +257,21 @@ final class CoreProvider extends ServiceProvider implements Contributes
             return true;
         }));
         try {
+            if (! $stored) {
+                $session = new Store((string) config('session.cookie'), new ArraySessionHandler((int) config('session.lifetime', 120)));
+                $session->start();
+                $request->setLaravelSession($session);
+            }
+
             return (new Pipeline(app()))->send($request)->through($middleware)->then($render);
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /** Whether the request carries the session cookie or a remember-me cookie (`remember_{guard}_…`): only then can the page's viewer be someone signed in. */
+    private static function carriesSession(Request $request): bool
+    {
+        return $request->cookies->has((string) config('session.cookie')) || preg_grep('/^remember_/', array_keys($request->cookies->all())) !== [];
     }
 }
