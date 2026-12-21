@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.171.6
+
+**Urgent:** closes the last race in the shared-domain spoofing fix (v0.171.2, v0.171.5). Upgrade if you set `kit.mail_identity.shared_domain`.
+
+Features affected: none (the settings feature's provider and class, not its resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **A shared address is kept before its first mail goes** ([docs/mail.md](docs/mail.md)). v0.171.5 kept a workspace's `<slug>@<shared domain>` only after its first mail went (`MessageSent`), so a mail another workspace built from that address before a rename, checked in that moment, could still go out once as it. The keep now happens just before the mail goes (`MessageSending`), inserting the reservation in one transaction with the workspace's row: of two mails racing for one local part, only the workspace that inserted it sends from it. On PostgreSQL inside a transaction (the request's or job's row-level security transaction, or the app's own), the keep commits on a connection of its own, with the same workspace id set for its transaction only, so a rollback after the mail went can't undo it. `WorkspaceMailIdentity::remember()` and its `MessageSent` listener are gone.
+
+### Changed
+
+- **Inside a workspace, a From on the shared domain goes only from the workspace's own address.** That is its kept local part, or its slug's when it kept none. Any other local part on the shared domain now goes from the platform address (`mail.from`) under the same name, where before only one another workspace had kept did. This includes an app's own `noreply@<shared domain>` sent inside a workspace, which could otherwise claim a local part a workspace's slug spells. Mail outside a workspace is unchanged.
+- **A failed keep sends from the platform address.** It is reported, the mail still goes, and the next mail tries again. Before, the mail went from the shared address and only the keep after it was lost.
+
+### Upgrading
+
+No migration. If your app sends from its own address on the shared domain (`->from('noreply@<shared domain>')`) inside a workspace, that mail now goes from `mail.from`. Send it outside the workspace, or from another domain, to keep it. An app that called `WorkspaceMailIdentity::remember()` itself drops the call; `guard()` keeps the address.
+
+Checked by test:mail-identity: Beta sends a mail from `acme@<shared domain>` while Acme, slug acme, has kept nothing yet. It goes from the platform address and keeps nothing, where on v0.171.5 it went as `acme@`. Then Acme's first mail goes from `acme@`, and a `MessageSending` listener sees `acme` already reserved when the mail goes. A keep refused by a trigger sends from the platform address. test:rls (PostgreSQL) keeps `acme` through the guard as the runtime role with `workspace_mail_identities` protected, inside the workspace's transaction, then rolls that transaction back after the mail went: `acme` stays kept. It fails when the keep is a savepoint of that transaction. Not covered: two mails racing on two real connections at once (the database's primary key on `shared_mail_locals` decides), the keep inside a transaction on MySQL or SQLite (still a savepoint there; row-level security is PostgreSQL only), a real queue worker, and a job that isn't tenant-aware, which has no workspace and is left as it is.
+
 ## v0.171.5
 
 **Urgent:** closes the send-after-rename window left by the shared-domain spoofing fix in v0.171.2. Upgrade if you set `kit.mail_identity.shared_domain`.
