@@ -912,17 +912,6 @@ defineExpose({
                         >
                             <ImagePlus class="size-4" aria-hidden="true" />
                         </Button>
-                        <input
-                            ref="imagePicker"
-                            type="file"
-                            accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
-                            multiple
-                            class="sr-only"
-                            tabindex="-1"
-                            aria-hidden="true"
-                            data-rich-text-image-picker
-                            @change="picked"
-                        />
                     </template>
                 </template>
                 <template v-else-if="name === 'table'">
@@ -992,6 +981,19 @@ defineExpose({
                     />
                 </Button>
             </template>
+            <!-- Outside the v-for, so `imagePicker` is this one input and not an array of them. -->
+            <input
+                v-if="imagesOn"
+                ref="imagePicker"
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+                multiple
+                class="sr-only"
+                tabindex="-1"
+                aria-hidden="true"
+                data-rich-text-image-picker
+                @change="picked"
+            />
         </div>
         <EditorContent :editor="editor" />
         <p

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.171.1
+
+**Urgent:** InputRichText's Insert image button did nothing. Upgrade if a field has `allow` with `image`.
+
+Features affected: none (a kit component, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Insert image opens the file chooser again.** The hidden file input sat inside the toolbar's `v-for`, so Vue made its template ref an array and the click threw `imagePicker.value?.click is not a function`. The input now sits once in the toolbar, outside the loop. Pasted and dropped images were not affected.
+
+Checked by the browser suite: `?rich-text-full`'s Context field now has image uploads (a stand-in callback answering with a `media:` reference), and a check at 1280 and 390px clicks Insert image, waits for the file chooser, picks a PNG and reads the uploaded image in the emitted document, with no page error. It fails on v0.171.0 (no file chooser opens). Not covered: a real host upload endpoint, Safari and Firefox.
+
 ## v0.171.0
 
 Features affected: workspaces (its manifest requires `tey/concierge` `^0.20`). Config: the shipped `kit.tenancy.rls.except` names Concierge 0.20's tables. No ViewModel changes shape. Routes: none. Pins: workspaces `sha256:9c0fe98ce632473a19848a80cdda29703bed7ad9e815b7f7d1083e1882ef2aa5` to `sha256:45e2aa2f955670e9faede4a51c3d016d76c2f27d470dab95399793a3f64f75b2` (the manifest only: `tey/concierge` `^0.19.5` to `^0.20`; no stub changes).
