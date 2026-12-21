@@ -42,7 +42,7 @@ return [
             'enabled' => filter_var(env('KIT_RLS', false), FILTER_VALIDATE_BOOL),
             'connection' => env('KIT_RLS_CONNECTION'),
             'admin_connection' => env('KIT_RLS_ADMIN_CONNECTION', 'pgsql_admin'),
-            'except' => ['memberships', 'membership_scopes', 'mcp_connection_workspaces', 'ownerships', 'invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions', 'early_access_requests'],
+            'except' => ['workspace_memberships', 'membership_scopes', 'mcp_connection_workspaces', 'workspace_ownerships', 'member_invitations', 'owner_invitations', 'support_grants', 'support_sessions', 'roles', 'model_has_roles', 'model_has_permissions', 'early_access_requests'],
         ],
     ],
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.171.0
+
+Features affected: workspaces (its manifest requires `tey/concierge` `^0.20`). Config: the shipped `kit.tenancy.rls.except` names Concierge 0.20's tables. No ViewModel changes shape. Routes: none. Pins: workspaces `sha256:9c0fe98ce632473a19848a80cdda29703bed7ad9e815b7f7d1083e1882ef2aa5` to `sha256:45e2aa2f955670e9faede4a51c3d016d76c2f27d470dab95399793a3f64f75b2` (the manifest only: `tey/concierge` `^0.19.5` to `^0.20`; no stub changes).
+
+### Changed
+
+- **Concierge 0.20, with descriptive table names.** The kit requires `tey/concierge` `^0.20`, whose migration (`update_tables_to_descriptive_names`) renames four tables: `memberships` to `workspace_memberships`, `ownerships` to `workspace_ownerships`, `invitations` to `member_invitations` and `account_statuses` to `user_statuses`. It renames a table only when it has Concierge's columns, keeping rows, keys and foreign keys, and refuses, renaming nothing, when a new name is already taken. Every other table keeps its name, including `membership_scopes`, `owner_invitations`, `support_grants`, `support_sessions` and the kit's own tables. The shipped `kit.tenancy.rls.except` and `/up`'s table check use the new names; the kit's own queries already went through Concierge's models.
+
+### Upgrading
+
+1. `composer require tey/concierge:^0.20`, then run Concierge's migration with `php artisan migrate` (with RLS, on the admin connection). If you publish Concierge's migrations, publish them again first to get `update_tables_to_descriptive_names`. Until it runs, Concierge's models read tables that don't exist yet and `/up` fails.
+2. If it refuses, one of the new names is already taken (often one of your own tables). Nothing was renamed. Rename or drop that table, then migrate again.
+3. If you publish `config/kit.php`, rename `memberships`, `ownerships` and `invitations` in `kit.tenancy.rls.except` to `workspace_memberships`, `workspace_ownerships` and `member_invitations`. Otherwise, with RLS on, the preflight lists them as unprotected workspace tables.
+4. Search your app for the old names: raw SQL, `DB::table()` calls, validation rules (`exists:invitations,...`), your own RLS policies and migrations, and any subclassed model that sets `$table`. Code that goes through Concierge's models needs no change.
+
 ## v0.170.0
 
 Features affected: workspaces. Pins: workspaces `sha256:ebfc43def41699689cc94df8f36f414e6bfab524a07a49ae9d0e149c71e032e5` to `sha256:9c0fe98ce632473a19848a80cdda29703bed7ad9e815b7f7d1083e1882ef2aa5` (the manifest only: `tey/concierge` `^0.18` to `^0.19.5`). Config: none new (`kit.tenancy.rls` is handed to Concierge as `concierge.tenancy.rls`). No ViewModel changes shape. Routes: none.
