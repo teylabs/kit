@@ -6,9 +6,9 @@
 
 use Tey\Concierge\Jobs\DeliverInvitation;
 use Tey\Concierge\Jobs\DeliverTenantInvitation;
+use Tey\Concierge\Tenancy\Tasks\ConciergeContextTask;
+use Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
-use Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask;
-use Tey\Kit\Features\Workspaces\Tasks\FlushFeatureCacheTask;
 
 return ['tenant_finder' => null,
     'tenant_aware_jobs' => [DeliverInvitation::class], 'not_tenant_aware_jobs' => [DeliverTenantInvitation::class], 'tenant_model' => Workspace::class, 'switch_tenant_tasks' => [ConciergeContextTask::class, FlushFeatureCacheTask::class], 'queues_are_tenant_aware_by_default' => false, 'tenant_database_connection_name' => null, 'landlord_database_connection_name' => null, 'current_tenant_context_key' => 'tenantId', 'current_tenant_container_key' => 'currentTenant'];

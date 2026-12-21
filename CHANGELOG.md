@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.169.0
+
+Features affected: workspaces. Pins: workspaces `sha256:b9d980603245c47565b9bf0e49064faf6cb29b9863da5db2be2abe0338e576a4` to `sha256:ebfc43def41699689cc94df8f36f414e6bfab524a07a49ae9d0e149c71e032e5` (the manifest only: `tey/concierge` `^0.8.4 || ^0.9 || ^0.11.1` to `^0.18`). Config: none (the kit's `multitenancy` defaults name Concierge's switch tasks). No ViewModel changes shape.
+
+Concierge 0.18 ships the kit's two Spatie switch tasks as its own. The kit now uses them, and its old task names become deprecated aliases for one release.
+
+### Changed
+
+- **The switch tasks are Concierge's.** `Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask` and `FlushFeatureCacheTask` are now aliases of `Tey\Concierge\Tenancy\Tasks\ConciergeContextTask` and `FlushFeatureCacheTask`, which behave the same, line for line. The kit's `multitenancy` defaults list Concierge's names. A published `config/multitenancy.php` that lists the kit's names keeps working, as does a call to `FlushFeatureCacheTask::flushes()`.
+
+### Deprecated
+
+- `Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask` and `Tey\Kit\Features\Workspaces\Tasks\FlushFeatureCacheTask`, removed in a later release. `TenantBoundary::flushes()` now points at Concierge's `FlushFeatureCacheTask::flushes()`.
+
+### Not changed
+
+`RlsQueuedHandler` and `Workspaces::run()` stay the kit's own. Concierge 0.18's `Tenancy\RlsQueuedHandler` and `Concierge::inWorkspace()` run on Concierge's `Rls`, which reads `concierge.tenancy.rls.*` (setting `concierge.workspace_id`), not the kit's `kit.tenancy.rls.*` (`kit.workspace_id`). In a kit app they would run jobs and `run()` closures with no workspace id. Concierge's handler also clears the id for a job that is not tenant-aware and runs synchronously inside a workspace. It falls back to Concierge's current workspace when no tenant is current, and finds a wrapped job's class through `multitenancy.queueable_to_job`. `inWorkspace()` reports the call site of a returned pending dispatch as its direct caller.
+
+### Upgrading
+
+1. **Require `tey/concierge` ^0.18**: run `kit:update plan|apply` for `workspaces`, which now requires it, then `composer update tey/concierge`. Concierge 0.15 to 0.18 adds the `concierge:rls:role` and `concierge:rls:check` commands, the `concierge.rls` and `concierge.workspace` middleware aliases, and two migrations: `create_signed_in_devices_table`, which keeps the kit's table (and the kit's keeps Concierge's, v0.168.0), and `stamp_tenant_tables`, which does nothing while `concierge.tenancy.rls.enabled` is off. Leave that key off in a kit app: the kit's RLS is `kit.tenancy.rls.enabled`.
+2. **Rename the switch tasks in a published `config/multitenancy.php`** to `Tey\Concierge\Tenancy\Tasks\ConciergeContextTask` and `Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask`. The kit's names keep working until they are removed.
+
+Checked by test:tenant-tasks, which now also resolves the kit's old names to Concierge's tasks; test:starter-catalog, which now requires the generated `tey/concierge` requirement to be the kit's own (it fails on the old manifest); and test:rls, test:switcher-rls and test:signed-in-devices on PostgreSQL 17 with Concierge 0.18. Not covered: a consumer app upgraded from Concierge 0.14, and Octane. No UI changes, so no browser QA.
+
 ## v0.168.0
 
 Features affected: session-ui (its package migrations, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.

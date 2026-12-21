@@ -2,35 +2,9 @@
 
 namespace Tey\Kit\Features\Workspaces\Tasks;
 
-use Spatie\Multitenancy\Contracts\IsTenant;
-use Spatie\Multitenancy\Tasks\SwitchTenantTask;
-use Tey\Concierge\Concierge;
-use Tey\Concierge\Contracts\Workspace;
-use Tey\Concierge\Contracts\WorkspaceContext;
-
 /**
- * Making a workspace the current tenant also enters it as Concierge's current workspace (and the permission team); forgetting it leaves, restoring
- * what was there before. Spatie forgets the current tenant before making another current, so at most one entry is open. The context is a scoped
- * binding (renewed between jobs and Octane requests), so the task leaves the instance it entered, never a newer one it did not.
+ * Deprecated: the switch task that enters Concierge's current workspace (and the permission team) is Concierge's own from 0.18,
+ * Tey\Concierge\Tenancy\Tasks\ConciergeContextTask, with the same behaviour. This old name stays an alias of it, for a host whose
+ * `multitenancy.switch_tenant_tasks` names it; it is removed in a later release.
  */
-final class ConciergeContextTask implements SwitchTenantTask
-{
-    private ?WorkspaceContext $entered = null;
-
-    public function makeCurrent(IsTenant $tenant): void
-    {
-        $this->forgetCurrent();
-        if ($tenant instanceof Workspace) {
-            $context = app(Concierge::class)->context();
-            $context->enter($tenant);
-            $this->entered = $context;
-        }
-    }
-
-    public function forgetCurrent(): void
-    {
-        $context = $this->entered;
-        $this->entered = null;
-        $context?->leave();
-    }
-}
+class_alias(\Tey\Concierge\Tenancy\Tasks\ConciergeContextTask::class, ConciergeContextTask::class);

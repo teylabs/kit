@@ -149,7 +149,8 @@ try {
     $team = fn () => app(PermissionRegistrar::class)->getPermissionsTeamId();
     Feature::define('beta', fn () => true);
 
-    httpCheck(config('multitenancy.switch_tenant_tasks') === [Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask::class, Tey\Kit\Features\Workspaces\Tasks\FlushFeatureCacheTask::class], "the kit's multitenancy defaults register both switch tasks");
+    httpCheck(config('multitenancy.switch_tenant_tasks') === [Tey\Concierge\Tenancy\Tasks\ConciergeContextTask::class, Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::class], "the kit's multitenancy defaults register both switch tasks");
+    httpCheck(new Tey\Kit\Features\Workspaces\Tasks\ConciergeContextTask instanceof Tey\Concierge\Tenancy\Tasks\ConciergeContextTask && Tey\Kit\Features\Workspaces\Tasks\FlushFeatureCacheTask::flushes() === Tey\Concierge\Tenancy\Tasks\FlushFeatureCacheTask::flushes(), "the kit's deprecated task names still resolve, to Concierge's tasks");
 
     // Make and forget.
     Feature::for('probe')->active('beta');
