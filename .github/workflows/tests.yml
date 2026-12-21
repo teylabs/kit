@@ -713,6 +713,9 @@ jobs:
       - name: Middle truncate
         timeout-minutes: 4
         run: composer test:middle-truncate
+      - name: AI models (the kit's one list, its defaults and the picker payload)
+        timeout-minutes: 4
+        run: composer test:ai-models
       - name: Scroll lists
         timeout-minutes: 4
         run: composer test:lists

@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.171.10
+
+Features affected: none (a new library component `Kit/Form/ModelSelect.vue`, exported from the barrel with its `AiModelPicker` type, and a new class `Tey\Kit\Support\AiModels`; no resource pins change). Config: none. No ViewModel changes shape. Routes: none.
+
+### Added
+
+- **One list of AI models, and a picker for it** ([docs/ai-models.md](docs/ai-models.md)). Settings › Agent Integration's "Add a key" (Bakery's bakery/ai recipe) took the model as free text, "Leave blank for the provider's default", and blank fell through to laravel/ai's built-in default, which a package update can change without notice (Fleet #10483).
+  - `AiModels` lists each provider's models by name, with its default: Anthropic, Claude Sonnet 5.5; OpenAI, GPT-6.2 Sol; Gemini, Gemini 4 Hydrogen. The defaults are laravel/ai 1.4's own. The list moves only with a kit release, so apps and Bakery's recipe read the same one.
+  - `ModelSelect` shows the provider's models by name, each with its id, and the default chosen and named. It never posts a blank model. A model that isn't listed is typed in ("Use “…”") and posted as typed; typing a listed id chooses that model. A saved model the list doesn't name is kept. Choosing another provider moves to its default.
+  - `AiModels::resolve($provider, $model)` is the model a call uses: the saved one, or the provider's default when it is blank. Pass it to the provider and write it to the usage ledger, so the ledger names the model that answered. `AiModels::name()` names it for a key's row.
+
+### Upgrading
+
+1. **Replace the free-text Model field** with `<ModelSelect :models="models" :provider="provider" name="model" />`, where `models` is `AiModels::picker()` (or `AiModels::picker(['anthropic', 'openai'])` for the providers you offer) from the page's view model and `provider` is the Provider select's value. Make the request's `model` rule `required`.
+2. **Resolve the model before each call** with `AiModels::resolve($key->provider, $key->model)`, pass it to laravel/ai in place of null, and write the same value to the usage row's `model`.
+3. **Keys saved with a blank model keep working.** They resolve to the provider's default in this list, which is the model laravel/ai already gave them, so no call changes. Their usage rows name that model from now on, where they held null. Editing such a key shows the default chosen and saving writes it. To pin them all now, see "Keys saved blank" in the docs. A blank key follows the kit's default if a later release changes it, and that release's changelog says so.
+
+Checked by `composer test:ai-models`: each provider's default is one of its listed models and equals laravel/ai 1.4's; a null, empty or spaced model resolves to the default; a saved model, listed or not, is kept, trimmed; the picker holds the providers asked for, in order, and refuses an unknown one. Checked in the browser job (`?model-select`, which fails on v0.174.0: the component doesn't exist): a new key and a key saved blank both show and post the default; a saved unlisted model is kept; each option shows its name and id, the default marked; a typed model is posted as typed, a typed listed id chooses that model; another provider moves to its default; an unknown provider is free text; axe with contrast, open and closed, in light and dark at 1280 and 390px. Not covered: an app's real form, controller and usage ledger (the kit has none; Bluecone and Bakery adopt it in their own repos), and whether each listed id is accepted by its provider (no provider is called).
 ## v0.171.9
 
 Features affected: workspace-ui (re-pinned `sha256:82812752…66a9d3` → `sha256:e71734f6…8e3e17`: People and Delete account). Config: none. No ViewModel changes shape. Form payload: unchanged (one form added, Copy link, which posts nothing). Routes: one added, `POST /@{workspace}/settings/people/invitations/{invitation}/link`.
