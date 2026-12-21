@@ -4202,6 +4202,10 @@
       "reason": "A bot-check widget an app places inside its own public forms; no hand-rolled equivalent to detect."
     },
     {
+      "ref": "@/components/Kit:ModelSelect",
+      "reason": "An AI key's model, from AiModels, placed inside an app's own Add a key form; standards has no fact yet for an app that keeps AI keys, so no row could say where it applies."
+    },
+    {
       "ref": "@/components/Kit:recentSettings",
       "reason": "The settings pages the viewer opened lately, newest first, read by the settings home."
     },
