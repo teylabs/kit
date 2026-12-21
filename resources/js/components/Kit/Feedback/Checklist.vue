@@ -490,8 +490,9 @@ const icon: Record<string, string> = {
                                     v-if="error.url"
                                     :href="error.url"
                                     class="underline underline-offset-4"
-                                    >{{ error.message }}</a
-                                ><template v-else>{{ error.message }}</template>
+                                    >{{ error.message }}</a><template v-else>{{
+                                    error.message
+                                }}</template>
                             </li>
                         </ul>
                         <ul
@@ -512,10 +513,10 @@ const icon: Record<string, string> = {
                                     v-if="warning.url"
                                     :href="warning.url"
                                     class="underline underline-offset-4"
-                                    >{{ warning.message }}</a
-                                ><template v-else>{{
-                                    warning.message
-                                }}</template>
+                                    >{{ warning.message }}</a><template
+                                    v-else
+                                    >{{ warning.message }}</template
+                                >
                             </li>
                         </ul>
                         <div

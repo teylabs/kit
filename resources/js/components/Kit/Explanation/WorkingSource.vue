@@ -17,7 +17,8 @@ defineProps<{ source: ExplanationSource }>();
             v-if="source.link && safeLink(source.link.url)"
             :href="safeLink(source.link.url)"
             class="focus-visible:ring-ring text-link focus-visible:outline-ring underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2"
-            >{{ source.link.label }}</a
-        ><span v-else>Source unavailable</span></span
+            >{{ source.link.label }}</a><span v-else
+            >Source unavailable</span
+        ></span
     >
 </template>

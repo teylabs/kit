@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.172.0
+
+Features affected: none (kit components and dev tooling, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
+
+The held major upgrades: PHPUnit 13, tey/standards 0.36, jsdom 31 in the test harness and Prettier 3.10. TypeScript 7 stays held until vue-tsc supports it.
+
+### Changed
+
+- **Nine kit components are reformatted by Prettier 3.10** (the house formatter, `typecheck/`). Prettier 3.10 keeps a closing tag's `>` with its tag where 3.9 moved it to the next line, so the bytes of NoteCard, DeliveryPreview, ComputedValue, WorkingSource, ActivityEntryRow, Checklist, Repeater, ScrollListRow and PhotoField move. Formatting only: each one's compiled template is identical to v0.171.0's, so nothing renders differently.
+- **The kit tests on PHPUnit 13.** The dev requirement is `phpunit/phpunit` `^12.0 || ^13.0`. The kit's test helpers (ToastAssertions, TouchesAssertions) work on both.
+- **The kit checks against tey/standards 0.36** (dev requirement `^0.36`), whose principles add the settings frame rules (FRM-15, KIT-SettingsFrame) and SAAS-12. The kit's row-level security already sets the workspace id only with `SET LOCAL`, as SAAS-12 asks.
+- **The markdown XSS corpus runs on jsdom 31** (test harness only; nothing ships).
+
+### Upgrading
+
+**The nine component files moved** (formatting only). An app needs nothing: the components load from the package, and no feature pin moved, so `kit:update` has nothing to apply. An app that keeps its own copy of one of them behind `@kit/ui`, or patches it, sees a formatting-only diff against v0.171.0. An app that formats its own pages with Prettier 3.10 sees the same change in its own templates: closing tags keep their `>`.
+
+Checked by every `composer test:*` gate on PHPUnit 13.5 and tey/standards 0.36.1 (test:toast-delivery also on PHPUnit 12.5), the full browser suite, `sh bin/typecheck-components.sh`, the markdown corpus on jsdom 31.3 and the house Prettier check on 3.10.3. Each reformatted component's template was compiled with Vue's compiler before and after and the render code compared byte for byte. Not covered: an app's own copy of a component, and FRM-15's one-form-card rule on the Account Profile and Security pages (they keep 3 and 6 cards; splitting them is a design change for its own release).
+
 ## v0.171.14
 
 **Urgent:** since v0.171.8, Back from a modal with unsaved edits could close it without asking once the tab had saved something, and the edits were lost. Upgrade now; every app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()` gets the fix with no change.

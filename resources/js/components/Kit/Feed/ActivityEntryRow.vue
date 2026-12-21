@@ -84,8 +84,7 @@ const total = computed(() => props.entry.count ?? props.entry.children.length);
                     >effective
                     <time :datetime="entry.effectiveOn ?? undefined">{{
                         entry.effectiveOnLabel
-                    }}</time
-                    ><template v-if="when"> · recorded</template></span
+                    }}</time><template v-if="when"> · recorded</template></span
                 >
                 <time
                     v-if="entry.timestamp"
