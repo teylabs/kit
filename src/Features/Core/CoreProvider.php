@@ -229,8 +229,8 @@ final class CoreProvider extends ServiceProvider implements Contributes
     /**
      * Runs `$render` through the host's `web` group, minus the middleware that needs a matched route (SubstituteBindings) or a CSRF token (a POST to a URL with no
      * POST route has none; it is still a 405, never a 419). Null when there is no `web` group, or when that group fails: the page then renders as it would
-     * have without a session, as a guest, and never errors in turn. Without `$stored` (no session cookie), StartSession is skipped too and the request gets an
-     * in-memory session instead: the rest of the group (the host's Inertia shares, the errors bag) runs as for any guest, and the session store is never touched.
+     * have without a session, as a guest, and never errors in turn. Without `$stored` (no session cookie), StartSession (or a host's subclass of it, which still
+     * reads the store) is skipped too and the request gets an in-memory session instead: the rest of the group (the host's Inertia shares, the errors bag) runs as for any guest, and the session store is never touched.
      */
     private static function throughWebGroup(Request $request, \Closure $render, bool $stored): mixed
     {
