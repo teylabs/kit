@@ -14,6 +14,7 @@ use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Settings\Data\MailIdentityView;
 use Tey\Kit\Features\Workspaces\AdoptableTables;
+use Tey\Kit\Features\Workspaces\Rls;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Throwable;
 
@@ -369,20 +370,40 @@ final class WorkspaceMailIdentity
         if ($kept !== '' || $local !== strtolower((string) $workspace->slug)) {
             return $kept === $local;
         }
+        // Inside a transaction (a request's or job's RLS transaction, or the app's own) the keep would only be a savepoint, undone if that
+        // transaction rolls back after the mail went. It commits on a connection of its own instead, before the mail goes, with the same workspace
+        // id set for its transaction only. It waits at most 5 seconds on a row the outer transaction holds, then fails closed.
+        $db = DB::connection();
+        // PostgreSQL only: another SQLite connection is another database (in memory) or waits on the outer write lock (a file).
+        $side = $db->transactionLevel() > 0 && $db->getDriverName() === 'pgsql' ? $db->getName().'_kit_mail_claim' : null;
         try {
-            return DB::transaction(function () use ($id, $local): bool {
-                if (DB::table(self::RESERVED)->insertOrIgnore(['local' => $local, 'created_at' => now()]) === 1) {
-                    DB::table(self::TABLE)->insertOrIgnore(['workspace_id' => $id, 'shared_local' => $local, 'created_at' => now(), 'updated_at' => now()]);
-                    DB::table(self::TABLE)->where('workspace_id', $id)->whereNull('shared_local')->update(['shared_local' => $local, 'updated_at' => now()]);
+            if ($side !== null) {
+                $db = DB::connectUsing($side, $db->getConfig(), true);
+            }
+
+            return $db->transaction(function () use ($db, $id, $local): bool {
+                if ($db->getDriverName() === 'pgsql') {
+                    $db->statement("set local lock_timeout = '5s'");
+                    if (Rls::enabled()) {
+                        $db->select('select set_config(?, ?, true)', [Rls::SETTING, (string) $id]);
+                    }
+                }
+                if ($db->table(self::RESERVED)->insertOrIgnore(['local' => $local, 'created_at' => now()]) === 1) {
+                    $db->table(self::TABLE)->insertOrIgnore(['workspace_id' => $id, 'shared_local' => $local, 'created_at' => now(), 'updated_at' => now()]);
+                    $db->table(self::TABLE)->where('workspace_id', $id)->whereNull('shared_local')->update(['shared_local' => $local, 'updated_at' => now()]);
                 }
 
                 // Taken already: by this workspace's own mail a moment ago (the insert waited for it), or by another workspace.
-                return DB::table(self::TABLE)->where('workspace_id', $id)->value('shared_local') === $local;
+                return $db->table(self::TABLE)->where('workspace_id', $id)->value('shared_local') === $local;
             });
         } catch (Throwable $error) {
             report($error);
 
             return false;
+        } finally {
+            if ($side !== null) {
+                DB::purge($side);
+            }
         }
     }
 

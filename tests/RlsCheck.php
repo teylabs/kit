@@ -549,8 +549,18 @@ try {
     });
     $from = fn (int $workspace): string => Workspaces::run($workspace, fn (): string => WorkspaceMailIdentity::resolve()['from']['address']);
     rlsCheck($from($b) === 'acme@mail.kit.test', 'with a shared domain Acme sends from acme@<shared domain>');
-    $went = $sentFrom($b, 'acme@mail.kit.test');
-    rlsCheck($went === 'acme@mail.kit.test' && $admin->table('workspace_mail_identities')->where('workspace_id', $b)->value('shared_local') === 'acme' && DB::table('shared_mail_locals')->pluck('local')->all() === ['acme'], 'a send through the runtime role keeps acme and reserves it');
+    // The request's transaction rolls back after the mail went: the keep committed on its own before the mail went, so it stays.
+    $went = null;
+    try {
+        Workspaces::run($b, function () use (&$went): void {
+            $email = (new Symfony\Component\Mime\Email)->from('acme@mail.kit.test')->to('client@example.test')->subject('Your visit')->text('See you Tuesday.');
+            WorkspaceMailIdentity::guard(new MessageSending($email));
+            $went = [$email->getFrom()[0]->getAddress(), DB::transactionLevel()];
+            throw new RuntimeException('rolled back after the send');
+        });
+    } catch (RuntimeException) {
+    }
+    rlsCheck($went === ['acme@mail.kit.test', 1] && $admin->table('workspace_mail_identities')->where('workspace_id', $b)->value('shared_local') === 'acme' && DB::table('shared_mail_locals')->pluck('local')->all() === ['acme'], 'a send through the runtime role keeps acme and reserves it, and the keep stays when the workspace\'s transaction rolls back after the mail went (got '.json_encode($went).')');
     $admin->table('workspaces')->where('id', $b)->update(['slug' => 'acme-travel']);
     $admin->table('workspaces')->where('id', $a)->update(['slug' => 'acme']);
     rlsCheck(Workspaces::run($a, fn (): int => DB::table('workspace_mail_identities')->count()) === 0 && $admin->table('workspace_mail_identities')->count() === 1 && $from($a) === 'platform@kit.test' && $from($b) === 'acme@mail.kit.test', 'Northwind, now slug acme, sees no other workspace\'s mail identity and sends from the platform address; Acme keeps acme');
