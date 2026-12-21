@@ -28,7 +28,8 @@ use Tey\Kit\Features\Workspaces\Workspaces;
  *
  * - Shared domain: with `kit.mail_identity.shared_domain` set (a domain the platform verified once at the provider), a workspace without a verified
  *   domain of its own sends from `<local>@<shared domain>` in place of the platform address. The local part is the workspace's slug until its first
- *   mail goes from there, then kept (`shared_local`), so a later slug change never moves the address. The re-check reads the domain at the provider;
+ *   mail goes from there, then kept (`shared_local`), so a later slug change never moves the address. A kept local part is reserved: a workspace whose
+ *   slug spells another's kept local part sends from the platform address. The re-check reads the domain at the provider;
  *   once it has said the domain is not verified, mail keeps the platform address until it says verified again.
  *
  * `resolve()` is the one place every FluentMailMessage reads it from (see SettingsProvider). Its `mode` says which address it chose: `domain` (the
@@ -38,12 +39,17 @@ final class WorkspaceMailIdentity
 {
     private const TABLE = 'workspace_mail_identities';
 
+    /** The local parts kept on the shared domain, one row each (see reserved()). */
+    private const RESERVED = 'shared_mail_locals';
+
     /** The shared domain's state at the provider, one row in the settings table: `{domain, id, status, records, checked_at, added_at}`. */
     private const SHARED = ['group' => 'kit', 'name' => 'mail_identity.shared_domain'];
 
     private static ?bool $migrated = null;
 
     private static ?bool $sharedLocal = null;
+
+    private static ?bool $reservations = null;
 
     public function read(Principal $principal): MailIdentityView
     {
@@ -233,9 +239,25 @@ final class WorkspaceMailIdentity
             return ['domain', $row->from_local.'@'.$row->domain];
         }
         $shared = self::sharedDomain();
-        $local = (string) ($row->shared_local ?? '') ?: strtolower($slug);
+        $kept = (string) ($row->shared_local ?? '');
+        $local = $kept ?: strtolower($slug);
+        // A slug that spells a local part another workspace kept fails closed to the platform address: no workspace sends as another.
+        if ($shared === null || $local === '' || ($kept === '' && self::reserved($local))) {
+            return ['platform', (string) config('mail.from.address')];
+        }
 
-        return $shared !== null && $local !== '' ? ['shared', $local.'@'.$shared] : ['platform', (string) config('mail.from.address')];
+        return ['shared', $local.'@'.$shared];
+    }
+
+    /**
+     * Whether a workspace kept `$local` on the shared domain. Read from `shared_mail_locals`, which holds the local parts and no workspace, so under
+     * row-level security it sees every workspace's reservation and no other workspace's row. Before its migration runs nothing can be checked: true.
+     */
+    private static function reserved(string $local): bool
+    {
+        self::$reservations ??= Schema::hasTable(self::RESERVED);
+
+        return ! self::$reservations || DB::table(self::RESERVED)->where('local', $local)->exists();
     }
 
     /**
@@ -330,8 +352,14 @@ final class WorkspaceMailIdentity
             return;
         }
         $local = strstr($address, '@', true);
-        DB::table(self::TABLE)->insertOrIgnore(['workspace_id' => $workspace->getKey(), 'shared_local' => $local, 'created_at' => now(), 'updated_at' => now()]);
-        DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->whereNull('shared_local')->update(['shared_local' => $local, 'updated_at' => now()]);
+        // The reservation first, in one transaction with the row: of two workspaces racing for one local part, only the one that inserted it keeps it.
+        DB::transaction(function () use ($workspace, $local): void {
+            if (DB::table(self::RESERVED)->insertOrIgnore(['local' => $local, 'created_at' => now()]) !== 1) {
+                return;
+            }
+            DB::table(self::TABLE)->insertOrIgnore(['workspace_id' => $workspace->getKey(), 'shared_local' => $local, 'created_at' => now(), 'updated_at' => now()]);
+            DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->whereNull('shared_local')->update(['shared_local' => $local, 'updated_at' => now()]);
+        });
     }
 
     /** @return array{address: string, name: ?string}|null */

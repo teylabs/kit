@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.171.2
+
+**Urgent:** a security fix for the shared sending domain (v0.166.0). Upgrade and run the new settings migration now if you set `kit.mail_identity.shared_domain`.
+
+Features affected: settings. Pins: settings `sha256:b822da9279c045de41ab1bf123738e16822c6b6469e304640735a17127e7fc54` to `sha256:8bfd178ea2f3dfc88487010c90ffdaa3a085c50322e4e6ea6e8f6d59efbc41dd` (a new migration, `reserve_shared_mail_locals`). Config: none. No ViewModel changes shape. Routes: none.
+
+A workspace could send as another on the shared domain. Workspace A sends from `acme@<shared domain>`, so `acme` is kept for it; A renames its slug and workspace B takes `acme`. B kept nothing, so its address followed its slug and its mail went from `acme@`, as A. A kept local part is now reserved for the workspace that kept it.
+
+### Fixed
+
+- **A kept shared address is reserved** ([docs/mail.md](docs/mail.md)). A workspace whose slug spells a local part another workspace kept sends from the platform address (`mail.from`), and its sent mail keeps nothing. The kept local parts are listed in a new table, `shared_mail_locals`, which holds only the local part and no workspace id, so the check sees every workspace's reservation under row-level security (also with `workspace_mail_identities` protected) without seeing another workspace's identity. It is plain SQL inside the request's transaction, so it works through PgBouncer in transaction mode. `workspace_mail_identities.shared_local` is unique (nulls allowed), so the database refuses a second workspace keeping the same local part.
+- **MonthHeat's day names start with what the card shows** (WCAG 2.5.3, label in name). A card shows "17" first, so its link is named "17, Thu Dec 17: 6 bookings, 40% full", where it was "Thu Dec 17: …". The phone list shows the full date and keeps its name. A test or page that finds a month card by its old name needs the day number in front ([docs/calendar.md](docs/calendar.md)).
+
+### Upgrading
+
+1. **Run the new settings migration**, `reserve_shared_mail_locals` (`php artisan migrate`; with RLS, on the admin connection, as owner of `workspace_mail_identities` with `BYPASSRLS` if you protected that table). It creates `shared_mail_locals`, reserves every kept local part and makes `shared_local` unique.
+2. **Duplicates are resolved for you.** Where two or more workspaces already kept the same local part (this bug), the earliest keeps it: the one whose `workspace_mail_identities` row is oldest (`created_at`, then `id`; the kit never recorded when a part was kept). The others lose it and fall back to their slug, which sends from the platform address while it spells a reserved local part (as the workspace that took a renamed slug does). To see who is affected before you migrate:
+
+   ```sql
+   select shared_local, array_agg(workspace_id order by created_at, id) from workspace_mail_identities where shared_local is not null group by shared_local having count(*) > 1;
+   ```
+
+   The first workspace in each list keeps the address. `down()` drops the table and the unique index but doesn't give a cleared local part back.
+3. **Until the migration runs**, a workspace that never kept a local part sends from the platform address rather than `<slug>@<shared domain>` (the kit can't check the reservations yet, so it fails closed). Workspaces that kept one keep sending from it.
+
+An app without `KIT_MAIL_SHARED_DOMAIN` only needs step 1; nothing changes for its mail.
+
+Checked by test:mail-identity (SQLite, real sends through Laravel's mailer to the array transport): A keeps `acme` and renames, B takes the slug `acme` and resolves to, and sends from, the platform address, keeping nothing, while A keeps `acme`; a direct second `acme` is refused by the database; and the migration over an existing duplicate keeps the earlier row's local part and clears the later one, which then sends from the platform address. This check fails on v0.171.0. test:rls (PostgreSQL 17, and through PgBouncer in CI's pooler job) runs the same story through the runtime role with `workspace_mail_identities` protected by the kit's policy: B sees no other identity, still resolves to the platform address, keeps nothing on a send, and the unique index refuses its keeping `acme`. The browser check reads every month card's name for its visible day number first, at 1280 and 390px, light and dark. Not covered: MySQL, Laravel Cloud or Neon, a real provider send, and two workspaces racing to keep one local part (the reservation's primary key decides who keeps it; not exercised concurrently). The reservation is taken when the first mail is sent, so a mail already built from `<slug>@` before a rename and sent after another workspace took that slug can still go out from it once; the address is then kept by whichever send recorded first.
+
 ## v0.171.1
 
 **Urgent:** InputRichText's Insert image button did nothing. Upgrade if a field has `allow` with `image`.

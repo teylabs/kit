@@ -6,7 +6,8 @@
 // Covered: the runtime role command, the policy helper and guard, refusals with app scoping removed (select, update, delete, insert, move across workspaces),
 // a missing setting, SET LOCAL leaving nothing behind, a workspace request through ResolveWorkspace, queued jobs (in their workspace, without one, not
 // tenant-aware), the preflight problems (superuser, BYPASSRLS, owner, unprotected table, admin as runtime, ungranted table and sequence), the grants
-// after every migrate (a second owner login, skipped for the migrating login or a missing role), /up with the runtime role's grants revoked, and the no-op on another driver.
+// after every migrate (a second owner login, skipped for the migrating login or a missing role), /up with the runtime role's grants revoked, a kept shared
+// mail address reserved with workspace_mail_identities protected, and the no-op on another driver.
 // With KIT_RLS_POOLER=pgbouncer and DB_PORT at PgBouncer in transaction mode with default_pool_size = 1 (CI's pooler job), it also checks that two runtime
 // clients taking turns really shared one server connection while neither saw the other's workspace.
 // Not covered: Octane, Horizon or a long-lived worker process, Laravel Cloud, Inertia pages.
@@ -35,6 +36,8 @@ use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Hashing\HashServiceProvider;
 use Illuminate\Http\Request;
 use Illuminate\Log\Context\ContextServiceProvider;
+use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Mail\SentMessage;
 use Illuminate\Pipeline\PipelineServiceProvider;
 use Illuminate\Queue\CallQueuedHandler;
 use Illuminate\Queue\Events\JobExceptionOccurred;
@@ -72,6 +75,7 @@ use Tey\Kit\Features\Core\Deploy\PreflightCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Savepoint;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Console\RlsRoleCommand;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
@@ -526,6 +530,35 @@ try {
     $refused = Rls::within($a, fn () => rlsRefusal(fn () => DB::table('workspace_secrets')->insert(['workspace_id' => $b, 'key' => 'x', 'value' => 'x'])));
     rlsCheck($refused !== null && str_contains($refused, 'row-level security'), 'a secret for another workspace is refused');
     $admin->table('workspace_secrets')->delete();
+
+    // A local part kept on the shared mail domain, with workspace_mail_identities protected as an app would: Acme Travel keeps acme through a real
+    // remember() and renames; Northwind takes the slug acme. It cannot see Acme's row, yet resolves to the platform address (shared_mail_locals holds
+    // the kept local parts and no workspace), keeps nothing on a send, and the unique index refuses its keeping acme.
+    $config->set('database.default', 'pgsql_admin');
+    foreach (['000400_create_settings_table', '000403_create_workspace_mail_identities_table', '000405_add_domain_added_at_to_workspace_mail_identities', '000406_add_shared_local_to_workspace_mail_identities', '000407_reserve_shared_mail_locals'] as $name) {
+        (require dirname(__DIR__).'/database/migrations/settings/0001_01_02_'.$name.'.php')->up();
+    }
+    Rls::protect('workspace_mail_identities');
+    $config->set('database.default', 'pgsql');
+    $config->set('mail.from.address', 'platform@kit.test');
+    $config->set('kit.mail_identity.shared_domain', 'mail.kit.test');
+    $sentFrom = fn (int $workspace, string $from) => Workspaces::run($workspace, function () use ($from): void {
+        $email = (new Symfony\Component\Mime\Email)->from($from)->to('client@example.test')->subject('Your visit')->text('See you Tuesday.');
+        WorkspaceMailIdentity::remember(new MessageSent(new SentMessage(new Symfony\Component\Mailer\SentMessage($email, Symfony\Component\Mailer\Envelope::create($email)))));
+    });
+    $from = fn (int $workspace): string => Workspaces::run($workspace, fn (): string => WorkspaceMailIdentity::resolve()['from']['address']);
+    rlsCheck($from($b) === 'acme@mail.kit.test', 'with a shared domain Acme sends from acme@<shared domain>');
+    $sentFrom($b, 'acme@mail.kit.test');
+    rlsCheck($admin->table('workspace_mail_identities')->where('workspace_id', $b)->value('shared_local') === 'acme' && DB::table('shared_mail_locals')->pluck('local')->all() === ['acme'], 'a send through the runtime role keeps acme and reserves it');
+    $admin->table('workspaces')->where('id', $b)->update(['slug' => 'acme-travel']);
+    $admin->table('workspaces')->where('id', $a)->update(['slug' => 'acme']);
+    rlsCheck(Workspaces::run($a, fn (): int => DB::table('workspace_mail_identities')->count()) === 0 && $admin->table('workspace_mail_identities')->count() === 1 && $from($a) === 'platform@kit.test' && $from($b) === 'acme@mail.kit.test', 'Northwind, now slug acme, sees no other workspace\'s mail identity and sends from the platform address; Acme keeps acme');
+    $sentFrom($a, 'acme@mail.kit.test');
+    $refused = Workspaces::run($a, fn () => rlsRefusal(fn () => DB::transaction(fn () => DB::table('workspace_mail_identities')->insert(['workspace_id' => $a, 'shared_local' => 'acme']))));
+    rlsCheck($admin->table('workspace_mail_identities')->where('shared_local', 'acme')->pluck('workspace_id')->map(fn ($id) => (int) $id)->all() === [$b] && $refused !== null && str_contains($refused, 'unique'), 'a send from acme keeps nothing for Northwind, and the unique index refuses it keeping acme through RLS');
+    $admin->table('workspaces')->where('id', $a)->update(['slug' => 'northwind']);
+    $admin->table('workspaces')->where('id', $b)->update(['slug' => 'acme']);
+    $config->set('kit.mail_identity.shared_domain', null);
 
     // Nested: an inner workspace inside an open transaction, then the outer one back, also after a throw.
     $nested = Rls::within($a, function () use ($b): array {

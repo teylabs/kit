@@ -4863,15 +4863,18 @@ test('MonthHeat: a first-day-aware grid of linked days with count, fill and tone
     for (const scheme of ['light', 'dark']) {
         await onPage(`calendar-zoom&period=month${scheme === 'dark' ? '&dark' : ''}`, async (tab) => {
             await tab.waitForSelector('[data-month-heat]');
-            const today = tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true });
-            assert.equal(await today.count(), 1, `${scheme}: a day's link is named \"Thu Dec 17: 6 bookings, 40% full\"`);
+            const today = tab.getByRole('link', { name: '17, Thu Dec 17: 6 bookings, 40% full', exact: true });
+            assert.equal(await today.count(), 1, `${scheme}: a day's link is named \"17, Thu Dec 17: 6 bookings, 40% full\"`);
+            // WCAG 2.5.3 label in name: every card's name starts with its visible text, the day number first.
+            const labelInName = await tab.$$eval('[data-month-heat] table [data-month-day]', (links) => links.filter((l) => !l.getAttribute('aria-label').toLowerCase().startsWith(l.innerText.replace(/\s+/g, ' ').trim().split(' ')[0].toLowerCase() + ',')).map((l) => l.dataset.monthDay));
+            assert.deepEqual(labelInName, [], `${scheme}: each day's name starts with its visible day number`);
             assert.equal(await today.getAttribute('href'), '/calendar?period=day&date=2026-12-17', "and goes to the day's URL");
             assert.equal(await today.getAttribute('data-stub-link'), '', 'as an Inertia Link');
             assert.equal(await today.getAttribute('aria-current'), 'date');
             assert.equal(await tab.locator('[data-month-day="2026-12-17"] [data-month-fill]').evaluate((f) => Math.round((f.getBoundingClientRect().width / f.parentElement.getBoundingClientRect().width) * 100)), 40, 'the meter fills 40%');
             assert.equal(await tab.locator('[data-month-day="2026-12-08"] [data-month-summary]').textContent(), 'Nothing booked', 'an empty day reads Nothing booked');
-            assert.equal(await tab.getByRole('link', { name: 'Tue Dec 8: Nothing booked', exact: true }).count(), 1);
-            assert.equal(await tab.getByRole('link', { name: 'Sat Dec 19: Day off', exact: true }).count(), 1, 'an empty day off reads Day off');
+            assert.equal(await tab.getByRole('link', { name: '8, Tue Dec 8: Nothing booked', exact: true }).count(), 1);
+            assert.equal(await tab.getByRole('link', { name: '19, Sat Dec 19: Day off', exact: true }).count(), 1, 'an empty day off reads Day off');
             assert.equal(await tab.locator('[data-month-heat] table [data-month-day]').count(), 31, 'every day of the month, padding unlinked');
             const tones = await tab.$$eval('[data-month-day="2026-12-11"] [data-month-fill], [data-month-day="2026-12-17"] [data-month-fill]', (fs) => fs.map((f) => getComputedStyle(f).backgroundColor));
             assert.notEqual(tones[0], tones[1], 'a toned day (danger) colours its meter');
@@ -4885,7 +4888,7 @@ test('MonthHeat: a first-day-aware grid of linked days with count, fill and tone
             assert.equal(await tab.locator('[data-month-heat] table').isVisible(), false, 'no grid on a phone');
             assert.equal(await tab.locator('[data-month-item]').count(), 31, 'a list of the days');
             assert.equal(await tab.locator('[data-month-item]').nth(16).innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'Thu Dec 17 6 bookings, 40% full');
-            assert.equal(await tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true }).isVisible(), true, 'with the same names');
+            assert.equal(await tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true }).isVisible(), true, 'each named from its visible date');
             await zoomCommon(tab, `month ${scheme} 390px`);
             await zoomShot(tab, `month-${scheme}-390`);
         }, { width: 1280, height: 900 });
@@ -5084,7 +5087,7 @@ test('The zoom views in a dashboard column: the whole year with every month labe
                     assert.equal(at.today === 'none' || at.badgeCut, false, `${label}: today's ${at.heading}px heading shows the whole Today badge or its dot (${at.today})`);
                     assert.equal(await tab.getByRole('columnheader', { name: /^Thu\s*Today\b/ }).count(), 1, `${label}: the heading is still named Today`);
                     assert.deepEqual(at.cutEmpty, [], `${label}: Nothing booked is never cut`);
-                    assert.equal(await tab.locator('[data-widget="month"]').getByRole('link', { name: 'Tue Dec 8: Nothing booked', exact: true }).count(), 1, 'and keeps its whole name');
+                    assert.equal(await tab.locator('[data-widget="month"]').getByRole('link', { name: '8, Tue Dec 8: Nothing booked', exact: true }).count(), 1, 'and keeps its whole name');
                 }
                 await tab.locator('[data-zoom-frame]').evaluate((f) => { f.style.width = ''; });
                 // At 1280px the heading is under 3.5rem, so the dot; the month's empty day on two lines.

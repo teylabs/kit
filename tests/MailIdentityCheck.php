@@ -337,8 +337,27 @@ try {
     $send($workspace);
     $all = $sent();
     httpCheck(end($all) === 'acme@mail.kit.test' && $shared($workspace) === 'acme', 'the next mail goes from the kept address');
-    $workspace->forceFill(['slug' => 'acme'])->save();
+    // A kept local part is reserved: Acme kept acme and renamed to acme-dental; Beta takes the slug acme and must not send as Acme.
+    $other->forceFill(['slug' => 'acme'])->save();
+    httpCheck($mail($other)['from'] === ['platform@kit.test', 'Beta'] && $mode($other)['mode'] === 'platform', 'a workspace whose slug spells another workspace\'s kept local part sends from the platform address');
+    $send($other);
+    $all = $sent();
+    httpCheck(end($all) === 'platform@kit.test' && $shared($other) === null && $mode($workspace)['from']['address'] === 'acme@mail.kit.test', 'its sent mail keeps nothing, and the address stays with the workspace that kept it');
+    $refused = null;
+    try {
+        DB::table('workspace_mail_identities')->insert(['workspace_id' => $other->getKey(), 'shared_local' => 'acme', 'created_at' => now(), 'updated_at' => now()]);
+    } catch (Throwable $error) {
+        $refused = $error;
+    }
+    httpCheck($refused !== null && DB::table('workspace_mail_identities')->where('shared_local', 'acme')->count() === 1, 'the database refuses a second workspace keeping the same local part');
+    // An app that already kept a local part twice (before v0.171.2): the migration keeps the earliest and the later one fails closed.
+    $reserve = require dirname(__DIR__).'/database/migrations/settings/0001_01_02_000407_reserve_shared_mail_locals.php';
+    $reserve->down();
+    DB::table('workspace_mail_identities')->insert(['workspace_id' => $other->getKey(), 'shared_local' => 'acme', 'created_at' => now()->addMinute(), 'updated_at' => now()->addMinute()]);
+    $reserve->up();
+    httpCheck($shared($workspace) === 'acme' && $shared($other) === null && DB::table('shared_mail_locals')->pluck('local')->all() === ['acme'] && $mail($other)['from'] === ['platform@kit.test', 'Beta'], 'the migration keeps a duplicated local part with the earliest row, clears the later one and reserves it, so the later workspace sends from the platform address');
     $other->forceFill(['slug' => 'beta'])->save();
+    $workspace->forceFill(['slug' => 'acme'])->save();
     [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Dental', 'from_mode' => 'platform', 'reply_to_mode' => 'member', 'expected_version' => 1]);
     httpCheck($status === 200 && $body['effective_from'] === 'acme@mail.kit.test' && $shared($workspace) === 'acme', 'saving Email sending keeps the kept local part (and a row made by the send has the default version)');
 
