@@ -20,6 +20,7 @@ use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Hashing\HashServiceProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\MailServiceProvider;
 use Illuminate\Notifications\Notification as BaseNotification;
 use Illuminate\Notifications\NotificationServiceProvider;
@@ -317,13 +318,19 @@ try {
     $shared = fn (Workspace $in): ?string => DB::table('workspace_mail_identities')->where('workspace_id', $in->getKey())->value('shared_local');
     $workspace->execute(fn () => (string) (new FluentMailMessage)->subject('Preview')->paragraph('Only rendered.')->render());
     $send($other, 'noreply@mail.kit.test');
-    httpCheck(DB::table('workspace_mail_identities')->count() === 0, 'building or rendering a mail, or one sent from another address on the shared domain, keeps nothing');
+    // The race: Beta's mail from acme@ (built before a rename) goes while Acme, slug acme, has kept nothing yet. It is not Beta's, so it never goes.
+    $send($other, 'acme@mail.kit.test');
+    httpCheck(DB::table('workspace_mail_identities')->count() === 0 && DB::table('shared_mail_locals')->count() === 0 && $sent() === ['platform@kit.test', 'platform@kit.test'], 'building or rendering a mail keeps nothing; a mail from a local part on the shared domain that isn\'t the workspace\'s own, kept by no one yet, goes from the platform address and keeps nothing (got '.implode(', ', $sent()).')');
+    $keptBefore = null;
+    $app['events']->listen(MessageSending::class, function () use (&$keptBefore): void {
+        $keptBefore ??= DB::table('shared_mail_locals')->pluck('local')->all();
+    });
     $send($workspace);
-    httpCheck($sent() === ['noreply@mail.kit.test', 'acme@mail.kit.test'] && $shared($workspace) === 'acme' && $shared($other) === null, 'a mail sent from <slug>@<shared domain> keeps its local part, for that workspace only');
+    httpCheck($sent() === ['platform@kit.test', 'platform@kit.test', 'acme@mail.kit.test'] && $keptBefore === ['acme'] && $shared($workspace) === 'acme' && $shared($other) === null, 'a mail from <slug>@<shared domain> keeps its local part before it goes, for that workspace only');
     $workspace->forceFill(['slug' => 'acme-dental'])->save();
     $other->forceFill(['slug' => 'beta-dental'])->save();
     httpCheck($mode($workspace)['from']['address'] === 'acme@mail.kit.test' && $mail($other)['from'] === ['beta-dental@mail.kit.test', 'Beta'], 'after a slug change a workspace that sent keeps its address; one that never sent follows its slug');
-    // The mail has gone before the write: a failing write is reported, never thrown, so the send is not retried.
+    // A failing keep is reported, never thrown: the mail goes, from the platform address, and keeps nothing.
     DB::statement("CREATE TRIGGER refuse_write BEFORE INSERT ON workspace_mail_identities BEGIN SELECT RAISE(ABORT, 'write refused'); END");
     $failed = null;
     try {
@@ -333,7 +340,7 @@ try {
     }
     DB::statement('DROP TRIGGER refuse_write');
     $all = $sent();
-    httpCheck($failed === null && end($all) === 'beta-dental@mail.kit.test' && $shared($other) === null, 'a send whose write fails still succeeds, keeping nothing');
+    httpCheck($failed === null && end($all) === 'platform@kit.test' && $shared($other) === null && DB::table('shared_mail_locals')->where('local', 'beta-dental')->doesntExist(), 'a send whose keep fails still goes, from the platform address, keeping nothing');
     $send($workspace);
     $all = $sent();
     httpCheck(end($all) === 'acme@mail.kit.test' && $shared($workspace) === 'acme', 'the next mail goes from the kept address');
