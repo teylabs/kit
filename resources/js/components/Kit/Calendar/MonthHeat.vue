@@ -69,11 +69,11 @@ const locale = viewerLocale();
                                     : 'bg-card',
                                 day.today && 'ring-primary ring-1',
                             ]"
-                            :aria-label="heatName(day, noun, locale)"
+                            :aria-label="`${day.day}, ${heatName(day, noun, locale)}`"
                             :data-month-day="day.date"
                             :data-month-empty="!day.count || undefined"
                         >
-                            <!-- Named in full ("Thu Dec 17: 6 bookings, 40% full"). The percent comes after the count in the DOM (drawn top right), so the visible words, spaced, read in the name's order (WCAG 2.5.3). -->
+                            <!-- Named by what it shows first, then in full ("17, Thu Dec 17: 6 bookings, 40% full"), so the name starts with the visible label. The percent comes after the count in the DOM (drawn top right), so the visible words, spaced, read in the name's order (WCAG 2.5.3). -->
                             <span
                                 :class="[
                                     'grid size-6 place-items-center rounded-full text-sm tabular-nums',

@@ -124,6 +124,7 @@ Laravel Cloud's Serverless Postgres is Neon. From the documentation (not verifie
 - `/up` with the runtime role's table and sequence grants revoked: down, also when the default connection is the owner, and healthy again once the grants are back;
 - the grants after every migrate: a table a second owner login created is granted by its next migrate (with nothing to run, then with a new table), and skipped when the runtime role is the migrating login or does not exist;
 - `workspace_secrets` (protected by its own migration): forced RLS with the policy, and refused reads, updates and inserts across workspaces;
+- the shared mail domain's kept local parts with `workspace_mail_identities` protected: a workspace that took another's old slug sees no other identity, still resolves to the platform address (`shared_mail_locals` holds no workspace id), keeps nothing on a send, and the unique index refuses it keeping the same local part;
 - two runtime clients taking turns for 50 rounds, each through `within()` on its own connection: each transaction sees only its own workspace, and outside one neither sees any;
 - the no-op on SQLite.
 
