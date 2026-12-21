@@ -69,6 +69,8 @@ import { customProperties } from './inputSelect';
 import {
     fileIntent,
     fromEditorDocument,
+    IMAGE_TYPES,
+    imageAccept,
     isImageSource,
     isSafeLink,
     RICH_TEXT_TOOLS,
@@ -94,7 +96,8 @@ import type {
  * checked strictly and round-tripped; `families` limits a style's font family to the host's own names. It adds no toolbar control. Utilities and tokens only.
  * Images (opt-in): with `allow` naming `image`, an `image-sources` pattern (the host's own references, such as /^media:[0-9a-f-]{36}$/) and an `upload-image`
  * callback, the toolbar's image control picks a file, and pasted or dropped image files are uploaded too. Each becomes an image block at the cursor (or the drop
- * point) with the `src` the callback returns. `image-url` maps a stored `src` to the address the editor shows, and `image-error` reports a failed upload. Any other
+ * point) with the `src` the callback returns. `image-types` lists the types it takes (PNG, JPEG, GIF, WebP and AVIF by default; add image/heic for a server
+ * that converts). `image-url` maps a stored `src` to the address the editor shows, and `image-error` reports a failed upload. Any other
  * file is still the host's `file-intent`. The host's server enforces the same `image-sources` rule. Docs: docs/rich-text-images.md.
  * Fuller notes (opt-in, each with its own control): `allow` naming `headings` (levels 1 and 4–6), `underline`, `codeBlock`, `horizontalRule`, `table` (a Table
  * menu: insert, add or delete a row or column, delete the table), `highlight`, `subscript` or `superscript` adds that node or mark, its control, and its rule.
@@ -124,6 +127,7 @@ const props = withDefaults(
               ) => Promise<string | { src: string; alt?: string | null }>)
             | null;
         imageUrl?: ((src: string) => string) | null;
+        imageTypes?: readonly string[];
     }>(),
     {
         id: undefined,
@@ -138,6 +142,7 @@ const props = withDefaults(
         imageSources: null,
         uploadImage: null,
         imageUrl: null,
+        imageTypes: () => IMAGE_TYPES,
     },
 );
 const emit = defineEmits<{
@@ -169,6 +174,9 @@ const imagesOn = computed(
 const allowed = new Set(props.allow);
 const tableOpen = ref(false);
 const uploading = ref(0);
+// A file the field couldn't take, or an upload that failed, said under the field (it doesn't lock it, unlike a content error).
+const imageError = ref('');
+const REFUSED_FILE = "This file type can't be added; use a JPEG or PNG photo.";
 const imagePicker = ref<HTMLInputElement>();
 // The stored `src` stays in the document (data-src); the editor shows the host's address for it.
 const ImageBlock = Node.create({
@@ -406,6 +414,7 @@ function attributes(): Record<string, string> {
             [
                 fieldAria.value['aria-describedby'],
                 contentError.value ? `${controlId.value}-error` : '',
+                imageError.value ? `${controlId.value}-image-error` : '',
             ]
                 .flatMap((ids) => (ids ?? '').split(/\s+/))
                 .filter(Boolean),
@@ -487,8 +496,11 @@ function files(
     );
     if (!intent) return handled;
     const { images, rest } = imagesOn.value
-        ? splitImageFiles(intent.files)
+        ? splitImageFiles(intent.files, props.imageTypes)
         : { images: [], rest: intent.files };
+    // An image the field doesn't take (a HEIC photo, say) is said under the field; any other file is the host's, as before.
+    if (imagesOn.value)
+        imageError.value = rest.some(looksLikeImage) ? REFUSED_FILE : '';
     if (images.length) void insertImages(images, position);
     if (rest.length) emit('file-intent', { ...intent, files: rest });
     return handled;
@@ -522,6 +534,10 @@ async function insertImages(
             current.chain().focus().insertContentAt(target, content).run();
             at = current.state.selection.to;
         } catch (error) {
+            imageError.value =
+                error instanceof Error && error.message
+                    ? error.message
+                    : "The image couldn't be uploaded.";
             emit('image-error', error);
         } finally {
             uploading.value--;
@@ -535,8 +551,16 @@ function picked(event: Event): void {
     const input = event.target as HTMLInputElement;
     const chosen = Array.from(input.files ?? []);
     input.value = '';
-    const { images } = splitImageFiles(chosen);
+    const { images, rest } = splitImageFiles(chosen, props.imageTypes);
+    imageError.value = rest.length ? REFUSED_FILE : '';
     if (images.length) void insertImages(images, null);
+}
+/** A file that is an image of some kind, by its type or its name, though maybe not one the field takes. */
+function looksLikeImage(file: File): boolean {
+    return (
+        file.type.startsWith('image/') ||
+        /\.(png|jpe?g|gif|webp|avif|heic|heif|tiff?|bmp|svg)$/i.test(file.name)
+    );
 }
 
 onMounted(() => {
@@ -676,6 +700,7 @@ watch(
         () => props.label,
         controlId,
         fieldAria,
+        imageError,
     ],
     syncState,
 );
@@ -986,7 +1011,7 @@ defineExpose({
                 v-if="imagesOn"
                 ref="imagePicker"
                 type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+                :accept="imageAccept(imageTypes)"
                 multiple
                 class="sr-only"
                 tabindex="-1"
@@ -1003,6 +1028,15 @@ defineExpose({
             data-rich-text-uploading
         >
             Uploading image…
+        </p>
+        <p
+            v-if="imageError"
+            :id="`${controlId}-image-error`"
+            role="alert"
+            class="border-border text-destructive-text border-t px-3 py-2 text-sm"
+            data-rich-text-image-error
+        >
+            {{ imageError }}
         </p>
         <p
             v-if="contentError"
