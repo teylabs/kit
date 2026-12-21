@@ -45,6 +45,25 @@ final class CoreProvider extends ServiceProvider implements Contributes
         return str_contains($e->getMessage(), 'Input variable nesting level exceeded') || str_contains($e->getMessage(), 'max_input_vars');
     }
 
+    public function register(): void
+    {
+        // A request answered with a 403 or a 404 is an error page, whoever renders it: no breadcrumb trail and no breakout strip (ErrorPage), so a
+        // person refused a workspace never reads its name there. Marked by the first render callback, which renders nothing: resolving() runs before an
+        // app's withExceptions() callbacks (afterResolving), so the mark is set ahead of an app's own render() and respond() too.
+        $this->app->resolving(ExceptionHandler::class, function (ExceptionHandler $handler): void {
+            if ($handler instanceof FrameworkHandler) {
+                $handler->renderable(function (Throwable $e, Request $request): null {
+                    $status = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : ($e instanceof RuntimeException ? app(Registry::class)->status($e->getMessage()) : null);
+                    if ($status === 403 || $status === 404) {
+                        ErrorPage::mark($request);
+                    }
+
+                    return null;
+                });
+            }
+        });
+    }
+
     public function boot(): void
     {
         // The touched_at pattern (docs/touched-at.md): `$table->touchedAt()` adds the nullable, indexed column, and the set of records touched is

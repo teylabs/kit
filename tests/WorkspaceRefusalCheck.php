@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Translation\TranslationServiceProvider;
 use Illuminate\Validation\ValidationServiceProvider;
 use Illuminate\View\ViewServiceProvider;
+use Inertia\Inertia;
 use Inertia\ServiceProvider;
 use InertiaUI\Modal\ModalServiceProvider;
 use Laravel\Fortify\FortifyServiceProvider;
@@ -46,6 +47,7 @@ use Spatie\LaravelData\LaravelDataServiceProvider;
 use Spatie\LaravelSettings\LaravelSettingsServiceProvider;
 use Spatie\Multitenancy\MultitenancyServiceProvider;
 use Spatie\Permission\PermissionServiceProvider;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Tey\Concierge\Actions\ChangeMemberRoles;
@@ -137,6 +139,17 @@ try {
     $app->singleton(Kernel::class, Illuminate\Foundation\Http\Kernel::class);
     $app->singleton(Illuminate\Contracts\Console\Kernel::class, Illuminate\Foundation\Console\Kernel::class);
     $app->singleton(ExceptionHandler::class, Handler::class);
+    // A host's own error page, as an app's withExceptions() sets it up (off until its check below): its render() answers a page's HTTP error plainly, ahead of
+    // the kit's renderers, and respond() renders the answer again as its own Inertia page, which never marks the request.
+    $hostPage = false;
+    $app->afterResolving(ExceptionHandler::class, function (Handler $handler) use (&$hostPage): void {
+        $handler->renderable(function (HttpExceptionInterface $e, Request $request) use (&$hostPage) {
+            return $hostPage ? response('', $e->getStatusCode()) : null;
+        });
+        $handler->respondUsing(function ($response, Throwable $e, Request $request) use (&$hostPage) {
+            return $hostPage && $response->getStatusCode() >= 400 ? Inertia::render('Error/Page', ['status' => $response->getStatusCode()])->toResponse($request)->setStatusCode($response->getStatusCode()) : $response;
+        });
+    });
     $app->instance('env', 'testing');
     $app->instance('config', $config = new Repository([
         'app' => ['name' => 'Kit', 'url' => 'https://kit.test', 'locale' => 'en', 'key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC', 'debug' => false, 'env' => 'testing'],
@@ -171,6 +184,8 @@ try {
         use Tey\Kit\Features\Workspaces\WorkspaceRoutes;
         WorkspaceRoutes::define(function (bool $full): void {
             Route::post('projects', [ProjectsStubController::class, 'store']);
+            // A host page that refuses with a plain abort(404), under a crumb naming the workspace.
+            WorkspaceRoutes::page(Route::get('private-room', fn () => abort(404)), $full, 'stub', 'stub.private-room', fn (): string => 'Room in '.Tey\Kit\Features\Workspaces\Workspaces::current()?->name);
         });
         PHP);
     $app->make(Registry::class)->routes($routes)
@@ -330,6 +345,15 @@ try {
     [$status, $body] = $request('member', 'GET', '/@acme/settings/people');
     $page = $props($body);
     httpCheck($status === 403 && ($page['message'] ?? null) === $generic && ! str_contains($body, 'Exception') && ! str_contains($body, 'unauthorized'), 'a permission 403 shows the generic message, with no exception detail');
+
+    // With the host's own error page (above), a host page's abort(404) names no workspace: its trail (whose crumb names Acme) is not shared, as on the kit's
+    // own page.
+    foreach ([true, false] as $hostPage) {
+        [$status, $body] = $request('member', 'GET', '/@acme/private-room');
+        $page = json_decode($body, true);
+        httpCheck($status === 404 && ($page['component'] ?? null) === ($hostPage ? 'Error/Page' : 'Workspace/Error/Page') && ($page['props']['breadcrumbs'] ?? null) === [] && ! str_contains($body, 'Room in Acme'),
+            'a member refused a host page with '.($hostPage ? "the host's own" : "the kit's")." 404 page sees no trail naming the workspace (got $status, ".json_encode($page['props']['breadcrumbs'] ?? null).')');
+    }
 
     // kit.legacy_redirects: on, each old address redirects as before 0.162, with its old status; off (the default), each is a 404. The switch is read as the
     // routes load, so each state is checked on routes loaded under it, and again on those routes compiled the way `route:cache` writes them.
