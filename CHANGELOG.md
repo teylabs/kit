@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.171.4
+
+**Urgent:** an app's own error page could show a refused person the breadcrumb trail of the page they were refused, such as the workspace's name. Upgrade if your app renders its own error page (an exception `render()` or `respond()` callback) rather than through `Registry::errorPages()`.
+
+Features affected: none (core's provider, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Any 403 or 404 is an error page, whoever renders it.** The kit shares no breadcrumb trail and no breakout strip on an error page (`ErrorPage`), but only its own renderer and its `ErrorViewModel` marked the request as one. An app whose `withExceptions()` answered the error itself, then drew its own Inertia error page in `respond()`, never marked it, so the page carried the trail of the route it was refused, such as "Room in Acme". Core now marks every request an exception answers with a 403 or a 404 (an HTTP exception, an authorization or not-found exception, or a registered code with that status) before any renderer runs, the app's own included. Nothing renders differently otherwise. An app that marked the request itself (`ErrorPage::mark()`) can keep or drop that line.
+
+Checked by test:workspace-refusal: a host page under a workspace whose crumb names it ("Room in Acme") refuses a member with `abort(404)`, and an app's own error handling (a `render()` for HTTP errors registered ahead of the kit's, and a `respond()` that draws its own `Error/Page`) answers it. The page's `breadcrumbs` prop is empty and the name appears nowhere, as on the kit's own page. It fails without this change. Not covered: an app that binds its own exception handler class in place of Laravel's (the kit marks only on Laravel's handler, as its other error-page handling does), and statuses other than 403 and 404 rendered by an app's own page.
+
 ## v0.171.3
 
 **Urgent:** InputRichText silently dropped a HEIC photo from an iPhone or Mac, and said nothing when an image upload failed. Upgrade if a field has `allow` with `image`.
