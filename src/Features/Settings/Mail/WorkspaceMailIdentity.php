@@ -336,18 +336,22 @@ final class WorkspaceMailIdentity
     /**
      * Before a mail goes (MessageSending): a From on the shared domain whose local part another workspace kept goes from the platform address, under
      * the same name. A mail resolved from `<slug>@` before a rename, and sent after another workspace kept that slug's address, never goes as it.
+     * The configured domain counts whatever the provider last said of it, so a mail resolved while it was verified is checked after it is not.
      */
     public static function guard(MessageSending $event): void
     {
         $workspace = Workspaces::current();
         $from = $event->message->getFrom()[0] ?? null;
-        $shared = $workspace === null || $from === null ? null : self::sharedDomain();
-        if ($shared === null || ! str_ends_with(strtolower($from->getAddress()), '@'.$shared)) {
+        $shared = $workspace === null || $from === null ? '' : strtolower(trim((string) config('kit.mail_identity.shared_domain', '')));
+        if ($shared === '' || ! str_ends_with(strtolower($from->getAddress()), '@'.$shared)) {
             return;
         }
         $local = strstr(strtolower($from->getAddress()), '@', true);
         self::$migrated ??= Schema::hasTable(self::TABLE);
-        $kept = self::$migrated ? DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->value('shared_local') : null;
+        // Before shared_local's migration nothing is kept, and reserved() fails closed until its own migration runs.
+        $kept = self::$migrated && (self::$sharedLocal ??= Schema::hasColumn(self::TABLE, 'shared_local'))
+            ? DB::table(self::TABLE)->where('workspace_id', $workspace->getKey())->value('shared_local')
+            : null;
         if ($kept !== $local && self::reserved($local)) {
             $event->message->from(new Address((string) config('mail.from.address'), $from->getName()));
         }
