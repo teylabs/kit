@@ -15891,7 +15891,7 @@ test('Composer rows: an open composer is three lines by default, and rows=1 keep
 // Composer's chat mode (?composer-chat, `=dark`): Enter sends and Shift+Enter adds a line, an Enter that ends an IME composition sends nothing, and while a
 // reply streams Stop replaces Send (emitting `stop`) and Enter waits. A post-mode Composer beside it keeps Enter as a new line. At 1280 and 390px, light and
 // dark, with axe and contrast; KIT_COMPOSER_CHAT_SCREENSHOT=<path prefix> saves the streaming box in each.
-test('Composer mode="chat": Enter sends, Shift+Enter is a new line, IME Enter never sends, and Stop replaces Send while a reply streams', async () => {
+test('Composer mode="chat": Enter sends, Shift+Enter is a new line, IME Enter never sends, Stop replaces Send while a reply streams, and no Cancel', async () => {
     for (const scheme of ['light', 'dark']) {
         for (const width of [1280, 390]) {
             const tab = await browser.newPage({ viewport: { width, height: 700 } });
@@ -15900,6 +15900,9 @@ test('Composer mode="chat": Enter sends, Shift+Enter is a new line, IME Enter ne
                 const field = tab.getByRole('textbox', { name: 'Message the assistant' });
                 const chat = () => tab.evaluate(() => window.kitChat());
                 await field.click();
+                const buttons = () => tab.locator('[data-test-chat] [data-composer-toolbar] button').allInnerTexts().then((names) => names.map((name) => name.trim()));
+                assert.deepEqual(await buttons(), ['Send'], `${scheme} ${width}: open, the chat box shows Send and no Cancel`);
+                if (process.env.KIT_COMPOSER_CHAT_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_COMPOSER_CHAT_SCREENSHOT}-open-${scheme}-${width}.png` });
                 await field.type('Draft the invoice');
                 await field.press('Shift+Enter');
                 await field.type('for Harbour');
@@ -15917,6 +15920,7 @@ test('Composer mode="chat": Enter sends, Shift+Enter is a new line, IME Enter ne
                 assert.equal(await stop.isVisible(), true, 'Stop shows while the reply streams');
                 assert.equal(await tab.locator('[data-test-chat] button[type="submit"]').count(), 0, 'and replaces Send');
                 assert.equal(await tab.getByRole('button', { name: 'Stop' }).count(), 1, 'Stop is a named button');
+                assert.deepEqual(await buttons(), ['Stop'], 'Stop alone, with no Cancel, while it streams');
                 await field.type('Next question');
                 await field.press('Enter');
                 assert.deepEqual((await chat()).sent.length, 1, 'Enter waits while the reply streams');
@@ -15937,6 +15941,7 @@ test('Composer mode="chat": Enter sends, Shift+Enter is a new line, IME Enter ne
                 await post.press('Enter');
                 await post.type('Two');
                 assert.equal((await chat()).posted, 'One\nTwo', 'a post-mode Composer keeps Enter as a new line');
+                assert.equal(await tab.locator('[data-composer-toolbar]').filter({ hasText: 'Post' }).getByRole('button', { name: 'Cancel', exact: true }).count(), 1, 'and keeps its Cancel');
             } finally {
                 await tab.close();
             }
