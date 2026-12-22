@@ -42,6 +42,12 @@ final class Workspaces
         return RequestMemo::instance()->get('workspace:'.$id, fn (): ?Model => self::query()->find($id));
     }
 
+    /** Answers `find()` for the rest of the request with a workspace the caller already read (ResolveWorkspace's), as if `find()` had read it; a write empties it as usual. */
+    public static function remember(Model&IsTenant&Workspace $workspace): void
+    {
+        RequestMemo::instance()->get('workspace:'.$workspace->getKey(), fn (): Model => $workspace);
+    }
+
     public static function current(): (Model&IsTenant&Workspace)|null
     {
         return self::model()::current();

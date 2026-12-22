@@ -10,6 +10,7 @@ use Tey\Concierge\Contracts\GrantPolicy;
 use Tey\Concierge\Support\MembersIndex;
 use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\HiddenGrants;
 use Tey\Kit\Features\SessionUi\Operations\ManagePeople;
@@ -33,9 +34,15 @@ class PeopleController
         Gate::forUser($actor)->authorize('manageMembers', $tenant);
         $people = fn (string $suffix = ''): string => WorkspaceUrl::to($workspace, 'settings/people'.$suffix, 'session-ui');
         // Members holding a grant the app hides (kit.people.hide_grants) are left out of the rows and the count alike.
-        // The owner's membership is looked up once for the page, never once per row.
+        // The owner's membership is looked up once for the page, never once per row. Concierge offers the transfer only to the owner, so the viewer's own
+        // membership and ownership (RequestMemo, which the shell reads too) usually name it; otherwise it is read.
         $owner = false;
-        $props = HiddenGrants::index(app(MembersIndex::class)->urlsUsing(function (string $action, ?Model $subject) use (&$owner, $people, $tenant): ?string {
+        $ownerOf = function () use ($actor, $tenant): ?int {
+            $viewer = RequestMemo::membership($actor, $tenant);
+
+            return $viewer !== null && RequestMemo::owns($viewer) ? (int) $viewer->getKey() : ManagePeople::ownerMembershipId((int) $tenant->getKey());
+        };
+        $props = HiddenGrants::index(app(MembersIndex::class)->urlsUsing(function (string $action, ?Model $subject) use (&$owner, $ownerOf, $people): ?string {
             return match ($action) {
                 'index' => $people(),
                 'invite' => $people('/invitations'),
@@ -45,7 +52,7 @@ class PeopleController
                 'member.reinstate' => $people('/members/'.$subject->getKey().'/reinstate'),
                 // Make owner: the one place the transfer is offered (Concierge adds it only for the current owner, on someone who is not the owner). It opens the
                 // Transfer ownership modal, and only on a member who may receive it: verified, active, never a scoped guest.
-                'member.transferOwnership' => ManagePeople::transferable($subject, $owner === false ? ($owner = ManagePeople::ownerMembershipId((int) $tenant->getKey())) : $owner) ? $people('/members/'.$subject->getKey().'/transfer') : null,
+                'member.transferOwnership' => ManagePeople::transferable($subject, $owner === false ? ($owner = $ownerOf()) : $owner) ? $people('/members/'.$subject->getKey().'/transfer') : null,
                 'invitation.resend', 'invitation.revoke' => $people('/invitations/'.$subject->public_id),
                 'invitation.copyLink' => $people('/invitations/'.$subject->public_id.'/link'),
                 default => null,

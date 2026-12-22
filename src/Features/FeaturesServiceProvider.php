@@ -21,6 +21,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
 use Inertia\Inertia;
 use RuntimeException;
+use Tey\Concierge\Concierge;
 use Tey\Kit\Brand;
 use Tey\Kit\BrandConfig;
 use Tey\Kit\BrandHead;
@@ -32,6 +33,7 @@ use Tey\Kit\Features\Core\Deploy\CatalogSync;
 use Tey\Kit\Features\Core\Deploy\HealthChecks;
 use Tey\Kit\Features\Core\Deploy\PreflightCommand;
 use Tey\Kit\Features\Core\ErrorPage;
+use Tey\Kit\Features\Core\KitConcierge;
 use Tey\Kit\Features\Core\QueryReportCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
@@ -249,6 +251,8 @@ final class FeaturesServiceProvider extends ServiceProvider
         }));
         // One per request: what the shell, the layout and the page all look up is read once (once(), on the scoped instance), and any write empties it.
         $this->app->scoped(RequestMemo::class);
+        // Concierge's membership reads (the members index, the grant policy) go through it too, so a page reads the viewer's membership once.
+        $this->app->singleton(Concierge::class, KitConcierge::class);
         // One per request too: the workspace column answers it has read (the shared cache holds each column's for a day).
         $this->app->scoped(WorkspaceColumns::class);
         // A job run in the request (the sync queue) reads afresh, and the request after it does not see what the job read.

@@ -398,7 +398,11 @@ try {
     // The column checks are cached across requests (FPM drops statics), so a request does not query the schema; any migration forgets them. The shared cache
     // holds one key per column, under the generation `migrate` forgets; the request keeps its own answers.
     $cache = Illuminate\Support\Facades\Cache::store();
-    $fact = fn (string $name) => $cache->get(WorkspaceColumns::KEY.':'.$cache->get(WorkspaceColumns::KEY).':'.$name);
+    $fact = function (string $name) use ($cache): ?bool {
+        $entry = $cache->get(WorkspaceColumns::KEY.':'.$name);
+
+        return is_array($entry) && $entry[0] === $cache->get(WorkspaceColumns::KEY) ? $entry[1] : null;
+    };
     check(Workspace::KIT_COLUMNS_KEY === WorkspaceColumns::KEY && $fact('|'.(new Workspace)->getTable().'|admitted') === true, 'a workspace column found is cached for later requests');
     // A column the table lacks is cached too, so it is not asked of the database again on the next request; the answers last a day.
     Schema::create('bare_workspaces', function (Illuminate\Database\Schema\Blueprint $table): void {
@@ -416,17 +420,19 @@ try {
     DB::listen(function () use (&$asked): void {
         $asked++;
     });
-    $app['events']->listen(Illuminate\Cache\Events\RetrievingKey::class, function (Illuminate\Cache\Events\RetrievingKey $event) use (&$read): void {
-        $read += str_starts_with($event->key, WorkspaceColumns::KEY) ? 1 : 0;
+    // A round trip to the shared cache: one key (`get`) or several at once (`many`), each one read on Redis and one query on the database store.
+    $app['events']->listen([Illuminate\Cache\Events\RetrievingKey::class, Illuminate\Cache\Events\RetrievingManyKeys::class], function (Illuminate\Cache\Events\RetrievingKey|Illuminate\Cache\Events\RetrievingManyKeys $event) use (&$read): void {
+        $keys = $event instanceof Illuminate\Cache\Events\RetrievingKey ? [$event->key] : $event->keys;
+        $read += array_filter($keys, fn (string $key): bool => str_starts_with($key, WorkspaceColumns::KEY)) === [] ? 0 : 1;
     });
-    // The next request: its own answers are gone, the cache's are not. It reads the generation and each column once, then answers from memory.
+    // The next request: its own answers are gone, the cache's are not. It reads the generation and both columns in one round trip, then answers from memory.
     $app->forgetScopedInstances();
     $ask();
     $first = $read;
     $ask();
     $ask();
     check($asked === 0, 'the next request asks the database nothing about them, found or not ('.$asked.' queries)');
-    check($first === 3 && $read === 3, 'the request reads the shared cache once per column (and the generation once), then answers from its own memory, a miss included ('.$first.' then '.$read.' cache reads)');
+    check($first === 1 && $read === 1, 'the request reads the generation and both columns from the shared cache in one round trip, then answers from its own memory, a miss included ('.$first.' then '.$read.' cache round trips)');
     // Two requests running at once that learn different columns of a table neither had asked about: each writes its own key, so neither loses the other's.
     Schema::create('late_workspaces', function (Illuminate\Database\Schema\Blueprint $table): void {
         $table->id();

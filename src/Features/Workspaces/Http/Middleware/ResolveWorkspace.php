@@ -66,6 +66,8 @@ class ResolveWorkspace
             throw new RuntimeException('workspace_not_found');
         }
         $request->session()->put('kit.workspace', $workspace->getKey());
+        // The page and its layout look the workspace up by id (settings pages, their navigation): this row answers them.
+        Workspaces::remember($workspace);
         $app = app();
         $callbacks = $this->terminatingCallbacks($app);
         $start = $callbacks === null ? 0 : count($callbacks->getValue($app));

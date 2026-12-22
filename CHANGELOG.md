@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.179.0
+
+Fewer repeated reads per request, with the same pages and the same authorization: the shared-cache column checks take one round trip, the People and settings pages stop re-reading the viewer's membership, the owner and the workspace row, and a new `Permissions::allowsFor()` checks a record without reading its workspace when it is the current one.
+
+Features affected: none (core's, workspaces', access' and session-ui's classes, not their resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Added
+
+- **`Permissions::allowsFor($user, $permission, $record)` and the `ResolvesRecordWorkspace` trait** ([docs/models.md](docs/models.md), #989). A policy that wrote `allows($user, 'x.view', $record->workspace)` read the workspace once per record: 50 queries for 50 rows. `allowsFor()` takes the record's workspace from its loaded `workspace` relation when that is the one its column names, else the current workspace when the column holds its key, else the relation, read. It fails closed: a record whose column is empty is denied, and neither the current workspace nor a loaded relation is used without the id matching. A policy that needs the workspace itself uses the trait's `workspaceOf($record)`. The kit's own policy (`WorkspacePolicy`) checks the workspace itself, and `kit:scaffold` writes no policies, so neither changes.
+
+  Checked by test:permissions: 50 records of the current workspace are checked with no workspace query (the old pattern makes 50), the owner allowed and a member denied on each; a record of another workspace loads its own once and is decided there; a record whose loaded relation is not the workspace its column names is decided by the column; a record without a workspace is denied. `allowsFor()` does not exist on v0.171.5.
+
+### Fixed
+
+- **The workspace column checks read the shared cache once per request** (#1022). `WorkspaceColumns` read the generation key and then one key per column, three round trips per request (three queries on the database cache store). It now reads the generation and the table's kit columns in one `Cache::many()`; only a request that finds them missing (after `migrate`, or once a day) writes them, as before. Each column keeps its own key, so concurrent requests that learn different columns still don't overwrite each other; the key now holds the generation it was learned under, which `migrate` still forgets. The TTL is unchanged. Keys written by earlier versions are not read and expire within the day.
+
+  Checked by test:workspace-models: a request that asks about `admitted` and `deleting_at` makes one shared-cache round trip, then answers from memory (3 on v0.171.5). Concurrent writers, the day's expiry, a table not there yet and `migrate` behave as before.
+
+- **Settings pages answer the workspace by id from the row the slug found** (#1027). `ResolveWorkspace` now gives the workspace it resolved to the request memo, so `Workspaces::find()` (the settings adapters, the settings navigation) reads no workspace row by id. A write still empties the memo. General settings and Email settings go from 15 queries to 14.
+
+- **The People page reads the viewer's membership, the owner and the workspace once** (#1024). Concierge's members index and grant policy each read the viewer's membership again (3 reads), the page and Concierge each read the owner (2), and the navigation and the viewer's roles each read the workspace row by id (2). The kit now answers Concierge's own class with `KitConcierge`, whose `membership()` reads through the request memo (a host's own Concierge binding is kept), which empties on any write, lock or rollback and is off outside a request, as it already was for the kit's own reads of it. A membership read through it carries the workspace it was asked about. The page takes the owner from the viewer's own ownership, which the shell reads anyway, since Concierge offers the transfer only to the owner. People goes from 28 queries to 23, with no exact duplicate, and its props are unchanged. The account check named in #1024 already ran once per page on v0.171.5.
+
+  Checked by test:request-memos: General and Email read no workspace by id, and People reads the membership once, the owner once and the workspace never by id, with no exact duplicate and the ownership transfer still offered on the same row; budgets 14, 14 and 23. Each fails on v0.171.5. Not covered: PostgreSQL with RLS on these pages, and an app that binds its own Concierge subclass (its membership reads are not remembered; the kit's own still are).
+
 ## v0.178.0
 
 Features affected: none (the mcp feature's classes, not its resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.

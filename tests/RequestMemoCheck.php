@@ -319,6 +319,8 @@ try {
     [$status, $dashboard, $on] = $send('ada', '/@acme');
     [$peopleStatus, , $onPeople] = $send('ada', '/@acme', $people_list);
     [$settingsStatus, , $onSettings] = $send('ada', '/@acme/settings/general');
+    [$emailStatus, , $onEmail] = $send('ada', '/@acme/settings/email');
+    [$peoplePageStatus, $peoplePage, $onPeoplePage] = $send('ada', '/@acme/settings/people');
     echo 'Dashboard: '.count($off).' queries with once() off, '.count($on).' on; its people list '.count($offPeople).' → '.count($onPeople).'; General settings '.count($offSettings).' → '.count($onSettings)."\n";
     echo 'Dashboard lookups, off: '.json_encode($count($off)).' on: '.json_encode($count($on))."\n";
     $repeatedOff = array_filter($count($off), fn (int $n): bool => $n > 1);
@@ -329,14 +331,22 @@ try {
     memoCheck($status === 200 && ($dashboard['component'] ?? null) === 'Workspace/Dashboard/Page' && $count($on) === ['workspace by id' => 0, 'user_state' => 3, 'settings' => 1, 'avatar' => 1, 'membership' => 1, 'ownership' => 1, 'account (kit)' => 1, 'permission set' => 1]
         && count(array_filter($on, fn (array $query): bool => str_contains($query[0], 'from "user_state" where ("user_id" = ? and "workspace_id" = ?)'))) === 2, 'on the dashboard each lookup runs once: user_state once for Ada\'s own state, once for hers in Acme and once for Acme\'s confirmed timezone, and one settings, avatar, membership, ownership and permission-set read ('.json_encode($count($on)).')');
     memoCheck($peopleStatus === 200 && $count($onPeople) === $count($on), 'the dashboard\'s deferred people list runs each lookup once too ('.json_encode($count($onPeople)).')');
-    memoCheck($settingsStatus === 200 && $count($onSettings)['workspace by id'] === 1 && $count($onSettings)['settings'] === 1 && $count($onSettings)['user_state'] === 1, 'the General settings page reads its workspace by id, its settings and user_state once each ('.json_encode($count($onSettings)).')');
+    memoCheck($settingsStatus === 200 && $count($onSettings)['workspace by id'] === 0 && $count($onSettings)['settings'] === 1 && $count($onSettings)['user_state'] === 1, 'the General settings page reads its settings and user_state once each, and its workspace never by id: the row the slug found answers it ('.json_encode($count($onSettings)).')');
+    memoCheck($emailStatus === 200 && $count($onEmail)['workspace by id'] === 0 && $duplicates($onEmail) === [], 'so does the Email settings page, with no exact duplicate ('.json_encode($count($onEmail)).')');
+    // People: Concierge's members index and grant policy read the viewer's membership through the kit's memo, the owner is read once, and the workspace
+    // row the slug found answers its navigation and the viewer's roles. The page is unchanged: Ada owns Acme, so Grace's row (and only hers) offers the transfer.
+    $transfers = array_map(fn (array $row): array => array_values(array_filter(array_map(fn (array $action): ?string => $action['key'] === 'transfer-ownership' ? $action['url'] : null, $row['actions'] ?? []))), $peoplePage['props']['table']['rows'] ?? []);
+    $ownerReads = count(array_filter($onPeoplePage, fn (array $query): bool => str_contains($query[0], 'select "membership_id" from "workspace_ownerships"')));
+    memoCheck($peoplePageStatus === 200 && $count($onPeoplePage)['membership'] === 1 && $ownerReads === 1 && $count($onPeoplePage)['workspace by id'] === 0 && $duplicates($onPeoplePage) === [],
+        'the People page reads the viewer\'s membership once, the owner once and its workspace never by id, with no exact duplicate ('.json_encode([$count($onPeoplePage), $ownerReads, $duplicates($onPeoplePage)]).')');
+    memoCheck($transfers === [[], ['/@acme/settings/people/members/'.$memberships['grace']['acme']->id.'/transfer']], 'and it still offers the ownership transfer on Grace\'s row only ('.json_encode($transfers).')');
     // The duplicate that is left, documented: spatie reloads the roles (Concierge's own account read, concierge#164, now goes through the kit's memo)
     // pivot inside each Concierge context run (once for the You card's role, once for the permission set), so roles from another workspace never answer here.
     $documented = ['"roles" ×2'];
     memoCheck($duplicates($on) === $documented, 'the dashboard\'s only exact duplicates are the documented ones ('.json_encode($duplicates($on)).')');
     memoCheck($duplicates($onPeople) === $documented && $duplicates($onSettings) === [], 'and so are the people list\'s and the settings page\'s ('.json_encode([$duplicates($onPeople), $duplicates($onSettings)]).')');
     // One read each since v0.171.12: whether the person is an operator, which lists Settings › Platform mail (Operators::listed(), once per request).
-    memoCheck(count($on) === 18 && count($onPeople) === 18 && count($onSettings) === 15, 'the budgets: 18 queries for the dashboard, 18 for its people list, 15 for General settings ('.count($on).', '.count($onPeople).', '.count($onSettings).')');
+    memoCheck(count($on) === 18 && count($onPeople) === 18 && count($onSettings) === 14 && count($onEmail) === 14 && count($onPeoplePage) === 23, 'the budgets: 18 queries for the dashboard, 18 for its people list, 14 for General settings, 14 for Email, 23 for People ('.implode(', ', [count($on), count($onPeople), count($onSettings), count($onEmail), count($onPeoplePage)]).')');
 
     // (2) A write, then a read, in one request: each lookup sees the write, whichever way it was made.
     $ada = (int) $people['ada']->id;
