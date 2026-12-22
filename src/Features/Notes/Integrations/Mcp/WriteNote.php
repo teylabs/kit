@@ -4,6 +4,9 @@ namespace Tey\Kit\Features\Notes\Integrations\Mcp;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Str;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Mcp\Capability;
 use Tey\Kit\Features\Mcp\CapabilityTool;
@@ -11,6 +14,9 @@ use Tey\Kit\Features\Notes\Operations\WorkspaceNotes;
 
 /** Creates a note (no `id`), or changes one (`id` and `expected_version`): its body, colour or pin. Attachments are added on the page only. */
 #[Capability('workspace.notes')]
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+#[IsIdempotent]
 final class WriteNote extends CapabilityTool
 {
     public const ABILITY = 'notes.write';

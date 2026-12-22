@@ -95,6 +95,7 @@ class_alias(HttpUser::class, 'App\Models\User');
 
 // A slow report: it reports two steps, lets the check look in mid-run, and fails on purpose for some ids (500: an uncoded failure carrying a secret; 409: a host code).
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class SlowReport extends QueuedCapabilityTool
 {
     public const ABILITY = 'settings.read';

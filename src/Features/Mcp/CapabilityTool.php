@@ -46,10 +46,27 @@ abstract class CapabilityTool extends Tool
         return $this->runningIntent;
     }
 
-    /** Whether this call needs the person's confirmation: the tool's destructive flag by default; override to confirm only some calls (keep the tool-level flag for the `destructiveHint`). */
+    /** Whether this MCP call needs the person's confirmation: the tool's destructive flag by default; override to confirm only some calls (keep the tool-level flag for the `destructiveHint`). */
     protected function destructive(array $validated): bool
     {
         return ConsentGate::destructive(static::class);
+    }
+
+    /** Whether a host must have the person approve this call before operate() runs it: every call of a tool that is not read only, and any destructive call. */
+    private function needsApproval(array $operation): bool
+    {
+        return ! ConsentGate::readOnly(static::class) || $this->destructive($operation);
+    }
+
+    /** laravel/mcp's annotations, with `destructiveHint` true for `#[Capability(destructive: true)]`, so the hint a client sees and the kit's confirmation agree. */
+    public function annotations(): array
+    {
+        $hints = parent::annotations();
+        if (Capability::of($this)?->destructive()) {
+            $hints['destructiveHint'] = true;
+        }
+
+        return $hints;
     }
 
     /** The code a record the operation cannot find is refused with. */
@@ -128,7 +145,8 @@ abstract class CapabilityTool extends Tool
     }
 
     /**
-     * What the person is asked to approve before `operate()` runs these arguments, or null when the call is not destructive: for a host's own consent UI (an Approve card).
+     * What the person is asked to approve before `operate()` runs these arguments, for a host's own consent UI (an Approve card). Null only for a read-only tool
+     * (`readOnlyHint` true): every write asks, destructive or not, and a tool without annotations is a write.
      *
      * @param  array<string, mixed>  $arguments
      */
@@ -136,12 +154,12 @@ abstract class CapabilityTool extends Tool
     {
         $operation = array_diff_key($arguments, ['intent_key' => true, 'confirm_token' => true]);
 
-        return $this->destructive($operation) ? $this->summary($operation) : null;
+        return $this->needsApproval($operation) ? $this->summary($operation) : null;
     }
 
     /**
      * Runs the tool outside MCP for a person the host has signed in, in a workspace: the same arguments, rules, unavailable() and call() as an MCP call, and ToolCalled
-     * with confirmation 'approval' when the host approved a destructive call. The host does the consent: a destructive call (`confirmation()` not null) runs only with
+     * with confirmation 'approval' when the host approved the call. The host does the consent: any call that is not read only (`confirmation()` not null) runs only with
      * `$approved`, else `confirmation_required`. Fails closed: a principal with a connection (use MCP), a tool that is not registered and on or names no ability,
      * the person Access would not admit (as BindMcpConnection: membership, account, verification, admission, deletion), an explicit-scope tool
      * (`scope_required`) and a queued tool (`connection_denied`) are refused. intent_key reaches `intentKey()` but is not replayed (that needs a connection).
@@ -171,7 +189,7 @@ abstract class CapabilityTool extends Tool
                     }
                     $validated = Validator::make($arguments, $rules)->validate();
                     $operation = array_diff_key($validated, ['intent_key' => true, 'confirm_token' => true]);
-                    if ($this->destructive($operation)) {
+                    if ($this->needsApproval($operation)) {
                         if (! $approved) {
                             throw new RuntimeException('confirmation_required');
                         }

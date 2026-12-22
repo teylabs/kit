@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.171.6
+
+**Urgent:** an AI chat running the kit's tools could make a change without asking, because a tool with no annotations counted as safe. Upgrade now if your app runs tools through `CapabilityTool::operate()` (a chat with an Approve card) or serves its own MCP tools.
+
+Features affected: none (the mcp, deliver, finalize, notes and settings features' classes, not their resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+An app's chat moved a scheduled job with no Approve card: its move tool had no annotations, so `confirmation()` returned null and `operate()` ran it unasked. A missing annotation now never means safe.
+
+### Fixed
+
+- **A host's Approve card asks before every write** ([docs/mcp-tools.md](docs/mcp-tools.md#running-a-tool-outside-mcp)). `confirmation()` returns a summary, and `operate()` refuses without `approved` (`confirmation_required`), for every tool that is not read only, destructive or not, annotated or not. A per-call `destructive()` that says no no longer skips it. Only a tool whose `readOnlyHint` is true, and that nothing marks destructive, runs unasked; `WorkbenchReadTool` reads count, as their hint comes from `annotations()`.
+- **Over MCP, a tool without annotations asks first** ([docs/mcp-tools.md](docs/mcp-tools.md)). `ConsentGate::destructive()` treats a tool as destructive unless it says it is read only or only adds (`#[IsDestructive(false)]`), as MCP's `destructiveHint` defaults to true. `#[Capability(destructive: true)]` and `#[IsDestructive]` still always ask. A write marked `#[IsDestructive(false)]` runs as before, with the assistant's own approval.
+- **Every kit tool says what it does.** The ten kit writes now declare `readOnlyHint: false`, `destructiveHint` and `idempotentHint: true`: `deliver_send`, `deliver_resend`, `deliver_cancel`, `deliver_revoke_link`, `finalize_certify`, `finalize_unfinalize` and `notes_delete` are destructive; `finalize_confirm`, `notes_write` and `workspace_settings_update` are not. The twelve reads were already `#[IsReadOnly]`. tools/list now also shows `#[Capability(destructive: true)]` as `destructiveHint: true`. None of the kit's own tools asks more or less often over MCP than before.
+
+### Added
+
+- **`ConsentGate::readOnly($tool)`**, from a class or an MCP name: whether a host may run the tool without asking.
+
+### Upgrading
+
+Apps with their own tools:
+
+1. **Mark every read `#[IsReadOnly]`.** A read without it now asks before each call, over MCP and on an Approve card.
+2. **Mark a write that only adds, or makes a reversible change, `#[IsReadOnly(false)]` and `#[IsDestructive(false)]`** to keep it running without the kit's confirmation over MCP. Without either it now answers `confirmation_required` (or asks by elicitation) first. A host's Approve card asks for it either way.
+3. **Give each write a `summary()`** a person can read on the card. It defaults to the tool's description, which is written for agents.
+4. **Drop a local "ask for every write" patch** around `confirmation()`, if you added one: the kit does it now, and reads a `WorkbenchReadTool` as read only where a check for the `#[IsReadOnly]` attribute would not.
+
+Checked by test:capability-tool: a write with no annotations (shaped like a schedule move) asks first over MCP and runs nothing until confirmed; `confirmation()` asks for it, for a write marked `#[IsDestructive(false)]` and for a call whose `destructive()` says no; `operate()` refuses the unannotated write and the `#[IsDestructive(false)]` one without approval, and runs the unannotated one with it; a `WorkbenchReadTool` asks nothing. Every kit tool class in `src/` declares `readOnlyHint`, every kit write declares `destructiveHint` and `idempotentHint`, and the gate reads each as tools/list shows it. test:mcp-consent: no annotations, or read only and destructive together, is destructive; only `#[IsReadOnly]` is read only. The new checks fail on v0.171.5. Not covered: a real assistant or chat client (laravel/ai, Converse, Slack or Claude) over a real MCP transport, and an app's own tools.
+
 ## v0.171.5
 
 **Urgent:** closes the send-after-rename window left by the shared-domain spoofing fix in v0.171.2. Upgrade if you set `kit.mail_identity.shared_domain`.

@@ -99,6 +99,7 @@ class_alias(HttpUser::class, 'App\Models\User');
 
 // Reads the workspace the call runs in: every role may.
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class WhereTool extends CapabilityTool
 {
     public const ABILITY = 'settings.read';
@@ -395,7 +396,7 @@ try {
     foreach (['workspace_settings_read', 'workspace_mail_identity_read', 'workspace_setup_read', 'workspaces_list'] as $read) {
         httpCheck(($tools[$read]['annotations']['readOnlyHint'] ?? null) === true, 'tools/list marks '.$read.' readOnlyHint true');
     }
-    httpCheck(! isset($tools['workspace_settings_update']['annotations']['readOnlyHint']), 'and not workspace_settings_update, a write');
+    httpCheck(($tools['workspace_settings_update']['annotations']['readOnlyHint'] ?? null) === false && ($tools['workspace_settings_update']['annotations']['destructiveHint'] ?? null) === false, 'and workspace_settings_update says it is a write, and not destructive (0.171.6)');
     httpCheck($tools['where_am_i']['title'] === 'Where' && $tools['where_am_i']['annotations']['title'] === 'Where', 'a CapabilityTool\'s default title drops the class name\'s trailing "Tool" ('.$tools['where_am_i']['title'].')');
     httpCheck($tools['settings_wipe']['title'] === 'Wipe the settings', 'and an explicit $title still wins');
     $config->set('kit.mcp.title_words', ['Xero']);

@@ -83,7 +83,18 @@ Any exception becomes a code through `ConsentGate::refusal()`.
 
 The tool's name defaults to its capability with `.` replaced by `_` (`workspace_reports` above). An explicit `$name` property or laravel/mcp's `#[Name]` always wins. Give each tool its own name when one capability has several tools.
 
-The tool's title, which assistants show people, defaults to its class name in words without a trailing "Tool": `ReadQBOCustomersTool` is "Read QBO Customers". A run of capitals stays one word, and a mixed-case brand word stays whole: QuickBooks, OAuth, GitHub, PayPal, HubSpot and LinkedIn, plus any your app lists in `kit.mcp.title_words`. An explicit `$title` property or laravel/mcp's `#[Title]` always wins. Mark a tool that changes nothing with laravel/mcp's `#[IsReadOnly]`: assistants such as Slack's treat a tool without `readOnlyHint` as a write and ask before every call.
+The tool's title, which assistants show people, defaults to its class name in words without a trailing "Tool": `ReadQBOCustomersTool` is "Read QBO Customers". A run of capitals stays one word, and a mixed-case brand word stays whole: QuickBooks, OAuth, GitHub, PayPal, HubSpot and LinkedIn, plus any your app lists in `kit.mcp.title_words`. An explicit `$title` property or laravel/mcp's `#[Title]` always wins. Mark a tool that changes nothing with laravel/mcp's `#[IsReadOnly]`: assistants such as Slack's treat a tool without `readOnlyHint` as a write and ask before every call, and so does the kit.
+
+**Annotations fail closed** (since v0.171.6). A tool is read only only when it says so: `readOnlyHint` true (`#[IsReadOnly]`, or `annotations()` as `WorkbenchReadTool` returns it) and nothing marks it destructive. Every other tool is a write. A write is destructive unless it says it only adds, with `#[IsDestructive(false)]`, as MCP's `destructiveHint` defaults to true. `ConsentGate::readOnly($tool)` and `ConsentGate::destructive($tool)` read exactly that, from a class or an MCP name. So a tool with no annotations asks first everywhere: the MCP call returns `confirmation_required` (or asks by elicitation), and a host's Approve card asks before `operate()` runs it. Give every tool explicit annotations:
+
+| The tool | Annotations | Over MCP | On a host's Approve card |
+| --- | --- | --- | --- |
+| reads only | `#[IsReadOnly]` | runs | runs |
+| writes, only adds or makes a reversible change | `#[IsReadOnly(false)]` `#[IsDestructive(false)]` | runs (the client asks, as for any write) | asks |
+| writes, can't be undone or reaches someone | `#[IsReadOnly(false)]` and `#[Capability(destructive: true)]` or `#[IsDestructive]` | asks | asks |
+| says nothing | none | asks | asks |
+
+Add `#[IsIdempotent]` when a retry with the same arguments changes nothing more (a required `intent_key` does that). `composer test:capability-tool` checks that every kit tool declares `readOnlyHint`, and every kit write `destructiveHint`.
 
 `summary(array $validated)` is what the person is asked to confirm, and defaults to the description.
 
@@ -118,12 +129,12 @@ final class CreateProject extends CapabilityTool
 ```
 
 - `capability`: a capability the Registry declares (`Registry::capabilities()`), declared before the tool is registered.
-- `destructive`: the call asks for confirmation in the chat before it runs. laravel/mcp's own `#[IsDestructive]` on the tool counts too, so the hint a client sees and the kit's confirmation never disagree.
+- `destructive`: the call asks for confirmation in the chat before it runs. laravel/mcp's own `#[IsDestructive]` on the tool counts too, and tools/list shows either as `destructiveHint: true`, so the hint a client sees and the kit's confirmation never disagree. Leaving it false does not make a tool safe: without `#[IsReadOnly]` or `#[IsDestructive(false)]` it is still destructive (see the annotations above).
 - `scope`: an optional narrow token scope (for example `money.read`) that the call is admitted under. Without it the call is admitted under `ABILITY`. A tool with neither is never admitted: it would pass on the bare MCP grant and leave the operation's own checks as its only gate.
 
-`Capability::of($tool)` reads the attribute from a class name or an instance, and returns null for a tool that declares none. `Capability::of($tool)?->destructive()` is what the consent gate reads.
+`Capability::of($tool)` reads the attribute from a class name or an instance, and returns null for a tool that declares none. The consent gate reads `ConsentGate::destructive()`, which takes the attribute and the tool's annotations together.
 
-To confirm only some calls, override `protected function destructive(array $validated): bool` (it defaults to the tool-level flag), for example to confirm a `mode: delete` call and run the others straight away. Keep the tool-level flag when any call can be destructive, so the MCP `destructiveHint` still warns the client.
+To confirm only some calls over MCP, override `protected function destructive(array $validated): bool` (it defaults to the tool-level flag), for example to confirm a `mode: delete` call and run the others straight away. A host's Approve card still asks before every call of a tool that is not read only. Keep the tool-level flag when any call can be destructive, so the MCP `destructiveHint` still warns the client.
 
 To refuse a missing record with another code, override `protected function notFoundCode(): string` (default `not_found`), for example `workspace_not_found`.
 
@@ -290,11 +301,11 @@ A host's own agent (a chat bot on laravel/ai) can run the same tools for a perso
 
 ```php
 $tools = CapabilityTool::availableTo(new Principal($user->id), $workspaceId); // what this person may run here
-$summary = $tool->confirmation($arguments);                                    // null, or what to put on the Approve card
+$summary = $tool->confirmation($arguments);                                    // null for a read-only tool, else what to put on the Approve card
 $result = $tool->operate(new Principal($user->id), $workspaceId, $arguments, approved: $summary !== null && $personApproved);
 ```
 
-`operate()` runs the call the way an MCP call runs: unknown arguments are refused, `rules()` validates, `unavailable()` decides (capability, plan and role), and `call()` runs through the same path, so `ToolCalled` fires, with confirmation `'approval'` for an approved destructive call. The host does the consent: a destructive call without `approved` is refused as `confirmation_required` and runs nothing. A refusal is `ConsentGate::refusal()`'s array (`['error' => code]`, plus `errors` for validation), with the codes above.
+`operate()` runs the call the way an MCP call runs: unknown arguments are refused, `rules()` validates, `unavailable()` decides (capability, plan and role), and `call()` runs through the same path, so `ToolCalled` fires, with confirmation `'approval'` for an approved call. The host does the consent, and it asks before every write: any tool that is not read only (`ConsentGate::readOnly()`), destructive or not and annotated or not, has a `confirmation()` and is refused as `confirmation_required` without `approved`, running nothing. A per-call `destructive()` saying no doesn't skip it. Only a read-only tool runs unasked. Write a `summary()` a person can read on the card for each write tool; it defaults to the description, which is written for agents. A refusal is `ConsentGate::refusal()`'s array (`['error' => code]`, plus `errors` for validation), with the codes above.
 
 It fails closed, with the same admission as an MCP call. The principal carries no connection (one with a connection belongs on the MCP server: `connection_denied`); the tool must be registered, on in `kit.mcp.tools`, and name an ability or scope (`connection_denied`); Access admits the person as it does a connection (an active member, an active and verified account, an admitted workspace not being deleted: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `workspace_deleting`); an explicit-scope tool needs its grant named, which only a connection carries (`scope_required`); and a queued tool needs a connection for its run (`connection_denied`). `availableTo()` leaves those out, so it lists what `operate()` would run. `intent_key` still reaches `intentKey()`, but a retry is not replayed: replay is stored per connection.
 
