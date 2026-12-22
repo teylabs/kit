@@ -301,9 +301,11 @@ A host's own agent (a chat bot on laravel/ai) can run the same tools for a perso
 
 ```php
 $tools = CapabilityTool::availableTo(new Principal($user->id), $workspaceId); // what this person may run here
-$summary = $tool->confirmation($arguments);                                    // null for a read-only tool, else what to put on the Approve card
+$summary = $tool->confirmation($arguments, new Principal($user->id), $workspaceId); // null for a read-only tool, else what to put on the Approve card
 $result = $tool->operate(new Principal($user->id), $workspaceId, $arguments, approved: $summary !== null && $personApproved);
 ```
+
+Pass `confirmation()` the principal and workspace `operate()` will get. An agent framework asks for approval outside any workspace, so a `summary()` that reads its record ("Move <job> to <day> with <crew>") needs them: with them, `destructive()` and `summary()` run in that workspace, for that person, after the same admission and `unavailable()` check as `operate()`. A refusal throws its code (`workspace_not_found`, `permission_denied`, `connection_denied`, ...) rather than return null, so the card never treats a refused call as a read. Called without them, it runs where you call it, and a record read outside any workspace throws `workspace_required`.
 
 `operate()` runs the call the way an MCP call runs: unknown arguments are refused, `rules()` validates, `unavailable()` decides (capability, plan and role), and `call()` runs through the same path, so `ToolCalled` fires, with confirmation `'approval'` for an approved call. The host does the consent, and it asks before every write: any tool that is not read only (`ConsentGate::readOnly()`), destructive or not and annotated or not, has a `confirmation()` and is refused as `confirmation_required` without `approved`, running nothing. A per-call `destructive()` saying no doesn't skip it. Only a read-only tool runs unasked. Write a `summary()` a person can read on the card for each write tool; it defaults to the description, which is written for agents. A refusal is `ConsentGate::refusal()`'s array (`['error' => code]`, plus `errors` for validation), with the codes above.
 

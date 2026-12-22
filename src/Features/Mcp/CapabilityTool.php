@@ -148,13 +148,40 @@ abstract class CapabilityTool extends Tool
      * What the person is asked to approve before `operate()` runs these arguments, for a host's own consent UI (an Approve card). Null only for a read-only tool
      * (`readOnlyHint` true): every write asks, destructive or not, and a tool without annotations is a write.
      *
+     * Pass the principal and workspace `operate()` will get, and `destructive()` and `summary()` run inside that workspace, for that person, after the same
+     * admission and `unavailable()` as `operate()`: a summary that reads its record ("Move <job> to <day>") works wherever the host asks, as an agent framework
+     * asks outside any workspace. It fails closed: a refusal throws its code (`workspace_not_found`, `permission_denied`, `connection_denied`, ...) and never returns
+     * null, and passing one of the two without the other throws. Without them both run where the host calls it, and a record read outside any workspace
+     * throws `workspace_required`.
+     *
      * @param  array<string, mixed>  $arguments
      */
-    public function confirmation(array $arguments): ?string
+    public function confirmation(array $arguments, ?Principal $principal = null, ?int $workspace = null): ?string
     {
         $operation = array_diff_key($arguments, ['intent_key' => true, 'confirm_token' => true]);
+        $ask = fn (): ?string => $this->needsApproval($operation) ? $this->summary($operation) : null;
+        if ($principal === null && $workspace === null) {
+            return $ask();
+        }
+        if ($principal === null || $workspace === null) {
+            throw new RuntimeException('workspace_required');
+        }
+        $user = self::operator($principal, $workspace);
 
-        return $this->needsApproval($operation) ? $this->summary($operation) : null;
+        return Workspaces::run($workspace, function () use ($principal, $user, $ask): ?string {
+            $this->operatingUser = $user;
+            try {
+                $this->admitOutside($principal);
+                $unavailable = $this->unavailable();
+                if ($unavailable !== null) {
+                    throw new RuntimeException($unavailable);
+                }
+
+                return $ask();
+            } finally {
+                $this->operatingUser = null;
+            }
+        });
     }
 
     /**

@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.171.7
+
+**Urgent:** since v0.171.6 every write asks through `confirmation()`, and a tool whose summary reads its record could not show its Approve card from an AI chat. Upgrade now if your app runs tools through `CapabilityTool::operate()`.
+
+Features affected: none (the mcp feature's `CapabilityTool`, not its resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+An app's chat could not approve a schedule move: laravel/ai asks for approval outside any workspace, so the move tool's summary ("Move <job> to <day> with <crew>") threw `workspace_required` when it read the job, and the Approve card failed.
+
+### Fixed
+
+- **`confirmation()` runs in the workspace the tool will operate in** ([docs/mcp-tools.md](docs/mcp-tools.md#running-a-tool-outside-mcp)). `$tool->confirmation($arguments, $principal, $workspaceId)` takes the principal and workspace `operate()` gets, and runs `destructive()` and `summary()` inside that workspace, for that person, after the same admission and `unavailable()` check as `operate()`. A refusal throws its code (`workspace_not_found`, `permission_denied`, `connection_denied`, `account_inactive`, ...), never null, so a person sees no summary for a workspace or tool `operate()` would refuse them. Passing one of the two without the other throws `workspace_required`. Called with the arguments alone, it behaves as before.
+
+### Upgrading
+
+1. **Pass the principal and workspace to `confirmation()`** wherever your chat builds an Approve card: `$tool->confirmation($arguments, new Principal($user->id), $workspaceId)`, the same two values you pass `operate()`.
+2. **Drop a local `TenantBoundary::run` or `Workspaces::run` wrapper** around `confirmation()`, if you added one. Catch its refusal as you would `operate()`'s and show no card.
+
+Checked by test:capability-tool: from outside any workspace, `confirmation()` with the principal and workspace returns a summary that reads a workspace-owned job ("Move Gutter clean to Friday with Crew B") and leaves no workspace current; without them it still throws `workspace_required`; another workspace's job is not found; a workspace the person is not a member of, a non-member, a role lacking the tool's ability, a connection principal, an unknown workspace and a principal without a workspace are refused; a read still asks nothing and a write still asks. The summary check fails on v0.171.6, and removing either the admission or the `unavailable()` check fails its refusal check. Not covered: a real laravel/ai chat or Approve card, an app's own tools, and PostgreSQL RLS (the check runs on SQLite).
+
 ## v0.171.6
 
 **Urgent:** an AI chat running the kit's tools could make a change without asking, because a tool with no annotations counted as safe. Upgrade now if your app runs tools through `CapabilityTool::operate()` (a chat with an Approve card) or serves its own MCP tools.
