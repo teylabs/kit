@@ -333,6 +333,47 @@ class MoveNote extends CapabilityTool
     }
 }
 
+// A job one workspace owns, as a schedule's.
+class CheckJob extends Illuminate\Database\Eloquent\Model
+{
+    use Tey\Kit\Features\Workspaces\Concerns\BelongsToWorkspace;
+
+    protected $table = 'check_jobs';
+
+    public $timestamps = false;
+
+    protected $guarded = [];
+}
+
+// A write whose summary reads its record, as a schedule move's Approve card does: "Move <job> to <day> with <crew>".
+#[Capability('workspace.settings')]
+class ScheduleMove extends CapabilityTool
+{
+    public const ABILITY = 'settings.write';
+
+    protected string $name = 'schedule_move';
+
+    public function schema(Illuminate\Contracts\JsonSchema\JsonSchema $schema): array
+    {
+        return ['job' => $schema->integer()->required(), 'day' => $schema->string()->required(), 'crew' => $schema->string()->required()];
+    }
+
+    protected function rules(): array
+    {
+        return ['job' => ['required', 'integer'], 'day' => ['required', 'string'], 'crew' => ['required', 'string']];
+    }
+
+    protected function summary(array $validated): string
+    {
+        return 'Move '.CheckJob::query()->findOrFail($validated['job'])->name.' to '.$validated['day'].' with '.$validated['crew'];
+    }
+
+    protected function call(Principal $principal, int $workspace, array $validated): array
+    {
+        return ['moved' => $validated['job']];
+    }
+}
+
 // A Workbench read: read only through WorkbenchReadTool's annotations(), not an attribute on the class.
 #[Capability('workspace.settings')]
 class ReadDeckNote extends Tey\Kit\Features\Mcp\WorkbenchReadTool
@@ -421,7 +462,7 @@ try {
     ] as $provider) {
         $app->register($provider);
     }
-    $app->make(Registry::class)->capabilityTools([ReadNote::class, WriteNote::class, DeleteNote::class, CopyNote::class, PurgeNote::class, ProbeNote::class, MoveNote::class])->mcpRefusalCodes(['stale_write']);
+    $app->make(Registry::class)->capabilityTools([ReadNote::class, WriteNote::class, DeleteNote::class, CopyNote::class, PurgeNote::class, ProbeNote::class, MoveNote::class, ScheduleMove::class])->mcpRefusalCodes(['stale_write']);
     $app->boot();
     $app['router']->aliasMiddleware('auth', Illuminate\Auth\Middleware\Authenticate::class);
 
@@ -780,6 +821,36 @@ try {
     // 0.171.6: a host's Approve card asks before every write. A write without annotations, one marked #[IsDestructive(false)] and a per-call destructive() saying no all ask.
     httpCheck($app->make(MoveNote::class)->confirmation(['id' => 4]) === 'Move note 4' && $app->make(WriteNote::class)->confirmation(['title' => 'Plan']) !== null && $app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'read']) !== null, 'confirmation() asks for every tool that is not read only');
     httpCheck(Tey\Kit\Features\Mcp\ConsentGate::readOnly(ReadDeckNote::class) && $app->make(ReadDeckNote::class)->confirmation(['id' => 1]) === null, 'a WorkbenchReadTool, read only through annotations() rather than an attribute, asks nothing');
+    // 0.171.7: a host's agent framework (laravel/ai) asks for approval outside any workspace. Given the principal and workspace operate() will get, the summary
+    // reads its record in that workspace, for that person, and nowhere else.
+    Schema::create('check_jobs', function (Illuminate\Database\Schema\Blueprint $table) {
+        $table->id();
+        $table->unsignedBigInteger('workspace_id');
+        $table->string('name');
+    });
+    $other = Workspace::create(['name' => 'Other', 'slug' => 'other']);
+    $job = Tey\Kit\Features\Workspaces\Workspaces::run($workspace, fn (): int => (int) CheckJob::query()->create(['name' => 'Gutter clean'])->getKey());
+    $theirs = Tey\Kit\Features\Workspaces\Workspaces::run($other, fn (): int => (int) CheckJob::query()->create(['name' => 'Other roof'])->getKey());
+    $card = function (callable $ask): string {
+        try {
+            return (string) $ask();
+        } catch (Throwable $e) {
+            return 'refused: '.($e instanceof Illuminate\Database\Eloquent\ModelNotFoundException ? 'not_found' : $e->getMessage());
+        }
+    };
+    $move = ['job' => $job, 'day' => 'Friday', 'crew' => 'Crew B'];
+    httpCheck(Tey\Kit\Features\Workspaces\Workspaces::current() === null && $card(fn () => $app->make(ScheduleMove::class)->confirmation($move, $chat('owner'), (int) $workspace->id)) === 'Move Gutter clean to Friday with Crew B'
+        && Tey\Kit\Features\Workspaces\Workspaces::current() === null, 'confirmation() with the principal and workspace reads the summary\'s record in that workspace, from outside any, and leaves none current');
+    httpCheck($card(fn () => $app->make(ScheduleMove::class)->confirmation($move)) === 'refused: workspace_required', 'without them, a summary that reads its record outside any workspace still fails closed: workspace_required');
+    httpCheck($card(fn () => $app->make(ScheduleMove::class)->confirmation(['job' => $theirs] + $move, $chat('owner'), (int) $workspace->id)) === 'refused: not_found', 'another workspace\'s record is not found from this one');
+    httpCheck($card(fn () => $app->make(ScheduleMove::class)->confirmation(['job' => $theirs] + $move, $chat('owner'), (int) $other->id)) === 'refused: workspace_not_found', 'a workspace the person is not a member of is refused before the summary reads anything');
+    httpCheck($card(fn () => $app->make(ScheduleMove::class)->confirmation($move, $chat('outsider'), (int) $workspace->id)) === 'refused: workspace_not_found'
+        && $card(fn () => $app->make(ScheduleMove::class)->confirmation($move, $chat('member'), (int) $workspace->id)) === 'refused: permission_denied', 'a non-member, and a role lacking the tool\'s ability, see no summary');
+    httpCheck($card(fn () => $app->make(ScheduleMove::class)->confirmation($move, new Principal((int) $owner->id, $connection), (int) $workspace->id)) === 'refused: connection_denied'
+        && $card(fn () => $app->make(ScheduleMove::class)->confirmation($move, $chat('owner'), 999999)) === 'refused: workspace_not_found'
+        && $card(fn () => $app->make(ScheduleMove::class)->confirmation($move, $chat('owner'))) === 'refused: workspace_required', 'a connection principal, an unknown workspace and a principal without a workspace are refused');
+    httpCheck($app->make(ReadNote::class)->confirmation(['id' => 7], $chat('owner'), (int) $workspace->id) === null && $app->make(MoveNote::class)->confirmation(['id' => 4], $chat('owner'), (int) $workspace->id) === 'Move note 4', 'in a workspace, a read still asks nothing and a write still asks');
+    httpCheck($app->make(ScheduleMove::class)->operate($chat('owner'), (int) $workspace->id, $move, approved: true) === ['moved' => $job], 'and the approved move runs through operate()');
     $fired = [];
     httpCheck($app->make(MoveNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 4]) === ['error' => 'confirmation_required'] && $app->make(WriteNote::class)->operate($chat('owner'), (int) $workspace->id, ['title' => 'Plan']) === ['error' => 'confirmation_required'] && $fired === [], 'operate() refuses a write without approval, annotated or not, and runs nothing');
     httpCheck($app->make(MoveNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 4], approved: true) === ['moved' => 4] && count($fired) === 1 && $fired[0]->confirmation === 'approval', 'with approval the unannotated write runs, and ToolCalled says approval');
