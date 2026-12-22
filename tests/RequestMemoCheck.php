@@ -100,6 +100,9 @@ function memoCheck(bool $ok, string $message): void
     echo 'PASS '.$message."\n";
 }
 
+/** A host's own Concierge, bound in place of Concierge's. */
+class MemoHostConcierge extends Concierge {}
+
 /** A job that reads the person's own timezone (no workspace's, so not tenant-aware) and counts the queries it took: 0 would be an answer left from the request that dispatched it. */
 final class MemoProbeJob implements NotTenantAware, ShouldQueue
 {
@@ -481,6 +484,12 @@ try {
     memoCheck($dispatchStatus === 200 && $dispatched['read'] === 'Europe/Paris' && (MemoProbeJob::$seen[0] ?? null) === ['zone' => 'Asia/Dubai', 'queries' => 1, 'again' => 0], 'a job run in the request (sync) reads afresh: the current value, with a query, not the request\'s answer ('.json_encode(MemoProbeJob::$seen[0] ?? null).')');
     memoCheck($dispatched['after the job'] === 'Asia/Dubai', 'and the request after the job does not keep what the job read: it reads afresh too');
     memoCheck((MemoProbeJob::$seen[1] ?? null) !== null && MemoProbeJob::$seen[1]['zone'] === 'Asia/Jakarta' && MemoProbeJob::$seen[1]['queries'] === 1, 'a job the worker runs after the request (runNextJob, no reset) reads afresh: the value written since, with a query ('.json_encode(MemoProbeJob::$seen[1] ?? null).')');
+
+    // The kit answers Concierge's own class with KitConcierge (its membership reads go through the memo, as the People page's budget shows), and only that
+    // class: a host that binds its own Concierge keeps it.
+    memoCheck($app->make(Concierge::class) instanceof Tey\Kit\Features\Core\KitConcierge, 'Concierge\'s own class is answered by the kit\'s, whose membership reads go through the memo');
+    $app->singleton(Concierge::class, MemoHostConcierge::class);
+    memoCheck($app->make(Concierge::class)::class === MemoHostConcierge::class, 'a host\'s own Concierge binding is kept, not replaced by the kit\'s');
 } catch (Throwable $error) {
     echo 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n";
     exit(1);

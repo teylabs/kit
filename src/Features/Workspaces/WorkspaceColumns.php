@@ -12,7 +12,8 @@ use Illuminate\Support\Str;
  * empty. And the shared cache, which holds only the schema fact: one key per column, holding the generation it was learned under and true or false, for a day
  * (a key with a TTL can be evicted under a volatile-* policy). Concurrent requests that learn different columns each write their own key, so neither loses
  * the other's; two that learn the same one write the same answer. A request reads the generation (`KEY`) and a table's kit columns in one `Cache::many()`, one
- * round trip (one query on the database store), the first time it asks about that table. `migrate` forgets the generation, so an answer learned under another
+ * round trip (one query on the database store), the first time it asks about that table; only a request that finds no generation or no answer (after a
+ * `migrate`, once a day) writes them, as before. `migrate` forgets the generation, so an answer learned under another
  * one is asked again and a column a migration adds is seen at once; one added any other way is seen within the day. A table that is not there yet caches
  * nothing: it is asked again, so its columns are seen as soon as it is created.
  */

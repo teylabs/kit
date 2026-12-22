@@ -251,8 +251,11 @@ final class FeaturesServiceProvider extends ServiceProvider
         }));
         // One per request: what the shell, the layout and the page all look up is read once (once(), on the scoped instance), and any write empties it.
         $this->app->scoped(RequestMemo::class);
-        // Concierge's membership reads (the members index, the grant policy) go through it too, so a page reads the viewer's membership once.
-        $this->app->singleton(Concierge::class, KitConcierge::class);
+        // Concierge's membership reads (the members index, the grant policy) go through it too, so a page reads the viewer's membership once. Only
+        // Concierge's own class is swapped: a host's own Concierge binding is kept, and the kit's reads of it are still remembered (RequestMemo).
+        if (! $this->app->resolved(Concierge::class)) {
+            $this->app->extend(Concierge::class, fn (Concierge $concierge): Concierge => $concierge::class === Concierge::class ? new KitConcierge : $concierge);
+        }
         // One per request too: the workspace column answers it has read (the shared cache holds each column's for a day).
         $this->app->scoped(WorkspaceColumns::class);
         // A job run in the request (the sync queue) reads afresh, and the request after it does not see what the job read.
