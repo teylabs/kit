@@ -22,9 +22,7 @@ $loader = require $argv[1];
 $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
 
 // A host's own composer: a FluentMailMessage subclass, and the interface its core code types against without naming the kit.
-interface HostComposedMail {}
-final class HostMail extends FluentMailMessage implements HostComposedMail {}
-interface UnrelatedMail {}
+eval('namespace Host\\Mail; interface ComposedMail {} final class HostMail extends \\Tey\\Kit\\Mail\\FluentMailMessage implements ComposedMail {} interface UnrelatedMail {}');
 
 function mailCheck(bool $ok, string $message): void
 {
@@ -105,15 +103,24 @@ try {
     // A host-bound composer subclass, and the interface it implements, count as the composer when named; anything else is refused, not trusted.
     $host = $root.'/host-app';
     mkdir($host.'/Notifications', 0777, true);
-    file_put_contents($host.'/Notifications/Bound.php', "<?php\nclass Bound { public function toMail() { return app(HostMail::class)->paragraph('x'); } }\n");
-    file_put_contents($host.'/Notifications/Typed.php', "<?php\nclass Typed { public function toMail(): HostComposedMail { return app('letterhead')->operator(); } }\n");
-    file_put_contents($host.'/Notifications/Lookalike.php', "<?php\nclass Lookalike { public function toMail() { return new HostMailer; } }\n");
-    file_put_contents($host.'/Notifications/Stock.php', "<?php\nclass Stock { public function toMail() { return (new HostMail)->line(new MailMessage); } private function x() { return new MailMessage; } }\n");
-    $flagged = MailConformance::fluentComposer($host, [HostMail::class, HostComposedMail::class]);
+    $fixtures = [
+        'Imported' => "use Host\\Mail\\HostMail;\nclass Imported { public function toMail() { return app(HostMail::class)->paragraph('x'); } }",
+        'Typed' => "class Typed { public function toMail(): \\Host\\Mail\\ComposedMail { return app('letterhead')->operator(); } }",
+        'SameNamespace' => "namespace Host\\Mail;\nclass SameNamespace { public function toMail() { return new HostMail; } }",
+        'OtherHostMail' => "use Other\\HostMail;\nclass OtherHostMail { public function toMail() { return new HostMail; } }",
+        'Unimported' => "namespace App\\Notifications;\nclass Unimported { public function toMail() { return new HostMail; } }",
+        'Lookalike' => "use Host\\Mail\\HostMailer;\nclass Lookalike { public function toMail() { return new HostMailer; } }",
+        'Stock' => "use Host\\Mail\\HostMail;\nclass Stock { public function toMail() { return (new HostMail)->line('x'); } private function x() { return new MailMessage; } }",
+    ];
+    foreach ($fixtures as $name => $body) {
+        file_put_contents($host.'/Notifications/'.$name.'.php', "<?php\n".$body."\n");
+    }
+    $flagged = MailConformance::fluentComposer($host, [\Host\Mail\HostMail::class, \Host\Mail\ComposedMail::class]);
     sort($flagged);
-    mailCheck($flagged === ['Notifications/Lookalike.php composes mail without FluentMailMessage', 'Notifications/Stock.php composes mail without FluentMailMessage'], 'fluentComposer() accepts a host-bound FluentMailMessage subclass and an interface it implements, by whole name, and still flags a stock MailMessage ('.implode('; ', $flagged).')');
-    mailCheck(count(MailConformance::fluentComposer($host)) === 4 && count(MailConformance::offenders($host, [HostMail::class])) === 3, 'without the host\'s composer named, the same files are flagged as before; offenders() passes the composers on');
-    foreach (['an unrelated interface' => [HostMail::class, UnrelatedMail::class], 'a stock MailMessage' => [\Illuminate\Notifications\Messages\MailMessage::class], 'an interface with no subclass given' => [HostComposedMail::class], 'a missing class' => ['App\\Missing']] as $what => $composers) {
+    $expected = array_map(fn (string $name): string => 'Notifications/'.$name.'.php composes mail without FluentMailMessage', ['Lookalike', 'OtherHostMail', 'Stock', 'Unimported']);
+    mailCheck($flagged === $expected, 'fluentComposer() accepts a host-bound FluentMailMessage subclass and an interface it implements, imported, fully qualified or in their own namespace, and flags another class of the same short name, a look-alike and a stock MailMessage ('.implode('; ', $flagged).')');
+    mailCheck(count(MailConformance::fluentComposer($host)) === 7 && count(MailConformance::offenders($host, [\Host\Mail\HostMail::class])) === 5, 'without the host\'s composer named, the same files are flagged as before; offenders() passes the composers on');
+    foreach (['an unrelated interface' => [\Host\Mail\HostMail::class, \Host\Mail\UnrelatedMail::class], 'a stock MailMessage' => [\Illuminate\Notifications\Messages\MailMessage::class], 'an interface with no subclass given' => [\Host\Mail\ComposedMail::class], 'a missing class' => ['App\\Missing']] as $what => $composers) {
         try {
             MailConformance::fluentComposer($host, $composers);
             $refused = false;
@@ -174,6 +181,8 @@ try {
     mailCheck(str_contains($html, 'Typed &lt;b&gt;text&lt;/b&gt; &amp; *stars*') && ! str_contains($html, '<b>text</b>'), 'every other block in the same mail is still escaped');
     mailCheck(str_contains($text, "Pay by e-transfer to pay@example.test & quote *INV-7*.\n\nSecond block, indented\n\nOne\nTwo") && ! preg_match('/<(p|strong|ul|li|br)\b/', $text) && ! str_contains($text, '&amp;'), 'html()\'s text part is its words: tags off, entities decoded, a line per block and item');
     mailCheck(str_contains($text, 'Given plain text <kept>') && ! str_contains($text, 'Line one'), 'html() with plain text gives the text part that, verbatim');
+    [$pre] = $subcopy((new FluentMailMessage)->subject('x')->html("<pre>first\n\nthird</pre>\n\n<p>two</p>"));
+    mailCheck(preg_match('~<pre[^>]*>first\n(<!---->)?\nthird</pre>~', $pre) === 1 && str_contains($pre, '<p>two</p>'), 'html() keeps a blank line inside a <pre> as a blank line, and the block after it is still markup');
     mailCheck(preg_match('~<td class="panel-item">\s*<div>\s*<p>In a <em>panel</em></p>~', $html) === 1 && str_contains($text, 'In a panel'), 'html() with $panel sets it in a panel');
 
     // The header's name, when it links nowhere: body text by default, as before; `mail.header_name` 'heading' sets it as large and bold as a linked one.
@@ -182,6 +191,11 @@ try {
     mailCheck(preg_match('~^<span class="header-name" style="[^"]*font-size: 19px; font-weight: bold;[^"]*">Ada &amp; &lt;Co&gt;</span>$~', trim($header(['mail' => ['header_name' => 'heading']]))) === 1, 'mail.header_name heading sets the unlinked name in a heading-sized span, still escaped');
     mailCheck(! str_contains($header(['url' => 'https://ada.example', 'mail' => ['header_name' => 'heading']]), 'header-name') && str_contains($header(['url' => 'https://ada.example', 'mail' => ['header_name' => 'heading']]), '<a href="https://ada.example"'), 'a linked name keeps the theme\'s link style, with or without the option');
     mailCheck(! str_contains($header(['mail' => ['header_name' => 'large']]), 'header-name'), 'any other header_name value keeps the default');
+    config(['kit.brand.mail' => ['button' => '#123456', 'button_dark' => '#fb923c']]);
+    $merged = \Tey\Kit\Brand::mailFor(['mail' => ['header_name' => 'heading']]);
+    $buttons = \Tey\Kit\Brand::mailFor(['mail' => ['button' => '#28231f']]);
+    config(['kit.brand.mail' => null]);
+    mailCheck($merged['header_name'] === 'heading' && $merged['button'] === '#123456' && $merged['button_dark'] === '#fb923c' && $buttons['button'] === '#28231f' && $buttons['button_dark'] === null, 'a per-message mail.header_name keeps the configured button colours; a per-message button still sets both colours, as before');
     mailCheck(\Tey\Kit\Brand::mailFor([])['header_name'] === null && \Tey\Kit\Brand::mailFor(['mail' => ['header_name' => 'heading']])['header_name'] === 'heading', 'mail.brand carries header_name, null unless set');
 
     // Success and error buttons are green and red, not the brand's fill; primary keeps the brand's.

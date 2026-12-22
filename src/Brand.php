@@ -57,6 +57,15 @@ final class Brand
      */
     public static function mailFor(array $brand): array
     {
+        // `mail` merges per key over the configured one, so `['mail' => ['header_name' => 'heading']]` keeps a configured button. The two button
+        // colours go together, as before: a brand that sets either sets both.
+        if (is_array($brand['mail'] ?? null)) {
+            $base = is_array($configured = self::get('mail')) ? $configured : [];
+            if (array_key_exists('button', $brand['mail']) || array_key_exists('button_dark', $brand['mail'])) {
+                unset($base['button'], $base['button_dark']);
+            }
+            $brand['mail'] = [...$base, ...$brand['mail']];
+        }
         $previous = self::$scope;
         self::$scope = [...($previous ?? []), ...$brand];
         try {

@@ -185,13 +185,14 @@ class FluentMailMessage extends MailMessage
 
     /**
      * Trusted HTML, NOT escaped: markup the app already rendered or escaped itself (a document's rendered wording, a note passed through e() and nl2br()).
-     * The HTML part gets it as written, never read as markdown; the text part gets `$plain`, else its words (tags off, entities decoded, a line per
+     * The HTML part gets it as written, blank lines included, never read as markdown; the text part gets `$plain`, else its words (tags off, entities decoded, a line per
      * `<br>` and block). `$panel` sets it in a panel. Never pass it text a person typed.
      */
     public function html(string $html, ?string $plain = null, bool $panel = false): static
     {
-        // One HTML block from its first line to its last: CommonMark ends a raw HTML block at a blank line and reads what follows as markdown.
-        $block = '<div>'."\n".trim((string) preg_replace('/\n[ \t]*(?=\n)/', '', str_replace(["\r\n", "\r"], "\n", $html)))."\n".'</div>';
+        // One HTML block from its first line to its last: CommonMark ends a raw HTML block at a blank line and reads what follows as markdown, so each
+        // blank line inside it holds an empty comment, which shows nothing and keeps the line (a <pre> keeps its blank line).
+        $block = '<div>'."\n".(string) preg_replace('/^[ \t]*$/m', '<!---->', trim(str_replace(["\r\n", "\r"], "\n", $html), "\n"))."\n".'</div>';
 
         return $this->block($panel ? 'panel' : 'html', $block, ['plain' => $plain ?? self::words($html)]);
     }
