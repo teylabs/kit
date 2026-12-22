@@ -1,10 +1,10 @@
 <?php
 
 // #991: an MCP request's query cost. A tools/list or tools/call gates every registered tool, and each gate (the connection's coverage, the capability, the
-// person's membership and role) is read once per request, not once per tool; the binding, the gates and the operation's guard share the connection's coverage
-// and covered workspaces. Budgets for a list and a call with 12 gated tools, no statement repeated on a list, and a scope revoked mid-request (a write) still
-// denied in that same request. Synthetic SQLite memory with real Passport, Concierge and kit tables; StartKitRequest, concierge.active, BindMcpConnection and
-// the server driven directly (no HTTP transport, no Passport bearer guard: its own reads are not counted, no PostgreSQL RLS).
+// person's membership and role) is read once per request, not once per tool; the connection's covered workspaces are read once, shared by the binding,
+// workspaces_list and the consent gate. Every connection authorization (the binding's guard, Context::principal, the operation's guard) still reads afresh.
+// Budgets for a list and a call with 13 gated tools, and a scope revoked mid-request (a write) still denied in that same request. Synthetic SQLite memory with
+// real Passport, Concierge and kit tables; StartKitRequest, concierge.active, BindMcpConnection and the server driven directly (no HTTP transport, no Passport bearer guard: its own reads are not counted, no PostgreSQL RLS).
 
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -298,21 +298,25 @@ try {
     };
     $repeats = fn (array $queries): array => array_filter(array_count_values($queries), fn (int $n): bool => $n > 1);
 
+    $covered = fn (array $queries): int => count(array_filter($queries, fn (string $sql): bool => str_contains($sql, '"mcp_connection_workspaces" where "connection_id" = ? and "workspace_id" != ?')));
+    $coverage = fn (array $queries): int => count(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'from "mcp_connections" where "id" = ? and "actor_id" = ? and "revoked_at" is null limit 1')));
+
     // tools/list: every gated tool is present, and the request's gates cost one read each, whatever the number of tools.
     [$list, $queries] = $rpc('tools/list', []);
     $names = array_column($list['tools'] ?? [], 'name');
     httpCheck(count(array_intersect($names, ['read_thing_1', 'read_thing_12', 'revoke_here'])) === 3, 'tools/list lists the gated tools ('.count($names).')');
-    httpCheck(count($queries) <= 16, 'tools/list with 13 gated tools stays within 16 queries ('.count($queries).')');
-    httpCheck($repeats($queries) === [], 'tools/list runs no statement twice: the connection, its workspaces, capabilities and membership are read once ('.json_encode($repeats($queries)).')');
+    httpCheck(count($queries) <= 18, 'tools/list with 13 gated tools stays within 18 queries ('.count($queries).')');
+    httpCheck(max(array_count_values($queries)) <= 2 && $covered($queries) === 1, 'tools/list reads the covered workspaces once and no statement more than twice ('.json_encode($repeats($queries)).')');
+    httpCheck($coverage($queries) === 2, 'the connection\'s coverage is read by the binding\'s guard and once for all the tool gates');
 
-    // tools/call: the binding's reads are shared with the gates and the operation's guard; only Context::principal's last check reads the token, client and coverage again.
+    // tools/call: the covered workspaces are read once; the binding's guard, the tool gates and Context::principal each read the coverage.
     [$call, $queries] = $rpc('tools/call', ['name' => 'read_thing_3', 'arguments' => []]);
     httpCheck(($call['structuredContent'] ?? null) === ['tool' => 'read_thing_3'] && ($call['isError'] ?? true) === false, 'tools/call answers as before');
-    httpCheck(count($queries) <= 21, 'tools/call stays within 21 queries ('.count($queries).')');
-    httpCheck(max(array_count_values($queries)) <= 2, 'tools/call reads no statement more than twice ('.json_encode($repeats($queries)).')');
-    httpCheck(count(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'from "mcp_connection_workspaces"'))) === 3, 'the connection\'s coverage is read twice in a call, at the binding and fresh in Context::principal, plus its workspaces once');
+    httpCheck(count($queries) <= 23, 'tools/call stays within 23 queries ('.count($queries).')');
+    httpCheck($covered($queries) === 1, 'tools/call reads the covered workspaces once (the binding, workspaces_list and the consent gate share it)');
+    httpCheck($coverage($queries) === 3, 'and reads the connection\'s coverage at the binding, for the gates, and fresh in Context::principal');
 
-    // Fail closed: a revoke mid-request is a write, which empties the memo, so the next check in the same request reads it and is denied.
+    // Fail closed: a revoke mid-request is a write, which empties the request's memos, so the next guard and gate in the same request read it and are denied.
     [$revoked] = $rpc('tools/call', ['name' => 'revoke_here', 'arguments' => []]);
     httpCheck(($revoked['structuredContent'] ?? null) === ['coverage' => null, 'guard' => 'connection_denied', 'gate' => 'connection_denied'], 'a connection revoked from the workspace mid-request is denied by the next guard and gate in the same request ('.json_encode($revoked['structuredContent'] ?? $revoked).')');
     try {
