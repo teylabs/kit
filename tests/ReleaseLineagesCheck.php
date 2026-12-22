@@ -64,6 +64,9 @@ try {
     releaseLineagesCheck($notes($v1, array_replace($v1, ['notes' => 'notes-2']), $section('Features affected: core, workspace-ui')) === null, 'a section leaving out one changed pin is refused');
     releaseLineagesCheck($notes($v1, $v1 + ['deliver' => 'deliver-1'], $section('Features affected: core')) === null, 'a section without a New features line naming a new feature is refused');
     releaseLineagesCheck($notes($v1, $v1 + ['deliver' => 'deliver-1'], $section('New features: deliver. Features affected: none re-pinned.')) === '', 'a section naming the new feature keeps its lines');
+    // As v0.156.1's line reads: each feature with its note in parentheses, so the features after the first note count too.
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['workspace-ui' => 'ui-2', 'notes' => 'notes-2']), $section('Features affected: core (re-pinned `sha256:aa…` → `sha256:bb…`: `Page.vue` (the list)), workspace-ui (re-pinned: a page) and notes (provider only). Config: none.')) === '', 'features named after a parenthesised note count too');
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['shell' => 'shell-2']), $section('Features affected: core (re-pinned; shell stays as it was). Config: none.')) === null, 'a feature named only inside a note is not named');
     releaseLineagesCheck($notes($v1, array_replace($v1, ['shell' => 'shell-2']), $section('A patch release.')) === 'Features affected: shell', "an entry's indented line is not the section's: the computed line is added");
     releaseLineagesCheck(releaseLineagesSection("# Changelog\n\n## Unreleased\n\nFeatures affected: core\n\n## v0.1.0\n\nFeatures affected: shell\n") === "## Unreleased\n\nFeatures affected: core\n\n", 'the release section is the first one, not an older release');
 

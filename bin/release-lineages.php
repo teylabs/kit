@@ -63,8 +63,13 @@ function releaseLineagesNotes(array $base, array $head, string $section): string
             continue;
         }
         foreach (array_keys($named) as $label) {
-            if ($named[$label] === null && preg_match('/\b'.$label.':\s*([^.(;]*)/', $line, $list) === 1) {
-                preg_match_all('/[a-z0-9]+(?:-[a-z0-9]+)*/', $list[1], $ids);
+            if ($named[$label] === null && preg_match('/\b'.$label.':(.*)$/', $line, $list) === 1) {
+                // Each feature may carry a note in parentheses (`settings (re-pinned …), workspace-ui (…)`): drop the notes and code, then read up to the sentence's end.
+                $list = preg_replace('/`[^`]*`/', '', $list[1]);
+                while (($bare = preg_replace('/\([^()]*\)/', '', $list)) !== $list) {
+                    $list = $bare;
+                }
+                preg_match_all('/[a-z0-9]+(?:-[a-z0-9]+)*/', preg_split('/[.;](?:\s|$)/', $list)[0], $ids);
                 $named[$label] = $ids[0];
             }
         }
