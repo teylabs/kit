@@ -25,7 +25,7 @@ class LimitMcpRequests
             if (RateLimiter::tooManyAttempts($key, $perMinute)) {
                 return $this->refuse(max(1, RateLimiter::availableIn($key)));
             }
-            RateLimiter::hit($key, 60);
+            RateLimiter::increment($key, 60);
         }
         $held = [];
         try {

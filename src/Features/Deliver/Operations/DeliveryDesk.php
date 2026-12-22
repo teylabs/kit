@@ -367,7 +367,7 @@ final class DeliveryDesk
         if (RateLimiter::tooManyAttempts($limit, $declared['perMinute'])) {
             abort(429);
         }
-        RateLimiter::hit($limit, 60);
+        RateLimiter::increment($limit, 60);
 
         return Workspaces::run((int) $row->workspace_id, function () use ($deliveryId, $action, $declared, $request): Response {
             $response = DB::connection(Rls::connection())->transaction(function () use ($deliveryId, $action, $declared, $request): Response {

@@ -34,7 +34,7 @@ final class Searches
         if (RateLimiter::tooManyAttempts($key, max(1, (int) config('kit.search.per_minute', 30)))) {
             throw new \RuntimeException(self::RATE_LIMITED);
         }
-        RateLimiter::hit($key, 60);
+        RateLimiter::increment($key, 60);
     }
 
     /**
