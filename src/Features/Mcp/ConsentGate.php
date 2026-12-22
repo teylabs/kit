@@ -15,8 +15,6 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tool;
-use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
-use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Tey\Kit\Features\Core\Principal;
@@ -58,17 +56,34 @@ final class ConsentGate
         return [$principal, (int) $workspace->getKey()];
     }
 
-    /** Whether a tool (its class, or its MCP name among the registered tools) is destructive: its `#[Capability(destructive: true)]` when it has one, else laravel/mcp's `#[IsDestructive]`. */
+    /**
+     * Whether a tool (its class, or its MCP name among the registered tools) is destructive. Fails closed, as MCP's `destructiveHint` defaults to true: a tool is
+     * destructive unless it says it changes nothing (`readOnlyHint` true) or that it only adds (`#[IsDestructive(false)]`). `#[Capability(destructive: true)]` or
+     * `#[IsDestructive]` always wins. A missing annotation never means safe.
+     */
     public static function destructive(string $tool): bool
     {
         $tool = self::resolve($tool);
-        $capability = Capability::of($tool);
-        if ($capability !== null) {
-            return $capability->destructive();
+        if (Capability::of($tool)?->destructive()) {
+            return true;
         }
-        $attribute = (new ReflectionClass($tool))->getAttributes(IsDestructive::class)[0] ?? null;
+        $hints = app($tool)->annotations();
+        if (($hints['destructiveHint'] ?? null) === true) {
+            return true;
+        }
 
-        return $attribute !== null && $attribute->newInstance()->value;
+        return ($hints['readOnlyHint'] ?? null) !== true && ($hints['destructiveHint'] ?? null) !== false;
+    }
+
+    /**
+     * Whether a tool (its class, or its MCP name among the registered tools) changes nothing: its `readOnlyHint` is true (laravel/mcp's `#[IsReadOnly]`, or a tool's
+     * own annotations() as WorkbenchReadTool's), and nothing marks it destructive. Every other tool is a write, and a host's approval asks before each call of it.
+     */
+    public static function readOnly(string $tool): bool
+    {
+        $tool = self::resolve($tool);
+
+        return (app($tool)->annotations()['readOnlyHint'] ?? null) === true && ! self::destructive($tool);
     }
 
     /** A tool's class from its class name or its MCP name; an unknown tool fails closed. */

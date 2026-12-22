@@ -3,6 +3,8 @@
 namespace Tey\Kit\Features\Finalize\Integrations\Mcp;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Finalize\Flow;
 use Tey\Kit\Features\Finalize\Flows;
@@ -11,6 +13,8 @@ use Tey\Kit\Features\Mcp\Capability;
 use Tey\Kit\Features\Mcp\CapabilityTool;
 
 #[Capability('workspace.finalize', destructive: true)]
+#[IsReadOnly(false)]
+#[IsIdempotent]
 final class FinalizeSubject extends CapabilityTool
 {
     public const ABILITY = 'finalize.certify';

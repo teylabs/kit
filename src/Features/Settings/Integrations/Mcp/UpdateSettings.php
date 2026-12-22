@@ -6,11 +6,17 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Mcp\ConsentGate;
 use Tey\Kit\Features\Mcp\GatedByCapability;
 use Tey\Kit\Features\Settings\Operations\WorkspaceProfile;
 use Throwable;
 
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+#[IsIdempotent]
 final class UpdateSettings extends Tool
 {
     use GatedByCapability;

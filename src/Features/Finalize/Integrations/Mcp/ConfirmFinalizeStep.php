@@ -3,12 +3,18 @@
 namespace Tey\Kit\Features\Finalize\Integrations\Mcp;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Finalize\Operations\FinalizeGate;
 use Tey\Kit\Features\Mcp\Capability;
 use Tey\Kit\Features\Mcp\CapabilityTool;
 
 #[Capability('workspace.finalize')]
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+#[IsIdempotent]
 final class ConfirmFinalizeStep extends CapabilityTool
 {
     public const ABILITY = 'finalize.confirm';

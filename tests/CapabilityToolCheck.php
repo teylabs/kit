@@ -7,6 +7,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Laravel\Passport\AccessToken;
 use Laravel\Passport\Client;
 use Laravel\Passport\HasApiTokens;
@@ -46,8 +48,9 @@ class HttpUser extends Authenticatable implements Member
 // The kit's concierge defaults name the host's App\Models\User.
 class_alias(HttpUser::class, 'App\Models\User');
 
-// A tool over a stand-in operation: it echoes who it ran as, and a note id of 404 is a record that does not exist.
+// A tool over a stand-in operation: it echoes who it ran as, and a note id of 404 is a record that does not exist. It changes nothing, and says so.
 #[Capability('workspace.settings')]
+#[IsReadOnly]
 class ReadNote extends CapabilityTool
 {
     public const ABILITY = 'settings.read';
@@ -97,6 +100,8 @@ class StoreNoteRequest extends Illuminate\Foundation\Http\FormRequest
 
 // A tool shaped the other way: the module switch on the attribute, the permission in ABILITY, its own name, and the web form's rules.
 #[Capability('workspace.settings')]
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
 class WriteNote extends CapabilityTool
 {
     public const ABILITY = 'settings.write';
@@ -175,6 +180,8 @@ class RecordingTransport extends Laravel\Mcp\Server\Transport\FakeTransporter
 
 // A create/copy tool that opts into intent replay by accepting `intent_key`; it counts its runs.
 #[Capability('workspace.settings')]
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
 class CopyNote extends CapabilityTool
 {
     public const ABILITY = 'settings.read';
@@ -297,6 +304,47 @@ class RecordingHandler implements Illuminate\Contracts\Debug\ExceptionHandler
     public function renderForConsole($output, Throwable $e): void {}
 }
 
+// A write that declares no annotations at all, as Bluecone's schedule_move did: it must never count as safe.
+#[Capability('workspace.settings')]
+class MoveNote extends CapabilityTool
+{
+    public const ABILITY = 'settings.write';
+
+    protected string $name = 'notes_move';
+
+    public function schema(Illuminate\Contracts\JsonSchema\JsonSchema $schema): array
+    {
+        return ['id' => $schema->integer()->required(), 'confirm_token' => $schema->string()];
+    }
+
+    protected function rules(): array
+    {
+        return ['id' => ['required', 'integer'], 'confirm_token' => ['sometimes', 'string']];
+    }
+
+    protected function summary(array $validated): string
+    {
+        return 'Move note '.$validated['id'];
+    }
+
+    protected function call(Principal $principal, int $workspace, array $validated): array
+    {
+        return ['moved' => $validated['id']];
+    }
+}
+
+// A Workbench read: read only through WorkbenchReadTool's annotations(), not an attribute on the class.
+#[Capability('workspace.settings')]
+class ReadDeckNote extends Tey\Kit\Features\Mcp\WorkbenchReadTool
+{
+    public const ABILITY = 'settings.read';
+
+    protected function read(Principal $principal, int $workspace, int $subject): array
+    {
+        return ['items' => []];
+    }
+}
+
 // A tool with nothing to be admitted under.
 #[Capability('workspace.settings')]
 class UnadmittedNote extends CapabilityTool
@@ -373,7 +421,7 @@ try {
     ] as $provider) {
         $app->register($provider);
     }
-    $app->make(Registry::class)->capabilityTools([ReadNote::class, WriteNote::class, DeleteNote::class, CopyNote::class, PurgeNote::class, ProbeNote::class])->mcpRefusalCodes(['stale_write']);
+    $app->make(Registry::class)->capabilityTools([ReadNote::class, WriteNote::class, DeleteNote::class, CopyNote::class, PurgeNote::class, ProbeNote::class, MoveNote::class])->mcpRefusalCodes(['stale_write']);
     $app->boot();
     $app['router']->aliasMiddleware('auth', Illuminate\Auth\Middleware\Authenticate::class);
 
@@ -517,6 +565,12 @@ try {
     httpCheck($asked === 'ok' && $prompt['status'] === 'confirmation_required' && $prompt['summary'] === 'Delete note 3' && is_string($prompt['confirm_token']), 'a destructive tool first returns confirmation_required with its summary and a confirm token');
     httpCheck($fired === [], 'a confirmation_required prompt dispatches no ToolCalled');
     httpCheck($call(['id' => 3, 'confirm_token' => $prompt['confirm_token']], null, 'owner', DeleteNote::class) === ['ok', ['deleted' => 3]] && count($fired) === 1, 'the same call carrying the confirm token runs, and dispatches ToolCalled');
+    // 0.171.6: a write with no annotations is never safe. Over MCP it asks as a destructive tool does (MCP's destructiveHint defaults to true), and runs only with the token.
+    $fired = [];
+    [$asked, $moving] = $call(['id' => 4], null, 'owner', MoveNote::class);
+    httpCheck($asked === 'ok' && ($moving['status'] ?? null) === 'confirmation_required' && ($moving['summary'] ?? null) === 'Move note 4' && $fired === [], 'a write without annotations asks first over MCP and runs nothing');
+    httpCheck($call(['id' => 4, 'confirm_token' => $moving['confirm_token']], null, 'owner', MoveNote::class) === ['ok', ['moved' => 4]] && count($fired) === 1, 'and runs once the person confirmed');
+    httpCheck(! array_key_exists('readOnlyHint', $app->make(MoveNote::class)->annotations()) && ($app->make(DeleteNote::class)->annotations()['destructiveHint'] ?? null) === true, 'tools/list shows #[Capability(destructive: true)] as destructiveHint true');
     $prompt = $call(['id' => 3], null, 'owner', DeleteNote::class)[1];
     httpCheck($call(['id' => 4, 'confirm_token' => $prompt['confirm_token']], null, 'owner', DeleteNote::class) === ['error', 'confirmation_invalid'], 'a confirm token is refused when the arguments change');
     httpCheck($call(['id' => 3, 'confirm_token' => $prompt['confirm_token']], null, 'owner', DeleteNote::class) === ['error', 'confirmation_invalid'], 'and is spent by that refused attempt');
@@ -722,8 +776,13 @@ try {
     httpCheck(($invalid['error'] ?? null) === 'validation_failed' && isset($invalid['errors']['id']), 'operate() validates through rules() and returns the field errors');
     httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 404]) === ['error' => 'not_found'], 'operate() maps a missing record to the tool\'s not-found code');
     httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 411]) === ['error' => 'not_found'], 'operate() maps an action\'s abort(404) to not_found, not operation_failed');
-    httpCheck($app->make(DeleteNote::class)->confirmation(['id' => 3]) === 'Delete note 3' && $app->make(ReadNote::class)->confirmation(['id' => 3]) === null, 'confirmation() is the summary for a destructive call and null otherwise');
-    httpCheck($app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'read']) === null && $app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'delete']) !== null, 'confirmation() follows the tool\'s per-call destructive()');
+    httpCheck($app->make(DeleteNote::class)->confirmation(['id' => 3]) === 'Delete note 3' && $app->make(ReadNote::class)->confirmation(['id' => 3]) === null, 'confirmation() is the summary for a destructive call and null for a read-only tool');
+    // 0.171.6: a host's Approve card asks before every write. A write without annotations, one marked #[IsDestructive(false)] and a per-call destructive() saying no all ask.
+    httpCheck($app->make(MoveNote::class)->confirmation(['id' => 4]) === 'Move note 4' && $app->make(WriteNote::class)->confirmation(['title' => 'Plan']) !== null && $app->make(ProbeNote::class)->confirmation(['id' => 1, 'mode' => 'read']) !== null, 'confirmation() asks for every tool that is not read only');
+    httpCheck(Tey\Kit\Features\Mcp\ConsentGate::readOnly(ReadDeckNote::class) && $app->make(ReadDeckNote::class)->confirmation(['id' => 1]) === null, 'a WorkbenchReadTool, read only through annotations() rather than an attribute, asks nothing');
+    $fired = [];
+    httpCheck($app->make(MoveNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 4]) === ['error' => 'confirmation_required'] && $app->make(WriteNote::class)->operate($chat('owner'), (int) $workspace->id, ['title' => 'Plan']) === ['error' => 'confirmation_required'] && $fired === [], 'operate() refuses a write without approval, annotated or not, and runs nothing');
+    httpCheck($app->make(MoveNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 4], approved: true) === ['moved' => 4] && count($fired) === 1 && $fired[0]->confirmation === 'approval', 'with approval the unannotated write runs, and ToolCalled says approval');
     $fired = [];
     httpCheck($app->make(DeleteNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 3]) === ['error' => 'confirmation_required'] && $fired === [], 'a destructive operate() without approval is refused and runs nothing');
     httpCheck($app->make(DeleteNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 3], approved: true) === ['deleted' => 3] && count($fired) === 1 && $fired[0]->confirmation === 'approval', 'with approval it runs, and ToolCalled says approval');
@@ -746,6 +805,29 @@ try {
     httpCheck(in_array(WriteNote::class, $names('owner'), true) && in_array(ReadNote::class, $names('owner'), true), 'availableTo() lists the tools the owner may run');
     httpCheck(! in_array(WriteNote::class, $names('member'), true) && in_array(ReadNote::class, $names('member'), true), 'availableTo() leaves out a tool the member\'s role lacks');
     httpCheck($names('outsider') === [] && CapabilityTool::availableTo(new Principal((int) $owner->id, $connection), (int) $workspace->id) === [], 'availableTo() is empty for a non-member and for a connection principal');
+
+    // 0.171.6: every MCP tool the kit ships says whether it is read only, and every write also says whether it is destructive, as the gate reads it. Found by class in
+    // src/, so a tool a feature registers later is covered without a list to keep. The writes are pinned by name: a write turning read only is a deliberate change here.
+    $hints = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__).'/src', FilesystemIterator::SKIP_DOTS)) as $file) {
+        if ($file->getExtension() !== 'php' || ! preg_match('/^(?:final |abstract )?class \w+ extends \w*Tool\b/m', (string) file_get_contents($file->getPathname()))) {
+            continue;
+        }
+        $class = 'Tey\\Kit\\'.str_replace('/', '\\', substr($file->getPathname(), strlen(dirname(__DIR__).'/src/'), -4));
+        if (! is_subclass_of($class, Laravel\Mcp\Server\Tool::class) || (new ReflectionClass($class))->isAbstract()) {
+            continue;
+        }
+        $tool = $app->make($class);
+        $hints[$tool->name()] = [$tool->annotations(), $class];
+    }
+    $unmarked = array_keys(array_filter($hints, fn (array $hint): bool => ! is_bool($hint[0]['readOnlyHint'] ?? null)));
+    httpCheck(count($hints) >= 22 && $unmarked === [], 'every kit MCP tool declares readOnlyHint ('.count($hints).' found; missing: '.implode(', ', $unmarked).')');
+    $writes = array_filter($hints, fn (array $hint): bool => $hint[0]['readOnlyHint'] === false);
+    $destructive = array_map(fn (array $hint): mixed => $hint[0]['destructiveHint'] ?? null, $writes);
+    ksort($destructive);
+    httpCheck($destructive === ['deliver_cancel' => true, 'deliver_resend' => true, 'deliver_revoke_link' => true, 'deliver_send' => true, 'finalize_certify' => true, 'finalize_confirm' => false, 'finalize_unfinalize' => true, 'notes_delete' => true, 'notes_write' => false, 'workspace_settings_update' => false], 'every kit write declares destructiveHint: deliver, certify, unfinalize and delete are destructive; confirming a step, writing a note and updating settings are not');
+    httpCheck(array_filter($writes, fn (array $hint): bool => ($hint[0]['idempotentHint'] ?? null) !== true) === [], 'every kit write is idempotent: each takes a required intent_key and replays a retry');
+    httpCheck(array_filter($hints, fn (array $hint): bool => Tey\Kit\Features\Mcp\ConsentGate::readOnly($hint[1]) !== $hint[0]['readOnlyHint'] || ($hint[0]['readOnlyHint'] === false && Tey\Kit\Features\Mcp\ConsentGate::destructive($hint[1]) !== $hint[0]['destructiveHint'])) === [], 'the consent gate reads each kit tool exactly as tools/list shows it');
 
     echo "CapabilityTool checks on SQLite memory with real Passport tables, Concierge and spatie teams, through the real ConsentGate on an acts-as-me connection whose token holds only mcp:use and mcp:act; the connection is bound as BindMcpConnection binds it. Elicitation and token confirmation go as JSON-RPC through WorkspaceServer::handle() with a recording transport; no HTTP transport, OAuth exchange or real MCP client.\n";
 } catch (Throwable $error) {

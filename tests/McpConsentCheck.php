@@ -55,6 +55,13 @@ final class ListThings extends Tool {}
 #[IsDestructive(false)]
 final class SafeThing extends Tool {}
 
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
+final class ReadThing extends Tool {}
+
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
+#[IsDestructive]
+final class MixedThing extends Tool {}
+
 #[Tey\Kit\Features\Mcp\Capability('workspace.settings', destructive: true)]
 final class ArchiveThing extends Tool
 {
@@ -261,13 +268,17 @@ try {
     httpCheck($open($people['owner'], $after, $live, fn () => $code(fn () => $gate->admit('settings.write'))) === 'ok', 'an acts-as-me connection keeps working after a refresh');
 
     // In-chat confirmation for destructive tools.
-    httpCheck(ConsentGate::destructive(DeleteThing::class) && ! ConsentGate::destructive(ListThings::class) && ! ConsentGate::destructive(SafeThing::class), "laravel/mcp's #[IsDestructive] marks a tool destructive, and #[IsDestructive(false)] or no annotation does not");
+    httpCheck(ConsentGate::destructive(DeleteThing::class) && ! ConsentGate::destructive(SafeThing::class) && ! ConsentGate::destructive(ReadThing::class), "laravel/mcp's #[IsDestructive] marks a tool destructive, and #[IsDestructive(false)] or #[IsReadOnly] does not");
+    // 0.171.6: fails closed. A tool without annotations is destructive, as MCP's destructiveHint defaults to true; only #[IsReadOnly] makes a tool read only.
+    httpCheck(ConsentGate::destructive(ListThings::class) && ConsentGate::destructive(MixedThing::class), 'a tool without annotations is destructive, and so is one marked both read only and destructive');
+    httpCheck(ConsentGate::readOnly(ReadThing::class) && ! ConsentGate::readOnly(ListThings::class) && ! ConsentGate::readOnly(SafeThing::class) && ! ConsentGate::readOnly(MixedThing::class) && ! ConsentGate::readOnly(ArchiveThing::class), 'only a tool marked #[IsReadOnly], and nothing destructive, is read only');
     httpCheck(ConsentGate::destructive(ArchiveThing::class), "#[Capability(destructive: true)] marks a tool destructive");
     $registry->tools([ArchiveThing::class]);
     httpCheck(ConsentGate::destructive('archive_thing') && $code(fn () => ConsentGate::destructive('no_such_tool')) === 'operation_failed', 'a registered tool is found by its MCP name, and an unknown name fails closed');
     $me = new Principal((int) $people['owner']->id, $live);
     $mcp = fn (array $arguments) => new Laravel\Mcp\Request($arguments);
-    httpCheck($gate->confirm(ListThings::class, $me, $mcp(['id' => 1]), 'List things') === null, 'a tool that is not destructive runs on the first call');
+    httpCheck($gate->confirm(ReadThing::class, $me, $mcp(['id' => 1]), 'Read thing') === null && $gate->confirm(SafeThing::class, $me, $mcp(['id' => 1]), 'Add thing') === null, 'a read-only tool, and a write marked #[IsDestructive(false)], run on the first call');
+    httpCheck(($gate->confirm(ListThings::class, $me, $mcp(['id' => 1]), 'List things')?->getStructuredContent()['status'] ?? null) === 'confirmation_required', 'a tool without annotations asks first (confirmation_required)');
     $first = $gate->confirm(DeleteThing::class, $me, $mcp(['id' => 7, 'reason' => 'x']), 'Delete thing 7');
     $payload = $first?->getStructuredContent();
     httpCheck(($payload['status'] ?? null) === 'confirmation_required' && ($payload['summary'] ?? null) === 'Delete thing 7' && is_string($payload['confirm_token'] ?? null), 'a destructive tool first returns confirmation_required with a summary and a confirm token');
