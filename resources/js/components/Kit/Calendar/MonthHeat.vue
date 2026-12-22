@@ -134,7 +134,7 @@ const locale = viewerLocale();
                             :href="day.href"
                             :aria-label="heatName(day, noun, locale)"
                             :aria-current="day.today ? 'date' : undefined"
-                            class="focus-visible:outline-ring flex min-h-11 items-center gap-3 rounded-sm py-2 focus-visible:outline-2 focus-visible:-outline-offset-2"
+                            class="focus-visible:outline-ring flex min-h-11 items-center gap-3 rounded-sm px-2 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2"
                             :data-month-day="day.date"
                         >
                             <span

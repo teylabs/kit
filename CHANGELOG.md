@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.177.0
+
+Features affected: none (a kit component, `Kit/Calendar/MonthHeat.vue`, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **MonthHeat's phone list draws a focused day's outline clear of its text** ([docs/calendar.md](docs/calendar.md)). Below `md`, each day is a full-width row whose focus outline is inset 2px, and the row had no side padding, so the outline sat on the date's first letter ("T" of "Thu Dec 17") and the summary's last ("l" of "full"). Each row now has 8px of padding each side: the outline runs along the row's edges, and the date and summary start and end 8px inside them, in from the month's heading by the same 8px. The grid at `md` and up is unchanged.
+
+Checked by the browser suite's MonthHeat test: at 390px, light and dark, a day reached by Tab shows its outline, and the outline's inner edge is clear of the row's first and last letters. On v0.171.5 it is 2px over both. Not covered: Safari and Firefox (Chromium only), and a host that wraps MonthHeat in a narrower box than the page.
+
 ## v0.176.0
 
 Features affected: none (a release command, `bin/release-lineages.php`; no pins move). Config: none. No ViewModel changes shape. Routes: none.
