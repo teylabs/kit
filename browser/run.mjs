@@ -13413,7 +13413,7 @@ test('kitImports: in dev the dashboard grid requests only the kit files it uses,
 
 // The kit's mail (tests/MailRenderCheck.php writes the snapshots in mail/, and fails when they fall behind the views), opened in Chromium in light and dark
 // (prefers-color-scheme, as Apple Mail applies it). Served from disk on a stand-in origin, so the lockup can be read back from a canvas; nothing leaves the machine.
-const mailNames = ['reset-password', 'sign-in-again', 'long-label'];
+const mailNames = ['reset-password', 'sign-in-again', 'long-label', 'status-buttons'];
 const mailTab = async (scheme, width) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
     await context.route('http://mail.test/**', (route) => route.fulfill({ path: path.join(here, 'mail', path.basename(new URL(route.request().url()).pathname)) }));

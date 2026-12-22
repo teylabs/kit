@@ -21,6 +21,11 @@ use Tey\Kit\Mail\MailConformance;
 $loader = require $argv[1];
 $loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
 
+// A host's own composer: a FluentMailMessage subclass, and the interface its core code types against without naming the kit.
+interface HostComposedMail {}
+final class HostMail extends FluentMailMessage implements HostComposedMail {}
+interface UnrelatedMail {}
+
 function mailCheck(bool $ok, string $message): void
 {
     if (! $ok) {
@@ -97,6 +102,27 @@ try {
     $offenders = MailConformance::offenders($app_dir);
     mailCheck(count($offenders) === 3 && in_array('Notifications/Stock.php composes mail without FluentMailMessage', $offenders, true) && in_array('Notifications/Mailer.php extends Mailable', $offenders, true) && in_array('Notifications/Mailer.php uses the Mail facade', $offenders, true), 'a stock MailMessage, a Mailable and the Mail facade are each flagged');
 
+    // A host-bound composer subclass, and the interface it implements, count as the composer when named; anything else is refused, not trusted.
+    $host = $root.'/host-app';
+    mkdir($host.'/Notifications', 0777, true);
+    file_put_contents($host.'/Notifications/Bound.php', "<?php\nclass Bound { public function toMail() { return app(HostMail::class)->paragraph('x'); } }\n");
+    file_put_contents($host.'/Notifications/Typed.php', "<?php\nclass Typed { public function toMail(): HostComposedMail { return app('letterhead')->operator(); } }\n");
+    file_put_contents($host.'/Notifications/Lookalike.php', "<?php\nclass Lookalike { public function toMail() { return new HostMailer; } }\n");
+    file_put_contents($host.'/Notifications/Stock.php', "<?php\nclass Stock { public function toMail() { return (new HostMail)->line(new MailMessage); } private function x() { return new MailMessage; } }\n");
+    $flagged = MailConformance::fluentComposer($host, [HostMail::class, HostComposedMail::class]);
+    sort($flagged);
+    mailCheck($flagged === ['Notifications/Lookalike.php composes mail without FluentMailMessage', 'Notifications/Stock.php composes mail without FluentMailMessage'], 'fluentComposer() accepts a host-bound FluentMailMessage subclass and an interface it implements, by whole name, and still flags a stock MailMessage ('.implode('; ', $flagged).')');
+    mailCheck(count(MailConformance::fluentComposer($host)) === 4 && count(MailConformance::offenders($host, [HostMail::class])) === 3, 'without the host\'s composer named, the same files are flagged as before; offenders() passes the composers on');
+    foreach (['an unrelated interface' => [HostMail::class, UnrelatedMail::class], 'a stock MailMessage' => [\Illuminate\Notifications\Messages\MailMessage::class], 'an interface with no subclass given' => [HostComposedMail::class], 'a missing class' => ['App\\Missing']] as $what => $composers) {
+        try {
+            MailConformance::fluentComposer($host, $composers);
+            $refused = false;
+        } catch (InvalidArgumentException) {
+            $refused = true;
+        }
+        mailCheck($refused, 'fluentComposer() refuses '.$what.' as a composer');
+    }
+
     // The kit's branded views are appended: a host's published vendor/mail wins, and the kit's apply where the host has none.
     $kitMail = dirname(__DIR__).'/resources/views/mail';
     mkdir($root.'/host-mail/html', 0777, true);
@@ -130,6 +156,43 @@ try {
     [$html] = $subcopy((new FluentMailMessage)->subject('Hi')->button('Öffnen', 'https://example.test/o'));
     app()->setLocale('en');
     mailCheck(str_contains($html, 'Klappt der Knopf &quot;Öffnen&quot; nicht?') || str_contains($html, 'Klappt der Knopf "Öffnen" nicht?'), 'the subcopy uses Laravel\'s lang key, so a translation applies');
+
+    // withoutActionFallback(): no "having trouble clicking" line in either part; the action itself is kept.
+    $quiet = (new FluentMailMessage)->subject('Reminder')->paragraph('Owing.')->button('Already paid', 'https://example.test/paid', 'success')->withoutActionFallback();
+    [$html, $text] = $subcopy($quiet);
+    mailCheck(! str_contains($html, 'having trouble clicking') && ! str_contains($text, 'having trouble clicking') && str_contains($text, 'Already paid: https://example.test/paid') && $quiet->actionUrl === 'https://example.test/paid', 'withoutActionFallback() drops the fallback line from both parts and keeps the action');
+    [$html] = $subcopy((new FluentMailMessage)->subject('Hi')->withoutActionFallback()->action('Open it', 'https://example.test/o'));
+    mailCheck(! str_contains($html, 'having trouble clicking'), 'withoutActionFallback() before action() still leaves the line out');
+
+    // html(): trusted markup as written in the HTML part, never read as markdown, even across a blank line; its words in the text part.
+    $trusted = (new FluentMailMessage)->subject('Invoice')->paragraph('Typed <b>text</b> & *stars*')
+        ->html("<p>Pay by <strong>e-transfer</strong> to pay@example.test &amp; quote *INV-7*.</p>\n\n    <p>Second   block,\n  indented</p>\n<ul><li>One</li><li>Two</li></ul>")
+        ->html('<p>Line one<br>Line two</p>', 'Given plain text <kept>')
+        ->html('<p>In a <em>panel</em></p>', null, true);
+    [$html, $text] = $subcopy($trusted);
+    mailCheck(str_contains($html, '<p>Pay by <strong>e-transfer</strong> to pay@example.test &amp; quote *INV-7*.</p>') && str_contains($html, '<p>Second   block,') && ! str_contains($html, '<pre>') && ! str_contains($html, '<code>') && ! str_contains($html, '&lt;p&gt;') && ! str_contains($html, '<em>INV-7</em>'), 'html() renders its markup as written: no escaping, no markdown, and a blank line or indent does not turn the rest into text or code');
+    mailCheck(str_contains($html, 'Typed &lt;b&gt;text&lt;/b&gt; &amp; *stars*') && ! str_contains($html, '<b>text</b>'), 'every other block in the same mail is still escaped');
+    mailCheck(str_contains($text, "Pay by e-transfer to pay@example.test & quote *INV-7*.\n\nSecond block, indented\n\nOne\nTwo") && ! preg_match('/<(p|strong|ul|li|br)\b/', $text) && ! str_contains($text, '&amp;'), 'html()\'s text part is its words: tags off, entities decoded, a line per block and item');
+    mailCheck(str_contains($text, 'Given plain text <kept>') && ! str_contains($text, 'Line one'), 'html() with plain text gives the text part that, verbatim');
+    mailCheck(preg_match('~<td class="panel-item">\s*<div>\s*<p>In a <em>panel</em></p>~', $html) === 1 && str_contains($text, 'In a panel'), 'html() with $panel sets it in a panel');
+
+    // The header's name, when it links nowhere: body text by default, as before; `mail.header_name` 'heading' sets it as large and bold as a linked one.
+    $header = static fn (array $brand): string => (string) preg_replace('~^.*?<td class="header"[^>]*>(.*?)</td>.*$~s', '$1', (string) (new FluentMailMessage)->as(['name' => 'Ada & <Co>', 'url' => null, 'mail_lockup' => null, ...$brand])->subject('x')->paragraph('x')->render());
+    mailCheck(trim($header([])) === 'Ada &amp; &lt;Co&gt;', 'an unlinked header name is unchanged by default (bare, escaped text)');
+    mailCheck(preg_match('~^<span class="header-name" style="[^"]*font-size: 19px; font-weight: bold;[^"]*">Ada &amp; &lt;Co&gt;</span>$~', trim($header(['mail' => ['header_name' => 'heading']]))) === 1, 'mail.header_name heading sets the unlinked name in a heading-sized span, still escaped');
+    mailCheck(! str_contains($header(['url' => 'https://ada.example', 'mail' => ['header_name' => 'heading']]), 'header-name') && str_contains($header(['url' => 'https://ada.example', 'mail' => ['header_name' => 'heading']]), '<a href="https://ada.example"'), 'a linked name keeps the theme\'s link style, with or without the option');
+    mailCheck(! str_contains($header(['mail' => ['header_name' => 'large']]), 'header-name'), 'any other header_name value keeps the default');
+    mailCheck(\Tey\Kit\Brand::mailFor([])['header_name'] === null && \Tey\Kit\Brand::mailFor(['mail' => ['header_name' => 'heading']])['header_name'] === 'heading', 'mail.brand carries header_name, null unless set');
+
+    // Success and error buttons are green and red, not the brand's fill; primary keeps the brand's.
+    config(['mail.brand' => ['identity' => 'Synthetic', 'sender' => '', 'manage_url' => 'https://example.test/n', 'accent' => '#52525b', 'button' => '#123456']]);
+    $styled = (string) (new FluentMailMessage)->subject('x')->button('Paid', 'https://example.test/p', 'success')->button('Remind', 'https://example.test/r', 'error')->button('Open', 'https://example.test/o')->render();
+    $fill = static fn (string $class): string => preg_match('~class="button '.$class.'"[^>]*style="[^"]* color: (#[0-9a-f]{6}); background-color: (#[0-9a-f]{6});~', $styled, $m) === 1 ? $m[1].' on '.$m[2] : 'none';
+    mailCheck($fill('button-success') === '#ffffff on #15803d' && $fill('button-error') === '#ffffff on #b91c1c' && $fill('button-primary') === '#ffffff on #123456', 'success and error buttons render green and red, primary the brand\'s fill (success '.$fill('button-success').', error '.$fill('button-error').', primary '.$fill('button-primary').')');
+    preg_match('~@media \(prefers-color-scheme: dark\) \{(.*?)\[data-ogsb\]~s', $styled, $media);
+    $dark = \Tey\Kit\Brand::mailButton([], 'error');
+    mailCheck(str_contains($media[1] ?? '', ".button-error {\nbackground-color: {$dark['background_dark']} !important;") && str_contains($media[1] ?? '', '.button-success {') && str_contains($styled, '[data-ogsb] .button-success {') && strpos($media[1] ?? '', '.button-success {') > strpos($media[1] ?? '', '.button {'), 'the dark scheme keeps success and error green and red, after the brand\'s .button rule');
+    config(['mail.brand' => []]);
 
     $invite = new InviteNotification('Ada', 'Acme', 'Synthetic', 'https://example.test/i/1', CarbonImmutable::parse('2026-01-02'), 'Come & see');
     $mail = $invite->toMail(new stdClass);

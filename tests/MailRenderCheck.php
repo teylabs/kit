@@ -162,6 +162,26 @@ try {
         }
         renderCheck(is_file($file) && file_get_contents($file) === $html, $name.': browser/mail/'.$name.'.html is the current render (run with --write after changing the mail views)');
     }
+    // Status buttons, a trusted HTML block and a heading-sized unlinked name, as a business's reminder mail has them: green and red at 4.5:1 in light and dark,
+    // the dark fills 3:1 on the card, no fallback line. The browser suite opens this snapshot too.
+    $status = (new FluentMailMessage)->as([...$orange, 'name' => 'Alder & Birch Studio', 'url' => null, 'mail_lockup' => null, 'mail' => ['header_name' => 'heading']])->subject('Invoice INV-7 is due')
+        ->headline('Invoice INV-7 is due')->paragraph('Alder & Birch Studio · Kitchen refit')
+        ->html('<p>Owing <strong>$1,240.00</strong><br>Due 12 January 2027</p>')
+        ->button('Already paid', 'https://acme.test/r/paid', 'success')->button('Remind client', 'https://acme.test/r/remind', 'error')->button('Open the invoice', 'https://acme.test/r/open')
+        ->withoutActionFallback();
+    $html = (string) $status->render();
+    foreach (['success', 'error'] as $name) {
+        $fill = Brand::mailButton([], $name);
+        renderCheck(str_contains($html, 'class="button button-'.$name.'"') && str_contains($html, ' color: '.$fill['foreground'].'; background-color: '.$fill['background'].';') && Brand::contrast($fill['foreground'], $fill['background']) >= 4.5 && Brand::contrast($fill['foreground_dark'], $fill['background_dark']) >= 4.5 && Brand::contrast($fill['background_dark'], Brand::MAIL_CARD_DARK) >= 3.0, 'status-buttons: the '.$name.' button is '.$fill['foreground'].' on '.$fill['background'].' ('.round(Brand::contrast($fill['foreground'], $fill['background']), 2).':1), dark '.$fill['foreground_dark'].' on '.$fill['background_dark'].' ('.round(Brand::contrast($fill['background_dark'], Brand::MAIL_CARD_DARK), 2).':1 on the card)');
+    }
+    $bare = (string) preg_replace('/ style="[^"]*"/', '', $html);
+    renderCheck(str_contains($bare, '<span class="header-name">Alder &amp; Birch Studio</span>') && ! str_contains($html, 'kit-lockup:') && ! str_contains($html, 'having trouble clicking') && str_contains($bare, '<p>Owing <strong>$1,240.00</strong><br>Due 12 January 2027</p>'), 'status-buttons: the unlinked name is a heading, the trusted block is as written, and there is no fallback line');
+    $file = $snapshots.'/status-buttons.html';
+    $html = str_replace('overflow-wrap: break-word; word-wrap: break-word;', 'word-break: break-all;', $html);
+    if ($write) {
+        file_put_contents($file, $html);
+    }
+    renderCheck(is_file($file) && file_get_contents($file) === $html, 'status-buttons: browser/mail/status-buttons.html is the current render (run with --write after changing the mail views)');
     if ($write) {
         copy($plated, $snapshots.'/lockup.png');
     }

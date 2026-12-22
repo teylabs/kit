@@ -157,7 +157,7 @@ final class Brand
             $footer['sender'] = implode(' · ', array_filter([trim((string) ($scope['postal_address'] ?? '')), trim((string) ($scope['support_email'] ?? ''))], fn (string $part) => $part !== ''));
         }
 
-        return ['header_url' => $headerUrl, 'powered_by' => $powered, 'name' => self::name(), 'identity' => self::identity(), 'footer_identity' => $footer['identity'], 'sender' => $footer['sender'], 'credit' => (string) self::get('credit_verb').' by', 'legal_name' => self::isPrivate() ? '' : (string) self::get('legal_name'), 'address' => self::isPrivate() ? '' : (string) self::get('postal_address'), 'contact' => (string) self::get('support_email'), 'accent' => self::accent(), 'accent_foreground' => $tokens['accent_foreground'], 'accent_strong' => $tokens['accent_strong'], 'ink' => $tokens['ink'], 'button' => self::mailButtonColour($tokens), 'button_dark' => self::mailButtonDarkColour(), 'mark' => self::markFile(), 'lockup' => self::mailLockup(), 'manage_url' => $footer['manage']['url']];
+        return ['header_url' => $headerUrl, 'powered_by' => $powered, 'name' => self::name(), 'identity' => self::identity(), 'footer_identity' => $footer['identity'], 'sender' => $footer['sender'], 'credit' => (string) self::get('credit_verb').' by', 'legal_name' => self::isPrivate() ? '' : (string) self::get('legal_name'), 'address' => self::isPrivate() ? '' : (string) self::get('postal_address'), 'contact' => (string) self::get('support_email'), 'accent' => self::accent(), 'accent_foreground' => $tokens['accent_foreground'], 'accent_strong' => $tokens['accent_strong'], 'ink' => $tokens['ink'], 'button' => self::mailButtonColour($tokens), 'button_dark' => self::mailButtonDarkColour(), 'header_name' => self::mailHeaderName(), 'mark' => self::markFile(), 'lockup' => self::mailLockup(), 'manage_url' => $footer['manage']['url']];
     }
 
     /**
@@ -537,6 +537,9 @@ final class Brand
         return $written ? $plated : null;
     }
 
+    /** The `success` and `error` mail buttons' light fill: Tailwind's green-700 and red-700, each holding 4.5:1 under a white label. */
+    public const MAIL_STATUS_BUTTONS = ['success' => '#15803d', 'error' => '#b91c1c'];
+
     /** The dark mail card (`.inner-body` under `prefers-color-scheme: dark` in the mail layout): the dark button holds 3:1 against it. */
     public const MAIL_CARD_DARK = '#18181b';
 
@@ -545,15 +548,16 @@ final class Brand
      * when the `button` role is ink (`style` mono), else the accent (BrandAssets::configuredAccent(), so an empty accent takes the theme's). The dark fill is
      * `kit.brand.mail.button_dark`, else the dark accent when one is set, else the light fill. A colour that isn't a #rrggbb is
      * ignored, never printed. The label is white or near-black, whichever holds 4.5:1 on the fill (white when both do), else the higher of the two.
+     * A `success` or `error` button is green or red (MAIL_STATUS_BUTTONS) whatever the brand, in both schemes, its dark fill lifted and its label chosen the same way.
      *
      * @param  array<string, mixed>  $brand  `mail.brand`
      * @return array{background: string, foreground: string, background_dark: string, foreground_dark: string}
      */
-    public static function mailButton(array $brand): array
+    public static function mailButton(array $brand, string $color = 'primary'): array
     {
         $valid = fn (mixed $value): ?string => is_string($value) && preg_match('/\A#[0-9a-fA-F]{6}\z/', trim($value)) === 1 ? strtolower(trim($value)) : null;
-        $light = $valid($brand['button'] ?? null) ?? $valid($brand['accent'] ?? null) ?? self::NEUTRAL_ACCENT;
-        $dark = $valid($brand['button_dark'] ?? null) ?? $light;
+        $light = self::MAIL_STATUS_BUTTONS[$color] ?? $valid($brand['button'] ?? null) ?? $valid($brand['accent'] ?? null) ?? self::NEUTRAL_ACCENT;
+        $dark = isset(self::MAIL_STATUS_BUTTONS[$color]) ? $light : ($valid($brand['button_dark'] ?? null) ?? $light);
         // A dark fill under 3:1 on the dark card vanishes there (a near-black button on a near-black card), set or derived: it is lightened until it holds 3:1.
         $dark = self::mailButtonForDarkCard($dark);
 
@@ -601,6 +605,14 @@ final class Brand
         } catch (\Throwable) {
             return self::accent();
         }
+    }
+
+    /** How the mail header prints a name that links nowhere: `heading` (`kit.brand.mail.header_name`) as large and bold as a linked one, else null (body text). */
+    private static function mailHeaderName(): ?string
+    {
+        $mail = self::get('mail');
+
+        return is_array($mail) && ($mail['header_name'] ?? null) === 'heading' ? 'heading' : null;
     }
 
     /** The mail button's dark fill before mailButton() lifts it to 3:1: `kit.brand.mail.button_dark`, else a set `accent_dark`, else null (the light fill). */

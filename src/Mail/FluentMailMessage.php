@@ -16,7 +16,7 @@ use Tey\Kit\Brand;
  * body in PHP as ordered blocks; one generic view renders them through the mail layout in use (the kit's branded one when `mail.brand`
  * is applied, Laravel's otherwise), so no mail ever owns a markdown or Blade template. Text is escaped by default, exactly once (escape());
  * markdown()/markdownLines()/markdownView() are the explicit raw escape hatches. Only markdown components and simple tables are used,
- * so output stays email-client safe. Stock line()/greeting()/action() keep working and land in order. It needs no service provider:
+ * so output stays email-client safe. html() is the one way to pass trusted markup as it is. Stock line()/greeting()/action() keep working and land in order. It needs no service provider:
  * the constructor registers its view namespace and component path.
  */
 class FluentMailMessage extends MailMessage
@@ -33,6 +33,9 @@ class FluentMailMessage extends MailMessage
     public ?string $preheaderText = null;
 
     public bool $securityMail = false;
+
+    /** Whether the mail carries Laravel's "If you're having trouble clicking…" line under its action (withoutActionFallback()). */
+    public bool $actionFallback = true;
 
     /** @var array<string, mixed>|null this message's own `mail.brand` (as()); null renders with the configured one */
     public ?array $kitBrand = null;
@@ -178,6 +181,27 @@ class FluentMailMessage extends MailMessage
     public function paragraph(string $text): static
     {
         return $this->compose('markdown', fn (Closure $e): string => $e($text));
+    }
+
+    /**
+     * Trusted HTML, NOT escaped: markup the app already rendered or escaped itself (a document's rendered wording, a note passed through e() and nl2br()).
+     * The HTML part gets it as written, never read as markdown; the text part gets `$plain`, else its words (tags off, entities decoded, a line per
+     * `<br>` and block). `$panel` sets it in a panel. Never pass it text a person typed.
+     */
+    public function html(string $html, ?string $plain = null, bool $panel = false): static
+    {
+        // One HTML block from its first line to its last: CommonMark ends a raw HTML block at a blank line and reads what follows as markdown.
+        $block = '<div>'."\n".trim((string) preg_replace('/\n[ \t]*(?=\n)/', '', str_replace(["\r\n", "\r"], "\n", $html)))."\n".'</div>';
+
+        return $this->block($panel ? 'panel' : 'html', $block, ['plain' => $plain ?? self::words($html)]);
+    }
+
+    /** Leaves out Laravel's "If you're having trouble clicking…" line under the mail's action. The action (actionText, actionUrl) is unchanged. */
+    public function withoutActionFallback(): static
+    {
+        $this->actionFallback = false;
+
+        return $this;
     }
 
     /** @param  array<string, scalar|null>  $facts  label => value, rendered as bold label lines (null values skipped). */
@@ -352,7 +376,7 @@ class FluentMailMessage extends MailMessage
     /** @return array<string, mixed> */
     public function data(): array
     {
-        $data = [...parent::data(), 'blocks' => $this->blocks, 'preheader' => $this->preheaderText, 'security' => $this->securityMail, 'kitBrand' => $this->kitBrand, 'legal' => $this->legalLine];
+        $data = [...parent::data(), 'blocks' => $this->blocks, 'preheader' => $this->preheaderText, 'security' => $this->securityMail, 'kitBrand' => $this->kitBrand, 'legal' => $this->legalLine, 'actionFallback' => $this->actionFallback];
         // The sign-off as its lines, each escaped, kept on its own line: a hard break between them in the html part.
         $lines = $this->signOff === null ? [] : (preg_split('/\R/', $this->signOff) ?: []);
         $data['signOff'] = $lines === [] ? null : ['markdown' => implode("  \n", array_map(self::escape(...), $lines)), 'plain' => implode("\n", $lines)];
@@ -408,6 +432,19 @@ class FluentMailMessage extends MailMessage
     public static function escape(string $text): string
     {
         return (string) preg_replace('/[!-\/:-@\[-`{-~]/', '\\\\$0', $text);
+    }
+
+    /** HTML's words for a plain-text part: a line per `<br>`, a blank line between blocks, tags off, entities decoded, runs of spaces collapsed. */
+    private static function words(string $html): string
+    {
+        $text = (string) preg_replace('/\s+/', ' ', $html);
+        $text = (string) preg_replace('#<br\s*/?>#i', "\n", $text);
+        $text = (string) preg_replace('#</(?:li|tr)>#i', "\n", $text);
+        $text = (string) preg_replace('#</(?:p|div|h[1-6]|blockquote|ul|ol|table|pre)>#i', "\n\n", $text);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = implode("\n", array_map('trim', explode("\n", $text)));
+
+        return trim((string) preg_replace('/\n{3,}/', "\n\n", $text));
     }
 
     private static function url(string $url): string

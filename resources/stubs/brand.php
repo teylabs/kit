@@ -25,6 +25,7 @@ return [
     // 'mail' => [
     //     'button' => null,
     //     'button_dark' => null,
+    //     'header_name' => null,
     // ],
     // 'accent' => '#52525b',
     // 'accent_foreground' => '#ffffff',

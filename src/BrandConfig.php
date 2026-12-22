@@ -17,7 +17,7 @@ use RuntimeException;
  * empty string in config/brand.php and any other value are invalid: in local and testing that throws, naming the key (except under the lenient commands, see
  * LENIENT_COMMANDS); anywhere else it is logged and the key takes the kit's default, never an empty value. A key that resolves unset (null, or an empty
  * string) is left out of `kit.brand`, so `config('kit.brand.<key>')` is null and `config('kit.brand.<key>', $fallback)` returns the fallback.
- * `icon_colours` (`mono` or `full`) and `icon_padding` (0 up to 0.5) are validated the same way (CHOICES).
+ * `icon_colours` (`mono` or `full`), `icon_padding` (0 up to 0.5) and `mail.header_name` (`heading`) are validated the same way (CHOICES).
  */
 final class BrandConfig
 {
@@ -39,6 +39,7 @@ final class BrandConfig
         'mail_lockup' => null,
         'mail.button' => null,
         'mail.button_dark' => null,
+        'mail.header_name' => null,
         'accent' => '#52525b',
         'accent_foreground' => '#ffffff',
         'accent_strong' => null,
@@ -83,14 +84,14 @@ final class BrandConfig
     ];
 
     /** The keys that never had an env variable (set only in config). */
-    public const CONFIG_ONLY = ['own', 'icon_colours', 'icon_padding', 'icon_background'];
+    public const CONFIG_ONLY = ['own', 'icon_colours', 'icon_padding', 'icon_background', 'mail.header_name'];
 
     /** The colour keys, validated as they resolve. `header_rule` also takes `accent`, `icon_background` also takes `none`. */
     public const COLOURS = ['mail.button', 'mail.button_dark', 'accent', 'accent_foreground', 'accent_strong', 'accent_dark', 'accent_dark_foreground', 'ink', 'header_rule',
         'background', 'card', 'border', 'muted', 'input', 'background_dark', 'card_dark', 'border_dark', 'muted_dark', 'input_dark', 'link', 'link_dark', 'icon_background'];
 
     /** The other keys validated as they resolve, as the colours are: each => what it takes. */
-    private const CHOICES = ['icon_colours' => "'mono' or 'full'", 'icon_padding' => 'a number from 0 up to (not including) 0.5'];
+    private const CHOICES = ['icon_colours' => "'mono' or 'full'", 'icon_padding' => 'a number from 0 up to (not including) 0.5', 'mail.header_name' => "'heading'"];
 
     public const SOURCE_CONFIG = 'config';
 
@@ -254,6 +255,9 @@ final class BrandConfig
         }
         if ($key === 'icon_colours') {
             return in_array($value, ['mono', 'full'], true) ? $value : false;
+        }
+        if ($key === 'mail.header_name') {
+            return $value === 'heading' ? $value : false;
         }
 
         return (is_int($value) || is_float($value)) && $value >= 0 && $value < 0.5 ? (float) $value : false;

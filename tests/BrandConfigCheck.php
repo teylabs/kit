@@ -175,6 +175,13 @@ KIT_BRAND_IDENTITY=
     boot($root);
     check(config('kit.brand.icon_colours') === 'mono' && config('kit.brand.icon_padding') === null && config('kit.brand.header_rule') === null && str_contains(logged($root), 'kit.brand.icon_padding (config/brand.php) is -0.1'), 'production: an invalid icon key takes the kit default, logged; none is only for icon_background');
 
+    // mail.header_name: 'heading' or null, validated like the icon choices.
+    $roots[] = $root = host("APP_ENV=local\n", "<?php return ['mail' => ['header_name' => 'heading']];");
+    boot($root);
+    check(config('kit.brand.mail.header_name') === 'heading' && BrandConfig::sources()['mail.header_name'] === 'config', 'mail.header_name heading resolves from config/brand.php');
+    $roots[] = $root = host("APP_ENV=local\n", "<?php return ['mail' => ['header_name' => 'large']];");
+    check(refuses(fn () => boot($root), "kit.brand.mail.header_name (config/brand.php) is 'large', which is not 'heading'"), "local: mail.header_name 'large' throws, naming what the key takes");
+
     // Every key's source is config or default.
     $roots[] = $root = host("APP_ENV=testing\nKIT_BRAND_LEGAL_NAME=\"Env Co\"\n", "<?php return ['accent' => '#123456'];");
     boot($root);
