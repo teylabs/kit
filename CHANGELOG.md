@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.178.0
+
+Features affected: none (the mcp feature's classes, not its resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Changed
+
+- **An MCP request reads the workspaces its connection covers once** (#991). Per-tool repeats were already gone on main: a tools/list or tools/call costs the same whatever the number of tools (the tool gates share one read of the connection's coverage, and membership, capabilities and permissions go through the request's memos). One repeat was left: `WorkspaceConnection::workspaces()`, three queries, ran once in the binding, again for `workspaces_list`'s registration, and again in the consent gate on a call. It now answers once per request through RequestMemo, and any write in the request (a revoke, `extend()`) empties it. It authorizes nothing: a call still checks the connection's coverage in its workspace, and `workspaces_list`'s answer, which names each workspace, still reads it fresh (`workspaces(..., fresh: true)`). With 13 gated tools a tools/list goes from 21 to 18 queries and a tools/call from 29 to 23, not counting Passport's own bearer-token reads. Every connection authorization still reads afresh (the binding's guard, `Context::principal` and each operation's guard), so what is left above the issue's target of about 15 is those deliberate reads. What each tool returns, and every authorization and row-level security check, is unchanged.
+
+Checked by test:mcp-query-budget (new): 13 gated tools through StartKitRequest, concierge.active, BindMcpConnection and laravel/mcp's dispatch. A tools/list stays within 18 queries, a tools/call within 23, and each reads the covered workspaces once. The connection's coverage is read by the binding's guard and once for every tool gate, and on a call fresh again in `Context::principal`. A tool that revokes its own connection from the workspace mid-call is then denied by the connection guard and the tool gate in that same request, and the next request is refused. The list budget fails on v0.171.5 (21). Not covered: Passport's bearer guard (`auth:api`, driven by a resolved user here), PostgreSQL with row-level security, and a consumer app's own tools and operations.
+
 ## v0.177.0
 
 Features affected: none (a kit component, `Kit/Calendar/MonthHeat.vue`, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.

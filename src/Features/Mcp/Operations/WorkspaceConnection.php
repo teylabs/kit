@@ -86,10 +86,16 @@ class WorkspaceConnection
      * its default) is the connection row, as before 0.76; any other is its live mcp_connection_workspaces row. Revoking the default moves the default (revoke()), so
      * the default is never a revoked row while the connection lives.
      *
+     * Read once per request (RequestMemo): the binding, the tool gates and each operation's connection guard share it, and any write in the request (a revoke, a
+     * removed grant, extend()) empties the memo, so a later check reads afresh. `$fresh` always reads the database: Context::principal's check just before a call runs.
+     *
      * @return list<string>|null
      */
-    public static function coverage(int $connectionId, int $actorId, int $workspaceId): ?array
+    public static function coverage(int $connectionId, int $actorId, int $workspaceId, bool $fresh = false): ?array
     {
+        if (! $fresh) {
+            return \Tey\Kit\Features\Core\RequestMemo::instance()->get('mcp-coverage:'.$connectionId.':'.$actorId.':'.$workspaceId, fn (): ?array => self::coverage($connectionId, $actorId, $workspaceId, true));
+        }
         $connection = DB::table('mcp_connections')->where('id', $connectionId)->where('actor_id', $actorId)->whereNull('revoked_at')->first();
         if ($connection === null) {
             return null;
@@ -143,8 +149,14 @@ class WorkspaceConnection
         return $user !== null && Workspaces::query()->memberOf($user)->whereKey($workspaceId)->exists();
     }
 
-    /** @return list<int> The workspaces a live connection covers: its default first, then the others in the order they were added. */
+    /** @return list<int> The workspaces a live connection covers: its default first, then the others in the order they were added. Read once per request (RequestMemo), as coverage(). */
     public static function workspaces(int $connectionId): array
+    {
+        return \Tey\Kit\Features\Core\RequestMemo::instance()->get('mcp-workspaces:'.$connectionId, fn (): array => self::readWorkspaces($connectionId));
+    }
+
+    /** @return list<int> */
+    private static function readWorkspaces(int $connectionId): array
     {
         $default = DB::table('mcp_connections')->where('id', $connectionId)->whereNull('revoked_at')->value('workspace_id');
         if ($default === null) {
