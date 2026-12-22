@@ -13,6 +13,7 @@ use Inertia\Middleware as InertiaMiddleware;
 use Inertia\ResponseFactory;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
+use Laravel\Fortify\Contracts\PasswordResetResponse;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\UpdatesUserPasswords;
@@ -40,6 +41,7 @@ use Tey\Kit\Features\SessionUi\Contracts\ConfirmPasswordCancelUrl;
 use Tey\Kit\Features\SessionUi\Fortify\NeutralResetLinkResponse;
 use Tey\Kit\Features\SessionUi\Fortify\PasswordConfirmed;
 use Tey\Kit\Features\SessionUi\Fortify\ResetPassword;
+use Tey\Kit\Features\SessionUi\Fortify\SignInAfterReset;
 use Tey\Kit\Features\SessionUi\Fortify\SignInDefaults;
 use Tey\Kit\Features\SessionUi\Fortify\UpdatePassword;
 use Tey\Kit\Features\SessionUi\Fortify\UpdateProfile;
@@ -184,7 +186,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // Registration is Fortify's `registration` feature (off by the kit's defaults: accounts come from invitations), gated by Concierge's registration mode
         // (closed by the kit's defaults; closed makes /register a 404). With both on, /register is the kit's Auth/Register page, posting to Fortify, which creates
         // the account with the app's CreatesNewUsers action, and sign in links to it in Concierge's open mode only (Registration::open, its answer to that question).
-        Fortify::loginView(fn () => Inertia::render('Auth/Login/Page', new LoginViewModel('Sign in', session('status'), self::localLogin(), self::registerLink(), PasskeyOffer::signIn(), Features::enabled(Features::resetPasswords()) ? '/forgot-password' : null)));
+        // The email is the old input's: the address just reset (SignInAfterReset), or the one a failed sign-in was tried with.
+        Fortify::loginView(fn () => Inertia::render('Auth/Login/Page', new LoginViewModel('Sign in', session('status'), self::localLogin(), self::registerLink(), PasskeyOffer::signIn(), Features::enabled(Features::resetPasswords()) ? '/forgot-password' : null, is_string($email = old('email')) ? $email : null)));
         Fortify::registerView(fn () => Inertia::render('Auth/Register/Page', new RegisterViewModel('Create an account', status: session('status'))));
         // Password reset by emailed link (Fortify's resetPasswords): asking for the link, then choosing the new password under the kit's policy.
         Fortify::requestPasswordResetLinkView(fn () => Inertia::render('Auth/ForgotPassword/Page', new ChallengeViewModel('Reset your password', session('status'))));
@@ -193,6 +196,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         foreach ([SuccessfulPasswordResetLinkRequestResponse::class, FailedPasswordResetLinkRequestResponse::class] as $contract) {
             $this->app->extend($contract, fn (object $response): object => NeutralResetLinkResponse::replaces($response) ? new NeutralResetLinkResponse : $response);
         }
+        // A reset lands on sign in with its address filled in (SignInAfterReset, as old input); a host's own PasswordResetResponse wins, as above.
+        $this->app->extend(PasswordResetResponse::class, fn (object $response): object => SignInAfterReset::replaces($response) ? new SignInAfterReset($response) : $response);
         Fortify::resetPasswordView(fn ($request) => Inertia::render('Auth/ResetPassword/Page', new ResetPasswordViewModel('Choose a new password', (string) $request->route('token'), (string) $request->query('email', ''), session('status'))));
         // Password confirmation (Fortify's password.confirm): Cancel is the bound ConfirmPasswordCancelUrl's (the kit's ConfirmPasswordCancel unless the host binds
         // its own); confirming returns to the intended URL only when it is on the app (SafeRedirect, in PasswordConfirmed).

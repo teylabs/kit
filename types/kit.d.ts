@@ -943,6 +943,7 @@ email: string,
 } | null,
 readonly register: string | null,
 readonly forgot: string | null,
+readonly email: string | null,
 readonly passkey: {
 options_url: string,
 login_url: string,

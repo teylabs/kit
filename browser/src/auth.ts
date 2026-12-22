@@ -11,7 +11,7 @@ import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
 // Register takes ?flow=: `invited` (the address shown as text and posted through `submit`) or `workspace` (shown, not posted), a host's own sign-up through the
 // view model; without it, Fortify's open /register. `?register` gives Login its "Create an account" link. Any other page a response names (the invitation page
 // a redirect lands on) is a stand-in that shows its `status`, unless the page under test is that page (`?auth=Auth/Invitation/Show`). `?passkey` gives Login
-// Fortify's passkey sign-in endpoints, so Sign in with a passkey shows where the browser can.
+// Fortify's passkey sign-in endpoints, so Sign in with a passkey shows where the browser can. `?email` gives Login the address just reset (its `email`).
 const pages = import.meta.glob(['@/pages/Auth/*/Page.vue', '@/pages/Mcp/Authorize/Page.vue', '@/pages/Workspace/Account/Security/Page.vue', '@/pages/Workspace/Sections/Index/Page.vue', '@/pages/Workspace/Settings/Connections/Page.vue'], { eager: true }) as Record<string, { default: object }>;
 // ?auth=PasskeyOffer: the post-sign-up passkey offer (core's PasskeyOffer) on a bare page, with the shared `passkeyOffer` as session-ui shares it: Fortify's
 // registration and its password confirmation (`&noconfirm`: the host turned that off, so no confirm_url).
@@ -116,7 +116,7 @@ const props = {
     ...(name === 'Workspace/Account/Security' ? security : {}),
     ...(name === 'Workspace/Settings/Connections' ? connections : {}),
     ...(name === 'PasskeyOffer' ? { passkeyOffer: { options_url: '/user/passkeys/options', store_url: '/user/passkeys', confirm_url: query.has('noconfirm') ? null : '/user/confirm-password', dismiss_url: '/me/passkey-offer' } } : {}),
-    email: name === 'ResetPassword' || (name === 'Register' && flow) ? 'ada@example.com' : null,
+    email: name === 'ResetPassword' || (name === 'Register' && flow) || (name === 'Login' && query.has('email')) ? 'ada@example.com' : null,
     register: query.has('register') ? '/register' : null,
     token: 'token',
     localLogin: null,
