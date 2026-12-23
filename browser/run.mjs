@@ -6097,6 +6097,70 @@ test('ImageChoice: 56 and 64px tiles that fit 390px, light and dark, with no axe
     }
 });
 
+// ModelSelect (?model-select): an AI key's model from the kit's list (docs/ai-models.md). Blank becomes the provider's default, by name, so a blank model is
+// never posted; a key saved blank shows its default; a saved model the list doesn't name is kept; typed text is used as typed, or as the listed model it
+// names; another provider moves to its default; a provider the list doesn't know is free text.
+const modelPosted = (tab, name) => tab.inputValue(`input[type="hidden"][name="${name}"]`);
+test('ModelSelect: the default preselected by name, never blank; listed models by name with their ids; a typed model; another provider moves to its default', async () => {
+    await onPage('model-select', async (tab) => {
+        const picker = tab.getByRole('combobox', { name: 'Model', exact: true });
+        assert.equal(await picker.inputValue(), 'Claude Sonnet 5.5', 'a new key shows the default by name');
+        assert.equal(await modelPosted(tab, 'model'), 'claude-sonnet-5-5', 'and posts its id');
+        assert.equal(await tab.textContent('[data-chosen]'), 'claude-sonnet-5-5', 'v-model gets the default too');
+        assert.equal(await modelPosted(tab, 'saved_blank'), 'claude-sonnet-5-5', 'a key saved blank shows the default');
+        assert.equal(await tab.textContent('[data-blank]'), 'claude-sonnet-5-5');
+        assert.equal(await tab.getByRole('combobox', { name: 'Office Claude\'s model' }).getAttribute('aria-invalid'), 'true', 'its Field error marks it invalid');
+        assert.equal(await modelPosted(tab, 'saved_custom'), 'claude-sonnet-5-5-20261101', 'a saved model the list does not name is kept');
+        assert.equal(await tab.getByRole('combobox', { name: 'Dated snapshot\'s model' }).inputValue(), 'claude-sonnet-5-5-20261101');
+        assert.equal(await tab.locator('input[name="other"]').evaluate((input) => [input.type, input.value].join(':')), 'text:', 'a provider the list does not know is free text');
+
+        await picker.click();
+        assert.deepEqual(await tab.getByRole('option').evaluateAll((options) => options.map((o) => o.textContent.replace(/\s+/g, ' ').trim())), ['Claude Opus 5.6 claude-opus-5-6', 'Claude Sonnet 5.5 Default · claude-sonnet-5-5', 'Claude Haiku 5.5 claude-haiku-5-5'], 'each model by name with its id; the default says so');
+        await tab.getByRole('option', { name: /Claude Opus 5\.6/ }).click();
+        assert.equal(await modelPosted(tab, 'model'), 'claude-opus-5-6', 'choosing a model posts its id');
+
+        await picker.click();
+        await picker.fill('claude-opus-5-6-preview');
+        await tab.getByRole('option', { name: 'Use “claude-opus-5-6-preview”' }).click();
+        assert.equal(await modelPosted(tab, 'model'), 'claude-opus-5-6-preview', 'a model that is not listed is used as typed');
+        assert.equal(await picker.inputValue(), 'claude-opus-5-6-preview');
+        await picker.click();
+        await picker.fill('CLAUDE-HAIKU-5-5');
+        await tab.keyboard.press('ArrowDown');
+        await tab.getByRole('option', { name: 'Use “CLAUDE-HAIKU-5-5”' }).click();
+        assert.equal(await modelPosted(tab, 'model'), 'claude-haiku-5-5', 'a typed id of a listed model chooses that model');
+        assert.equal(await picker.inputValue(), 'Claude Haiku 5.5');
+
+        await tab.getByRole('combobox', { name: 'Provider' }).click();
+        await tab.getByRole('option', { name: 'OpenAI' }).click();
+        assert.equal(await modelPosted(tab, 'model'), 'gpt-6.2-sol', 'another provider moves to its default');
+        assert.equal(await picker.inputValue(), 'GPT-6.2 Sol');
+        await tab.getByRole('combobox', { name: 'Provider' }).click();
+        await tab.getByRole('option', { name: 'Mistral' }).click();
+        assert.equal(await tab.locator('input[name="model"]').evaluate((input) => input.type), 'text', 'a provider the list does not know takes free text');
+    });
+});
+
+// At 1280 and 390px, light and dark: the pickers fit the page, the list opens within it, and axe with contrast passes, open and closed.
+// KIT_MODEL_SELECT_SCREENSHOT=<path prefix> saves each with the list open.
+test('ModelSelect: fits 390px, light and dark, with no axe violations (contrast included), open and closed', async () => {
+    for (const scheme of ['light', 'dark']) {
+        for (const width of [1280, 390]) {
+            await onPage(scheme === 'dark' ? 'model-select&dark' : 'model-select', async (tab) => {
+                const where = `${scheme} ${width}`;
+                assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${where}: axe with contrast, closed`);
+                await tab.getByRole('combobox', { name: 'Model', exact: true }).click();
+                const list = await tab.getByRole('listbox').boundingBox();
+                assert.ok(list && list.x >= 0 && list.x + list.width <= width, `${where}: the list opens within the page`);
+                // Open, `region` is off: the list is portalled to <body>, outside the landmarks, as every kit menu's panel (menuAxe).
+                assert.deepEqual(await tab.evaluate(async () => (await window.axe.run(document, { rules: { 'color-contrast': { enabled: true }, region: { enabled: false } } })).violations.map((v) => v.id)), [], `${where}: axe with contrast, open`);
+                if (process.env.KIT_MODEL_SELECT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_MODEL_SELECT_SCREENSHOT}-${scheme}-${width}.png` });
+            }, { width, height: 760 });
+        }
+    }
+});
+
 // The no-JavaScript Blade components (docs/blade.md; tests/BladeComponentsCheck.php writes the snapshots in blade/ and fails when they fall behind the
 // components), opened in Chromium with JavaScript OFF on a stand-in origin, styled by this build's Tailwind: each form submits as a plain POST with the CSRF
 // token (and `_method=PUT` where spoofed), the label focuses its input, the error is an alert the input names. Then, in a context with scripts, axe with

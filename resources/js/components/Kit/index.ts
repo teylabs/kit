@@ -341,6 +341,9 @@ export { default as AddressFieldset } from './Form/AddressFieldset.vue';
 /** @deprecated Use TextAddress, which it is; removed in the next minor release. */
 export { default as AddressText } from './Text/TextAddress.vue';
 export { default as RegionSelect } from './Form/RegionSelect.vue';
+// An AI key's model: the provider's models by name from AiModels::picker(), the default preselected, free text for one not listed (docs/ai-models.md).
+export { default as ModelSelect } from './Form/ModelSelect.vue';
+export type { AiModelPicker } from './Form/ModelSelect.vue';
 export {
     addressLines,
     countryName,
