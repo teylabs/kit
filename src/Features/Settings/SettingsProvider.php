@@ -21,6 +21,7 @@ use Tey\Kit\Features\Settings\Integrations\Mcp\ReadSettings;
 use Tey\Kit\Features\Settings\Integrations\Mcp\ReadSetup;
 use Tey\Kit\Features\Settings\Integrations\Mcp\UpdateSettings;
 use Tey\Kit\Features\Settings\Mail\DnsLookup;
+use Tey\Kit\Features\Settings\Mail\PlatformMail;
 use Tey\Kit\Features\Settings\Mail\ResendSendingDomains;
 use Tey\Kit\Features\Settings\Mail\SendingDomains;
 use Tey\Kit\Features\Settings\Mail\SystemDnsLookup;
@@ -43,6 +44,8 @@ final class SettingsProvider extends ServiceProvider implements Contributes
     {
         // Workspace mail identity: every FluentMailMessage built inside a workspace takes its sender, address and reply-to from it.
         FluentMailMessage::resolveIdentityUsing(fn (?object $sender): ?array => WorkspaceMailIdentity::resolve($sender));
+        // The platform's mail footer: an operator's saved mailing address and credit line over kit.brand's (Settings › Platform mail).
+        FluentMailMessage::platformFooterUsing(fn (): array => PlatformMail::saved());
         // A workspace's first mail from the shared sending domain keeps its address, whatever its later slug. The mail has already gone, so a failed
         // write is reported and never fails the send (a retry would send it twice); the next mail tries again.
         // Just before a mail goes, a From on the shared domain that another workspace kept goes from the platform address instead (a mail resolved
@@ -70,7 +73,9 @@ final class SettingsProvider extends ServiceProvider implements Contributes
         $registry->routes(__DIR__.'/routes/settings.php', 'web', $routes)
             ->tools(in_array('mcp', $features, true) ? [ReadSettings::class, UpdateSettings::class, ReadMailIdentity::class, ReadSetup::class] : [])
             ->settingsSection('workspace', 'general', 'General', 'The workspace display name and timezone.', 'settings.read', 'Workspace', -10, 'sliders-horizontal', keywords: ['name', 'rename', 'timezone', 'locale', 'details'])
-            ->settingsSection('workspace', 'email', 'Email sending', 'The sender name, from address and reply-to of mail from this workspace.', 'settings.read', 'Workspace', -5, 'mail', keywords: ['smtp', 'sender', 'from', 'reply-to', 'domain', 'notifications'])
+            ->settingsSection('workspace', 'email', 'Email sending', 'The sender name, from address, reply-to and sign-off of mail from this workspace.', 'settings.read', 'Workspace', -5, 'mail', keywords: ['smtp', 'sender', 'from', 'reply-to', 'domain', 'notifications', 'signature', 'sign-off', 'mailing address', 'footer'])
+            // Listed for the platform's operators only (SettingsSections).
+            ->settingsSection('workspace', 'platform-mail', 'Platform mail', 'The mailing address and credit line at the foot of the platform’s email.', PlatformMail::ABILITY, 'Platform', 950, 'mail', keywords: ['email', 'footer', 'credit', 'address', 'operator'])
             ->settingsSection('workspace', 'setup', 'Setup', 'What is set up, what is missing, and how to fix each: mail, media, security and the queue.', 'settings.write', 'Workspace', 900, 'gauge', keywords: ['status', 'health', 'configuration', 'queue', 'storage', 'checklist'])
             ->scopes(['settings.read' => 'Read workspace settings', 'settings.write' => 'Update workspace settings'])
             ->abilities(['settings.read' => 'workspace.settings', 'settings.write' => 'workspace.settings'])

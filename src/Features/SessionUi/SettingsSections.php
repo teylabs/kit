@@ -7,7 +7,9 @@ use RuntimeException;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Principal;
+use Illuminate\Support\Facades\Gate;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
 /** What the settings landing pages list: the registered sections a user may open, grouped, in the registry's order. */
@@ -64,6 +66,12 @@ final class SettingsSections
 
     private static function may(string $ability, Principal $principal): bool
     {
+        // An ability that is no workspace capability (Platform mail's `concierge.manage-tenants`, for operators) is the Gate's to answer, as the route's is.
+        if (app(Registry::class)->capabilityFor($ability) === null) {
+            $user = RequestMemo::user($principal->actorId);
+
+            return $user !== null && Gate::forUser($user)->allows($ability);
+        }
         try {
             app(Access::class)->authorize($principal, $ability);
 

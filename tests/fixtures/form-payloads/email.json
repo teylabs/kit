@@ -5,5 +5,7 @@
     "domain": "northwind.example",
     "from_local": "news",
     "reply_to_mode": "custom",
-    "reply_to_address": "help@northwind.example"
+    "reply_to_address": "help@northwind.example",
+    "sign_off": "",
+    "mailing_address": ""
 }

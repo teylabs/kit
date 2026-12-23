@@ -27,6 +27,8 @@ use Tey\Kit\Features\Workspaces\Workspaces;
  *   so a row's mode is read from its prefix and an existing `send.` row keeps its subdomain until someone saves another choice.
  * - Reply-To: the member who sent the mail (`member`, falling back to the platform's reply-to when a mail has no sender), the platform's fixed
  *   reply-to address (`fixed`), or an address the workspace sets (`custom`).
+ * - Sign-off and mailing address: optional. A sign-off closes each mail; a mailing address is given with the workspace's name at each mail's foot (`legal`).
+ *   Empty, a mail has neither, as before they existed. A save that doesn't send one keeps it, so the reply-to fix form never clears them.
  *
  * - Shared domain: with `kit.mail_identity.shared_domain` set (a domain the platform verified once at the provider), a workspace without a verified
  *   domain of its own sends from `<local>@<shared domain>` in place of the platform address. The local part is the workspace's slug until its first
@@ -41,6 +43,9 @@ final class WorkspaceMailIdentity
 {
     private const TABLE = 'workspace_mail_identities';
 
+    /** What update() takes. `sign_off` and `mailing_address` are optional: one left out keeps its value. */
+    public const FIELDS = ['sender_name', 'from_mode', 'domain', 'from_local', 'reply_to_mode', 'reply_to_address', 'sign_off', 'mailing_address', 'expected_version'];
+
     /** The local parts kept on the shared domain, one row each (see reserved()). */
     private const RESERVED = 'shared_mail_locals';
 
@@ -53,6 +58,8 @@ final class WorkspaceMailIdentity
 
     private static ?bool $reservations = null;
 
+    private static ?bool $signOff = null;
+
     public function read(Principal $principal): MailIdentityView
     {
         app(Access::class)->authorize($principal, 'settings.read');
@@ -63,7 +70,7 @@ final class WorkspaceMailIdentity
     /** @param  array<string, mixed>  $input */
     public function update(Principal $principal, array $input): MailIdentityView
     {
-        if (array_diff(array_keys($input), ['sender_name', 'from_mode', 'domain', 'from_local', 'reply_to_mode', 'reply_to_address', 'expected_version']) !== []) {
+        if (array_diff(array_keys($input), self::FIELDS) !== []) {
             throw new RuntimeException('unknown_arguments');
         }
         $data = Validator::make($input, [
@@ -73,6 +80,8 @@ final class WorkspaceMailIdentity
             'from_local' => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9][a-z0-9._+-]*$/i'],
             'reply_to_mode' => ['required', 'in:member,fixed,custom'],
             'reply_to_address' => ['nullable', 'required_if:reply_to_mode,custom', 'email:rfc', 'max:254'],
+            'sign_off' => ['nullable', 'string', 'max:500'],
+            'mailing_address' => ['nullable', 'string', 'max:500'],
             'expected_version' => ['required', 'integer', 'min:1'],
         ])->validate();
         // `root` sends from the domain itself; a send. domain there would read back as the subdomain mode, so it is refused rather than guessed.
@@ -107,7 +116,9 @@ final class WorkspaceMailIdentity
             if ((int) ($locked->version ?? 1) !== (int) $data['expected_version']) {
                 throw new RuntimeException('stale_mail_identity');
             }
-            $values = [
+            // Before their migration runs the two columns aren't there: the rest still saves.
+            $texts = (self::$signOff ??= Schema::hasColumn(self::TABLE, 'sign_off')) ? array_intersect_key($data, array_flip(['sign_off', 'mailing_address'])) : [];
+            $values = array_map(fn (mixed $text): ?string => filled($text) ? trim(str_replace("\r\n", "\n", (string) $text)) : null, $texts) + [
                 'sender_name' => filled($data['sender_name'] ?? null) ? trim((string) $data['sender_name']) : null,
                 // `root` is stored as `domain` with the bare domain: the stored modes stay platform and domain.
                 'from_mode' => $data['from_mode'] === 'root' ? 'domain' : $data['from_mode'],
@@ -184,7 +195,7 @@ final class WorkspaceMailIdentity
      * The identity mail from the current workspace uses, or null outside a workspace (account mail keeps the platform's identity).
      *
      * @param  object|null  $sender  the member the mail is sent on behalf of, for a `member` reply-to
-     * @return array{mode: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null}|null
+     * @return array{mode: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off: ?string, legal: ?string}|null
      */
     public static function resolve(?object $sender = null): ?array
     {
@@ -204,7 +215,23 @@ final class WorkspaceMailIdentity
 
         [$mode, $address] = self::from($row, (string) $workspace->slug);
 
-        return ['mode' => $mode, 'from' => ['address' => $address, 'name' => $name], 'reply_to' => $replyTo];
+        return ['mode' => $mode, 'from' => ['address' => $address, 'name' => $name], 'reply_to' => $replyTo, 'sign_off' => self::text($row->sign_off ?? null), 'legal' => self::legal((string) $workspace->name, $row->mailing_address ?? null)];
+    }
+
+    /**
+     * The line at the foot of a workspace's mail: its name, then each line of its mailing address, joined with commas ("Acme Workshop, 12 Harbour Road,
+     * Halifax"). Null without an address.
+     */
+    public static function legal(string $workspace, ?string $address): ?string
+    {
+        $lines = array_values(array_filter(array_map('trim', explode("\n", str_replace("\r", '', (string) $address))), fn (string $line): bool => $line !== ''));
+
+        return $lines === [] ? null : implode(', ', [$workspace, ...$lines]);
+    }
+
+    private static function text(mixed $value): ?string
+    {
+        return filled($value) ? (string) $value : null;
     }
 
     private static function view(): MailIdentityView
@@ -231,6 +258,8 @@ final class WorkspaceMailIdentity
             self::from($row, (string) $workspace->slug)[1],
             (int) ($row->version ?? 1),
             filled($row->domain ?? null) ? app(DnsHosts::class)->guide((string) $row->domain, $records) : null,
+            self::text($row->sign_off ?? null),
+            self::text($row->mailing_address ?? null),
         );
     }
 

@@ -37,11 +37,20 @@ class FluentMailMessage extends MailMessage
     /** @var array<string, mixed>|null this message's own `mail.brand` (as()); null renders with the configured one */
     public ?array $kitBrand = null;
 
+    /** The workspace's sign-off, which closes the message (the identity resolver's `sign_off`); null for none. */
+    public ?string $signOff = null;
+
+    /** The workspace's line at the foot ("Acme Workshop, 12 Harbour Road, Halifax"), the identity resolver's `legal`; null for none. */
+    public ?string $legalLine = null;
+
     /** Whether as() set the sender: the identity resolver (and sentBy()) then leave it alone. */
     private bool $ownIdentity = false;
 
-    /** @var (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null})|null */
+    /** @var (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off?: ?string, legal?: ?string})|null */
     private static ?Closure $identity = null;
+
+    /** @var (Closure(): array{mailing_address?: ?string, credit_text?: ?string, credit_url?: ?string})|null */
+    private static ?Closure $platformFooter = null;
 
     public function __construct()
     {
@@ -52,13 +61,31 @@ class FluentMailMessage extends MailMessage
 
     /**
      * Where every message's sender comes from: the settings feature registers the workspace mail identity here, so each mail built inside a
-     * workspace goes from that workspace's sender name and address, with its reply-to. Null restores the platform identity (`mail.from`).
+     * workspace goes from that workspace's sender name and address, with its reply-to; an optional `sign_off` closes the message and an optional `legal`
+     * line leads its footer. Null restores the platform identity (`mail.from`).
      *
-     * @param  (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null})|null  $resolver
+     * @param  (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off?: ?string, legal?: ?string})|null  $resolver
      */
     public static function resolveIdentityUsing(?Closure $resolver): void
     {
         self::$identity = $resolver;
+    }
+
+    /**
+     * Where the platform's saved footer values come from (Brand::mailBrand()): the settings feature registers its Platform mail page here. Called as each
+     * mail renders, so a save reaches a long-running worker's next mail. Null leaves the footer as configured.
+     *
+     * @param  (Closure(): array{mailing_address?: ?string, credit_text?: ?string, credit_url?: ?string})|null  $saved
+     */
+    public static function platformFooterUsing(?Closure $saved): void
+    {
+        self::$platformFooter = $saved;
+    }
+
+    /** @return array{mailing_address?: ?string, credit_text?: ?string, credit_url?: ?string} the platform's saved footer values; empty when none are registered */
+    public static function platformFooter(): array
+    {
+        return self::$platformFooter ? (self::$platformFooter)() : [];
     }
 
     /**
@@ -84,6 +111,9 @@ class FluentMailMessage extends MailMessage
             $this->replyTo($replyTo->getAddress(), $replyTo->getName() !== '' ? $replyTo->getName() : $name);
         }
         $this->ownIdentity = true;
+        // A tenant's own identity has no workspace sign-off or footer line.
+        $this->signOff = null;
+        $this->legalLine = null;
         // The brand's images go inline from this message's own files, when the body is rendered and before InlineBrandImages' listener runs.
         $this->pinReplyTo();
         if (! $this->imagesPinned) {
@@ -250,6 +280,8 @@ class FluentMailMessage extends MailMessage
         if ($identity['from']['address'] !== '') {
             $this->from($identity['from']['address'], $identity['from']['name']);
         }
+        $this->signOff = $identity['sign_off'] ?? null;
+        $this->legalLine = $identity['legal'] ?? null;
         $this->replyTo = [];
         if ($identity['reply_to'] !== null) {
             $this->replyTo($identity['reply_to']['address'], $identity['reply_to']['name']);
@@ -320,7 +352,10 @@ class FluentMailMessage extends MailMessage
     /** @return array<string, mixed> */
     public function data(): array
     {
-        $data = [...parent::data(), 'blocks' => $this->blocks, 'preheader' => $this->preheaderText, 'security' => $this->securityMail, 'kitBrand' => $this->kitBrand];
+        $data = [...parent::data(), 'blocks' => $this->blocks, 'preheader' => $this->preheaderText, 'security' => $this->securityMail, 'kitBrand' => $this->kitBrand, 'legal' => $this->legalLine];
+        // The sign-off as its lines, each escaped, kept on its own line: a hard break between them in the html part.
+        $lines = $this->signOff === null ? [] : (preg_split('/\R/', $this->signOff) ?: []);
+        $data['signOff'] = $lines === [] ? null : ['markdown' => implode("  \n", array_map(self::escape(...), $lines)), 'plain' => implode("\n", $lines)];
         // The primary action, for Laravel's standard subcopy ("If you're having trouble clicking…"): action(), else the first filled button.
         if ($this->actionText === null) {
             foreach ($this->blocks as $block) {

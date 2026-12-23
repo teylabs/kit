@@ -1,6 +1,7 @@
 {{-- `manage`: false leaves out the manage-notifications link, for mail a person cannot opt out of (a password reset, an address check). --}}
-@props(['manage' => true, 'brand' => null])
-@php($brand ??= config('mail.brand', []))
+{{-- `legal`: the workspace's line that leads the footer (its name and mailing address), or null. --}}
+@props(['manage' => true, 'brand' => null, 'legal' => null])
+@php($brand ??= \Tey\Kit\Brand::mailBrand())
 <x-mail::layout>
     {{-- Header --}}
     <x-slot:header>
@@ -23,6 +24,6 @@
 
     {{-- Footer --}}
     <x-slot:footer>
-        <x-mail::footer :manage="$manage" :brand="$brand" />
+        <x-mail::footer :manage="$manage" :brand="$brand" :legal="$legal" />
     </x-slot:footer>
 </x-mail::layout>

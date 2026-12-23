@@ -16,11 +16,12 @@ use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\Settings\Adapters\SettingsUi;
 use Tey\Kit\Features\Settings\Data\MailIdentityView;
 use Tey\Kit\Features\Settings\Integrations\SessionUi\FixReturn;
+use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Settings\ViewModels\EditMailIdentityViewModel;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
-/** Settings → Email sending: the workspace's sender name, from address (with its custom domain's DNS records and status) and reply-to. */
+/** Settings → Email sending: the workspace's sender name, from address (with its custom domain's DNS records and status), reply-to, sign-off and mailing address. */
 #[AuthorizedBy(SettingsUi::class)]
 class MailIdentityController
 {
@@ -53,7 +54,7 @@ class MailIdentityController
     {
         $principal = $this->principal($request);
         // Only the fields the form sends reach the operation; a stray browser field is dropped, not refused.
-        $input = OperationForm::input($request, ['sender_name', 'from_mode', 'domain', 'from_local', 'reply_to_mode', 'reply_to_address', 'expected_version']);
+        $input = OperationForm::input($request, WorkspaceMailIdentity::FIELDS);
         $identity = OperationForm::run($request, fn () => app(SettingsUi::class)->updateMailIdentity($principal, $workspace, $input));
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json($identity);

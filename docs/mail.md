@@ -114,6 +114,10 @@ With the settings feature, each workspace has **Settings → Email sending**. Ev
   - `member`, the default: the member the mail is sent on behalf of, set with `->sentBy($user)` on the message. Mail with no sender falls back to the platform's `mail.reply_to`.
   - `fixed`: always the platform's `mail.reply_to`.
   - `custom`: an address the workspace sets.
+- **Sign-off.** Optional, up to 500 characters. It closes every mail built in the workspace, after the last block, each line on its own line and shown as typed (no markdown, no HTML). Empty, a mail has none.
+- **Mailing address.** Optional, up to 500 characters. Every mail built in the workspace leads its footer with the workspace's name and the address, its lines joined with commas ("Acme Workshop, 12 Harbour Road, Halifax NS"). Empty, the line is left out. It is the workspace's own address for its recipients; the platform's line below it stays.
+- **Preview.** Under the form, a Preview shows how a mail ends as the two are typed: the sign-off, then the footer line.
+- A save that leaves `sign_off` or `mailing_address` out keeps its value (the reply-to fix form, a page published before v0.171.12); one that sends it empty clears it. `resolve()` returns them as `sign_off` and `legal`, and `FluentMailMessage` renders them. A message given its own identity with `as()` has neither.
 
 An explicit `->from()` or `->replyTo()` on a message after it's built still wins.
 
@@ -124,8 +128,8 @@ An explicit `->from()` or `->replyTo()` on a message after it's built still wins
 **Reading a domain without verifying it.** `SendingDomains::check()` asks the provider to verify and then reads the domain, so it fails whenever verify fails. To read a domain's state and records only, implement `FindsSendingDomains::find(string $id): array` (one GET, no verify). `ResendSendingDomains` implements both. `find()` is a separate interface so a decorator of `SendingDomains` keeps working unchanged; `SendingDomainLookup::read($id)` uses `find()` when the bound implementation has it and falls back to `check()` otherwise. "Check now" still calls `check()`, since verifying is its job.
 
 **Install.**
-1. Run the settings feature's `create_workspace_mail_identities_table`, `add_domain_added_at_to_workspace_mail_identities`, `add_shared_local_to_workspace_mail_identities` and `reserve_shared_mail_locals` migrations.
-2. Publish the `Workspace/Settings/Email/Page` page.
+1. Run the settings feature's `create_workspace_mail_identities_table`, `add_domain_added_at_to_workspace_mail_identities`, `add_shared_local_to_workspace_mail_identities`, `reserve_shared_mail_locals` and `add_sign_off_to_workspace_mail_identities` migrations.
+2. Publish the `Workspace/Settings/Email/Page` and `Workspace/Settings/PlatformMail/Page` pages.
 
 Before the migration runs, mail resolves the defaults rather than failing.
 
@@ -136,6 +140,18 @@ Before the migration runs, mail resolves the defaults rather than failing.
 **Not covered.**
 - No tool changes these settings over MCP.
 - The provider's own domain-verification webhook isn't wired.
+
+## Platform mail
+
+The platform's operators (the `operators` table, `concierge.manage-tenants`) set the foot of the platform's email at **Settings › Platform mail** (`/@{workspace}/settings/platform-mail`, the `Platform` group): a mailing address, a credit line and a link for it. Anyone else gets a 404, and the section is listed only for operators. Like every kit settings page it sits inside a workspace, so an operator opens it from any workspace they are a member of; the values are the platform's, the same from every workspace. An operator who is a member of no workspace can't reach it.
+
+- Each field is optional and shows what it keeps as its placeholder: `kit.brand.postal_address`, and the credit `{credit_verb} by {legal_name}`. Nothing saved, mail reads exactly as configured.
+- A saved address takes the place of `postal_address` in the footer's sender line (its lines joined with commas); a saved credit line takes the place of the credit, linked in the html part when a link is saved with it (the text part gives the link in brackets after it). A link needs its line, and must be http or https. A saved value shows in private mode too, since an operator typed it.
+- It reaches every mail drawn on the kit's layout: platform mail and workspace mail alike, not a tenant's own mail (`as()` with `powered_by`). It is read each time a mail renders (`Brand::mailBrand()`), so a long-running worker's next mail has it.
+- It is one row in the settings table (group `kit`, name `mail.platform`); `PlatformMail::saved()` reads it. A save is audited as `platform.mail.updated` in the workspace it was made from. No migration: the settings table exists already.
+- A host's own `resources/views/vendor/mail` footer that reads `config('mail.brand')` keeps config's values; read `Tey\Kit\Brand::mailBrand()` instead to show the saved ones.
+
+**Not covered.** The sending name stays `APP_NAME` (`mail.from.name`); the page does not change it. No MCP tool reads or writes it.
 
 ## One message's own identity
 

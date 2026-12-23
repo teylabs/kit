@@ -335,7 +335,8 @@ try {
     $documented = ['"roles" ×2'];
     memoCheck($duplicates($on) === $documented, 'the dashboard\'s only exact duplicates are the documented ones ('.json_encode($duplicates($on)).')');
     memoCheck($duplicates($onPeople) === $documented && $duplicates($onSettings) === [], 'and so are the people list\'s and the settings page\'s ('.json_encode([$duplicates($onPeople), $duplicates($onSettings)]).')');
-    memoCheck(count($on) === 17 && count($onPeople) === 18 && count($onSettings) === 14, 'the budgets: 17 queries for the dashboard, 18 for its people list, 14 for General settings ('.count($on).', '.count($onPeople).', '.count($onSettings).')');
+    // One read each since v0.171.12: whether the person is an operator, which lists Settings › Platform mail (Operators::listed(), once per request).
+    memoCheck(count($on) === 18 && count($onPeople) === 18 && count($onSettings) === 15, 'the budgets: 18 queries for the dashboard, 18 for its people list, 15 for General settings ('.count($on).', '.count($onPeople).', '.count($onSettings).')');
 
     // (2) A write, then a read, in one request: each lookup sees the write, whichever way it was made.
     $ada = (int) $people['ada']->id;
