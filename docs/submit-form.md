@@ -159,6 +159,7 @@ try { await saveDraft(); } finally { end(); } // end() is idempotent
 - **`bin/typecheck-components.sh`** (`typecheck/fixtures/SubmitForm.vue`): a typed `useSubmitForm<T>()` keeps its field keys, the handler must return a Promise, and `FormCard`, `FormActions` and `Workbench` take the result, and `httpSubmit`'s hooks are valid `useHttp` options.
 - **`node --test tests/js/pending-work.test.mjs`** covers the pending-work registry: `begin()` and an idempotent `end()`, `track()` on a resolve and a reject, and one page registry.
 - **The browser job, leave guard** (`leave.html`, on the real `@inertiajs/vue3`): Back with a dirty form asks, Stay keeps the page, Leave goes back; once clean again Back doesn't ask; both with the Navigation API and with `window.navigation` deleted (the history fallback, which leaves no entry behind). A BulkDrop upload in flight counts as unsaved on a clean form, and a save whose `onSuccess` visits another page isn't held.
+- **The browser job, Back and Forward after a save** (`leave.html?saved`, on the real `@inertiajs/vue3`): a save that redirects to the show page, then Back onto the form shows the saved value, read again from the server, and isn't dirty; Forward and Back over entries from after the save make no request; Back with an unsaved draft asks first, then the show page from before the save is read again with its scroll position put back. Both with the Navigation API and without it. It fails on v0.171.7, where Back shows the value from before the save.
 - **The browser job** (`?form-submit`): a `FormCard` over a fake socket handler. Enter submits with no navigation, Save is disabled while pending, a 422 shows the field error and summary, then Saved; axe passes, colour contrast included.
 
 ## Saved forms are no longer dirty: applyFormDefaults()
@@ -172,3 +173,22 @@ applyFormDefaults(); // only needed on kit.toasts.driver 'kit'
 ```
 
 A form can still opt out with `:set-defaults-on-success="false"`. It returns false, and changes nothing, on an Inertia version without the prop.
+
+## Back and Forward after a save: keepHistoryFresh()
+
+Inertia restores a page from its history entry, props and all, without asking the server. So an entry made before a save came back with the record as it was: Back onto an edit form refilled it with the old values, ready to be saved over the new ones, and Back onto a show page showed the old state. Since v0.171.8, `applyFormDefaults()` (so `bridgeInertiaUIToasts()` too) also installs `keepHistoryFresh()`, and Back and Forward show what the server has now:
+
+- **Every write is counted.** A request through Inertia's client (a visit or `useHttp`) other than GET, HEAD, OPTIONS, QUERY or a Precognition request counts as a write, per tab (in `sessionStorage`, so it outlives a full reload). Each history entry records the count when its page came from the server.
+- **An entry from before the latest write is read again.** Back or Forward onto it asks the server for the page instead of showing the stored one: the page you're leaving stays up until the answer arrives (Inertia's progress bar shows if it takes a while), then the page renders fresh, so a form starts from the saved values and isn't dirty, and the entry's scroll position (the window and each `scroll-region`) is put back.
+- **Every other entry is restored as before**: at once, from history, with no request, its scroll position and remembered state kept. A tab that hasn't written anything behaves exactly as Inertia does.
+- **A Back across documents** (from another site, or after a full reload) onto such an entry renders the stored page, then reads it again at once.
+
+What changes for an entry from before a write: its remembered state (`useRemember`, a `useForm` with a remember key, an `<InfiniteScroll>`'s loaded pages) is dropped with the stale props, so a remembered draft doesn't come back and an infinite list starts at its first page again. History encryption (`encryptHistory`) hides the count, so once a tab has written, every Back and Forward onto an encrypted entry is read again. A write sent outside Inertia's client (a plain `fetch`, a socket) isn't counted. The leave guard still asks first when the page you're leaving is unsaved.
+
+Nothing to do in an app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()`. An entry that calls neither calls `keepHistoryFresh()` once, before `createInertiaApp()`; calling it again changes nothing:
+
+```ts
+import { keepHistoryFresh } from '@/components/Kit';
+
+keepHistoryFresh(); // already installed by applyFormDefaults() and bridgeInertiaUIToasts()
+```

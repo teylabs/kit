@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.171.8
+
+**Urgent:** Back or Forward after a save showed the page as it was before the save, so an edit form came back with the old values, and saving it again wrote them over the new ones. Upgrade now; every app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()` gets the fix with no change.
+
+Features affected: none (shared components, not feature resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+Inertia restores a page from its history entry, props and all, without asking the server. After a save that redirected elsewhere (an edit form to its show page), Back replayed the edit form with the props it was opened with: in one app the billing address just saved came back blank, one Save away from being erased. A show page or list from before the save showed the old state the same way.
+
+### Fixed
+
+- **Back and Forward show what the server has now** ([docs/submit-form.md](docs/submit-form.md#back-and-forward-after-a-save-keephistoryfresh)). `keepHistoryFresh()`, installed by `applyFormDefaults()` and so by `bridgeInertiaUIToasts()`, counts every write the tab sends through Inertia's client (a visit or `useHttp`, other than GET, HEAD, OPTIONS, QUERY or Precognition) and records the count on each history entry. Back or Forward onto an entry from before the latest write reads the page again instead of showing the stored one: the form starts from the saved values, isn't dirty, and the entry's scroll position is put back. Entries from after the write, and every entry in a tab that hasn't written, are restored from history at once, as before.
+
+### Behaviour changes
+
+- An entry from before a write costs one request when you go Back or Forward to it, and the page you're leaving stays up until the answer arrives.
+- Its remembered state is dropped with its stale props: a `useRemember` or remembered `useForm` draft doesn't come back, and an `<InfiniteScroll>` list starts at its first page again. Entries from after the write keep theirs.
+- With history encryption on, once a tab has written, every Back and Forward onto an encrypted entry is read again.
+- A write sent outside Inertia's client (a plain `fetch`, a socket) isn't counted.
+
+### Upgrading
+
+1. **Nothing, if your entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()`**, as the starter's and every fleet app's does. Update tey/kit and rebuild the frontend.
+2. **An entry that calls neither** calls `keepHistoryFresh()` from `@/components/Kit` (or `@kit/ui`) once, before `createInertiaApp()`.
+3. **Drop any workaround** that reloads a page on `popstate` or on Inertia's `navigate` event; it now reads the page twice.
+
+Checked by the browser job on leave.html (the real `@inertiajs/vue3`, with and without the Navigation API): a save redirects to the show page, Back onto the form shows the saved value, read again from the server, not dirty; Forward and Back over entries from after the save make no request; Back with an unsaved draft asks first, then the show page from before the save is read again with its scroll position put back. It fails on v0.171.7 (Back shows "Opening", the value from before the save). Checked by hand in the starter at 1280 and 390px, in a fresh signed-out browser: Settings › Email sending saved twice across a visit to General, then Back twice showed the first name and version on v0.171.7 and the current ones with this fix. Not covered: Safari and Firefox, a Back across documents, history encryption, `<InfiniteScroll>` and `scroll-region` restoration, and the five fleet apps themselves.
+
 ## v0.171.7
 
 **Urgent:** since v0.171.6 every write asks through `confirmation()`, and a tool whose summary reads its record could not show its Approve card from an AI chat. Upgrade now if your app runs tools through `CapabilityTool::operate()`.

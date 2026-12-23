@@ -50,7 +50,7 @@ export const useFormContext = () => null;
 // `post` hands the visit to window.kitFormPost(url, options) when a test sets one (FormLinkApp: a modal torn down before onSuccess), and otherwise does nothing.
 export const useForm = (data = {}) => reactive({ ...data, errors: {}, processing: false, submit() {}, post(url, options) { window.kitFormPost?.(url, options); }, reset() {} });
 // Inertia's HTTP client: offline, unless a page installs `window.kitHttpClient` (?workbench-reorder does, with v3's XHR client's shape: `data` is the raw text).
-export const http = { getClient: () => window.kitHttpClient ?? { request: () => Promise.reject(new Error('offline')) } };
+export const http = { getClient: () => window.kitHttpClient ?? { request: () => Promise.reject(new Error('offline')) }, onRequest: () => () => {} };
 
 window.kitBefore = (url) => router.attempt(url);
 window.kitBeforeListeners = () => (listeners.before ?? []).length;
