@@ -14,9 +14,21 @@ public function toMail(object $notifiable): FluentMailMessage
 }
 ```
 
-Text is escaped exactly once: user text such as "Ada's talk" or `<b>` shows as typed, in the HTML part and the text part, and never as an entity like `&#039;`. `markdown()` is the raw escape hatch for author-written strings only. The composer registers its own view namespace and component path, so no provider is needed. It uses the kit's branded layout when `mail.brand` is applied, Laravel's otherwise. Its paths are appended after the host's `mail.markdown.paths`, also on a renderer that was resolved first (a queue worker, an earlier mail), so a host's published `resources/views/vendor/mail` always wins.
+Text is escaped exactly once: user text such as "Ada's talk" or `<b>` shows as typed, in the HTML part and the text part, and never as an entity like `&#039;`. `markdown()` is the raw escape hatch for author-written strings only, and `html()` the one for markup the app already rendered (below). The composer registers its own view namespace and component path, so no provider is needed. It uses the kit's branded layout when `mail.brand` is applied, Laravel's otherwise. Its paths are appended after the host's `mail.markdown.paths`, also on a renderer that was resolved first (a queue worker, an earlier mail), so a host's published `resources/views/vendor/mail` always wins.
 
 The branded views read `mail.brand`: `identity` (the header), `footer_identity` (the footer's first line, `© {year} {identity}` unless `kit.brand.copyright` is false, as the web footer's), `sender`, `credit`, `legal_name`, `address`, `contact`, `manage_url`, `mark`, `lockup` and the colour tokens `accent`, `accent_foreground`, `accent_strong` and `ink` (from `kit.brand`). A host's own published mail views can read further keys it merges into `mail.brand` after the kit has applied it (for example in a service provider's `boot`).
+
+## Trusted HTML and the fallback line
+
+`html($html, $plain = null, $panel = false)` adds markup the app already rendered or escaped itself, such as a document's rendered wording or a note passed through `e()` and `nl2br()`. The HTML part gets it as written: it is not escaped and not read as markdown, so `*INV-7*` stays two asterisks, and a blank line inside it stays a blank line (a `<pre>` keeps it) without turning the rest into text or code. The text part gets `$plain` verbatim when given, else the markup's words: tags off, entities decoded, a line per `<br>` and list item, and a blank line between blocks. Link targets are dropped with the tags, so pass `$plain` when a URL must reach the text part. `$panel` sets it in a panel. Never pass it text a person typed: every other block escapes, and this one is the exception.
+
+```php
+(new FluentMailMessage)
+    ->paragraph('They said:')
+    ->html('<p>'.nl2br(e($note)).'</p>', $note);
+```
+
+Under the mail's action (`action()`, else the first filled `button()`), both parts carry Laravel's "If you're having trouble clicking…" line with the link. `withoutActionFallback()` leaves it out, for a mail whose buttons are each their own one-tap action. `actionText` and `actionUrl` stay set.
 
 ## The header: the brand lockup
 
@@ -36,6 +48,7 @@ return [
 - **Every transport.** The lockup part carries a fixed Content-ID, `kit-lockup@{app.url's host}`, and the html names it as written (`src="cid:kit-lockup@acme.test"`). Symfony rewrites a `cid:` only when it builds the MIME itself (SMTP); an API transport such as Resend or Postmark sends the html as written with the part's own Content-ID, so the two must already agree, or the client lists the image as an attachment. An app no longer needs a `MessageSending` listener that rewrites the reference.
 - **Its filename.** A client that lists the inline part (Gmail on iPhone does, sometimes) shows its filename, so the lockup is named `{brand name} logo.png` and the mark `{brand name} mark.png`, with the extension of the file's actual type. The name is `mail.brand`'s (a tenant's under `as()`), else `app.name`; quotes, slashes, colons and control characters are dropped. The Content-ID and the html's `cid:` are unchanged.
 - **With no lockup** (unset, a missing file, or a file that isn't a PNG), the header is the product's name, centred, as in Laravel's default. It's never a broken image.
+- **A name that links nowhere.** Tenant mail with no `url` (see `as()`) prints the name unlinked, and Laravel's theme styles only a linked one, so it reads as body text. Set `mail.header_name` to `'heading'` (`kit.brand.mail.header_name`, or `'mail' => ['header_name' => 'heading']` in `as()`, which keeps the configured button colours) to print it as large and bold as a linked name, light and dark, with no published `header.blade.php`. Unset, the header is unchanged. Any other value refuses at boot in local and testing, as a bad colour does.
 
 ## The plain-text part
 
@@ -59,6 +72,8 @@ return [
 Unset, the light fill is the brand's own button: `ink` when the button role is ink (`style` is `mono` or `button` is `ink` in config/brand.php), else the accent (the theme's `--primary` when the accent is `null` in config/brand.php, as `kit:brand` reads it). Unset, the dark fill is `accent_dark` when set, else the light fill. A value that isn't a colour, or an empty string in config/brand.php, throws at boot in local and testing, naming the key; elsewhere it logs a warning and the default applies, so nothing is printed empty.
 
 In dark mode the fill must show on the dark card (`#18181b`): a dark fill under 3:1 against it, set or derived, is mixed toward white until it holds 3:1, so a near-black button such as `#28231f` stays visible. Each label is white or near-black (`#09090b`), whichever holds 4.5:1 on its fill (white when both do), else whichever contrasts more. The light fill and label are inline on the button, so a client that ignores media queries shows them; the dark ones are in the layout's `prefers-color-scheme: dark` block and Outlook's `[data-ogsb]`/`[data-ogsc]` rules (`Brand::mailButton()`). 
+
+A `success` button is green (`#15803d`) and an `error` button red (`#b91c1c`) whatever the brand, as Laravel's `color="success"` and `color="error"` are: each holds 4.5:1 under a white label, and in dark mode each fill is lifted to 3:1 on the dark card the same way (`Brand::MAIL_STATUS_BUTTONS`). `primary`, the default, keeps the brand's fill.
 
 The label wraps only between words, never inside one, and the button fits a 320px screen. Keep the label a short verb phrase ("Sign in again", "Open the report") and put the account, provider or document name in the body copy, not the button.
 
@@ -186,3 +201,5 @@ test('app mail goes through notifications and the fluent composer', function ():
 ```
 
 Use `notificationsOnly()` or `fluentComposer()` to enforce one half.
+
+A host that binds its own composer, a `FluentMailMessage` subclass, names it, and any interface that subclass implements which code typed against it uses instead of the kit's class: `MailConformance::offenders(app_path(), [AppMail::class, ComposedMail::class])` (or `fluentComposer()` with the same list). A file then conforms when it names one of them by its fully qualified name (a `use` or a qualified reference), or by its short name inside that class's own namespace; another class with the same short name does not count. A class that is neither throws, so the list cannot let a stock `MailMessage` through, and `new MailMessage` is still flagged. A file that reaches the composer only through a factory names one of the two, for example in its `toMail()` return type.

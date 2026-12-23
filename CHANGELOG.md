@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.183.0
+
+Four gaps in the fluent mail composer that apps worked around locally, and a conformance scan that can see a host's own composer. Upgrade when convenient: nothing changes for an app that uses none of them, except that `success` and `error` buttons are now green and red.
+
+Features affected: none (the kit's mail classes and views, not a feature's resources; no pins move). Config: `kit.brand.mail.header_name` (new, null by default). No ViewModel changes shape. Routes: none.
+
+### Added
+
+- **`FluentMailMessage::html($html, $plain = null, $panel = false)`** ([docs/mail.md](docs/mail.md#trusted-html-and-the-fallback-line)): trusted markup, as written in the HTML part (not escaped, not read as markdown, a blank line inside it kept as one), and its words in the text part (tags off, entities decoded, a line per `<br>`, item and block) unless `$plain` is given. Every other block still escapes.
+- **`FluentMailMessage::withoutActionFallback()`**: leaves out Laravel's "If you're having trouble clicking…" line from both parts. The action (`actionText`, `actionUrl`) stays set.
+- **`kit.brand.mail.header_name`** ([docs/mail.md](docs/mail.md#the-header-the-brand-lockup)): `'heading'` prints a header name that links nowhere (tenant mail with no `url`) as large and bold as a linked one, light and dark, so an app no longer publishes `vendor/mail/html/header.blade.php` for it. Also takes `as(['mail' => ['header_name' => 'heading']])`, which keeps the configured button colours: `as()`'s `mail` now merges over the configured one per key, except that setting either button colour still sets both, as before. Null keeps today's header; another value is refused like a bad colour.
+- **`MailConformance::fluentComposer($directory, $composers)` and `offenders($directory, $composers)`** ([docs/mail.md](docs/mail.md#keeping-the-rule)): a host's own `FluentMailMessage` subclass, and an interface that subclass implements, count as the composer when a file names them by fully qualified name, or by short name in their own namespace (another class with the same short name does not count). Anything else throws `InvalidArgumentException`, and `new MailMessage` is still flagged. Called with the directory alone, both behave as before.
+
+### Fixed
+
+- **`success` and `error` buttons are green and red**, not the brand's fill: `#15803d` and `#b91c1c` under a white label (5.0:1 and 6.5:1), lifted in dark mode to 3:1 on the dark card (`Brand::MAIL_STATUS_BUTTONS`, `Brand::mailButton($brand, $color)`). `primary` is unchanged.
+
+### Upgrading
+
+1. **Drop a local `html()` or `withoutActionFallback()`** on a `FluentMailMessage` subclass; the kit's take the same arguments. A local `withoutActionFallback()` that blanked `actionText` and `actionUrl` can go: the kit's keeps them.
+2. **Drop a published `resources/views/vendor/mail/html/header.blade.php`** that only styled an unlinked name, and set `'mail' => ['header_name' => 'heading']` in config/brand.php or `as()`.
+3. **Check mail that used `success` or `error`** for a brand-coloured button on purpose; use `primary` for that.
+4. **Name your composer in the conformance test**, if you bind a subclass: `MailConformance::offenders(app_path(), [AppMail::class, ComposedMail::class])`.
+
+Checked by test:mail: `html()` keeps its markup, asterisks and a blank-line-separated second block as written while a `paragraph()` beside it is escaped, and its text part is the words or the given plain text; `withoutActionFallback()` drops the line from both parts and keeps the action; an unlinked header name is bare by default and a heading-sized span with `header_name`, escaped either way; `success`, `error` and `primary` render `#15803d`, `#b91c1c` and the brand's fill, and the dark scheme keeps the first two; `html()` keeps a blank line inside a `<pre>`; a per-message `header_name` keeps the configured button colours; `fluentComposer()` passes files naming a host subclass or its interface (imported, fully qualified or in their namespace), flags another class of the same short name, a look-alike name and `new MailMessage`, and refuses an unrelated interface, a stock `MailMessage`, an interface with no subclass and a missing class. Each fails on v0.171.7. test:fonts reads a mail view's inline `font-size:` as CSS, not a font class. test:mail-render: a new `status-buttons` snapshot (both status buttons, a trusted block, a heading-sized name, no fallback line) holds 4.5:1 labels and 3:1 dark fills, and the browser suite opens it in light and dark; the three existing snapshots change only by those CSS rules. Not covered: real mail clients (Outlook, Gmail, Apple Mail) and a host app's own mail.
+
 ## v0.182.0
 
 The kit no longer calls `RateLimiter::hit()`, which Laravel 13.49 deprecates. Nothing to do on upgrade.

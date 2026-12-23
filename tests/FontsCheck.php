@@ -94,7 +94,8 @@ try {
         if (preg_match('/\.(vue|vue\.stub|blade\.php)$/', $file->getFilename())) {
             $source = file_get_contents($file->getPathname());
             check(! preg_match('/font-family|fontFamily|font-\[/', $source), 'no inline or arbitrary font family in '.substr($file->getPathname(), strlen(dirname(__DIR__)) + 1));
-            preg_match_all('/(?<![\w-])font-([a-z]+)(?![\w-])/', $source, $matches);
+            // A class, not an inline CSS property such as a mail view's `font-size:`.
+            preg_match_all('/(?<![\w-])font-([a-z]+)(?![\w-])(?!\s*:)/', $source, $matches);
             $tokens = array_merge($tokens, $matches[1]);
         }
     }

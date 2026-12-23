@@ -4,6 +4,7 @@
      Every text colour holds 4.5:1 on its surface in both schemes. --}}
 @props(['brand' => null])
 @php($button = Tey\Kit\Brand::mailButton($brand ?? config('mail.brand', [])))
+@php($status = ['success' => Tey\Kit\Brand::mailButton([], 'success'), 'error' => Tey\Kit\Brand::mailButton([], 'error')])
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
@@ -61,7 +62,7 @@ body, p, li, td, th, blockquote, .panel-content, .panel-content p, .table td {
 color: #d4d4d8 !important;
 }
 
-h1, h2, h3, .header a, .content-cell a:not(.button) {
+h1, h2, h3, .header a, .header .header-name, .content-cell a:not(.button) {
 color: #fafafa !important;
 }
 
@@ -74,6 +75,14 @@ background-color: {{ $button['background_dark'] }} !important;
 border-color: {{ $button['background_dark'] }} !important;
 color: {{ $button['foreground_dark'] }} !important;
 }
+@foreach ($status as $name => $fill)
+
+.button-{{ $name }} {
+background-color: {{ $fill['background_dark'] }} !important;
+border-color: {{ $fill['background_dark'] }} !important;
+color: {{ $fill['foreground_dark'] }} !important;
+}
+@endforeach
 }
 
 [data-ogsb] body, [data-ogsb] .wrapper, [data-ogsb] .body {
@@ -96,12 +105,23 @@ border-color: {{ $button['background_dark'] }} !important;
 [data-ogsc] .button {
 color: {{ $button['foreground_dark'] }} !important;
 }
+@foreach ($status as $name => $fill)
+
+[data-ogsb] .button-{{ $name }} {
+background-color: {{ $fill['background_dark'] }} !important;
+border-color: {{ $fill['background_dark'] }} !important;
+}
+
+[data-ogsc] .button-{{ $name }} {
+color: {{ $fill['foreground_dark'] }} !important;
+}
+@endforeach
 
 [data-ogsc] p, [data-ogsc] li, [data-ogsc] td, [data-ogsc] .panel-content p, [data-ogsc] .table td {
 color: #d4d4d8 !important;
 }
 
-[data-ogsc] h1, [data-ogsc] h2, [data-ogsc] h3, [data-ogsc] .header a, [data-ogsc] .content-cell a:not(.button) {
+[data-ogsc] h1, [data-ogsc] h2, [data-ogsc] h3, [data-ogsc] .header a, [data-ogsc] .header .header-name, [data-ogsc] .content-cell a:not(.button) {
 color: #fafafa !important;
 }
 

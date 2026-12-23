@@ -83,9 +83,11 @@ return [
         // The mail button's fill, each a #rrggbb: `button` in light mode and `button_dark` under prefers-color-scheme: dark. Null (or not a #rrggbb): the brand's own light button
         // (`ink` when the button role is ink, else the accent, the theme's when the accent is empty), and in dark mode the dark accent when set, else the light fill.
         // The dark fill is lightened until it holds 3:1 on the dark mail card, and each label is white or near-black, whichever holds 4.5:1.
+        // `header_name`: 'heading' sets the header's name, when it shows instead of a lockup and links nowhere, as large and bold as a linked one. Null keeps it body text.
         'mail' => [
             'button' => null,
             'button_dark' => null,
+            'header_name' => null,
         ],
         // The default is a neutral zinc with no hue, so an unbranded build is plainly unbranded; the brand's accent overrides it. Set null, kit:brand draws in the
         // accent the theme resolves to (the light --primary in resources/css/app.css or its imports), and refuses when there is none.

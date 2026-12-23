@@ -3,6 +3,7 @@
 namespace Tey\Kit\Mail;
 
 use FilesystemIterator;
+use InvalidArgumentException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
@@ -29,12 +30,27 @@ final class MailConformance
         return $offenders;
     }
 
-    /** @return list<string> */
-    public static function fluentComposer(string $directory): array
+    /**
+     * Each toMail() file must name FluentMailMessage or one of `$composers`, and never build a stock MailMessage. `$composers` are the host's own composer:
+     * a FluentMailMessage subclass it binds (an `App\Mail\AppMail`), and any interface one of those subclasses implements, which code that may not name the kit
+     * types against. A file names one by its fully qualified name (a `use` or a qualified reference), or by its short name in that class's own namespace.
+     * Anything else throws, so the scan cannot be widened to pass mail that is not the kit's composer.
+     *
+     * @param  list<class-string>  $composers
+     * @return list<string>
+     */
+    public static function fluentComposer(string $directory, array $composers = []): array
     {
+        $subclasses = array_values(array_filter($composers, fn (string $class): bool => is_subclass_of($class, FluentMailMessage::class)));
+        foreach ($composers as $class) {
+            if (! in_array($class, $subclasses, true) && ! (interface_exists($class) && array_filter($subclasses, fn (string $subclass): bool => is_subclass_of($subclass, $class)) !== [])) {
+                throw new InvalidArgumentException($class.' is not a FluentMailMessage subclass, or an interface one of the given subclasses implements.');
+            }
+        }
         $offenders = [];
         foreach (self::files($directory) as $path => $source) {
-            if (str_contains($source, 'function toMail') && (! str_contains($source, 'FluentMailMessage') || preg_match('/new\s+MailMessage\b/', $source))) {
+            $named = str_contains($source, 'FluentMailMessage') || array_filter($composers, fn (string $class): bool => self::names($source, $class)) !== [];
+            if (str_contains($source, 'function toMail') && (! $named || preg_match('/new\s+MailMessage\b/', $source))) {
                 $offenders[] = $path.' composes mail without FluentMailMessage';
             }
         }
@@ -42,10 +58,30 @@ final class MailConformance
         return $offenders;
     }
 
-    /** @return list<string> */
-    public static function offenders(string $directory): array
+    /**
+     * @param  list<class-string>  $composers  the host's own composer classes, as fluentComposer() takes them
+     * @return list<string>
+     */
+    public static function offenders(string $directory, array $composers = []): array
     {
-        return [...self::notificationsOnly($directory), ...self::fluentComposer($directory)];
+        return [...self::notificationsOnly($directory), ...self::fluentComposer($directory, $composers)];
+    }
+
+    /**
+     * Whether the source names the class itself: its fully qualified name (a `use` or a qualified reference), or its short name in a file of its own
+     * namespace. Another class with the same short name, imported from elsewhere, does not count.
+     */
+    private static function names(string $source, string $class): bool
+    {
+        $class = ltrim($class, '\\');
+        $short = (string) substr((string) strrchr('\\'.$class, '\\'), 1);
+        $namespace = (string) substr($class, 0, max(0, strlen($class) - strlen($short) - 1));
+        if (preg_match('/(?<![\w\\\\])\\\\?'.preg_quote($class, '/').'(?![\w\\\\])/', $source) === 1) {
+            return true;
+        }
+        $own = preg_match('/^\s*namespace\s+([\w\\\\]+)\s*;/m', $source, $match) === 1 ? $match[1] : '';
+
+        return $own === $namespace && preg_match('/(?<![\w\\\\])'.preg_quote($short, '/').'(?![\w\\\\])/', $source) === 1;
     }
 
     /** @return iterable<string, string> relative path => source */
