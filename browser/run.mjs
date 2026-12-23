@@ -6720,6 +6720,95 @@ test('leave guard: a successful save\'s follow-up visit (from onSuccess, the for
     }, { then: '/other' });
 });
 
+// ── Back and Forward after a save (Form/freshHistory.ts on leave.html, whose entry calls applyFormDefaults() as every app's does) ───────────────────────────
+// Inertia restores a page from its history entry, props and all, without asking the server. An entry made before a save held the old record: Back showed the
+// edit form with the old title, ready to be saved over the new one. leave.html?saved starts on a long show page (/other) with the saved title; the test is the
+// server, keeping the title a PUT /edit saves and answering it with Laravel's redirect to the show page. Run with the Navigation API and without it (the leave
+// guard's history fallback), so the guard's own entries and its Leave reach the same refetch.
+const backAfterSave = (navigation) => async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    if (!navigation) await context.addInitScript(() => { delete window.navigation; });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        let title = 'Opening';
+        const gets = [];
+        await tab.route(/\/(edit|other)$/, (route) => {
+            const request = route.request();
+            if (!request.headers()['x-inertia']) return route.continue();
+            const path = new URL(request.url()).pathname;
+            if (request.method() === 'PUT') {
+                title = JSON.parse(request.postData()).title;
+                return route.fulfill(inertiaPage('Leave/Other', '/other', { saved: title, tall: true }));
+            }
+            gets.push(path);
+            return route.fulfill(path === '/other' ? inertiaPage('Leave/Other', '/other', { saved: title, tall: true }) : inertiaPage('Leave/Edit', '/edit', { title }));
+        });
+        await tab.goto(`${authUrl}leave.html?saved=Opening`);
+        await tab.waitForSelector('[data-page="other"]');
+        await tab.evaluate(() => window.scrollTo(0, 900));
+        await tab.waitForTimeout(300);
+        // Clicked in place, so the click does not scroll the page first.
+        await tab.evaluate(() => document.querySelector('[data-to-edit]').click());
+        await tab.waitForSelector('[data-page="edit"]');
+        assert.equal(await tab.inputValue('#title'), 'Opening');
+        await tab.fill('#title', 'Saved title');
+        await tab.click('[data-form-submit]');
+        await tab.waitForSelector('[data-saved]:has-text("Saved title")');
+        assert.equal(new URL(tab.url()).pathname, '/other', 'the save redirected to the show page');
+        const read = () => gets.splice(0);
+        read();
+        const value = () => tab.inputValue('#title');
+        const state = () => tab.getAttribute('[data-form-status]', 'data-state');
+
+        // Back onto the form, an entry made before the save: it shows the saved title, read again from the server, and is not dirty.
+        await tab.goBack({ waitUntil: 'commit' });
+        await tab.waitForSelector('[data-page="edit"]');
+        await tab.waitForFunction(() => document.querySelector('#title')?.value === 'Saved title', null, { timeout: 3000 }).catch(() => {});
+        assert.equal(await value(), 'Saved title', 'Back after a save shows the saved value, never the one from before the save');
+        assert.deepEqual(read(), ['/edit'], 'the entry from before the save is read again from the server');
+        assert.equal(await state(), 'idle', 'the form is not dirty');
+
+        // Forward to the show page the save landed on, then Back to the form: both are current now, so Inertia restores them from history at once, as
+        // before, with no request.
+        await tab.goForward({ waitUntil: 'commit' });
+        await tab.waitForSelector('[data-page="other"]');
+        assert.equal(await tab.textContent('[data-saved]'), 'Saved title');
+        await tab.goBack({ waitUntil: 'commit' });
+        await tab.waitForSelector('[data-page="edit"]');
+        assert.equal(await value(), 'Saved title', 'Back shows the saved value again');
+        await tab.waitForTimeout(300);
+        assert.deepEqual(read(), [], 'entries made or read after the save are restored from history, not fetched');
+
+        // Back again, with an unsaved edit on the form: the leave guard asks first, then the show page from before the save is read again too, and its
+        // scroll position is put back.
+        await tab.fill('#title', 'Unsaved draft');
+        await tab.waitForSelector('[data-form-status][data-state="dirty"]');
+        await tab.goBack({ waitUntil: 'commit', timeout: 1000 }).catch(() => {});
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('button:has-text("Leave")');
+        await tab.waitForSelector('[data-page="other"]');
+        await tab.waitForSelector('[data-saved]:has-text("Saved title")', { timeout: 3000 }).catch(() => {});
+        assert.equal(await tab.textContent('[data-saved]'), 'Saved title', 'the show page from before the save shows the saved title');
+        assert.deepEqual(read(), ['/other']);
+        await tab.waitForFunction(() => Math.abs(window.scrollY - 900) <= 2, null, { timeout: 2000 }).catch(() => {});
+        assert.ok(Math.abs(await tab.evaluate(() => window.scrollY) - 900) <= 2, `its scroll position is put back (${await tab.evaluate(() => window.scrollY)})`);
+
+        // Forward onto the form: current, so restored from history with the saved value; the unsaved draft was left behind with Leave.
+        await tab.goForward({ waitUntil: 'commit' });
+        await tab.waitForSelector('[data-page="edit"]');
+        assert.equal(await value(), 'Saved title', 'Forward shows the saved value');
+        await tab.waitForTimeout(300);
+        assert.deepEqual(read(), []);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+};
+test('Back and Forward after a save (Navigation API): entries from before the save are read again from the server, so the form shows the saved value; scroll is put back', backAfterSave(true));
+test('Back and Forward after a save (no Navigation API, the leave guard\'s history fallback): entries from before the save are read again, the form shows the saved value', backAfterSave(false));
+
 // ── The reload after a deploy (Feedback/newVersion.ts, installed by the Toaster on leave.html's Edit page, #1059) ──────────────────────────────────────────
 
 const notice = '[data-sonner-toast]:has-text("A new version is available.")';

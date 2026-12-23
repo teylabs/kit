@@ -1,5 +1,6 @@
 import { Form } from '@inertiajs/vue3';
 import { getCurrentInstance, onBeforeUnmount } from 'vue';
+import { keepHistoryFresh } from './freshHistory';
 
 type FormComponent = {
     props?: Record<string, { default?: unknown }>;
@@ -17,8 +18,12 @@ let guarded = false;
  * A submit whose response is another page unmounts the form before Inertia's onSuccess runs, and Inertia (3.x, up to 3.11 at least) then
  * reads the unmounted form: `new FormData(null)` throws an unhandled rejection. So a `<Form>` turns its own setDefaultsOnSuccess off as it
  * unmounts: there is nothing left to take defaults from.
+ *
+ * It also installs keepHistoryFresh() (freshHistory.ts): Back and Forward onto a page from before a save read it again, so a form never refills with the values
+ * the save replaced.
  */
 export function applyFormDefaults(): boolean {
+    keepHistoryFresh();
     const form = Form as unknown as FormComponent;
 
     if (!form.props?.setDefaultsOnSuccess) {

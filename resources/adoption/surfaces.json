@@ -4190,6 +4190,10 @@
   ],
   "nonSurfaces": [
     {
+      "ref": "@/components/Kit:keepHistoryFresh",
+      "reason": "Back and Forward read a page from before a save again; installed by applyFormDefaults() (the form.defaults surface) and bridgeInertiaUIToasts(), so an app calls it itself only when its entry calls neither."
+    },
+    {
       "ref": "@/components/Kit:Meter",
       "reason": "A labelled amount against a cap (role=meter), placed inside an app's own page such as a billing card; no page or shell of its own."
     },

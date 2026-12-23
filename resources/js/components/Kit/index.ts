@@ -662,6 +662,7 @@ export { default as BusyIndicator } from './Feedback/BusyIndicator.vue';
 export { default as Spinner } from './Feedback/BusyIndicator.vue';
 export { reveal } from './Layout/reveal';
 export { applyFormDefaults } from './Form/formDefaults';
+export { keepHistoryFresh } from './Form/freshHistory';
 export { default as TextTruncate } from './Text/TextTruncate.vue';
 export { default as TextCopy } from './Text/TextCopy.vue';
 export { default as CopyField } from './Text/CopyField.vue';
