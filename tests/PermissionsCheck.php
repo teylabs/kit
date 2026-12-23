@@ -9,6 +9,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Events\Dispatcher;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Facade;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Pennant\Feature;
 use Laravel\Pennant\FeatureManager;
@@ -69,6 +70,21 @@ class PermissionUser extends Model implements Member, Illuminate\Contracts\Auth\
 class PermissionWorkspace extends Workspace
 {
     protected $table = 'workspaces';
+}
+
+/** A record one workspace owns, as an app's policy checks it. */
+class PermissionRecord extends Model
+{
+    protected $table = 'records';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+
+    public function workspace(): Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(PermissionWorkspace::class);
+    }
 }
 
 /** Membership is a table of synthetic rows; the team context is Spatie's own, as Concierge's is. */
@@ -291,6 +307,40 @@ try {
     permissionCheck(Tey\Kit\Features\Core\RequestMemo::membership($users['admin'], $one)?->isActive() && Tey\Kit\Features\Core\RequestMemo::membership($users['admin'], $two)?->isActive() && Tey\Kit\Features\Core\RequestMemo::membership($users['outsider'], $one) === null, 'memberships are read through a Concierge that resolves them its own way, in each workspace');
     permissionCheck(! $permissions->granted($users['owner'], 'undeclared.permission', $one), 'a permission no feature declares is never granted');
     permissionCheck(class_exists(Access::class) && (new ReflectionMethod(SyncPermissionsCommand::class, 'handle'))->getNumberOfParameters() === 1, 'kit:permissions:sync is a command over the sync');
+
+    // allowsFor(): a record's workspace without a query when it is the current one (ResolvesRecordWorkspace), else its own, read; never assumed.
+    Schema::create('records', function (Blueprint $table) {
+        $table->id();
+        $table->unsignedBigInteger('workspace_id')->nullable();
+    });
+    foreach (range(1, 50) as $n) {
+        PermissionRecord::create(['workspace_id' => $one->id]);
+    }
+    $elsewhere = PermissionRecord::create(['workspace_id' => $two->id]);
+    $orphan = PermissionRecord::create(['workspace_id' => null]);
+    $workspaceReads = 0;
+    DB::listen(function ($query) use (&$workspaceReads): void {
+        $workspaceReads += str_contains($query->sql, 'from "workspaces"') ? 1 : 0;
+    });
+    // The current workspace, as a workspace request makes it (spatie's container key; the bound workspace model).
+    config(['concierge.models.workspace' => PermissionWorkspace::class, 'multitenancy.current_tenant_container_key' => 'currentTenant']);
+    app()->instance('currentTenant', $one);
+    $records = PermissionRecord::query()->where('workspace_id', $one->id)->get();
+    $allowed = $records->filter(fn (PermissionRecord $record): bool => $permissions->allowsFor($users['owner'], 'workspace.settings.update', $record))->count();
+    $denied = $records->reject(fn (PermissionRecord $record): bool => $permissions->allowsFor($users['member'], 'workspace.settings.update', $record))->count();
+    permissionCheck($allowed === 50 && $denied === 50 && $workspaceReads === 0, '50 records of the current workspace are checked with no workspace query: the owner is allowed and a member denied on each ('.$allowed.', '.$denied.', '.$workspaceReads.' workspace queries)');
+    $workspaceReads = 0;
+    $outside = [$permissions->allowsFor($users['owner'], 'workspace.settings.update', $elsewhere), $permissions->allowsFor($users['admin'], 'workspace.settings.update', $elsewhere), $permissions->allowsFor($users['admin'], 'workspace.settings.update', $records[0])];
+    permissionCheck($outside === [false, false, true] && $workspaceReads === 1 && $elsewhere->relationLoaded('workspace') && (int) $elsewhere->workspace->id === (int) $two->id,
+        'a record of another workspace loads its own, once, and is decided there: its non-member and its plain member are denied, while the admin is still allowed in the current one ('.json_encode($outside).', '.$workspaceReads.' workspace query)');
+    $workspaceReads = 0;
+    $forged = PermissionRecord::query()->findOrFail($elsewhere->id)->setRelation('workspace', $one);
+    $stale = PermissionRecord::query()->findOrFail($records[1]->id)->setRelation('workspace', $two);
+    permissionCheck(! $permissions->allowsFor($users['owner'], 'workspace.settings.update', $forged) && $permissions->allowsFor($users['owner'], 'workspace.settings.update', $stale) && ! $permissions->allowsFor($users['owner'], 'workspace.settings.update', $orphan),
+        'a loaded relation is trusted only when it is the workspace the column names (another workspace\'s record with the current one loaded is denied), and a record without a workspace is denied');
+    app()->forgetInstance('currentTenant');
+    $workspaceReads = 0;
+    permissionCheck($permissions->allowsFor($users['owner'], 'workspace.settings.update', PermissionRecord::query()->findOrFail($records[2]->id)) && $workspaceReads === 1, 'with no current workspace the record\'s own is read, as before ('.$workspaceReads.' workspace query)');
     echo "Permission checks on in-memory SQLite with synthetic membership; no Concierge tables, HTTP, Inertia props rendering or MCP transport.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

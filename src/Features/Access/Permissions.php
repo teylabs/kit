@@ -9,12 +9,15 @@ use Tey\Concierge\Concierge;
 use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Concierge\Support\Roles;
+use Tey\Kit\Features\Access\Concerns\ResolvesRecordWorkspace;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 
 /** Permission checks in one workspace's team context. Roles are Concierge's; Pennant capabilities stay a separate gate. */
 final class Permissions
 {
+    use ResolvesRecordWorkspace;
+
     /** @var ?array<string, bool> one gate result per user, permission and workspace for the request that began with `remember()`; null (the default) decides afresh every time */
     private ?array $memo = null;
 
@@ -94,6 +97,14 @@ final class Permissions
         }
 
         return $this->memo['allows:'.$user->getKey().':'.$permission.':'.$workspace->getKey()] ??= $this->decideAllows($user, $permission, $workspace);
+    }
+
+    /** allows() in the record's workspace (ResolvesRecordWorkspace: no query when it is the current one). A record without a workspace is denied. */
+    public function allowsFor(Member&Model $user, string $permission, Model $record): bool
+    {
+        $workspace = $this->workspaceOf($record);
+
+        return $workspace !== null && $this->allows($user, $permission, $workspace);
     }
 
     private function decideAllows(Member&Model $user, string $permission, Workspace $workspace): bool

@@ -9,22 +9,30 @@ use Illuminate\Support\Str;
 /**
  * Whether a workspace table has a column (IsKitWorkspace's `admitted` and `deleting_at`), asked of the database once a day rather than once per request (FPM drops
  * statics after each one). Two layers. The request's own answers, in this scoped instance: a new request (an Octane request, a queue worker's next job) starts
- * empty, and a request asks the cache once per column. And the shared cache, which holds only the schema fact: one key per column, true or false, for a day
+ * empty. And the shared cache, which holds only the schema fact: one key per column, holding the generation it was learned under and true or false, for a day
  * (a key with a TTL can be evicted under a volatile-* policy). Concurrent requests that learn different columns each write their own key, so neither loses
- * the other's; two that learn the same one write the same answer. The keys carry a generation (`KEY`) that `migrate` forgets, so a column a migration adds
- * is seen at once; one added any other way is seen within the day. A table that is not there yet caches nothing: it is asked again, so its columns are seen
- * as soon as it is created.
+ * the other's; two that learn the same one write the same answer. A request reads the generation (`KEY`) and a table's kit columns in one `Cache::many()`, one
+ * round trip (one query on the database store), the first time it asks about that table; only a request that finds no generation or no answer (after a
+ * `migrate`, once a day) writes them, as before. `migrate` forgets the generation, so an answer learned under another
+ * one is asked again and a column a migration adds is seen at once; one added any other way is seen within the day. A table that is not there yet caches
+ * nothing: it is asked again, so its columns are seen as soon as it is created.
  */
 final class WorkspaceColumns
 {
-    /** The cache key of the generation the column keys carry; `migrate` forgets it, and with it every column answer. */
+    /** The cache key of the generation each column answer carries; `migrate` forgets it, and with it every column answer. */
     public const string KEY = 'kit-workspace-columns';
 
     /** How long a column answer, and the generation, are cached, in seconds: a day. */
     public const int TTL = 86400;
 
+    /** The columns IsKitWorkspace asks about, read together the first time a request asks about a table. */
+    private const array COLUMNS = ['admitted', 'deleting_at'];
+
     /** @var array<string, bool> this request's answers, by connection|table|column */
     private array $known = [];
+
+    /** @var array<string, mixed> what the shared cache held for each column key this request read, a miss as null */
+    private array $shared = [];
 
     private ?string $generation = null;
 
@@ -35,15 +43,20 @@ final class WorkspaceColumns
             return $this->known[$name];
         }
         try {
-            $key = self::KEY.':'.$this->generation().':'.$name;
-            $fact = Cache::get($key);
-            if (! is_bool($fact)) {
+            $key = self::KEY.':'.$name;
+            if (! array_key_exists($key, $this->shared)) {
+                $this->read($connection, $table, $column);
+            }
+            $entry = $this->shared[$key] ?? null;
+            $fact = is_array($entry) && ($entry[0] ?? null) === $this->generation() && is_bool($entry[1] ?? null) ? $entry[1] : null;
+            if ($fact === null) {
                 $schema = Schema::connection($connection);
                 $fact = $schema->hasColumn($table, $column);
                 if (! $fact && ! $schema->hasTable($table)) {
                     return false;
                 }
-                Cache::put($key, $fact, self::TTL);
+                Cache::put($key, [$this->generation(), $fact], self::TTL);
+                $this->shared[$key] = [$this->generation(), $fact];
             }
 
             return $this->known[$name] = $fact;
@@ -56,22 +69,32 @@ final class WorkspaceColumns
     public function forget(): void
     {
         $this->known = [];
+        $this->shared = [];
         $this->generation = null;
         Cache::forget(self::KEY);
     }
 
-    /** The generation the column keys carry: one per `migrate`, agreed on by `add()`, so two requests after a migrate share one. */
+    /** Reads the table's kit columns and the asked one, with the generation unless this request has it, in one round trip. */
+    private function read(?string $connection, string $table, string $column): void
+    {
+        $keys = array_values(array_unique(array_map(fn (string $name): string => self::KEY.':'.($connection ?? '').'|'.$table.'|'.$name, [...self::COLUMNS, $column])));
+        $values = Cache::many($this->generation === null ? [self::KEY, ...$keys] : $keys);
+        if ($this->generation === null && is_string($values[self::KEY] ?? null)) {
+            $this->generation = $values[self::KEY];
+        }
+        foreach ($keys as $key) {
+            $this->shared[$key] = $values[$key] ?? null;
+        }
+    }
+
+    /** The generation the column answers carry: one per `migrate`, agreed on by `add()`, so two requests after a migrate share one. */
     private function generation(): string
     {
         if ($this->generation !== null) {
             return $this->generation;
         }
-        $generation = Cache::get(self::KEY);
-        if (! is_string($generation)) {
-            $generation = Str::random(16);
-            $generation = Cache::add(self::KEY, $generation, self::TTL) ? $generation : (string) (Cache::get(self::KEY) ?? $generation);
-        }
+        $generation = Str::random(16);
 
-        return $this->generation = $generation;
+        return $this->generation = Cache::add(self::KEY, $generation, self::TTL) ? $generation : (string) (Cache::get(self::KEY) ?? $generation);
     }
 }

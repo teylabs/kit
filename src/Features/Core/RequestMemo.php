@@ -101,9 +101,18 @@ final class RequestMemo
         return self::instance()->get('user:'.$id, fn (): ?Model => Users::find($id));
     }
 
+    /** The person's membership of the workspace; its `workspace` relation is the workspace asked about (the row the query matched), so reading it is no query. */
     public static function membership(Member $user, Workspace $workspace): ?Membership
     {
-        return self::instance()->get('membership:'.$user->getKey().':'.$workspace->getKey(), fn (): ?Membership => app(Concierge::class)->membership($user, $workspace));
+        return self::instance()->get('membership:'.$user->getKey().':'.$workspace->getKey(), function () use ($user, $workspace): ?Membership {
+            $concierge = app(Concierge::class);
+            $membership = $concierge instanceof KitConcierge ? $concierge->readMembership($user, $workspace) : $concierge->membership($user, $workspace);
+            if ($membership !== null && $workspace instanceof Model && (string) $membership->workspace_id === (string) $workspace->getKey()) {
+                $membership->setRelation('workspace', $workspace);
+            }
+
+            return $membership;
+        });
     }
 
     public static function account(Member $user): Account

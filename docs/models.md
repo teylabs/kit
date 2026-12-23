@@ -22,6 +22,14 @@ The model is read and written only while its workspace is the current tenant: ev
 - **Creates.** A new row takes the current workspace. If it names another workspace, it throws `workspace_mismatch`.
 - **Updates and deletes.** A row from another workspace, or one being moved to another workspace, throws `workspace_mismatch`.
 - **Column and relation.** The column is `workspace_id`; set a `WORKSPACE_COLUMN` constant to use another. `workspace()` is the relation.
+- **Policies.** Check a record's permission with `app(Permissions::class)->allowsFor($user, 'invoices.view', $invoice)` (access feature), not `allows($user, 'invoices.view', $invoice->workspace)`. The second reads the workspace once per record, so an index of 50 rows makes 50 queries. `allowsFor()` makes none for the current workspace's records. It takes the record's workspace from, in order: its loaded `workspace` relation when that is the workspace the column names; the current workspace when the column holds its key; otherwise the relation, read. A record whose column is empty is denied, and the current workspace is never assumed without the id matching. A policy that needs the workspace itself uses the `Tey\Kit\Features\Access\Concerns\ResolvesRecordWorkspace` trait and calls `$this->workspaceOf($record)`.
+
+  ```php
+  public function view(User $user, Invoice $invoice): bool
+  {
+      return app(Permissions::class)->allowsFor($user, 'invoices.view', $invoice);
+  }
+  ```
 - **Crossing workspaces.** An operator command opts out of the read scope explicitly with `withoutGlobalScope(BelongsToWorkspace::SCOPE)` (the name is `'workspace'`, and stays that). It still cannot write outside the current workspace.
 - **Moving a row to another workspace.** `Tey\Kit\Features\Access\Operations\MoveToWorkspace::run($row, $target, $principal)` (the access feature, since it authorizes through Access) moves one row from the current workspace to another and keeps its id, so rows that reference it stay attached. Use it to re-bind an app to a new workspace instead of deleting and re-creating it. It refuses:
   - a row that isn't the current workspace's (`workspace_mismatch`);
