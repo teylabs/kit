@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Tey\Concierge\Actions\ChangeMemberRoles;
+use Tey\Concierge\Actions\CopyInvitationLink;
 use Tey\Concierge\Actions\InviteMember;
 use Tey\Concierge\Actions\ReinstateMembership;
 use Tey\Concierge\Actions\RemoveMembership;
@@ -113,6 +114,14 @@ class ManagePeople
         $this->authorize($actor);
 
         return ResendInvitation::run($actor, $this->invitation($invitation));
+    }
+
+    /** Copy link: a fresh link to hand over in person. The token rotates as on resend, so the previous link stops working, but nothing is emailed. */
+    public function copyLink(Model $actor, string $invitation): IssuedInvitation
+    {
+        $this->authorize($actor);
+
+        return CopyInvitationLink::run($actor, $this->invitation($invitation));
     }
 
     public function revoke(Model $actor, string $invitation): Invitation

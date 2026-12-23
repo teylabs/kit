@@ -45,7 +45,7 @@ Your own tables that reference the workspace are yours to clear, in your `Purges
 
 ## Delete your account
 
-`/me/delete` (`Workspace/Account/Delete/Page`, under Account in the "Danger zone" group) sends `DELETE /me/delete` with your current `password`.
+`/me/delete` (`Workspace/Account/Delete/Page`, under Account in the "Danger zone" group) sends `DELETE /me/delete` with your current `password`. The form is a danger card (`FormCard tone="danger"`) whose Delete account button is the destructive one, as the server's `submit` says.
 
 - **Sole-owner rule.** While you own any workspace, the deletion is refused with a 422 that names those workspaces, and the page lists them. Transfer ownership or delete each one first. Concierge keeps exactly one owner per workspace, so its owner is always its sole owner.
 - **What it does otherwise.** Each membership that is still open (active or suspended) is ended through Concierge's `LeaveWorkspace`, which clears your roles there and dispatches `MembershipRemoved`. Then these rows are deleted with the user row, in one transaction:

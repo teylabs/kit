@@ -7,6 +7,7 @@ use Tey\Concierge\ConciergeServiceProvider;
 use Tey\Kit\Features\Core\HomeRoute;
 use Tey\Kit\Features\SessionUi\Http\AccountDeletionController;
 use Tey\Kit\Features\SessionUi\Http\ClockController;
+use Tey\Kit\Features\SessionUi\Http\CopyInvitationLinkController;
 use Tey\Kit\Features\SessionUi\Http\DashboardController;
 use Tey\Kit\Features\SessionUi\Http\DemoLoginController;
 use Tey\Kit\Features\WorkspaceUi\Http\HomeController;
@@ -112,6 +113,8 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
             Route::controller(PeopleModalController::class)->group(fn () => Route::get('', 'create'));
             Route::post('', 'store');
             Route::put('{invitation}', 'update')->where('invitation', '[0-9A-Za-z]{26}');
+            // Copy link: a fresh link to hand over, with no email (the previous link stops working).
+            Route::controller(CopyInvitationLinkController::class)->group(fn () => Route::post('{invitation}/link', '__invoke')->where('invitation', '[0-9A-Za-z]{26}'));
             Route::delete('{invitation}', 'destroy')->where('invitation', '[0-9A-Za-z]{26}');
         });
     });

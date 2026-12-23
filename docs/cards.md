@@ -70,6 +70,7 @@ A new variant later is one token block in kit.css and one name in `CardVariant`;
 - **Layout:** the title (a heading at `level`, 3 by default) and description on the left, the description capped at `max-w-xl`; `#actions` on the right, centred on the text. `align="top"` pins them top-right instead. On a phone the actions stack under the text.
 - **Below:** the default slot renders under the text and actions. A slot that renders nothing (an empty `#actions`, a false `v-if`) leaves no wrapper or gap.
 - **`tone="danger"`:** a red edge and a red title (`text-destructive-text`). The card keeps its background, with no tint, so the description and the actions keep the contrast they have on any card, in light and dark. Put a quiet button with red text in `#actions` and keep the filled red for the confirm dialog.
+- **A danger zone's form** is a `FormCard` with `tone="danger"`: the same red edge and red title, around fields that confirm the step (Delete account's password). Pass the server's action descriptor as `:submit` with `destructive: true`, so the card's button is the filled red one: the fields are the confirmation, as in a confirm step.
 - **A confirm step** (the ActionCard that asks "Delete this booking?" after the first press) may hold the filled red button (`variant="destructive"`) with `tone` unset: the step is the confirmation, so the red belongs on its button, not its edge.
 
 ### As a floating drawer

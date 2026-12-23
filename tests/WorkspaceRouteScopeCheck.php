@@ -52,6 +52,7 @@ use Tey\Kit\Features\Mcp\Http\ConnectionAccessController;
 use Tey\Kit\Features\Mcp\Http\ConnectionGrantController;
 use Tey\Kit\Features\Notes\Http\NoteController;
 use Tey\Kit\Features\Notes\Http\NoteMediaController;
+use Tey\Kit\Features\SessionUi\Http\CopyInvitationLinkController;
 use Tey\Kit\Features\SessionUi\Http\DashboardController;
 use Tey\Kit\Features\SessionUi\Http\MemberController;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
@@ -116,6 +117,7 @@ const UNSWITCHED_CONTROLLERS = [
     OwnershipController::class,
     PeopleController::class,
     PeopleInvitationController::class,
+    CopyInvitationLinkController::class,
     PeopleModalController::class,
     ReinstateMemberController::class,
     SuspendMemberController::class,
@@ -251,10 +253,10 @@ try {
     sort($unswitched);
     $listed = UNSWITCHED_CONTROLLERS;
     sort($listed);
-    scopeCheck($unswitched === $listed, 'the 26 listed controllers are exactly the kit controllers on ResolveWorkspace routes that do not switch tenant themselves'.($unswitched === $listed ? '' : ': reached '.implode(', ', array_diff($unswitched, $listed)).'; listed but not reached '.implode(', ', array_diff($listed, $unswitched))));
+    scopeCheck($unswitched === $listed, 'the 27 listed controllers are exactly the kit controllers on ResolveWorkspace routes that do not switch tenant themselves'.($unswitched === $listed ? '' : ': reached '.implode(', ', array_diff($unswitched, $listed)).'; listed but not reached '.implode(', ', array_diff($listed, $unswitched))));
     $checked = array_values(array_filter($routes, fn (Route $route): bool => in_array(scopeController($route), UNSWITCHED_CONTROLLERS, true)));
     $covered = array_unique(array_map('scopeController', $checked));
-    scopeCheck(count($covered) === 26, 'every listed controller has a registered route ('.count($checked).' routes to them)');
+    scopeCheck(count($covered) === 27, 'every listed controller has a registered route ('.count($checked).' routes to them)');
     $general = array_filter($routes, fn (Route $route): bool => in_array('workspace', $route->parameterNames(), true) && str_starts_with((string) scopeController($route), 'Tey\\Kit\\'));
     $problems = scopeProblems($router);
     scopeCheck($problems === [], 'each route to them runs ResolveWorkspace and carries {workspace} or is the short-form twin of one that does, and every {workspace} route to a kit controller ('.count($general).', bar the listed exceptions) runs ResolveWorkspace'.($problems === [] ? '' : ":\n".implode("\n", $problems)));

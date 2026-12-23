@@ -13865,8 +13865,8 @@ async function sentBody(request) {
 // `pages` maps a form name (forms.html?form=<name>) to its component and props; `routes` are the writes: [method, path or RegExp, handle(body, match)].
 // A handle returns { errors, flash, to } (the page the redirect lands on, else the same one), { location } (Inertia::location, or a redirect off Inertia),
 // or { json, status } (a JSON endpoint, as Fortify's passkey registration).
-async function accountPage({ start, pages, routes, seed = 0, query = '', init = null }, run) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+async function accountPage({ start, pages, routes, seed = 0, query = '', init = null, width = 1280 }, run) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
     try {
         // `init`: [function, argument], a script of the test's own that runs before the page's (a synthetic browser API).
         if (init) await context.addInitScript(...init);
@@ -14970,6 +14970,23 @@ test('Delete account: a wrong password is refused inline on the password field, 
     });
 });
 
+test('Delete account is a danger card at 1280 and 390px, light and dark: a red edge and title, the server\'s destructive submit drawn red, and axe passes with contrast', async () => {
+    for (const width of [1280, 390]) {
+        for (const query of ['', '&dark']) {
+            const when = `${width}px${query ? ', dark' : ''}`;
+            await accountPage({ ...deleteAccount(), width, query }, async ({ tab }) => {
+                const card = tab.locator('[data-form-card]');
+                assert.equal(await card.getAttribute('data-form-card-tone'), 'danger', `${when}: the card is the danger tone`);
+                assert.equal(await card.evaluate(el => /(^| )border-destructive\/50( |$)/.test(el.className)), true, `${when}: a red edge`);
+                assert.equal(await card.locator('h2').evaluate(el => /(^| )text-destructive-text( |$)/.test(el.className)), true, `${when}: a red title`);
+                const submit = tab.getByRole('button', { name: 'Delete account', exact: true });
+                assert.equal(await submit.evaluate(el => /(^| )bg-destructive( |$)/.test(el.className)), true, `${when}: Delete account is the destructive button`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast`);
+            });
+        }
+    }
+});
+
 // The welcome flow (WelcomeController, WelcomeSkipController): the timezone step saves each change and Continue confirms it; then the photo step, which
 // uploads (or is skipped); the flow ends with Inertia::location to where the person was going.
 function welcomeFlow() {
@@ -15249,6 +15266,7 @@ function peopleProps(store, tab) {
         ? store.members.map((m) => ({ id: String(m.id), member: { name: m.name, email: m.email, initials: m.name.split(' ').map((w) => w[0]).join(''), avatar: null, is_you: m.id === 1, invited_as: null }, roles: badge(m.role), role: m.role, status: m.status, joined: '2026-10-01T09:00:00+00:00', actions: memberActions(store, m) }))
         : store.invitations.map((i) => ({ id: i.id, email: i.email, roles: badge(i.role), role: i.role, status: 'pending', invitedBy: 'Robin Park', sent: i.sent, delivery: i.delivery ?? (i.sent ? 'sent' : 'not_sent'), expires: i.expires, actions: [
             { key: 'resend', label: 'Resend', url: peopleAt(`/invitations/${i.id}`), method: 'put', destructive: false, confirm: null, icon: 'send' },
+            { key: 'copy_link', label: 'Copy link', url: peopleAt(`/invitations/${i.id}/link`), method: 'post', destructive: false, confirm: { title: `Copy a new link for ${i.email}?`, description: 'The previous link will stop working. No email is sent.', label: 'Copy link' }, icon: 'copy' },
             { key: 'revoke', label: 'Revoke', url: peopleAt(`/invitations/${i.id}`), method: 'delete', destructive: true, confirm: { title: `Revoke the invitation to ${i.email}?`, description: 'The link stops working. You can invite them again later.', label: 'Revoke invitation' }, icon: 'ban' },
         ] }));
     const columns = members
@@ -15315,6 +15333,11 @@ function peopleServe(store, method, at, body, posts) {
         store.invitations.push({ id: '01JC0000000000000000000002', email: body.email, role: body.role, sent: '2026-11-09T10:00:00+00:00', expires: '2026-11-23T10:00:00+00:00' });
         store.link = 'https://kit.test/invitations/new-link-token-0002';
         return ok(peopleAt());
+    }
+    // Copy link (PeopleInvitationController::link): a fresh link, shown once, and no email, so the invitation's sent date stays.
+    if ((match = at.pathname.match(/^\/@northwind\/settings\/people\/invitations\/(\w{26})\/link$/)) && method === 'POST') {
+        store.link = `https://kit.test/invitations/copied-link-${++store.sent}`;
+        return ok(back);
     }
     if ((match = at.pathname.match(/^\/@northwind\/settings\/people\/invitations\/(\w{26})$/))) {
         const invitation = store.invitations.find((i) => i.id === match[1]);
@@ -15978,6 +16001,35 @@ test('People, Resend: on the Invitations tab a person presses Resend; the fresh 
             if (when === 'after the redirect') await reload();
         }
     });
+});
+
+test('People, Copy link: on the Invitations tab a person picks Copy link, confirms, and copies the fresh link with the button beside it; no email goes, at 1280 and 390px, light and dark, with axe', async () => {
+    for (const width of [1280, 390]) {
+        for (const dark of [false, true]) {
+            const when = `${width}px${dark ? ', dark' : ''}`;
+            const store = peopleStore();
+            await peoplePage(store, peopleAt('?tab=invitations'), async ({ tab, posts }) => {
+                await tab.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+                // The delivery line itself: at 390px the phone card also shows the field's label.
+                const sent = async () => (await peopleRow(tab, 'sam@example.com').locator('[data-cell="sent"] [data-delivery]').innerText()).trim();
+                await rowAction(tab, 'sam@example.com', 'Copy link');
+                const confirm = tab.getByRole('alertdialog', { name: 'Copy a new link for sam@example.com?' });
+                assert.match(await confirm.innerText(), /The previous link will stop working\. No email is sent\./, `${when}: the confirm says what happens`);
+                await confirm.getByRole('button', { name: 'Copy link', exact: true }).click();
+                await tab.waitForSelector('[data-invite-link]');
+                assert.deepEqual(posts.map(({ url, method }) => [url, method]), [[peopleAt('/invitations/01JC0000000000000000000001/link'), 'POST']], `${when}: one post to the invitation's link`);
+                payloadFixture('people-copy-link', posts[0].body);
+                assert.match(await tab.textContent('[data-invite-link]'), /copied-link-1/, `${when}: the fresh link shows`);
+                assert.equal(await sent(), 'Sent Nov 2, 2026, 9:00 AM', `${when}: nothing was sent, so the sent date stays`);
+                assert.equal(new URL(tab.url()).search, '?tab=invitations', `${when}: still on Invitations`);
+                const copy = tab.locator('[data-invite-link-panel]').getByRole('button', { name: 'Copy link', exact: true });
+                await copy.click();
+                await tab.locator('[data-invite-link-panel] [data-copy-button][data-state="copied"]').waitFor();
+                assert.equal(await tab.evaluate(() => navigator.clipboard.readText()), 'https://kit.test/invitations/copied-link-1', `${when}: the link is on the clipboard`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast`);
+            }, { width, dark });
+        }
+    }
 });
 
 test('People, Revoke: on the Invitations tab a person picks Revoke, confirms, sees the toast, and the invitation is gone, also after a reload', async () => {

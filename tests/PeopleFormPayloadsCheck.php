@@ -1,6 +1,6 @@
 <?php
 
-// The browser job's recorded People and Delete workspace payloads (tests/fixtures/form-payloads/people-*.json and workspace-delete.json, written by
+// The browser job's recorded People (Copy link included) and Delete workspace payloads (tests/fixtures/form-payloads/people-*.json and workspace-delete.json, written by
 // browser/run.mjs) posted to the real routes as the page's Inertia visit sends them (X-Inertia, a JSON body), by the owner of a synthetic workspace on SQLite
 // memory: real Concierge, spatie teams, Pennant, inertiaui/modal and the kit's router; no network. Each write is sent to the URL the real People page offers
 // for it, with only the server-issued ids swapped in (the transfer's membership), and must redirect where the controller says, with no validation errors and
@@ -56,6 +56,7 @@ use Tey\Concierge\Concierge;
 use Tey\Concierge\ConciergeServiceProvider;
 use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Enums\MembershipStatus;
+use Tey\Concierge\Events\InvitationResent;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Kit\Features\Access\Console\SyncPermissionsCommand;
 use Tey\Kit\Features\Core\Registry;
@@ -260,6 +261,18 @@ try {
     $sam()->forceFill(['last_sent_at' => now()->subWeek(), 'created_at' => now()->subWeek()])->save();
     $result = $send('robin', 'PUT', $offered('resend', 'sam@example.com', 'invitations'), $fixture('people-resend'));
     httpCheck(in_array($result[0], [302, 303], true) && $result[2] === [] && $app['session.store']->get('invite_link') !== null, 'Resend: the recorded payload issues a fresh link, with no errors'.$describe($result));
+    // Copy link (Concierge's row action, routed since v0.187.0): a fresh link in the flash, the old one dead, and no email.
+    $resent = 0;
+    $app['events']->listen(InvitationResent::class, function () use (&$resent): void {
+        $resent++;
+    });
+    $before = $sam();
+    $result = $send('robin', 'POST', $offered('copy_link', 'sam@example.com', 'invitations'), $fixture('people-copy-link'));
+    $copied = (string) $app['session.store']->get('invite_link');
+    httpCheck(in_array($result[0], [302, 303], true) && $result[2] === [] && str_starts_with($copied, 'https://kit.test/invitations/'), 'Copy link: the recorded payload issues a fresh link, with no errors'.$describe($result));
+    httpCheck($sam()->token_hash !== $before->token_hash && $sam()->generation === $before->generation + 1, 'Copy link: the token rotated, so the previous link stops working');
+    httpCheck($resent === 0 && $sam()->last_sent_at?->equalTo($before->last_sent_at), 'Copy link: nothing is emailed and the sent date stays');
+    $app['session.store']->forget('invite_link');
     $result = $send('robin', 'DELETE', $offered('revoke', 'sam@example.com', 'invitations'), $fixture('people-revoke'));
     httpCheck(in_array($result[0], [302, 303], true) && $result[2] === [] && ($sam() === null || $sam()->revoked_at !== null || $sam()->status?->value === 'revoked'), 'Revoke: the recorded payload revokes the invitation'.$describe($result));
 
