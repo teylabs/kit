@@ -303,13 +303,6 @@ try {
     check($security($coreAccount) === $expected('auth:web') && $crumb($coreAccount) === 'me.index' && $crumb($authAccount) === 'me.index', 'and Security\'s routes are unchanged, its crumb now under Account');
     $root = fn (Application $app): ?string => $app->make(Glhd\Gretel\Registry::class)->get(tap($app['router']->getRoutes())->refreshNameLookups()->getByName('me.index'))?->parent?->resolve([], $app->make(Glhd\Gretel\Registry::class))?->name;
     check($root($coreAccount) === null && $root($full) === 'home', 'Account is its own root there (no kit home), and under the kit\'s home with workspace-ui');
-    try {
-        host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['routes' => ['session-ui' => ['account' => false]]]);
-        $refused = null;
-    } catch (InvalidArgumentException $e) {
-        $refused = $e->getMessage();
-    }
-    check(str_contains((string) $refused, 'kit.routes.session-ui.account is for a host without workspace-ui'), 'with workspace-ui, kit.routes.session-ui.account stops the boot ('.($refused ?? 'it booted').')');
     foreach (['full adoption' => $full, 'auth-only' => $auth, 'auth-only with the account home' => $coreAccount] as $label => $app) {
         $keys = array_map(fn ($route): string => implode('|', $route->methods()).' '.$route->uri(), $app['router']->getRoutes()->getRoutes());
         check(count($keys) === count(array_unique($keys)), $label.': no method and path is routed twice');
@@ -321,6 +314,21 @@ try {
     check($auth['config']->get('concierge.workspaces.no_workspace_url') === '/' && ! str_contains((string) tap($auth['router']->getRoutes())->refreshNameLookups()->getByName('workspaces.index')?->getActionName(), 'WorkspaceController'), 'auth-only: Concierge\'s no-workspace address is kit.home, and /me/workspaces is no chooser');
     $appHome = host(['core', 'workspaces', 'access', 'session-ui'], ['home' => '/app']);
     check($appHome['config']->get('fortify.home') === '/app', 'auth-only: with kit.home set, sign-in lands there');
+    try {
+        host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['routes' => ['session-ui' => ['account' => false]]]);
+        $refused = null;
+    } catch (InvalidArgumentException $e) {
+        $refused = $e->getMessage();
+        $eager = str_contains($e->getTraceAsString(), 'SessionUiProvider->boot()') && ! str_contains($e->getTraceAsString(), 'FeaturesServiceProvider::registry(');
+    }
+    check(str_contains((string) $refused, 'kit.routes.session-ui.account is for a host without workspace-ui') && ($eager ?? false), 'with workspace-ui, kit.routes.session-ui.account stops the boot, in session-ui\'s boot() before any Registry is built, so a cached boot stops too ('.($refused ?? 'it booted').')');
+    try {
+        host(['core', 'shell', 'session-ui'], ['routes' => ['session-ui' => ['account' => true, 'prefix' => 'portal']]], [FortifyServiceProvider::class]);
+        $prefixed = null;
+    } catch (InvalidArgumentException $e) {
+        $prefixed = $e->getMessage();
+    }
+    check(str_contains((string) $prefixed, 'kit.routes.session-ui.account needs session-ui\'s routes at the root'), 'the account home under a session-ui route prefix stops the boot, since its pages link to /me ('.($prefixed ?? 'it booted').')');
     $registry = $auth->make(Registry::class);
     check($registry->errorPage() !== null && $registry->widgets() === [] && $registry->capabilityFor('dashboard.read') === null && array_intersect(['profile', 'password', 'security'], array_column($registry->settingsSections('personal'), 'key')) === [], 'auth-only: session-ui\'s error page, and no widget, dashboard ability or account section, is contributed');
     // The kit's error page is a default: a host's own renderer, registered after boot, replaces it rather than refusing.

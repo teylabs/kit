@@ -72,10 +72,6 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // and the invitation link are workspace-ui's, so a host can adopt session-ui with only core and shell for its sign-in; such a host may turn the account home on.
         // `kit.routes.session-ui.<group> => false` switches one group off (SessionUiRoutes); an unknown key or a non-boolean stops the boot here.
         SessionUiRoutes::validate();
-        // The account home's switch is for a host without workspace-ui, whose account pages are always its own: there it would switch nothing, so it stops the boot.
-        if (in_array('workspace-ui', $features, true) && array_key_exists('account', (array) config('kit.routes.session-ui', []))) {
-            throw new InvalidArgumentException('kit.routes.session-ui.account is for a host without workspace-ui; workspace-ui always serves the account pages. Remove the key.');
-        }
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
         // Profile, Password and Security as personal sections, on a host without workspace-ui that turns the account home on (workspace-ui registers them otherwise).
         if (! in_array('workspace-ui', $features, true) && SessionUiRoutes::on('account')) {
@@ -137,6 +133,16 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
 
     public function boot(): void
     {
+        // The account home's switch is for a host without workspace-ui, whose account pages are always its own: there it would switch nothing, so it stops
+        // the boot. Read from kit.features here, not the Registry, so it stops a cached boot too (cached routes leave the Registry unbuilt until a request needs it).
+        if (in_array('workspace-ui', (array) config('kit.features', []), true) && array_key_exists('account', (array) config('kit.routes.session-ui', []))) {
+            throw new InvalidArgumentException('kit.routes.session-ui.account is for a host without workspace-ui; workspace-ui always serves the account pages. Remove the key.');
+        }
+        // The account pages link to themselves at /me (the account menu, the sections, Profile's clock and photo, Security's forms), so the account home under a
+        // route prefix would 404 from its own links: refused rather than served half-working.
+        if (config('kit.routes.session-ui.account') === true && (string) config('kit.routes.session-ui.prefix', '') !== '') {
+            throw new InvalidArgumentException('kit.routes.session-ui.account needs session-ui\'s routes at the root: the account pages link to /me. Remove kit.routes.session-ui.prefix or the account key.');
+        }
         // Stored rows name these models by alias, never by class, whichever class config names (kit.models).
         Kit::aliases('security_event');
         // The kit's password policy (PasswordPolicy): 8 characters, not breached, no composition rules. A host's own Password::defaults() boots later and wins.
