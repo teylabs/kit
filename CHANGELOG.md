@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.182.0
+
+The kit no longer calls `RateLimiter::hit()`, which Laravel 13.49 deprecates. Nothing to do on upgrade.
+
+Features affected: none (the mcp, deliver and session-ui features' classes, not their resources; no pins move). Config: none. No ViewModel changes shape. Routes: none. Framework floor: unchanged at `laravel/framework` ^13.0, since `increment()` takes the same decay there.
+
+### Changed
+
+- **The MCP request limit, delivery actions and session search count with `RateLimiter::increment($key, 60)`** instead of `hit($key, 60)`. `hit()` only ever called `increment()` with the same key and decay, so limits, decay and the 429 or rate-limited refusals are unchanged.
+
+Checked by test:mcp-limits, test:search and test:deliver on Laravel 13.49, unchanged. Not covered: a real cache store other than the checks' array store.
+
 ## v0.181.0
 
 A keyboard user now sees a breadcrumb's whole focus ring. No code changes for hosts.
