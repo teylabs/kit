@@ -20,11 +20,13 @@ import { provideNoticeOwner, useLockedNotice } from './useLocked';
 // (`form.put(url, { onFinish: () => form.reset('secret') })`), so its options stay the page's. Inside an Inertia <Form>, or after a useForm visit the card
 // submitted, a visit that ends with field errors moves focus to the first invalid field, unless focus has moved outside the card meanwhile; a conflict
 // leaves it to the conflict notice. A card that owns its form gives a Field with a `name` its `errors[name]`, as <Form> does. `submit` stays the action descriptor. The bar shows the form error line (FormActions):
-// `form-error-keys` and the `form-error` slot pass through.
+// `form-error-keys` and the `form-error` slot pass through. `tone="danger"` is a danger zone's form (delete your account): a red edge and a red title, as on an
+// ActionCard, and the card keeps its background; pass the server's `submit` with `destructive` so its button is the destructive one.
 const props = withDefaults(
     defineProps<{
         title?: string;
         description?: string;
+        tone?: 'default' | 'danger';
         submitLabel?: string;
         busyLabel?: string;
         savedLabel?: string;
@@ -43,6 +45,7 @@ const props = withDefaults(
     {
         title: undefined,
         description: undefined,
+        tone: 'default',
         submitLabel: 'Save',
         busyLabel: 'Saving…',
         savedLabel: 'Saved',
@@ -118,12 +121,23 @@ provideCard();
         :is="own ? 'form' : 'section'"
         ref="card"
         :novalidate="own || undefined"
-        class="bg-card text-card-foreground rounded-xl border shadow-(--kit-card-shadow)"
+        :class="[
+            'bg-card text-card-foreground rounded-xl border shadow-(--kit-card-shadow)',
+            tone === 'danger' && 'border-destructive/50',
+        ]"
         data-form-card
+        :data-form-card-tone="tone"
         @submit="submitted"
     >
         <header v-if="title" class="px-6 pt-6">
-            <h2 class="text-base font-semibold">{{ title }}</h2>
+            <h2
+                :class="[
+                    'text-base font-semibold',
+                    tone === 'danger' && 'text-destructive-text',
+                ]"
+            >
+                {{ title }}
+            </h2>
             <p v-if="description" class="text-muted-foreground mt-1 text-sm">
                 {{ description }}
             </p>

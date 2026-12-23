@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.171.9
+
+Features affected: workspace-ui (re-pinned `sha256:82812752…66a9d3` → `sha256:e71734f6…8e3e17`: People and Delete account). Config: none. No ViewModel changes shape. Form payload: unchanged (one form added, Copy link, which posts nothing). Routes: one added, `POST /@{workspace}/settings/people/invitations/{invitation}/link`.
+
+Settings › People gets Copy link on an invitation, and Account › Delete account is a danger card with a destructive button. Apps that forked People for a Copy link button can drop the fork.
+
+### Added
+
+- **Copy link on an invitation** (Settings › People, Invitations tab). Concierge already offered it to anyone who may resend; the kit now routes it. It asks first ("Copy a new link for sam@example.com? The previous link will stop working. No email is sent."), rotates the token through Concierge's `CopyInvitationLink`, and shows the fresh link once, as Invite and Resend do. `ManagePeople::copyLink()` is the operation; a JSON request gets `{ id, link }`. An invitation's row keeps its shape: Resend, with Copy link and Revoke in its menu (the page declares Resend the row's primary).
+- **A Copy link button beside the link** People shows once, after Invite, Resend or Copy link (`CopyButton`, which says "Copied" only when the clipboard took it and shows the link to copy by hand when it can't).
+- **`FormCard tone="danger"`** ([docs/cards.md](docs/cards.md)): a red edge and a red title, as on ActionCard, for a danger zone's form. Pass the server's `submit` with `destructive: true` and its button is the destructive one. Both are typed in the `@kit/ui` contract (`FormCardProps.tone`, `FormActionsProps.submit.destructive`).
+
+### Changed
+
+- **Delete account is a danger card.** The page passes `:submit` (the server already marked the action destructive) and `tone="danger"`, so Delete account is the filled red button on a red-edged card. It used to pass `submit-label` only, which drew the primary button.
+
+What apps do: take the two pages (`php artisan kit:scaffold workspace-ui --diff --only=resources/js/pages/Workspace/Settings/People/Page.vue,resources/js/pages/Workspace/Account/Delete/Page.vue`), or `--force` them if never edited. An app that forked People only for a Copy link button can drop the fork: the row action needs no page change and appears once the route exists.
+
+Checked by the browser job (floor 762 to 764): Copy link at 1280 and 390px, light and dark, confirms with the row's own text, posts once to the invitation's link, shows the fresh link, leaves the sent date alone, copies the link with the button and passes axe with contrast; Delete account at the same widths and schemes is the danger tone with a red edge and title, its button is `bg-destructive`, and axe passes with contrast. Both fail on v0.171.8. `test:people-form-payloads` posts the recorded Copy link payload to the real route: a fresh link, a rotated token and no email (`InvitationResent` never fires; the sent date stays). Not covered: a real host's mail queue, Safari's clipboard.
 ## v0.171.8
 
 **Urgent:** Back or Forward after a save showed the page as it was before the save, so an edit form came back with the old values, and saving it again wrote them over the new ones. Upgrade now; every app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()` gets the fix with no change.

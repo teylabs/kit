@@ -13,7 +13,7 @@ use Tey\Kit\Features\SessionUi\Operations\ManagePeople;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
-/** The workspace's open invitations: invite by email with a role, resend one, revoke one. */
+/** The workspace's open invitations: invite by email with a role, resend one, revoke one (Copy link is CopyInvitationLinkController). */
 #[AuthorizedBy(ManagePeople::class)]
 class PeopleInvitationController
 {

@@ -47,6 +47,7 @@ class PeopleController
                 // Transfer ownership modal, and only on a member who may receive it: verified, active, never a scoped guest.
                 'member.transferOwnership' => ManagePeople::transferable($subject, $owner === false ? ($owner = ManagePeople::ownerMembershipId((int) $tenant->getKey())) : $owner) ? $people('/members/'.$subject->getKey().'/transfer') : null,
                 'invitation.resend', 'invitation.revoke' => $people('/invitations/'.$subject->public_id),
+                'invitation.copyLink' => $people('/invitations/'.$subject->public_id.'/link'),
                 default => null,
             };
         }))->props($actor, $tenant, $request);
