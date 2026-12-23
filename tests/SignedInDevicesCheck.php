@@ -468,6 +468,8 @@ try {
     check($row->browser === 'Chrome' && $row->platform === 'macOS' && $row->ip_prefix === '203.0.113.0/24' && (bool) $row->remembered === false && $row->country === null, 'the browser and platform are parsed (Chrome, macOS) and the IPv4 address is kept as its /24');
     $values = implode("\n", array_map('strval', (array) $row));
     check(! str_contains($values, '203.0.113.77') && ! str_contains($values, MAC) && ! str_contains($values, '130.0') && ! str_contains($values, $final) && Crypt::decryptString($row->session_id) === $final, 'the raw IP, the user agent (or its version) and the session id appear in no column; the session id is stored encrypted');
+    [$status, , $profile] = $send($mac, 'GET', '/me/profile');
+    check($status === 200 && ($profile['props']['workspace_clock'] ?? null) === true && ($profile['props']['clock'] ?? null) === 'workspace', 'with workspaces, Profile offers the workspace\'s clock as the default time format (workspace_clock true)');
     $phone = new Browser(IPHONE, '2001:db8:abcd:12:34::1', ['CF-IPCountry' => 'CA']);
     $signIn($phone, $ada, remember: true);
     $row = $rowOf((string) $phone->session());

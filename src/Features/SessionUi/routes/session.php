@@ -11,6 +11,7 @@ use Tey\Kit\Features\Core\Http\Middleware\StartKitRequest;
 use Tey\Kit\Features\Core\PersonalPages;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Workbench\WorkbenchKey;
+use Tey\Kit\Features\SessionUi\AccountRoutes;
 use Tey\Kit\Features\SessionUi\Http\AvatarController;
 use Tey\Kit\Features\SessionUi\Http\AvatarImageController;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
@@ -24,7 +25,7 @@ use Tey\Kit\Features\SessionUi\Http\WorkbenchPreferenceController;
 use Tey\Kit\Features\SessionUi\SecurityRoutes;
 use Tey\Kit\Features\SessionUi\SessionUiRoutes;
 
-// The sign-in side: Fortify serves the auth pages themselves (SessionUiProvider names their views). The workspace and account pages (except Security, below), the invitation
+// The sign-in side: Fortify serves the auth pages themselves (SessionUiProvider names their views). The workspace and account pages (except Security and the opt-in account home, below), the invitation
 // link and the first-run demo's sign-in are workspace-ui's (its routes/workspace.php). Their trails root at the kit's home, which is workspace-ui's too:
 // without it these pages are their own roots. Nothing here needs a workspace or Concierge: on a core and shell host it is the sign-in alone.
 $home = app(Registry::class)->adopts('workspace-ui') ? HomeRoute::parent() : null;
@@ -44,9 +45,17 @@ Route::middleware(app(Registry::class)->adopts('workspaces') ? ['auth:web', 'con
         Route::delete('', 'destroy')->name('me.avatar.destroy');
     });
 });
-// Security (two-factor, recovery codes, devices, passkeys) on an auth-only host, its own root. With workspace-ui it is one of the account pages there, loaded once.
+// On an auth-only host: Security (two-factor, recovery codes, devices, passkeys), its own root; or, with `kit.routes.session-ui.account` on, the account home
+// (Account at /me, its own root, then Profile and Password: AccountRoutes) with Security under Account. With workspace-ui they are its account pages, loaded once.
 if (! app(Registry::class)->adopts('workspace-ui')) {
-    Route::middleware(app(Registry::class)->adopts('workspaces') ? ['auth:web', 'concierge.active'] : ['auth:web'])->group(fn () => SecurityRoutes::define(null));
+    Route::middleware(app(Registry::class)->adopts('workspaces') ? ['auth:web', 'concierge.active'] : ['auth:web'])->group(function (): void {
+        if (SessionUiRoutes::on('account')) {
+            AccountRoutes::define(null);
+            SecurityRoutes::define(['session-ui', 'me.index']);
+        } else {
+            SecurityRoutes::define(null);
+        }
+    });
 }
 // An avatar's image: public, by its random token, with no session or cookie so it can be cached by anything.
 Route::controller(AvatarImageController::class)->prefix('avatars')->group(function (): void {

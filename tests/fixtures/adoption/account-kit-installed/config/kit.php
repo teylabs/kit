@@ -1,5 +1,5 @@
 <?php
 
 return [
-    'features' => ['workspace-ui', 'settings', 'mcp'],
+    'features' => ['core', 'workspaces', 'access', 'settings', 'shell', 'session-ui', 'workspace-ui', 'mcp'],
 ];

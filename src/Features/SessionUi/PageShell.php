@@ -429,8 +429,8 @@ final class PageShell implements ShellSource
     {
         $path = '/'.trim($request->path(), '/');
 
-        // Without workspace-ui (auth-only) there are no account pages to link to.
-        return app(Registry::class)->adopts('workspace-ui') ? [['label' => 'Account settings', 'url' => '/me/profile', 'current' => $path === '/me/profile', 'group' => 'account']] : [];
+        // Without workspace-ui (auth-only) there are no account pages to link to, unless the host turned session-ui's account home on.
+        return SessionUiRoutes::accountPages() ? [['label' => 'Account settings', 'url' => '/me/profile', 'current' => $path === '/me/profile', 'group' => 'account']] : [];
     }
 
     /** Leave the named workspace, with a confirmation: only for a member who is not its owner (the owner transfers first), so it is absent, never greyed out. */

@@ -19,7 +19,7 @@ List the three features in `config/kit.php`, then migrate:
 php artisan migrate
 ```
 
-Don't list `workspace-ui`, `workspaces` or `access`. Since 0.6.0 session-ui needs only core and shell, so nothing else comes with it: no workspace or permission tables, no Concierge, Pennant or multitenancy. Your `App\Models\User` stays a plain Laravel user. Without workspace-ui the kit serves no home, dashboard, settings, People, account pages under `/me` or invitation page. See [Auth-only session-ui and workspace-ui](../README.md#auth-only-session-ui-and-workspace-ui).
+Don't list `workspace-ui`, `workspaces` or `access`. Since 0.6.0 session-ui needs only core and shell, so nothing else comes with it: no workspace or permission tables, no Concierge, Pennant or multitenancy. Your `App\Models\User` stays a plain Laravel user. Without workspace-ui the kit serves no home, dashboard, settings, People or invitation page, and no account pages under `/me` unless you turn on session-ui's account home (`kit.routes.session-ui.account`). See [Auth-only session-ui and workspace-ui](../README.md#auth-only-session-ui-and-workspace-ui).
 
 session-ui's avatars are Media Library items, so run spatie/laravel-medialibrary's `media` migration if your app doesn't have it yet.
 

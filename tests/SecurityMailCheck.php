@@ -59,6 +59,9 @@ class SecurityUser extends Authenticatable
     protected $guarded = [];
 }
 
+/** A user model that verifies email: a changed address is unconfirmed until its link is followed. */
+class VerifyingSecurityUser extends SecurityUser implements Illuminate\Contracts\Auth\MustVerifyEmail {}
+
 $root = sys_get_temp_dir().'/kit-security-mail-'.bin2hex(random_bytes(6));
 mkdir($root.'/storage/framework/views', 0777, true);
 file_put_contents($root.'/composer.json', '{"autoload":{"psr-4":{"App\\\\":"app/"}}}');
@@ -168,6 +171,11 @@ try {
     (new UpdateProfile)->update($ada, ['name' => 'Ada', 'email' => 'ada@new.test']);
     $routed = $sentNotices();
     securityCheck(in_array(['ada@example.test', 'email_changed', 'ada@new.test'], $routed, true) && ! in_array(['user', 'email_changed', 'ada@new.test'], $routed, true), 'an email change is mailed to the old address, naming the new one');
+    securityCheck(session('account_notice') === 'Your email address changed. Sign in with the new address from now on.' && $ada->fresh()->email === 'ada@new.test', 'for a user model without MustVerifyEmail the page says only that the address changed: no link is sent and nothing waits on one');
+    Notification::fake();
+    $grace = VerifyingSecurityUser::create(['name' => 'Grace', 'email' => 'grace@example.test', 'email_verified_at' => now()]);
+    (new UpdateProfile)->update($grace, ['name' => 'Grace', 'email' => 'grace@new.test']);
+    securityCheck(session('account_notice') === 'Your email address changed. We sent a link to the new address; until you confirm it, your access is limited.' && $grace->fresh()->email_verified_at === null && Notification::sent($grace, Illuminate\Auth\Notifications\VerifyEmail::class)->count() === 1, 'with MustVerifyEmail the address is unconfirmed, a link goes to the new address, and the page says so');
 
     $mail = (new SecurityNotice('password_changed', 'Fri, Nov 6, 2026 11:00 AM UTC', '203.0.113.9', 'Synthetic/1.0'))->toMail($ada);
     $html = (string) preg_replace('/ style="[^"]*"/', '', (string) $mail->render());

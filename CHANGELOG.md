@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.184.0
+
+A host with core, shell and session-ui only (no workspaces) can now take the kit's account home instead of declaring `/me`, Profile and Password itself. It is opt-in, so nothing changes until a host turns it on, and hosts with workspace-ui are unchanged.
+
+Features affected: workspace-ui (the Profile page stub; re-pinned). session-ui's classes change too, with no stub moving. Config: one new route-group switch, `kit.routes.session-ui.account`, off by default. ViewModel: `ProfileViewModel` gains `workspace_clock` (boolean, true by default). Routes: none unless the switch is on.
+
+An operator portal running core, shell and session-ui had to declare `/me`, `/me/profile` and `/me/password` and the personal sections itself. Its Security page trail was just "Security", Profile offered "Use workspace setting" with no workspaces, and changing the email address said a confirmation link was on its way when none was sent. The adoption report also read `account.pages` and `settings.frame` as missing whatever the host rendered.
+
+### Added
+
+- **The account home on an auth-only host** ([README](README.md#auth-only-session-ui-and-workspace-ui)). `'routes' => ['session-ui' => ['account' => true]]` makes session-ui serve Account at `/me` (its own root, listing the personal sections), Profile at `/me/profile` with `PUT /me/profile/clock`, and Password at `/me/password`. It also registers the Profile, Password and Security sections, and the account menu gains Account settings. These are workspace-ui's routes, names and controllers, now defined once in `AccountRoutes` and loaded by whichever feature serves them. Delete account stays workspace-ui's. With workspace-ui adopted the key stops the boot, because workspace-ui always serves these pages. Turning it on under a `kit.routes.session-ui` prefix stops the boot too, because the pages link to `/me` itself. Both refusals run in session-ui's `boot()`, so a cached boot stops as well.
+
+### Fixed
+
+- **Security sits under Account wherever the kit serves Account.** With the account home on, Security's trail is Account › Security. Without it, Security is still its own root, as before. The notification centre's full page keeps its own root on such a host (shell does not read session-ui's switches).
+- **Profile's time format names a workspace only where there are workspaces.** Without workspaces the default option reads "Automatic: Your language's own clock." With workspaces it still reads "Use workspace setting: The workspace's clock, or your language's own." The saved value is still `workspace`.
+- **An email change says what really happened.** For a user model without `MustVerifyEmail` the notice reads "Your email address changed. Sign in with the new address from now on." A model that verifies email still gets "We sent a link to the new address; until you confirm it, your access is limited."
+- **`account.pages` and `settings.frame` follow session-ui in the adoption inventory**, instead of workspace-ui. A session-ui-only host with the kit's Account pages now reads adopted. A workspace-ui host always adopts session-ui (the kit refuses to boot otherwise), so its rows read as before. The `account-kit-installed` fixture now lists the features such a host really has.
+
+### Upgrading
+
+1. **Nothing to do** unless your host runs session-ui without workspace-ui and wants the account home.
+2. **To turn it on**, set `'routes' => ['session-ui' => ['account' => true]]` in `config/kit.php`. Then write the pages once with `php artisan kit:scaffold workspace-ui --only=resources/js/pages/Workspace/Account/Layout.vue,resources/js/pages/Workspace/Account/Profile,resources/js/pages/Workspace/Account/Password,resources/js/pages/Workspace/Account/Security,resources/js/pages/Workspace/Sections/Index`.
+3. **Remove your own declarations** of `me.index`, `me.profile`, `me.password` and `PUT /me/profile/clock`, the personal `profile`, `password` and `security` sections, and any user-menu link to Account settings. A section registered twice stops the boot.
+4. **Take the new Profile page** if you want the "Automatic" wording: `php artisan kit:scaffold workspace-ui --diff --only=resources/js/pages/Workspace/Account/Profile`.
+
+Re-pins: workspace-ui `sha256:bdad08a7251409db3a853036844eb3b315b25c5fe01478b1f39082333407921f` → `sha256:41259ec43ef08987f25cef28e52ed80f67dc9ae5678663fceff18c32fb09b300`.
+
+Checked by test:session-ui-account, which boots a core, shell and session-ui host with the switch on and runs over HTTP. `/me` lists the three sections as its own root. Profile, Password and Security each render under Account with only their own section current, and Profile sends `workspace_clock` false. The clock saves and clears, the account menu links Account settings, a guest is refused, and no workspace, access or Concierge class loads. test:host-boot checks that the account and Security routes on a workspace-ui host are unchanged and that the switch adds no route by default. It also checks that with the switch on, session-ui serves the same routes, with or without workspaces, that Security's crumb moves under Account, and that a workspace-ui host refuses the key in `boot()` before any Registry is built, as does a prefixed host that turns it on. test:security-mail checks both email-change notices. test:signed-in-devices checks that a workspace host's Profile still sends `workspace_clock` true. test:adoption-fixtures has a new `account-session-ui` fixture whose two rows read adopted; on main's inventory they read missing. Not covered: a real host's own pages and build, and signing in through a browser.
+
 ## v0.183.0
 
 Four gaps in the fluent mail composer that apps worked around locally, and a conformance scan that can see a host's own composer. Upgrade when convenient: nothing changes for an app that uses none of them, except that `success` and `error` buttons are now green and red.

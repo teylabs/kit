@@ -689,6 +689,24 @@
       "why": "The kit's Workspace/Settings/Connections page is installed."
     },
     {
+      "app": "account-session-ui",
+      "surface": "account.pages",
+      "facts": {
+        "has-account-pages": true
+      },
+      "row": "adopted",
+      "why": "A host with core, shell and session-ui only (no workspace-ui) and the kit's Workspace/Account pages, session-ui's account home: the row follows session-ui, which serves them."
+    },
+    {
+      "app": "account-session-ui",
+      "surface": "settings.frame",
+      "facts": {
+        "has-account-pages": true
+      },
+      "row": "adopted",
+      "why": "The same session-ui-only host's Account layout on SettingsFrame."
+    },
+    {
       "app": "slide-settings-domain",
       "surface": "account.pages",
       "facts": {

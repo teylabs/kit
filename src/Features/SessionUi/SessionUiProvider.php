@@ -11,6 +11,7 @@ use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Middleware as InertiaMiddleware;
 use Inertia\ResponseFactory;
+use InvalidArgumentException;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
 use Laravel\Fortify\Contracts\PasswordResetResponse;
@@ -67,11 +68,19 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
 {
     public static function contribute(Registry $registry, array $features, array $routes): void
     {
-        // The auth pages and the flows around them (the welcome steps, avatars, switching account). The workspace pages, the account pages, the dashboard
-        // and the invitation link are workspace-ui's, so a host can adopt session-ui with only core and shell for its sign-in.
+        // The auth pages and the flows around them (the welcome steps, avatars, switching account, Security). The workspace pages, the account pages, the dashboard
+        // and the invitation link are workspace-ui's, so a host can adopt session-ui with only core and shell for its sign-in; such a host may turn the account home on.
         // `kit.routes.session-ui.<group> => false` switches one group off (SessionUiRoutes); an unknown key or a non-boolean stops the boot here.
         SessionUiRoutes::validate();
+        // The account home's switch is for a host without workspace-ui, whose account pages are always its own: there it would switch nothing, so it stops the boot.
+        if (in_array('workspace-ui', $features, true) && array_key_exists('account', (array) config('kit.routes.session-ui', []))) {
+            throw new InvalidArgumentException('kit.routes.session-ui.account is for a host without workspace-ui; workspace-ui always serves the account pages. Remove the key.');
+        }
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
+        // Profile, Password and Security as personal sections, on a host without workspace-ui that turns the account home on (workspace-ui registers them otherwise).
+        if (! in_array('workspace-ui', $features, true) && SessionUiRoutes::on('account')) {
+            AccountRoutes::sections($registry);
+        }
         $registry->focusRoutes('account.switch', 'verification.*', 'focus.*');
         // The kit's error page, with or without workspace-ui (ErrorPages): a host's own errorPages() renderer wins. A bad kit.errors.home_url or guest_home_url stops the boot here.
         // Only while the app's build has the page: without it, errors keep their status as Laravel's own response rather than becoming a 500.

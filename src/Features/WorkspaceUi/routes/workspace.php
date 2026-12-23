@@ -5,8 +5,8 @@ use Glhd\Gretel\Resolvers\UrlResolver;
 use Illuminate\Support\Facades\Route;
 use Tey\Concierge\ConciergeServiceProvider;
 use Tey\Kit\Features\Core\HomeRoute;
+use Tey\Kit\Features\SessionUi\AccountRoutes;
 use Tey\Kit\Features\SessionUi\Http\AccountDeletionController;
-use Tey\Kit\Features\SessionUi\Http\ClockController;
 use Tey\Kit\Features\SessionUi\Http\CopyInvitationLinkController;
 use Tey\Kit\Features\SessionUi\Http\DashboardController;
 use Tey\Kit\Features\SessionUi\Http\DemoLoginController;
@@ -18,12 +18,9 @@ use Tey\Kit\Features\SessionUi\Http\Middleware\ProtectInvitationResponse;
 use Tey\Kit\Features\SessionUi\Http\NoWorkspaceController;
 use Tey\Kit\Features\SessionUi\Http\NotificationPreferencesController;
 use Tey\Kit\Features\SessionUi\Http\OwnershipController;
-use Tey\Kit\Features\SessionUi\Http\PasswordController;
 use Tey\Kit\Features\SessionUi\Http\PeopleController;
 use Tey\Kit\Features\SessionUi\Http\PeopleInvitationController;
 use Tey\Kit\Features\SessionUi\Http\PeopleModalController;
-use Tey\Kit\Features\SessionUi\Http\PersonalSectionsController;
-use Tey\Kit\Features\SessionUi\Http\ProfileController;
 use Tey\Kit\Features\SessionUi\Http\ReinstateMemberController;
 use Tey\Kit\Features\SessionUi\Http\SearchController;
 use Tey\Kit\Features\SessionUi\Http\SetupBannerController;
@@ -119,20 +116,9 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
         });
     });
 });
-Route::middleware(['auth:web', 'concierge.active'])->controller(PersonalSectionsController::class)->prefix('me')->group(function () use ($home): void {
-    WorkspaceRoutes::personalPage(Route::get('', 'index')->name('me.index'), 'Account', $home);
-});
-Route::middleware(['auth:web', 'concierge.active'])->group(function (): void {
-    Route::controller(ProfileController::class)->prefix('me/profile')->group(function (): void {
-        WorkspaceRoutes::personalPage(Route::get('', 'show')->name('me.profile'), 'Profile', ['session-ui', 'me.index']);
-    });
-    // The person's own clock (12h, 24h, or the workspace's), kept in user_state.
-    Route::controller(ClockController::class)->prefix('me/profile/clock')->group(function (): void {
-        Route::put('', 'update')->middleware('throttle:30,1');
-    });
-    Route::controller(PasswordController::class)->prefix('me/password')->group(function (): void {
-        WorkspaceRoutes::personalPage(Route::get('', 'show')->name('me.password'), 'Password', ['session-ui', 'me.index']);
-    });
+Route::middleware(['auth:web', 'concierge.active'])->group(function () use ($home): void {
+    // Account (/me), Profile and its clock, and Password (AccountRoutes, which session-ui loads itself on a host without workspace-ui that turns them on).
+    AccountRoutes::define($home);
     // Delete account: the current password, refused while the person owns a workspace. AccountDeleted is dispatched after the commit.
     Route::controller(AccountDeletionController::class)->prefix('me/delete')->group(function (): void {
         WorkspaceRoutes::personalPage(Route::get('', 'show')->name('me.delete'), 'Delete account', ['session-ui', 'me.index']);

@@ -6,12 +6,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 // Your profile: your name and email address (Fortify's update; a changed address stays unconfirmed until its link is followed) and your photo. The photo
 // can be removed in the danger zone, after a confirmation. Initials show wherever there is no photo. Date & time holds your regional preferences, saved
 // together: the time zone your dates and times show in, then the time format, which decides how times of day show to you, here and in mail: the
-// workspace's (its own setting, else the locale's), or 12- or 24-hour.
+// workspace's (its own setting, else the locale's), or without workspaces your language's own, or 12- or 24-hour.
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.ProfileViewModel>();
 const clock = ref<string>(props.clock);
 watch(() => props.clock, (value) => (clock.value = value));
 const clocks = [
-    { value: 'workspace', label: 'Use workspace setting', description: 'The workspace’s clock, or your language’s own.' },
+    props.workspace_clock
+        ? { value: 'workspace', label: 'Use workspace setting', description: 'The workspace’s clock, or your language’s own.' }
+        : { value: 'workspace', label: 'Automatic', description: 'Your language’s own clock.' },
     { value: '12h', label: '12-hour', description: '3:30 PM' },
     { value: '24h', label: '24-hour', description: '15:30' },
 ];

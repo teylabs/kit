@@ -3152,7 +3152,7 @@
       "layer": "ui",
       "group": "account",
       "label": "Profile, password and security pages",
-      "feature": "workspace-ui",
+      "feature": "session-ui",
       "applies": {
         "any": [
           "has-settings-pages",
@@ -3211,7 +3211,7 @@
       "layer": "ui",
       "group": "account",
       "label": "Account and workspace settings frame, landing and section nav",
-      "feature": "workspace-ui",
+      "feature": "session-ui",
       "applies": {
         "any": [
           "has-settings-pages",
