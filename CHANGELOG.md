@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.171.13
+
+Features affected: workspace-ui (re-pinned `sha256:e71734f6…8e3e17` → `sha256:bdad08a7…07921f`: People). Config: none. No ViewModel changes shape. Form payload: unchanged. Routes: none.
+
+A live invite link lets anyone join, and Back could show it again: after Invite, Resend or Copy link, Settings › People kept the link in the page's browser history entry, so on a shared computer the next person could press Back onto People and read it.
+
+### Fixed
+
+- **People keeps the invite link out of browser history.** The page still shows the link once, with Copy link beside it, but holds it itself and blanks `invite_link` in the current history entry (Inertia's `router.replaceProp`). Back or Forward onto People shows no link, and leaving the document (signing out, closing the tab) drops a link still showing, so the back/forward cache can't bring it back. The kit doesn't encrypt People's history instead: an encrypted entry still holds the link, readable in that tab until the key is cleared, and encryption needs a secure context.
+
+What apps do: take the People page (`php artisan kit:scaffold workspace-ui --diff --only=resources/js/pages/Workspace/Settings/People/Page.vue`), or `--force` it if never edited. An app that forked People should keep the link out of history the same way.
+
+Checked by the browser job (floor 773 to 774): after Invite, Resend and Copy link, the link shows, no history entry holds it, Back onto People and Forward again show no link anywhere in the page, and a `pagehide` drops a link still showing. On v0.171.12 the history entry holds the link and Back shows it again. Not covered: a real browser's back/forward cache across a sign-out (the test sends `pagehide` itself), Safari and Firefox.
+
 ## v0.171.12
 
 Features affected: settings. Pins: settings `sha256:8bfd178ea2f3dfc88487010c90ffdaa3a085c50322e4e6ea6e8f6d59efbc41dd` to `sha256:932308c95f7abe59f061c17aab143d9ad2858703fdadc9df0d548043b5773757` (a new migration, `add_sign_off_to_workspace_mail_identities`; the Email sending page; a new page, `Workspace/Settings/PlatformMail/Page`). Config: none. ViewModels: `MailIdentityView` gains `sign_off` and `mailing_address` (nullable); `EditPlatformMailViewModel` and `PlatformMailView` are new. Routes: `GET`/`PUT /@{workspace}/settings/platform-mail` (`workspaces.settings.platform-mail`, operators only).
