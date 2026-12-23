@@ -142307,7 +142307,7 @@
                 "resources/js/widgets/Notes.vue": "b770fdba8f24aa19db9d2a8cc7cb0f951216de42133cf9bfaa264bdddf494765"
             },
             "finalize": {
-                "database/migrations/kit/finalize/0001_01_02_000801_create_kit_finalize_tables.php": "a38ec1c02583572fbf0bf5b665926a78aa7af1138190815a3a5fcc845bce4ec5",
+                "database/migrations/kit/finalize/0001_01_02_000801_create_kit_finalize_tables.php": "01f5216fb553e5f5374e7291cfa35a78f09a7286142f5bce6e3e8a670618537b",
                 "database/migrations/kit/finalize/0001_01_02_000802_add_snapshot_to_kit_finalizations.php": "6711e06db7c6c0b5cf22ae290c4ed37eacd32650751f6c7434f4a07ada1e5aac"
             },
             "deliver": {

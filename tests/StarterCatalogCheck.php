@@ -27,7 +27,7 @@ const PINS = [
     'workspace-ui' => 'sha256:41259ec43ef08987f25cef28e52ed80f67dc9ae5678663fceff18c32fb09b300',
     'mcp' => 'sha256:a1f292e1300c1705e139af4eaae2e9af30199761e94422fe80972a1495d18f77',
     'notes' => 'sha256:9c1c18a6c967b6059b7281d803fae1fcd7614ddbabcf07974cd0f9f69c3ebe65',
-    'finalize' => 'sha256:c121af94b55eeb2b20cef7b60d28b7887c3916e7eda8b7d437c80e2ea8e445d6',
+    'finalize' => 'sha256:2816f9f5d8cd1999c056c37dbd01ef7f9610185d2c97eb7caba67747abc26150',
     'deliver' => 'sha256:261e32989010829837938a479b88fc0dcb29385b69450898b2b2d2fb9483b6ea',
         'early-access' => 'sha256:1331a3f657217770514b07bbaaf6854ed27b1abfe1f8eb42d041c8182b784634',
 ];
