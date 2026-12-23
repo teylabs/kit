@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.175.0
+
+Features affected: none (a type on a session-ui class, not its resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Static analysis catches PHP that still reads a choice's `url`** (#1020). Since 0.23 the workspaces `PageShell::choices()` returns carry no `url`; the page each opens on is `PageShell::landings($request)`, by id. `choices()` declared only `array`, so an app's code that read `$choice['url']` passed PHPStan and failed at sign-in with `Undefined array key "url"`. It now declares each choice's shape (`id`, `name`, `slug`, `current`), and PHPStan reports `Offset 'url' does not exist` on that read. Nothing changes at runtime.
+
+The caller to look for: a login or redirect response that sends the viewer to the one workspace they can reach by filtering `choices()` on `url`. Read `landings($request)[$choice['id']]` instead (null when they may open no page there).
+
+Checked by test:phpstan-stubs: PHPStan level 8 on a made-up host login response that keeps the one choice whose `url` isn't null now fails with that error, and the same response written with `landings()` passes. The first passes on v0.171.5. Not covered: hosts on Psalm or without static analysis, which still fail only at runtime.
+
 ## v0.174.0
 
 Features affected: none (core's provider, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.

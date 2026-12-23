@@ -30,7 +30,12 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 final class PageShell implements ShellSource
 {
     /** The app shell for a signed-in viewer; a guest gets the GuestShell: the product and the footer, nothing about a viewer, a workspace or what they may do. */
-    /** The workspaces the viewer can open, in the switcher's shape (empty for a guest): each one's id, name and slug, and whether it is the one being viewed. */
+    /**
+     * The workspaces the viewer can open, in the switcher's shape (empty for a guest): each one's id, name and slug, and whether it is the one being viewed.
+     * No url since 0.23: the page each opens on is landings(), by id.
+     *
+     * @return list<array{id: int, name: string, slug: string, current: bool}>
+     */
     public function choices(Request $request): array
     {
         $this->forRequest($request);
