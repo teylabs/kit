@@ -383,7 +383,8 @@ return [
 
     // Per-feature route options: enabled, prefix, middleware, name (a route-name prefix). session-ui also takes route-group switches, each on by default:
     // 'session-ui' => ['invitations' => false] leaves out the kit's invitation link (transitional, for a host with its own flow), and likewise `welcome`,
-    // `passkey-offer` and `demo-login`. An unknown key under session-ui stops the boot.
+    // `passkey-offer` and `demo-login`. Without workspace-ui, 'session-ui' => ['account' => true] turns on the account home (/me, Profile, Password, with Security
+    // under Account); it is off by default; with workspace-ui, which always serves those pages, or under a session-ui prefix, it stops the boot. An unknown key under session-ui stops the boot.
     'routes' => [],
 
     // The kit's old addresses, kept as redirects for links made before they moved: /workspaces (to /me/workspaces), /workspaces/{id or slug}/... (to /@{slug}/...),

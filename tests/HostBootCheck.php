@@ -287,7 +287,23 @@ try {
     check($security($auth) === $expected('auth:web,concierge.active'), 'auth-only (with workspaces): session-ui serves Security\'s routes, each once, behind Concierge\'s active check'.($security($auth) === $expected('auth:web,concierge.active') ? '' : ': '.json_encode($security($auth))));
     $crumb = fn (Application $app): ?string => $app->make(Glhd\Gretel\Registry::class)->get(tap($app['router']->getRoutes())->refreshNameLookups()->getByName('me.security'))?->parent?->resolve([], $app->make(Glhd\Gretel\Registry::class))?->name;
     check($crumb($full) === 'me.index' && $crumb($auth) === null, 'Security\'s crumb sits under Account with workspace-ui, and is its own root auth-only');
-    foreach (['full adoption' => $full, 'auth-only' => $auth] as $label => $app) {
+    // The account home (/me, Profile and its clock, Password): workspace-ui's as before, and on an auth-only host only with `kit.routes.session-ui.account` on,
+    // the same routes (AccountRoutes) with Security under Account. With workspace-ui the switch would switch nothing, so it stops the boot.
+    $account = fn (Application $app): array => array_values(array_map(fn ($route): string => implode('|', $route->methods()).' '.$route->uri().' '.$route->getName().' '.$route->getActionName().' '.implode(',', $route->gatherMiddleware()), array_filter($app['router']->getRoutes()->getRoutes(), fn ($route): bool => preg_match('#^me(/profile(/clock)?|/password)?$#', $route->uri()) === 1)));
+    $accountExpected = fn (string $middleware): array => array_map(fn (string $route): string => str_replace('{mw}', $middleware, $route), [
+        'GET|HEAD me me.index Tey\\Kit\\Features\\SessionUi\\Http\\PersonalSectionsController@index web,{mw}',
+        'GET|HEAD me/profile me.profile Tey\\Kit\\Features\\SessionUi\\Http\\ProfileController@show web,{mw}',
+        'PUT me/profile/clock  Tey\\Kit\\Features\\SessionUi\\Http\\ClockController@update web,{mw},throttle:30,1',
+        'GET|HEAD me/password me.password Tey\\Kit\\Features\\SessionUi\\Http\\PasswordController@show web,{mw}',
+    ]);
+    check($account($full) === $accountExpected('auth:web,concierge.active') && $account($auth) === [], 'with workspace-ui the account home\'s routes are as before; auth-only they are absent by default'.($account($full) === $accountExpected('auth:web,concierge.active') ? '' : ': '.json_encode($account($full))));
+    $coreAccount = host(['core', 'shell', 'session-ui'], ['routes' => ['session-ui' => ['account' => true]]], [FortifyServiceProvider::class]);
+    $authAccount = host(['core', 'workspaces', 'access', 'session-ui'], ['routes' => ['session-ui' => ['account' => true]]], [FortifyServiceProvider::class]);
+    check($account($coreAccount) === $accountExpected('auth:web') && $account($authAccount) === $accountExpected('auth:web,concierge.active'), 'kit.routes.session-ui.account on: session-ui serves the same account routes, behind Concierge\'s active check only with workspaces'.($account($coreAccount) === $accountExpected('auth:web') ? '' : ': '.json_encode($account($coreAccount))));
+    check($security($coreAccount) === $expected('auth:web') && $crumb($coreAccount) === 'me.index' && $crumb($authAccount) === 'me.index', 'and Security\'s routes are unchanged, its crumb now under Account');
+    $root = fn (Application $app): ?string => $app->make(Glhd\Gretel\Registry::class)->get(tap($app['router']->getRoutes())->refreshNameLookups()->getByName('me.index'))?->parent?->resolve([], $app->make(Glhd\Gretel\Registry::class))?->name;
+    check($root($coreAccount) === null && $root($full) === 'home', 'Account is its own root there (no kit home), and under the kit\'s home with workspace-ui');
+    foreach (['full adoption' => $full, 'auth-only' => $auth, 'auth-only with the account home' => $coreAccount] as $label => $app) {
         $keys = array_map(fn ($route): string => implode('|', $route->methods()).' '.$route->uri(), $app['router']->getRoutes()->getRoutes());
         check(count($keys) === count(array_unique($keys)), $label.': no method and path is routed twice');
     }
@@ -298,6 +314,21 @@ try {
     check($auth['config']->get('concierge.workspaces.no_workspace_url') === '/' && ! str_contains((string) tap($auth['router']->getRoutes())->refreshNameLookups()->getByName('workspaces.index')?->getActionName(), 'WorkspaceController'), 'auth-only: Concierge\'s no-workspace address is kit.home, and /me/workspaces is no chooser');
     $appHome = host(['core', 'workspaces', 'access', 'session-ui'], ['home' => '/app']);
     check($appHome['config']->get('fortify.home') === '/app', 'auth-only: with kit.home set, sign-in lands there');
+    try {
+        host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['routes' => ['session-ui' => ['account' => false]]]);
+        $refused = null;
+    } catch (InvalidArgumentException $e) {
+        $refused = $e->getMessage();
+        $eager = str_contains($e->getTraceAsString(), 'SessionUiProvider->boot()') && ! str_contains($e->getTraceAsString(), 'FeaturesServiceProvider::registry(');
+    }
+    check(str_contains((string) $refused, 'kit.routes.session-ui.account is for a host without workspace-ui') && ($eager ?? false), 'with workspace-ui, kit.routes.session-ui.account stops the boot, in session-ui\'s boot() before any Registry is built, so a cached boot stops too ('.($refused ?? 'it booted').')');
+    try {
+        host(['core', 'shell', 'session-ui'], ['routes' => ['session-ui' => ['account' => true, 'prefix' => 'portal']]], [FortifyServiceProvider::class]);
+        $prefixed = null;
+    } catch (InvalidArgumentException $e) {
+        $prefixed = $e->getMessage();
+    }
+    check(str_contains((string) $prefixed, 'kit.routes.session-ui.account needs session-ui\'s routes at the root'), 'the account home under a session-ui route prefix stops the boot, since its pages link to /me ('.($prefixed ?? 'it booted').')');
     $registry = $auth->make(Registry::class);
     check($registry->errorPage() !== null && $registry->widgets() === [] && $registry->capabilityFor('dashboard.read') === null && array_intersect(['profile', 'password', 'security'], array_column($registry->settingsSections('personal'), 'key')) === [], 'auth-only: session-ui\'s error page, and no widget, dashboard ability or account section, is contributed');
     // The kit's error page is a default: a host's own renderer, registered after boot, replaces it rather than refusing.

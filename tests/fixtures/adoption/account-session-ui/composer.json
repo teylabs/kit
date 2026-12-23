@@ -1,0 +1,6 @@
+{
+    "name": "fixture/account-session-ui",
+    "require": {
+        "tey/kit": "^0.185"
+    }
+}

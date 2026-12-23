@@ -9,6 +9,7 @@ Security, at `/me/security`, is where a person turns on two-factor authenticatio
 | With workspace-ui | workspace-ui, one of the account pages under `/me`, as before | Account › Security | `auth:web`, `concierge.active` |
 | Auth-only, with workspaces | session-ui | Security (its own root) | `auth:web`, `concierge.active` |
 | Auth-only, core and shell alone | session-ui | Security (its own root) | `auth:web` |
+| Auth-only with the account home on (`kit.routes.session-ui.account`) | session-ui | Account › Security | as the row above for the host |
 
 Both features load the same routes (`SecurityRoutes`) and the same controllers, so the page, its actions and its route name (`me.security`) are the same everywhere. A host has them once: session-ui loads them only when workspace-ui is not adopted, and a workspace host's routes are exactly as they were in 0.136.0. `kit.routes.session-ui` (prefix, middleware, name, enabled) governs them on either host.
 
@@ -26,7 +27,7 @@ The routes:
 php artisan kit:scaffold workspace-ui --only=resources/js/pages/Workspace/Account/Security
 ```
 
-It imports only from `@kit/ui`. Link to `/me/security` from the app's own account menu (`Registry::navigation(..., 'user-menu')`), since an auth-only host has no Account page to list it.
+It imports only from `@kit/ui`. Link to `/me/security` from the app's own account menu (`Registry::navigation(..., 'user-menu')`), since an auth-only host has no Account page to list it, or turn on session-ui's account home, which lists it under Account and links Account settings from the account menu ([README](../README.md#auth-only-session-ui-and-workspace-ui)).
 
 The user model needs Fortify's `TwoFactorAuthenticatable` trait, and the `users` table Fortify's two-factor columns (`two_factor_secret`, `two_factor_recovery_codes`, `two_factor_confirmed_at`). Fortify's `twoFactorAuthentication` feature is on by the kit's defaults.
 
