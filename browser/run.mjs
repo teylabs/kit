@@ -16244,6 +16244,51 @@ test('People, Copy link: on the Invitations tab a person picks Copy link, confir
     }
 });
 
+// A live invite link lets anyone join, so Back or Forward on a shared computer must not bring it back: the page shows it, and no history entry keeps it.
+test('People, invite link and history: after Invite, Resend and Copy link the link shows once, no history entry holds it, Back onto the page shows none, and leaving the document drops it', async () => {
+    for (const how of ['Invite', 'Resend', 'Copy link']) {
+        const store = peopleStore();
+        const start = how === 'Invite' ? peopleAt() : peopleAt('?tab=invitations');
+        await peoplePage(store, start, async ({ tab }) => {
+            if (how === 'Invite') {
+                await tab.getByRole('link', { name: 'Invite member' }).click();
+                const modal = tab.getByRole('dialog', { name: 'Invite member' });
+                await modal.getByRole('textbox', { name: 'Email address' }).fill('lee@example.com');
+                await modal.getByRole('button', { name: 'Send invitation' }).click();
+                await modal.waitFor({ state: 'detached' });
+            } else {
+                await rowAction(tab, 'sam@example.com', how);
+                if (how === 'Copy link') await tab.getByRole('alertdialog').getByRole('button', { name: 'Copy link', exact: true }).click();
+            }
+            await tab.waitForSelector('[data-invite-link]');
+            const link = (await tab.textContent('[data-invite-link] code')).trim();
+            assert.match(link, /^https:\/\/kit\.test\/invitations\//, `${how}: the link shows`);
+            await tab.waitForFunction((link) => !JSON.stringify(window.history.state ?? null).includes(link), link, { timeout: 3000 }).catch(() => {});
+            assert.equal(JSON.stringify(await tab.evaluate(() => window.history.state)).includes(link), false, `${how}: the page's history entry doesn't hold the link`);
+            const other = how === 'Invite' ? /Invitations/ : /Members/;
+            await tab.getByRole('link', { name: other }).or(tab.getByRole('tab', { name: other })).first().click();
+            await tab.waitForURL((url) => url.href !== new URL(start, url).href);
+            await tab.locator('[data-invite-link]').waitFor({ state: 'detached' });
+            assert.equal(JSON.stringify(await tab.evaluate(() => window.history.state)).includes(link), false, `${how}: the next entry doesn't hold it either`);
+            await tab.goBack();
+            await tab.waitForURL((url) => url.pathname + url.search === start);
+            await tab.locator('[data-person], [data-cell]').first().waitFor();
+            assert.equal(await tab.locator('[data-invite-link]').count(), 0, `${how}: Back onto the page shows no link`);
+            assert.equal((await tab.content()).includes(link), false, `${how}: the link is nowhere in the page after Back`);
+            await tab.goForward();
+            await tab.locator('[data-person], [data-cell]').first().waitFor();
+            assert.equal((await tab.content()).includes(link), false, `${how}: nor after Forward`);
+        });
+    }
+    // Leaving the document (signing out, closing the tab) drops a link still showing, so the back/forward cache can't show it again.
+    await peoplePage(peopleStore(), peopleAt('?tab=invitations'), async ({ tab }) => {
+        await rowAction(tab, 'sam@example.com', 'Resend');
+        await tab.waitForSelector('[data-invite-link]');
+        await tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+        await tab.locator('[data-invite-link]').waitFor({ state: 'detached' });
+    });
+});
+
 test('People, Revoke: on the Invitations tab a person picks Revoke, confirms, sees the toast, and the invitation is gone, also after a reload', async () => {
     const store = peopleStore();
     await peoplePage(store, peopleAt('?tab=invitations'), async ({ tab, posts, toast, reload }) => {
