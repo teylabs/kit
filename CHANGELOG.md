@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.171.14
+
+**Urgent:** since v0.171.8, Back from a modal with unsaved edits could close it without asking once the tab had saved something, and the edits were lost. Upgrade now; every app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()` gets the fix with no change.
+
+Features affected: none (a shared component, `Kit/Form/freshHistory.ts`; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **A modal with unsaved edits asks before Back closes it, after a save too.** `keepHistoryFresh()` listens for Back and Forward before `@inertiaui/modal` does, and v0.171.8 stopped the event there whenever the entry it went to was from before a save, so the modal never heard of it. A modal at its own address (`navigate`) closed on Back with no question; after Keep editing on one in place, the address bar showed the page before it while the modal stayed open, and the next Back left without asking. Now, while a modal is open or the entry is one the modal wrote, Back and Forward go to the modal first: it asks, Keep editing keeps the modal and its entry, and Discard & close goes back as before. The page it lands on is read again from the server if its entry is from before the latest write, whether the modal or Inertia shows it. Pages with no modal open behave as in v0.171.8.
+
+### Behaviour changes
+
+- After Discard & close onto a stale entry, the page from history shows for the moment the fresh one takes to load (a modal hands the step to Inertia or restores the page beneath itself, and only then is it read again). With no modal open, a stale entry is still read again without showing the stored one.
+
+Checked in the browser job (`history-modal.html`, real `@inertiajs/vue3` 3.12 and `@inertiaui/modal-vue` 4.2.1, floor 774 to 780): a record's Edit modal, in place and at its own address, after a save, after a refused save and with no save. Back with unsaved edits asks with the kit's confirmation only; Keep editing keeps the modal, its edits and its entry, with no request; Discard & close lands on the record or the list, read again when its entry is from before the write and restored from history when it is current; the draft is never sent. On main (v0.171.10) four of the six fail: at its own address after a save or a refused save, the first Back asks nothing; in place, Keep editing leaves the address bar on the list. Not covered: Safari and Firefox (Chromium only); a modal Forward onto its entry after a save; history encryption with modals.
 ## v0.171.13
 
 Features affected: workspace-ui (re-pinned `sha256:e71734f6…8e3e17` → `sha256:bdad08a7…07921f`: People). Config: none. No ViewModel changes shape. Form payload: unchanged. Routes: none.
