@@ -126,32 +126,45 @@ abstract class ReadThingTool extends CapabilityTool
 }
 
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing1Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing2Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing3Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing4Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing5Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing6Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing7Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing8Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing9Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing10Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing11Tool extends ReadThingTool {}
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
 class ReadThing12Tool extends ReadThingTool {}
 
 // Revokes its own connection from the workspace mid-call (a write), then reports what the checks after it say in the same request.
 #[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsDestructive(false)]
 class RevokeHereTool extends CapabilityTool
 {
     public const ABILITY = 'settings.read';
