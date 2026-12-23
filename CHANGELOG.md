@@ -2,7 +2,7 @@
 
 ## v0.182.0
 
-The kit no longer calls `RateLimiter::hit()`, which Laravel 13.49 deprecates, so an app's PHPStan with deprecation rules stays green on 13.49. Nothing to do on upgrade.
+The kit no longer calls `RateLimiter::hit()`, which Laravel 13.49 deprecates. Nothing to do on upgrade.
 
 Features affected: none (the mcp, deliver and session-ui features' classes, not their resources; no pins move). Config: none. No ViewModel changes shape. Routes: none. Framework floor: unchanged at `laravel/framework` ^13.0, since `increment()` takes the same decay there.
 
