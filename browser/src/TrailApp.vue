@@ -23,8 +23,12 @@ usePage().props.layout = {
 };
 </script>
 <template>
-    <div v-if="mode === 'bar'" data-test-bar><Breadcrumbs bar /></div>
-    <Page>
-        <Page title="Valuation"><p>Tab content</p></Page>
-    </Page>
+    <!-- The shell's bar row (Layout's subbar): 40px tall, the trail centred in it. -->
+    <div v-if="mode === 'bar'" class="mx-auto flex h-10 max-w-7xl min-w-0 items-center px-4 sm:px-6 lg:px-8" data-test-bar><Breadcrumbs bar /></div>
+    <!-- A host's content padding, so the trail line isn't at the window's edge. -->
+    <div class="p-4">
+        <Page>
+            <Page title="Valuation"><p>Tab content</p></Page>
+        </Page>
+    </div>
 </template>

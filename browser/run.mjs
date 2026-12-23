@@ -7206,6 +7206,64 @@ test('a <Page> nested in another draws no second trail, and with the shell\'s ba
     }
 });
 
+test('every breadcrumb\'s focus ring shows whole, in the shell\'s bar and above a page\'s heading, light and dark at 1280 and 390px, with the trail where it was', async () => {
+    for (const [width, dark, mode] of [1280, 390].flatMap(w => [false, true].flatMap(d => ['bar', 'page'].map(m => [w, d, m])))) {
+        const label = `${mode} at ${width}px${dark ? ', dark' : ''}`;
+        const shot = process.env.KIT_BREADCRUMB_RING_SCREENSHOT;
+        const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: shot ? 2 : 1 });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?trail=${mode}${dark ? '&dark' : ''}`);
+            await tab.waitForSelector('[data-slot="page"]');
+            const crumbs = await tab.locator('[data-slot^="breadcrumbs"] a').count();
+            assert.equal(crumbs, mode === 'bar' ? 3 : 2, `${label}: the trail's links`);
+            for (let index = 0; index < crumbs; index++) {
+                await tab.keyboard.press('Tab');
+                const ring = await tab.evaluate(() => {
+                    const link = document.activeElement;
+                    // The ring is the outer box-shadow (Tailwind's ring-2): its widest spread past the link's box.
+                    const spread = Math.max(0, ...getComputedStyle(link).boxShadow.replace(/[a-z-]+\([^)]*\)/g, '').split(',').filter(shadow => !/inset/.test(shadow)).map(shadow => parseFloat(shadow.match(/-?[\d.]+px/g)?.[3] ?? '0')));
+                    const box = link.getBoundingClientRect();
+                    const outer = { top: box.top - spread, bottom: box.bottom + spread, left: box.left - spread, right: box.right + spread };
+                    // Each ancestor that clips (overflow other than visible) must hold the whole ring inside its padding box.
+                    const clips = [];
+                    for (let el = link.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+                        const style = getComputedStyle(el);
+                        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+                        const r = el.getBoundingClientRect();
+                        const inner = { top: r.top + el.clientTop, left: r.left + el.clientLeft, bottom: r.top + el.clientTop + el.clientHeight, right: r.left + el.clientLeft + el.clientWidth };
+                        const cut = ['top', 'left'].filter(side => outer[side] < inner[side] - 0.01).concat(['bottom', 'right'].filter(side => outer[side] > inner[side] + 0.01));
+                        if (cut.length) clips.push(`${el.tagName.toLowerCase()}[${el.dataset.slot ?? ''}] cuts ${cut.join(', ')}`);
+                    }
+                    return { name: link.getAttribute('aria-label') ?? link.textContent.trim(), spread, clips };
+                });
+                if (shot && index === 0) await tab.screenshot({ path: `${shot}-${mode}-${width}${dark ? '-dark' : ''}.png`, clip: { x: 0, y: 0, width: Math.min(width, 420), height: mode === 'bar' ? 40 : 100 } });
+                assert.ok(ring.spread >= 2, `${label}: ${ring.name} draws its 2px ring on keyboard focus (${ring.spread}px)`);
+                assert.deepEqual(ring.clips, [], `${label}: ${ring.name}'s ring is whole`);
+            }
+            // The fix moves nothing: the bar's crumbs sit centred in its 40px row; the page's line is 20px tall and its heading starts where it did.
+            const place = await tab.evaluate(() => {
+                const home = document.querySelector('[data-breadcrumb-home]').getBoundingClientRect();
+                const bar = document.querySelector('[data-test-bar]')?.getBoundingClientRect();
+                const page = document.querySelector('[data-slot="page"]').getBoundingClientRect();
+                const header = document.querySelector('[data-slot="page-header"]')?.getBoundingClientRect();
+                return { bar: bar?.height, homeInBar: bar ? home.top - bar.top : null, homeLeft: home.left, homeInPage: home.top - page.top, headerInPage: header ? header.top - page.top : null };
+            });
+            const gutter = width >= 1024 ? 32 : width >= 640 ? 24 : 16;
+            if (mode === 'bar') {
+                assert.equal(place.bar, 40, `${label}: the bar's row stays 40px`);
+                assert.equal(place.homeInBar, 10, `${label}: Home stays centred in the row`);
+                assert.equal(place.homeLeft - (width > 1280 ? (width - 1280) / 2 : 0), gutter, `${label}: Home starts at the row's gutter`);
+            } else {
+                assert.equal(place.homeInPage, 0, `${label}: the line starts at the page's top`);
+                assert.equal(place.headerInPage, 28, `${label}: the heading stays 28px down (the 20px line, then 8px)`);
+            }
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 test('a breakout page (a "Back to <parent>" strip) draws no trail line: the strip replaces the trail', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {

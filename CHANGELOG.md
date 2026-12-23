@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.181.0
+
+A keyboard user now sees a breadcrumb's whole focus ring. No code changes for hosts.
+
+Features affected: none (a kit component, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Every breadcrumb's focus ring shows whole**, in the shell's bar (`breadcrumbs="bar"`) and in the line above a page's heading. The trail clips its content so a long trail is cut rather than wrapped, and that clip was exactly as tall as the crumbs, so the 2px ring was cut at the top and bottom (and on Home's left edge), leaving only its sides. The trail now keeps 4px of room inside the clip on every side and takes it back with a negative margin, so the ring draws whole and the trail, the bar's 40px row and the heading below sit exactly where they did. A host that styles `[data-slot="breadcrumbs"]` or `[data-slot="breadcrumbs-bar"]` with its own padding or margin should check it still adds up.
+
+Checked by a browser check at 1280 and 390px, light and dark, in the shell's bar row and in a page's line: it tabs through every crumb and asserts its ring (the focused link's box-shadow) lies inside each ancestor that clips. It also pins Home at its place in the 40px bar row and the heading 28px below the page's top. It fails without this change (the bar cuts Home's ring at the top, left and bottom). Not covered: a host's own bar markup around `<Breadcrumbs bar>`, a host ring wider than 4px, a long trail cut in the middle by MiddleTruncate (its link sits in the same clip, so the room applies, but no fixture tabs to one), and Safari and Firefox.
+
 ## v0.180.0
 
 After a password reset, sign in opens with the address just reset filled in and the password field focused.

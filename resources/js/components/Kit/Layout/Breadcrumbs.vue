@@ -11,6 +11,8 @@ import MiddleTruncate from '@/components/Kit/Data/MiddleTruncate.vue';
  * shell; a page without <Page> renders it itself, above its own heading. `crumbs` overrides the page's trail.
  * `bar` is the shell's full-width trail bar (the Layout's `breadcrumbs="bar"`): the whole trail, the current page included as its last crumb (a link to itself,
  * marked aria-current and in the foreground colour), and no spacer, since the bar keeps its own height.
+ * The trail clips (a long one is cut, not wrapped), so it pads itself 4px on every side and takes the 4px back as a negative margin: a crumb's 2px focus ring
+ * draws whole inside the clip, and the line sits where it would without the room.
  */
 type Crumb = {
     label: string;
@@ -33,8 +35,8 @@ const ancestors = computed(() =>
         aria-label="Breadcrumb"
         :class="
             bar
-                ? 'flex min-w-0 flex-1 items-center overflow-hidden'
-                : 'flex h-5 min-w-0 items-center overflow-hidden'
+                ? '-m-1 flex min-w-0 flex-1 items-center overflow-hidden p-1'
+                : '-m-1 box-content flex h-5 min-w-0 items-center overflow-hidden p-1'
         "
         :data-slot="bar ? 'breadcrumbs-bar' : 'breadcrumbs'"
     >
