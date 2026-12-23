@@ -16215,6 +16215,121 @@ test('People\'s modals on the real @inertiaui/modal-vue: each is the package\'s 
     });
 });
 
+// ── Back out of a server-driven modal with unsaved edits, after a save (history-modal.html, Form/freshHistory.ts with the real @inertiaui/modal-vue) ──────
+// keepHistoryFresh() is installed before createInertiaApp(), so its popstate listener runs before the package's. From v0.171.8 it read a stale entry again and
+// stopped the event there, so the modal never asked: Back after a save closed it, edits and all. Back from the kit Modal with unsaved edits must ask (the
+// kit's Discard dialog) whether or not a write made the entry it goes to stale; Keep editing keeps the modal and its entry; Discard & close goes back, read
+// again from the server when that entry is from before the write. The test is the server: it keeps the record's title, which a save (PUT) or another tab changes.
+async function historyModalPage(run) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+        const tab = await context.newPage();
+        const pageErrors = [];
+        tab.on('pageerror', (error) => pageErrors.push(error.message));
+        const html = readFileSync(path.join(here, 'dist-people/history-modal.html'), 'utf8');
+        const server = { title: 'Opening', gets: [], puts: 0 };
+        const pageObject = (component, props, url) => ({ component, props: { ...props, errors: {} }, url, version: null, flash: {}, clearHistory: false, encryptHistory: false });
+        const record = () => pageObject('Record/Show', { title: server.title }, '/@acme/records/1');
+        await tab.route((u) => u.pathname.startsWith('/@acme/'), async (route) => {
+            const request = route.request();
+            const at = new URL(request.url());
+            if (!request.headers()['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+            if (request.method() === 'PUT') {
+                server.puts++;
+                const { title } = request.postDataJSON();
+                // Laravel's redirect back to the record, followed; a refusal lands there too, with the errors, and the open modal takes them.
+                if (!title) return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify({ ...record(), props: { ...record().props, errors: { title: 'Give the record a title.' } } }) });
+                server.title = title;
+                return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(record()) });
+            }
+            server.gets.push(at.pathname);
+            if (at.pathname === '/@acme/records') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Record/Show', { title: server.title, list: true }, at.pathname)) });
+            if (at.pathname === '/@acme/records/1/edit') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Record/Edit', { title: server.title, submit: { label: 'Save', url: '/@acme/records/1', method: 'put' }, _inertiaui_modal: { baseUrl: '/@acme/records/1', replace: false } }, at.pathname)) });
+            return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(record()) });
+        });
+        await tab.goto(`${peopleUrl}/@acme/records`);
+        await tab.waitForSelector('[data-page="list"]');
+        await tab.click('[data-to-record]');
+        await tab.waitForSelector('[data-page="record"]');
+        const modal = tab.getByRole('dialog', { name: 'Edit record' });
+        const field = modal.getByRole('textbox', { name: 'Title' });
+        const ask = tab.getByRole('alertdialog', { name: 'Discard your changes?' });
+        const openEdit = async (navigate) => {
+            await tab.getByRole('link', { name: navigate ? 'Edit record at its address' : 'Edit record', exact: true }).click();
+            await modal.waitFor();
+            await tab.waitForSelector('[data-inertiaui-modal-entered="true"]');
+        };
+        // Back as the browser's button does it, without waiting for a load that a held traverse never has.
+        const back = async () => { await tab.goBack({ waitUntil: 'commit', timeout: 1000 }).catch(() => {}); await tab.waitForTimeout(400); };
+        await run({ tab, server, modal, field, ask, openEdit, back, read: () => server.gets.splice(0) });
+        assert.deepEqual(pageErrors, []);
+    } finally {
+        await context.close();
+    }
+}
+// A modal at its own address (`navigate`) has an entry of its own: Back closes it onto the record's entry. One in place has none: Back leaves the record for
+// the list. `save` is what happened before the unsaved edits: nothing; a save from the modal, which lands on the record and closes it (so the record's entry
+// is current again, and the list's from before the save); or a save the server refused, which keeps the modal open (so the entry under it is from before).
+const backFromModal = (save, navigate) => async () => {
+    await historyModalPage(async ({ tab, server, modal, field, ask, openEdit, back, read }) => {
+        await openEdit(navigate);
+        if (save !== 'none') {
+            await field.fill(save === 'saved' ? 'Saved title' : '');
+            await modal.getByRole('button', { name: 'Save' }).click();
+            if (save === 'saved') {
+                await modal.waitFor({ state: 'detached' });
+                await tab.waitForSelector('[data-title]:has-text("Saved title")');
+                await openEdit(navigate);
+            } else {
+                await modal.getByText('Give the record a title.').waitFor();
+            }
+            assert.equal(server.puts, 1);
+        }
+        const editing = new URL(tab.url()).pathname;
+        assert.equal(editing, navigate ? '/@acme/records/1/edit' : '/@acme/records/1');
+        await field.fill('Unsaved draft');
+        read();
+        // Another tab changes the record meanwhile: a page read again from the server shows it, one restored from history doesn't.
+        const before = await tab.textContent('[data-title]');
+        server.title = 'Changed elsewhere';
+        await back();
+        await ask.waitFor({ timeout: 3000 });
+        assert.equal(await tab.getByRole('alertdialog').count(), 1, 'Back asks, with the kit\'s confirmation only');
+        assert.deepEqual(read(), [], 'nothing is read while it asks');
+        await ask.getByRole('button', { name: 'Keep editing' }).click();
+        await ask.waitFor({ state: 'detached' });
+        await tab.waitForTimeout(300);
+        assert.ok(await modal.isVisible(), 'Keep editing keeps the modal open');
+        assert.equal(await field.inputValue(), 'Unsaved draft', 'with the edits');
+        assert.equal(new URL(tab.url()).pathname, editing, 'and the entry it is on');
+        assert.deepEqual(read(), [], 'and reads nothing');
+        await back();
+        await ask.waitFor({ timeout: 3000 });
+        await ask.getByRole('button', { name: 'Discard & close' }).click();
+        await modal.waitFor({ state: 'detached' });
+        const landing = navigate ? '/@acme/records/1' : '/@acme/records';
+        await tab.waitForSelector(navigate ? '[data-page="record"]' : '[data-page="list"]');
+        assert.equal(new URL(tab.url()).pathname, landing, `Discard & close lands on ${navigate ? 'the record' : 'the list'}`);
+        await tab.waitForTimeout(400);
+        assert.equal(await tab.getByRole('alertdialog').count(), 0, 'and asks nothing more');
+        const stale = save === 'refused' || (save === 'saved' && !navigate);
+        if (stale) {
+            assert.deepEqual(read(), [landing], 'its entry is from before the latest save, so it is read again from the server');
+            assert.equal(await tab.textContent('[data-title]'), 'Changed elsewhere');
+        } else {
+            assert.deepEqual(read(), [], 'its entry is current, so it is restored, not read again');
+            if (navigate) assert.equal(await tab.textContent('[data-title]'), before);
+        }
+        assert.equal(server.puts, save === 'none' ? 0 : 1, 'the draft is never sent');
+    });
+};
+test('Back from a modal in place with unsaved edits after a save (the list\'s entry is from before it): it asks first; Keep editing stays; Discard & close goes to the list, read again', backFromModal('saved', false));
+test('Back from a modal at its own address with unsaved edits after a save (the record\'s entry is current again): it asks first; Keep editing stays; Discard & close restores the record', backFromModal('saved', true));
+test('Back from a modal at its own address with unsaved edits after a refused save (the record\'s entry under it is from before it): it asks first; Keep editing stays; Discard & close reads the record again', backFromModal('refused', true));
+test('Back from a modal in place with unsaved edits after a refused save: it asks first; Keep editing stays; Discard & close goes to the list, read again', backFromModal('refused', false));
+test('Back from a modal at its own address with unsaved edits, no save: it asks first; Keep editing stays; Discard & close restores the record, with no request', backFromModal('none', true));
+test('Back from a modal in place with unsaved edits, no save: it asks first; Keep editing stays; Discard & close goes to the list, with no request', backFromModal('none', false));
+
 // ── InputSelect beside an Input and in a server-driven modal (select-modal.html, on the real @inertiajs/vue3 and @inertiaui/modal-vue, #1048) ────────────────
 // The test is the server: the base page, the ModalLink's modal, the remote search (contacts whose name contains the query) and the modal's Save.
 const selectContacts = ['Ada Lovelace', 'Grace Hopper', 'Alan Turing', 'Adele Goldberg'].map((label) => ({ value: label.toLowerCase().replace(/ /g, '-'), label }));
