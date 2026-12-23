@@ -10,7 +10,8 @@ import { customProperties } from './inputSelect';
  * page's own <Form> (Inertia's), whose fields it submits: the textarea is a named field (`name`), and Post is that form's submit button. `rows` (3) is
  * the open field's height in lines; `rows=1` keeps it one line, with no empty space below the text.
  * `mode="chat"` is an assistant's message box: Enter sends and Shift+Enter adds a line (Enter that commits an IME composition sends nothing), and while
- * `streaming` (a reply is still arriving) a Stop button stands in Send's place and emits `stop`; Send and Enter wait until it ends.
+ * `streaming` (a reply is still arriving) a Stop button stands in Send's place and emits `stop`; Send and Enter wait until it ends. It shows no Cancel:
+ * Send (or Stop) is its only button.
  * A caller's other attributes (`data-1p-ignore`, `autocomplete="off"`, listeners) land on the textarea, as on Input; `class` and `style`'s custom properties stay on the box.
  */
 defineOptions({ inheritAttrs: false });
@@ -150,6 +151,7 @@ function enter(event: KeyboardEvent) {
             </div>
             <div class="ml-auto flex items-center gap-2">
                 <button
+                    v-if="mode !== 'chat'"
                     type="button"
                     class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
                     @mousedown.prevent

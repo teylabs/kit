@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.173.0
+
+Features affected: none (a kit component, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Changed
+
+- **Composer's chat mode has no Cancel** ([docs/composer.md](docs/composer.md)). With `mode="chat"`, the open box shows only Send, and Stop takes Send's place while a reply streams, as before. Escape still closes an empty box and emits `cancel`. Post mode keeps Cancel. A host that relied on a chat box's Cancel button to emit `cancel` gets it from Escape only.
+
+Checked by the browser suite (`?composer-chat`, light and dark, 1280 and 390px): the open chat box's toolbar holds only Send, the streaming one only Stop, and the post-mode Composer beside it keeps Cancel. It fails on v0.172.0.
+
 ## v0.172.0
 
 Features affected: none (kit components and dev tooling, not a feature resource; no pins move). Config: none. No ViewModel changes shape.
