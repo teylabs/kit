@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Form, router } from '@inertiajs/vue3';
-import { Alert, Button, DataTable, Field, FormCard, Input, InputCheckbox, InputSelect, List, ListRow, Page, SettingsSection } from '@kit/ui';
+import { AiKeysSection, Alert, Button, DataTable, Field, FormCard, Input, InputCheckbox, InputSelect, List, ListRow, Page, SettingsSection } from '@kit/ui';
 import type { Component } from 'vue';
 import { computed, ref, watch } from 'vue';
 
@@ -10,7 +10,8 @@ import { computed, ref, watch } from 'vue';
 // (its one-click link a kit Button at the row's end). The address and the commands wrap at their spaces first and break inside a word only when one can't
 // fit the box. With no connection and no way to add one, the table's own empty state says so.
 // `sections` orders the page (kit.mcp.page.order and .sections): the kit's own by key (approve, connections, add, access) and the app's, each
-// `resources/js/agent-sections/{Name}.vue` in the app given its `props`. An app section the build has no file for is left out. `access` is the "Let agents
+// `resources/js/agent-sections/{Name}.vue` in the app given its `props`. `AiKeys` with no file of the app's is the kit's AI keys section (docs/ai-keys.md);
+// any other app section the build has no file for is left out. `access` is the "Let agents
 // connect" switch, there when the app supplies its setter (kit.mcp.page.toggle): it saves on change, and is read-only for a viewer who may not change it.
 const props = defineProps<Tey.Kit.Features.Mcp.ViewModels.ConnectionsViewModel>();
 const options = computed(() => props.pending.map((token) => ({ value: token.id, label: token.label })));
@@ -32,7 +33,8 @@ async function copy(text: string, key: string) {
 }
 const empty = computed(() => !props.approve && props.table.rows.length === 0);
 const own = import.meta.glob<{ default: Component }>('/resources/js/agent-sections/*.vue', { eager: true });
-const appSection = (name: string): Component | undefined => own[`/resources/js/agent-sections/${name}.vue`]?.default;
+const kitSections: Record<string, Component> = { AiKeys: AiKeysSection };
+const appSection = (name: string): Component | undefined => own[`/resources/js/agent-sections/${name}.vue`]?.default ?? kitSections[name];
 function allow(on: boolean) {
     if (props.access?.save) router.put(props.access.save.url, { allowed: on }, { preserveScroll: true });
 }

@@ -11,6 +11,7 @@ import Delete from '@/pages/Workspace/Settings/Delete/Page.vue';
 import EmailReplyTo from '@/pages/Workspace/Settings/Email/ReplyTo/Page.vue';
 import Index from '@/pages/Workspace/Index/Page.vue';
 import Security from '@/pages/Workspace/Account/Security/Page.vue';
+import Connections from '@/pages/Workspace/Settings/Connections/Page.vue';
 
 // People's forms (people.html, vite.people.config.js) on the real @inertiajs/vue3 and the real @inertiaui/modal-vue, mounted as an app mounts them
 // (its own setup, so the app is wrapped in ModalRoot, as v4's Custom App Mounting has it), with the shell's Toaster. Change role, Invite member and Transfer ownership open over People as server-driven modals; Delete workspace is a
@@ -25,6 +26,8 @@ const pages: Record<string, object> = {
     'Workspace/Settings/Email/ReplyTo/Page': EmailReplyTo,
     'Workspace/Index/Page': Index,
     'Workspace/Account/Security/Page': Security,
+    // Agent Integration with the kit's AI keys section, whose Add key and Edit are local kit Modals on the real package.
+    'Workspace/Settings/Connections/Page': Connections,
 };
 const response = await fetch(window.location.href, { headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' } });
 const initial = await response.json();
