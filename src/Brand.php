@@ -2,6 +2,7 @@
 
 namespace Tey\Kit;
 
+use Tey\Kit\Mail\FluentMailMessage;
 use Tey\Kit\Mail\MailUrl;
 
 /**
@@ -157,6 +158,36 @@ final class Brand
         }
 
         return ['header_url' => $headerUrl, 'powered_by' => $powered, 'name' => self::name(), 'identity' => self::identity(), 'footer_identity' => $footer['identity'], 'sender' => $footer['sender'], 'credit' => (string) self::get('credit_verb').' by', 'legal_name' => self::isPrivate() ? '' : (string) self::get('legal_name'), 'address' => self::isPrivate() ? '' : (string) self::get('postal_address'), 'contact' => (string) self::get('support_email'), 'accent' => self::accent(), 'accent_foreground' => $tokens['accent_foreground'], 'accent_strong' => $tokens['accent_strong'], 'ink' => $tokens['ink'], 'button' => self::mailButtonColour($tokens), 'button_dark' => self::mailButtonDarkColour(), 'mark' => self::markFile(), 'lockup' => self::mailLockup(), 'manage_url' => $footer['manage']['url']];
+    }
+
+    /**
+     * `mail.brand` as the mail views read it for platform mail: config, with an operator's saved mailing address and credit line over it
+     * (FluentMailMessage::platformFooterUsing(), which the settings feature's Platform mail page registers). A filled saved
+     * value takes the place of `postal_address` (its lines joined with commas) or of the credit (`{verb} by {legal name}`) in the footer's sender line,
+     * private mode or not, since an operator typed it; the credit is linked when `credit_url` is saved with it. Nothing saved returns config unchanged.
+     *
+     * @return array<string, mixed>
+     */
+    public static function mailBrand(): array
+    {
+        $brand = (array) config('mail.brand', []);
+        $saved = FluentMailMessage::platformFooter();
+        $address = implode(', ', array_values(array_filter(array_map('trim', explode("\n", str_replace("\r", '', (string) ($saved['mailing_address'] ?? '')))), fn (string $line): bool => $line !== '')));
+        $credit = trim((string) ($saved['credit_text'] ?? ''));
+        if ($address === '' && $credit === '') {
+            return $brand;
+        }
+        $private = self::isPrivate();
+        $address = $address !== '' ? $address : ($private ? '' : trim((string) self::get('postal_address')));
+        $brand['sender'] = implode(' · ', array_filter([$credit !== '' ? $credit : ($private ? '' : self::credit((string) self::get('legal_name'))), $address, trim((string) self::get('support_email'))], fn (string $part): bool => $part !== ''));
+        $brand['address'] = $address;
+        $url = trim((string) ($saved['credit_url'] ?? ''));
+        if ($credit !== '' && $url !== '') {
+            $brand['credit_text'] = $credit;
+            $brand['credit_url'] = $url;
+        }
+
+        return $brand;
     }
 
     /** Applies the brand to the mailers: the sender is the product's name, replies go to the support address, and the mail views read `mail.brand`. */

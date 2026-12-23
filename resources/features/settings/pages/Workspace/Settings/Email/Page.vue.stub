@@ -2,9 +2,11 @@
 import { Form } from '@inertiajs/vue3';
 import { ArrowUpRight } from '@lucide/vue';
 import { computed, ref } from 'vue';
-import { Alert, Badge, Button, checkedAtLabel, CopyButton, DescriptionList, Field, FormCard, fromLine, fromPreview, fullRecordName, Input, List, ListRow, LockedForm, Page, RadioCardGroup, recordKind, SettingsSection, useClock, useTimezone } from '@kit/ui';
+import { Alert, Badge, Button, checkedAtLabel, CopyButton, DescriptionList, Field, FormCard, fromLine, fromPreview, fullRecordName, Input, List, ListRow, LockedForm, Page, RadioCardGroup, recordKind, SettingsSection, Textarea, useClock, useTimezone } from '@kit/ui';
 
-// Email sending: who this workspace's mail is from, which address it goes from and where replies go. Inertia <Form>s only: Save is a PUT visit,
+// Email sending: who this workspace's mail is from, which address it goes from, where replies go, and how it ends: an optional sign-off that closes
+// each mail and an optional mailing address given with the workspace's name at its foot (empty, mail has neither). The Preview under the form shows a
+// message's end as it is typed. Inertia <Form>s only: Save is a PUT visit,
 // Check now a POST visit; the server answers with the page again (pure Inertia). A custom domain shows its DNS records and status; until it is
 // verified, mail keeps the platform address with this workspace's sender name, so nothing stops sending. A viewer whose role can only read (no `save`) sees it
 // in a LockedForm: every control read-only and its notice where Save was. The domain is a SettingsSection of its own, its records a List.
@@ -20,6 +22,8 @@ const senderInput = ref(props.identity.sender_name ?? '');
 const domainInput = ref(props.identity.domain?.replace(/^send\./, '') ?? '');
 const localInput = ref(props.identity.from_local);
 const replyInput = ref(props.identity.reply_to_address ?? '');
+const signOffInput = ref(props.identity.sign_off ?? '');
+const addressInput = ref(props.identity.mailing_address ?? '');
 const advancedOpen = ref(fromMode.value === 'domain');
 const statusTone = { none: 'neutral', pending: 'warning', verified: 'success', failed: 'danger' } as const;
 const statusLabel = { none: 'Not added', pending: 'Waiting for DNS', verified: 'Verified', failed: 'Failed' } as const;
@@ -48,13 +52,19 @@ const summary = computed(() => [
     { term: 'Replies go to', description: chosenReplies.value, key: 'replies' },
     { term: waitingFor.value ? `Until ${waitingFor.value} is verified, mail goes from` : 'Right now, mail goes from', description: currentFrom.value, key: 'current' },
 ]);
+// Preview: the sign-off as typed, and the foot's line, the workspace's name then each line of its mailing address (WorkspaceMailIdentity::legal()).
+const signOffPreview = computed(() => signOffInput.value.trim());
+const legalPreview = computed(() => {
+    const lines = addressInput.value.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+    return lines.length ? [props.identity.sender_name_default, ...lines].join(', ') : '';
+});
 const lastChecked = computed(() => (props.identity.checked_at ? checkedAtLabel(props.identity.checked_at, timezone.value, undefined, undefined, clock.value) : null));
 </script>
 <template>
     <Page md>
         <Form :action="save?.url ?? ''" method="put" :options="{ preserveScroll: true }" set-defaults-on-success>
             <LockedForm :save="save">
-                <FormCard title="Email sending" description="How mail from this workspace names its sender, which address it comes from, and where replies go." busy-label="Saving…" :submit="save ?? undefined">
+                <FormCard title="Email sending" description="How mail from this workspace names its sender, which address it comes from, where replies go, and how it ends." busy-label="Saving…" :submit="save ?? undefined">
                     <Input type="hidden" name="expected_version" :model-value="String(identity.version)" />
                     <DescriptionList :items="summary" layout="stacked" aria-label="Mail will show as" data-from-summary>
                         <template #description="{ item }"><span :class="item.key === 'from' && 'font-semibold'" :data-from-line="item.key === 'from' || undefined" :data-replies-line="item.key === 'replies' || undefined" :data-current-sender="item.key === 'current' || undefined">{{ item.description }}</span></template>
@@ -130,9 +140,24 @@ const lastChecked = computed(() => (props.identity.checked_at ? checkedAtLabel(p
                             </div>
                         </div>
                     </Field>
+                    <Field id="sign-off" name="sign_off" label="Sign-off" description="Closes every email. Leave empty for none.">
+                        <Textarea id="sign-off" v-model="signOffInput" name="sign_off" maxlength="500" rows="3" />
+                    </Field>
+                    <Field id="mailing-address" name="mailing_address" label="Mailing address" :description="`Shown with ${identity.sender_name_default} at the foot of every email. Leave empty to leave the line out.`">
+                        <Textarea id="mailing-address" v-model="addressInput" name="mailing_address" maxlength="500" rows="3" autocomplete="street-address" />
+                    </Field>
                 </FormCard>
             </LockedForm>
         </Form>
+
+        <SettingsSection title="Preview" description="How every email from this workspace ends, as you type." data-mail-preview>
+            <div class="grid gap-3 text-sm">
+                <p class="text-muted-foreground" aria-hidden="true">…</p>
+                <p v-if="signOffPreview" class="whitespace-pre-line" data-sign-off-preview>{{ signOffPreview }}</p>
+                <p v-else class="text-muted-foreground" data-sign-off-preview>No sign-off</p>
+                <p class="text-muted-foreground border-t pt-3 text-xs break-words" data-legal-preview>{{ legalPreview || 'No mailing address: the footer leaves the line out.' }}</p>
+            </div>
+        </SettingsSection>
 
         <SettingsSection v-if="identity.domain" :title="identity.domain" description="The domain mail goes from, once its DNS records are verified." data-domain>
             <Badge class="self-start" :tone="statusTone[identity.domain_status]" data-domain-status>{{ statusLabel[identity.domain_status] }}</Badge>

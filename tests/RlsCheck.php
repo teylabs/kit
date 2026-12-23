@@ -535,7 +535,7 @@ try {
     // remember() and renames; Northwind takes the slug acme. It cannot see Acme's row, yet resolves to the platform address (shared_mail_locals holds
     // the kept local parts and no workspace), keeps nothing on a send, and the unique index refuses its keeping acme.
     $config->set('database.default', 'pgsql_admin');
-    foreach (['000400_create_settings_table', '000403_create_workspace_mail_identities_table', '000405_add_domain_added_at_to_workspace_mail_identities', '000406_add_shared_local_to_workspace_mail_identities', '000407_reserve_shared_mail_locals'] as $name) {
+    foreach (['000400_create_settings_table', '000403_create_workspace_mail_identities_table', '000405_add_domain_added_at_to_workspace_mail_identities', '000406_add_shared_local_to_workspace_mail_identities', '000407_reserve_shared_mail_locals', '000408_add_sign_off_to_workspace_mail_identities'] as $name) {
         (require dirname(__DIR__).'/database/migrations/settings/0001_01_02_'.$name.'.php')->up();
     }
     Rls::protect('workspace_mail_identities');

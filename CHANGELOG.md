@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.171.13
+## v0.171.14
 
 **Urgent:** since v0.171.8, Back from a modal with unsaved edits could close it without asking once the tab had saved something, and the edits were lost. Upgrade now; every app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()` gets the fix with no change.
 
@@ -14,7 +14,30 @@ Features affected: none (a shared component, `Kit/Form/freshHistory.ts`; no pins
 
 - After Discard & close onto a stale entry, the page from history shows for the moment the fresh one takes to load (a modal hands the step to Inertia or restores the page beneath itself, and only then is it read again). With no modal open, a stale entry is still read again without showing the stored one.
 
-Checked in the browser job (`history-modal.html`, real `@inertiajs/vue3` 3.12 and `@inertiaui/modal-vue` 4.2.1, floor 768 to 774): a record's Edit modal, in place and at its own address, after a save, after a refused save and with no save. Back with unsaved edits asks with the kit's confirmation only; Keep editing keeps the modal, its edits and its entry, with no request; Discard & close lands on the record or the list, read again when its entry is from before the write and restored from history when it is current; the draft is never sent. On main (v0.171.10) four of the six fail: at its own address after a save or a refused save, the first Back asks nothing; in place, Keep editing leaves the address bar on the list. Not covered: Safari and Firefox (Chromium only); a modal Forward onto its entry after a save; history encryption with modals.
+Checked in the browser job (`history-modal.html`, real `@inertiajs/vue3` 3.12 and `@inertiaui/modal-vue` 4.2.1, floor 773 to 779): a record's Edit modal, in place and at its own address, after a save, after a refused save and with no save. Back with unsaved edits asks with the kit's confirmation only; Keep editing keeps the modal, its edits and its entry, with no request; Discard & close lands on the record or the list, read again when its entry is from before the write and restored from history when it is current; the draft is never sent. On main (v0.171.10) four of the six fail: at its own address after a save or a refused save, the first Back asks nothing; in place, Keep editing leaves the address bar on the list. Not covered: Safari and Firefox (Chromium only); a modal Forward onto its entry after a save; history encryption with modals.
+## v0.171.12
+
+Features affected: settings. Pins: settings `sha256:8bfd178ea2f3dfc88487010c90ffdaa3a085c50322e4e6ea6e8f6d59efbc41dd` to `sha256:932308c95f7abe59f061c17aab143d9ad2858703fdadc9df0d548043b5773757` (a new migration, `add_sign_off_to_workspace_mail_identities`; the Email sending page; a new page, `Workspace/Settings/PlatformMail/Page`). Config: none. ViewModels: `MailIdentityView` gains `sign_off` and `mailing_address` (nullable); `EditPlatformMailViewModel` and `PlatformMailView` are new. Routes: `GET`/`PUT /@{workspace}/settings/platform-mail` (`workspaces.settings.platform-mail`, operators only).
+
+One mail settings page, in the kit: Email sending takes the sign-off, mailing address and preview that apps built for themselves, and a Platform mail page lets the platform's operators set the foot of its email. Both are empty by default, so every mail reads as before until someone fills them in.
+
+### Added
+
+- **Sign-off and Mailing address on Email sending** ([docs/mail.md](docs/mail.md#workspace-mail-identity)). Both optional, up to 500 characters. A sign-off closes every mail built in the workspace, each line on its own line, shown as typed (no markdown, no HTML). A mailing address leads the mail's footer with the workspace's name (`Acme Workshop, 12 Harbour Road, Halifax NS`). A Preview under the form shows how a mail ends as they are typed. `WorkspaceMailIdentity::resolve()` returns them as `sign_off` and `legal`; `FluentMailMessage` renders them; `as()` drops both. A save that leaves them out keeps them, so the reply-to fix form and a page published before this release never clear them. The `workspace_mail_identity_read` MCP tool returns both.
+- **Settings › Platform mail, for operators** ([docs/mail.md](docs/mail.md#platform-mail)). The mailing address and the credit line (with an optional http(s) link) at the foot of the platform's email, over `kit.brand.postal_address` and `{credit_verb} by {legal_name}`. Each empty field shows what it keeps. Listed and served only to operators (`concierge.manage-tenants`); anyone else gets a 404. Stored as one settings row (group `kit`, name `mail.platform`) and read as each mail renders (`Brand::mailBrand()`), so a worker's next mail has it.
+
+### Unchanged
+
+The shared sending domain, its reservation of kept local parts and the send-time guard (`MessageSending`) are untouched: the sign-off and footer change a mail's body, never its From.
+
+### Upgrading
+
+1. **Run the new settings migration**, `add_sign_off_to_workspace_mail_identities` (`php artisan migrate`). Until it runs, Email sending saves everything else and mail has no sign-off or footer line.
+2. **Publish the settings pages again** (`Workspace/Settings/Email/Page` changed; `Workspace/Settings/PlatformMail/Page` is new) and regenerate your TypeScript types, or copy `vendor/tey/kit/types/kit.d.ts`.
+3. **A host footer of its own** (`resources/views/vendor/mail/{html,text}/footer.blade.php`) keeps working but shows neither the workspace line nor saved platform values. To show them, take the `legal` prop and read `\Tey\Kit\Brand::mailBrand()` in place of `config('mail.brand')`, as the kit's footer does.
+4. **An app with its own sign-off or mailing-address columns** (Bakery's `workspace-mail` recipe): copy them into `workspace_mail_identities.sign_off` and `mailing_address`, then drop the app's own page, form request, action and footer view. Platform values go in through the Platform mail page (or the `mail.platform` row).
+
+Checked by test:mail-identity: with neither set, a workspace mail has neither; Email sending saves both, trimmed; a real send through Laravel's mailer to the array transport closes with the sign-off on its own lines with markdown and HTML shown as text, after the message, and leads its footer with `Acme, 12 Harbour Road, Halifax NS` (blank lines dropped) in both parts; another workspace's mail, mail outside a workspace and an `as()` mail have neither; a save without the fields keeps them; 501 characters are refused; emptied again, the mail is byte for byte as before. Platform mail: a workspace owner who is not an operator gets a 404 on read and save and no section; an operator (a plain member) reads the defaults and sees the section; a link without a line or a `javascript:` link is refused; a saved address and linked credit replace kit.brand's in platform and workspace mail with no reboot, the text part giving the link; a tenant's `as()` mail keeps its own footer; saved empty, platform and workspace mail are byte for byte as before; a removed operator gets a 404 again. test:form-payloads posts the browser's recorded `email-sign-off` and `platform-mail` payloads to the real routes. The browser job fills, saves and reloads both pages, refuses a 501-character sign-off and a credit link without its line, and runs axe (contrast included) at 1280 and 390px, light and dark. Not covered: a real provider or mail client, a queued notification, PostgreSQL with RLS (the checks run on SQLite), and a consumer app.
 ## v0.171.11
 
 Features affected: mcp (re-pinned `sha256:20443d23…ffd497d2` → `sha256:a1f292e1…5d18f77`: Agent Integration). Config: none (an app opts in with `kit.mcp.page.sections`). No ViewModel changes shape. Routes: none (the keys' routes are the app's).

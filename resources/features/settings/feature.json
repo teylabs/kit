@@ -4,6 +4,7 @@
   "owns": [
     "resources/js/pages/Workspace/Settings/General",
     "resources/js/pages/Workspace/Settings/Email",
+    "resources/js/pages/Workspace/Settings/PlatformMail",
     "resources/js/pages/Workspace/Settings/Setup",
     "database/migrations/kit/settings"
   ],
@@ -20,6 +21,11 @@
     },
     "resources/js/pages/Workspace/Settings/Email/ReplyTo/Page.vue": {
       "stub": "pages/Workspace/Settings/Email/ReplyTo/Page.vue.stub",
+      "scaffold": "kit",
+      "ownership": "generated"
+    },
+    "resources/js/pages/Workspace/Settings/PlatformMail/Page.vue": {
+      "stub": "pages/Workspace/Settings/PlatformMail/Page.vue.stub",
       "scaffold": "kit",
       "ownership": "generated"
     },
