@@ -4891,6 +4891,31 @@ test('MonthHeat: a first-day-aware grid of linked days with count, fill and tone
             assert.equal(await tab.getByRole('link', { name: 'Thu Dec 17: 6 bookings, 40% full', exact: true }).isVisible(), true, 'each named from its visible date');
             await zoomCommon(tab, `month ${scheme} 390px`);
             await zoomShot(tab, `month-${scheme}-390`);
+            // A row reached by Tab draws its ring clear of its text: the inset outline's inner edge stays outside the date's first letter and the summary's last.
+            await tab.locator('[data-month-item] [data-month-day="2026-12-16"]').focus();
+            await tab.keyboard.press('Tab');
+            const ring = await tab.evaluate(() => {
+                const link = document.activeElement;
+                const style = getComputedStyle(link);
+                const box = link.getBoundingClientRect();
+                const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+                const range = document.createRange();
+                let left = Infinity;
+                let right = -Infinity;
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    if (!node.textContent.trim()) continue;
+                    range.selectNodeContents(node);
+                    const r = range.getBoundingClientRect();
+                    left = Math.min(left, r.left);
+                    right = Math.max(right, r.right);
+                }
+                const inset = Math.max(0, -parseFloat(style.outlineOffset));
+                return { day: link.dataset.monthDay, visible: link.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, start: Math.round((left - box.left - inset) * 10) / 10, end: Math.round((box.right - inset - right) * 10) / 10 };
+            });
+            assert.equal(ring.day, '2026-12-17', 'Tab moves to the next day in the list');
+            assert.equal(ring.visible, true, `${scheme} 390px: the focused row shows its outline`);
+            await zoomShot(tab, `month-${scheme}-390-focus`);
+            assert.ok(ring.start >= 0 && ring.end >= 0, `${scheme} 390px: the outline clears the row's first and last letters (${ring.start}px, ${ring.end}px)`);
         }, { width: 1280, height: 900 });
     }
 });
