@@ -143,9 +143,18 @@ class WorkspaceConnection
         return $user !== null && Workspaces::query()->memberOf($user)->whereKey($workspaceId)->exists();
     }
 
-    /** @return list<int> The workspaces a live connection covers: its default first, then the others in the order they were added. */
-    public static function workspaces(int $connectionId): array
+    /**
+     * The workspaces a live connection covers: its default first, then the others in the order they were added. Read once per request (RequestMemo): the binding,
+     * workspaces_list's registration and the consent gate share it, and any write in the request empties it. It authorizes nothing: a call still checks coverage()
+     * in its workspace. `$fresh` always reads the database: workspaces_list's answer, which names them.
+     *
+     * @return list<int>
+     */
+    public static function workspaces(int $connectionId, bool $fresh = false): array
     {
+        if (! $fresh) {
+            return \Tey\Kit\Features\Core\RequestMemo::instance()->get('mcp-workspaces:'.$connectionId, fn (): array => self::workspaces($connectionId, true));
+        }
         $default = DB::table('mcp_connections')->where('id', $connectionId)->whereNull('revoked_at')->value('workspace_id');
         if ($default === null) {
             return [];

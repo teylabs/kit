@@ -56,7 +56,8 @@ final class ListWorkspaces extends Tool implements ServedBeside
                 throw new RuntimeException('unknown_arguments');
             }
             [$principal] = $gate->admit(WorkspaceConnection::baseAbility());
-            $covered = WorkspaceConnection::workspaces((int) $principal->connectionId);
+            // Read fresh, not from the request's memo: the answer names each workspace.
+            $covered = WorkspaceConnection::workspaces((int) $principal->connectionId, fresh: true);
             $user = RequestMemo::user($principal->actorId) ?? throw new RuntimeException('connection_denied');
             $listed = [];
             foreach ($covered as $index => $id) {

@@ -74,6 +74,7 @@
         "test:mcp-refresh": "@php tests/McpRefreshCheck.php vendor/autoload.php",
         "test:mcp-server-config": "@php tests/McpServerConfigCheck.php vendor/autoload.php",
         "test:mcp-workspaces": "@php tests/McpWorkspacesCheck.php vendor/autoload.php",
+        "test:mcp-query-budget": "@php tests/McpQueryBudgetCheck.php vendor/autoload.php",
         "test:mcp-limits": "@php tests/McpLimitsCheck.php vendor/autoload.php",
         "test:host-boot": "@php tests/HostBootCheck.php vendor/autoload.php",
         "test:migrations": "@php tests/MigrationsCheck.php vendor/autoload.php",
