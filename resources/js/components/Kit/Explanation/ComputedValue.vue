@@ -50,8 +50,7 @@ const emit = defineEmits<{
                     >
                         <slot name="value" :display="state.display">{{
                             state.display
-                        }}</slot
-                        ><span aria-hidden="true" class="ml-1">{{
+                        }}</slot><span aria-hidden="true" class="ml-1">{{
                             state.open ? '▴' : '▾'
                         }}</span>
                     </button>
@@ -82,8 +81,9 @@ const emit = defineEmits<{
                         >
                             <slot name="value" :display="state.display">{{
                                 state.display
-                            }}</slot
-                            ><span aria-hidden="true" class="ml-1">▾</span>
+                            }}</slot><span aria-hidden="true" class="ml-1"
+                                >▾</span
+                            >
                         </button></template
                     >
                     <div

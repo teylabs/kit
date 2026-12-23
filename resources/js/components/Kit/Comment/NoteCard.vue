@@ -99,8 +99,7 @@ const header = computed(
                     v-if="showsAuthor"
                     class="text-foreground max-w-[calc(100%-1.75rem)] min-w-0 font-medium break-words"
                     data-note-author
-                    >{{ author!.name }}</span
-                >{{ ' ' }}
+                    >{{ author!.name }}</span>{{ ' ' }}
                 <span
                     v-if="$slots.timestamp"
                     class="min-w-0"
@@ -109,14 +108,12 @@ const header = computed(
                 >{{ ' ' }}
                 <span v-if="accent" class="sr-only" data-note-colour-name>{{
                     accent.label
-                }}</span
-                >{{ ' ' }}
+                }}</span>{{ ' ' }}
                 <span
                     v-if="accent?.meaning"
                     class="min-w-0"
                     data-note-meaning
-                    >{{ accent.meaning }}</span
-                >{{ ' ' }}
+                    >{{ accent.meaning }}</span>{{ ' ' }}
                 <span
                     v-if="$slots.meta"
                     class="flex min-w-0 items-center gap-1.5"

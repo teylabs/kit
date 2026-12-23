@@ -23,8 +23,9 @@ const line = computed(() =>
                         :href="item.url"
                         :title="item.title"
                         class="focus-visible:outline-ring rounded-sm underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                        >{{ item.title }}</Link
-                    ><template v-else>{{ item.title }}</template>
+                        >{{ item.title }}</Link><template v-else>{{
+                        item.title
+                    }}</template>
                 </h3>
                 <span
                     v-for="badge in item.badges"

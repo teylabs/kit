@@ -50,7 +50,9 @@ function fails(callable $assertion): bool
 }
 
 // Outside a PHPUnit run, an assertion's failure message needs PHPUnit's configuration: the default one, as a bare `phpunit` has.
-PHPUnit\TextUI\Configuration\Registry::init((new PHPUnit\TextUI\CliArguments\Builder)->fromParameters([]), PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration::create());
+// PHPUnit 13's Builder and Registry::init take the event emitter; 12's ignore the extra argument.
+$emitter = PHPUnit\Event\Facade::emitter();
+PHPUnit\TextUI\Configuration\Registry::init((new PHPUnit\TextUI\CliArguments\Builder($emitter))->fromParameters([]), PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration::create(), $emitter);
 
 $root = sys_get_temp_dir().'/kit-toast-delivery-'.bin2hex(random_bytes(6));
 register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($root)));

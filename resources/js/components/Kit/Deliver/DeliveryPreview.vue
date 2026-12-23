@@ -59,8 +59,9 @@ const size = computed(() => {
                             target="_blank"
                             rel="noopener"
                             class="underline underline-offset-4"
-                            >{{ preview.attachmentName ?? 'Document' }}</a
-                        ><template v-else>{{
+                            >{{
+                                preview.attachmentName ?? 'Document'
+                            }}</a><template v-else>{{
                             preview.attachmentName ?? 'Document'
                         }}</template>
                         <span v-if="size" class="text-muted-foreground">

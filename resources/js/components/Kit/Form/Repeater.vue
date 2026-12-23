@@ -320,8 +320,9 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
                 headerClass,
             ]"
         >
-            <span v-for="column in columns" :key="column">{{ column }}</span
-            ><span />
+            <span v-for="column in columns" :key="column">{{
+                column
+            }}</span><span />
         </div>
         <slot name="before-rows" />
         <div

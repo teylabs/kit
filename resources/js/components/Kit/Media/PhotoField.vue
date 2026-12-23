@@ -308,8 +308,11 @@ function remove() {
                         v-if="footerLabel"
                         class="min-w-0 flex-1 truncate px-1 text-xs"
                         data-photo-field-label
-                        >{{ label }}</span
-                    ><span v-else class="flex-1" aria-hidden="true" />
+                        >{{ label }}</span><span
+                        v-else
+                        class="flex-1"
+                        aria-hidden="true"
+                    />
                     <Button
                         v-if="canChange"
                         variant="ghost"
