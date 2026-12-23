@@ -6,7 +6,7 @@ use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\LiteralTypeScriptType;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
-/** A workspace's mail identity, its custom domain's status and the address mail actually goes from right now. */
+/** A workspace's mail identity, its custom domain's status, the address mail actually goes from right now, and its sign-off and mailing address. */
 #[TypeScript]
 final class MailIdentityView extends Data
 {
@@ -35,5 +35,9 @@ final class MailIdentityView extends Data
         /** The setup guide for the custom domain (DnsHosts::guide): its DNS host with steps, and each record as typed there with its status. */
         #[LiteralTypeScriptType("{ zone: string; host: { key: string; label: string; help_url: string | null; steps: string[] }; records: { type: string; host: string; value: string; priority: number | null; ttl: string | null; status: 'pending' | 'verified' | 'failed'; optional: boolean }[] } | null")]
         public ?array $guide = null,
+        /** Closes each mail; null for none. */
+        public ?string $sign_off = null,
+        /** Given with the workspace's name at each mail's foot; null leaves the line out. */
+        public ?string $mailing_address = null,
     ) {}
 }

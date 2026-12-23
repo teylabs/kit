@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Settings\Http\MailDomainCheckController;
 use Tey\Kit\Features\Settings\Http\MailIdentityController;
+use Tey\Kit\Features\Settings\Http\PlatformMailController;
 use Tey\Kit\Features\Settings\Http\SettingsController;
 use Tey\Kit\Features\Settings\Http\SetupController;
 use Tey\Kit\Features\Settings\Http\SetupTestMailController;
@@ -22,6 +23,11 @@ WorkspaceRoutes::define(function (bool $full): void {
     });
     Route::controller(MailDomainCheckController::class)->prefix('settings/email/domain-checks')->group(function (): void {
         Route::post('', 'store');
+    });
+    // The platform's mail footer, for its operators only (a 404 for anyone else).
+    Route::controller(PlatformMailController::class)->prefix('settings/platform-mail')->group(function () use ($full): void {
+        WorkspaceRoutes::page(Route::get('', 'show'), $full, 'settings', 'workspaces.settings.platform-mail', fn (): string => app(Registry::class)->settingsSectionLabel('workspace', 'platform-mail') ?? 'Platform mail', ['session-ui', 'workspaces.settings.index']);
+        Route::put('', 'update');
     });
     Route::controller(SetupController::class)->prefix('settings/setup')->group(function () use ($full): void {
         WorkspaceRoutes::page(Route::get('', 'show'), $full, 'settings', 'workspaces.settings.setup', fn (): string => app(Registry::class)->settingsSectionLabel('workspace', 'setup') ?? 'Setup', ['session-ui', 'workspaces.settings.index']);

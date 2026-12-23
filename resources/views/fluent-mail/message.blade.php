@@ -1,4 +1,4 @@
-<x-mail::message :manage="! ($security ?? false)" :brand="$kitBrand ?? null">
+<x-mail::message :manage="! ($security ?? false)" :brand="$kitBrand ?? null" :legal="$legal ?? null">
 @if (filled($preheader))
 <x-mail::preheader>{{ $preheader }}</x-mail::preheader>
 @endif
@@ -28,6 +28,11 @@
 @endswitch
 
 @endforeach
+{{-- The workspace's sign-off closes the message, after every block (Settings › Email sending). --}}
+@if (filled($signOff ?? null))
+<x-mail::fluent-text :markdown="$signOff['markdown']" :plain="$signOff['plain']" />
+
+@endif
 
 {{-- Subcopy: Laravel's standard fallback for the primary action, with Laravel's lang key so translations apply. The label goes through the same
      escaping as every other block (markdown-escaped in the html part, verbatim in the text part), unlike @lang's raw replacement. --}}

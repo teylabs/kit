@@ -61,6 +61,7 @@ use Tey\Kit\Features\Core\Http\OperationForm;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\SessionUi\SettingsSections;
 use Tey\Kit\Features\Settings\Console\RecheckMailDomainsCommand;
 use Tey\Kit\Features\Settings\Mail\DnsLookup;
 use Tey\Kit\Features\Settings\Mail\FindsSendingDomains;
@@ -73,6 +74,7 @@ use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\AdoptableTables;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
+use Tey\Kit\Brand;
 use Tey\Kit\Mail\FluentMailMessage;
 use Tey\Mod\ModServiceProvider;
 
@@ -732,6 +734,85 @@ try {
     $fake->calls = [];
     $app->instance(SendingDomains::class, $fake);
     httpCheck(SendingDomainLookup::read('dom_1')['id'] === 'dom_1' && $fake->calls === [['find', 'dom_1']], 'with an implementation that also finds, the lookup uses find() and no check');
+
+    // Sign-off and mailing address (v0.171.12): empty by default, so mail reads as before until a workspace fills them in.
+    // The kit's branded mail views and brand, as a branded app boots them, so the footer is the kit's.
+    Brand::applyToMail();
+    FluentMailMessage::appendMailPath(dirname(__DIR__).'/resources/views/mail');
+    $last = function () use ($app): array {
+        $messages = iterator_to_array($app['mailer']->getSymfonyTransport()->messages());
+        $message = end($messages)->getOriginalMessage();
+
+        return [(string) $message->getHtmlBody(), (string) $message->getTextBody()];
+    };
+    DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey())->update(['sign_off' => null, 'mailing_address' => null]);
+    $send($workspace);
+    [$beforeHtml, $beforeText] = $last();
+    httpCheck(! str_contains($beforeHtml, 'data-mail-legal') && WorkspaceMailIdentity::legal('Acme', "  \n ") === null, 'with no sign-off or mailing address a workspace mail has neither');
+    [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Dental', 'from_mode' => 'platform', 'reply_to_mode' => 'member', 'sign_off' => "Thanks,\r\nThe *Acme* <b>team</b>", 'mailing_address' => "12 Harbour Road\n\n  Halifax NS  ", 'expected_version' => DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey())->value('version')]);
+    httpCheck($status === 200 && $body['sign_off'] === "Thanks,\nThe *Acme* <b>team</b>" && $body['mailing_address'] === "12 Harbour Road\n\n  Halifax NS", 'Email sending saves the sign-off and mailing address, trimmed, with Windows line ends made plain');
+    $resolved = $workspace->execute(fn (): array => WorkspaceMailIdentity::resolve());
+    httpCheck($resolved['sign_off'] === "Thanks,\nThe *Acme* <b>team</b>" && $resolved['legal'] === 'Acme, 12 Harbour Road, Halifax NS', 'resolve() returns the sign-off and the foot line: the workspace name, then each address line, blank lines dropped ('.$resolved['legal'].')');
+    $send($workspace);
+    [$html, $text] = $last();
+    httpCheck(preg_match('#Thanks,<br\s*/?>\s*The \*Acme\* &lt;b&gt;team&lt;/b&gt;</p>#', $html) === 1 && str_contains($html, 'The *Acme* &lt;b&gt;team&lt;/b&gt;') && ! str_contains($html, '<b>team</b>') && ! str_contains($html, '<em>Acme</em>'), 'the html part closes with the sign-off on its own lines, as typed: no markdown and no HTML from it');
+    httpCheck(strpos($html, 'See you Tuesday.') < strpos($html, 'Thanks,') && preg_match('#<p [^>]*data-mail-legal[^>]*>Acme, 12 Harbour Road, Halifax NS</p>#', $html) === 1, 'the sign-off comes after the message, and the foot leads with the workspace line');
+    httpCheck(str_contains($text, "Thanks,\nThe *Acme* <b>team</b>") && str_contains($text, 'Acme, 12 Harbour Road, Halifax NS'), 'the text part has both, verbatim');
+    httpCheck(! str_contains((string) $other->execute(fn () => (new FluentMailMessage)->paragraph('Hi.')->render()), 'Thanks,') && ! str_contains((string) (new FluentMailMessage)->paragraph('Hi.')->render(), 'Halifax'), 'another workspace\'s mail and mail outside a workspace have neither');
+    $tenant = (string) $workspace->execute(fn () => (new FluentMailMessage)->as(['name' => 'Alder Studio'])->paragraph('Hi.')->render());
+    httpCheck(! str_contains($tenant, 'Thanks,') && ! str_contains($tenant, 'Halifax'), 'a message given its own identity with as() drops the workspace sign-off and foot line');
+    [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Dental', 'from_mode' => 'platform', 'reply_to_mode' => 'fixed', 'expected_version' => $body['version']]);
+    httpCheck($status === 200 && $body['reply_to_mode'] === 'fixed' && $body['sign_off'] === "Thanks,\nThe *Acme* <b>team</b>" && $body['mailing_address'] !== null, 'a save that leaves them out (the reply-to fix form, an older page) keeps them');
+    [$status, $body2] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Dental', 'from_mode' => 'platform', 'reply_to_mode' => 'member', 'sign_off' => str_repeat('x', 501), 'expected_version' => $body['version']]);
+    httpCheck($status === 422 && isset($body2['errors']['sign_off']), 'a sign-off over 500 characters is refused');
+    [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Dental', 'from_mode' => 'platform', 'reply_to_mode' => 'member', 'sign_off' => '', 'mailing_address' => '  ', 'expected_version' => $body['version']]);
+    $send($workspace);
+    [$html, $text] = $last();
+    httpCheck($status === 200 && $body['sign_off'] === null && $body['mailing_address'] === null && $html === $beforeHtml && $text === $beforeText, 'emptied again, the mail is byte for byte what it was before either was set');
+
+    // Platform mail: an operator's mailing address and credit line over kit.brand's, for the platform's mail; anyone else gets a 404.
+    $platform = function (string $who, string $method, array $input = []) use ($app, $people): array {
+        Auth::guard('web')->setUser($people[$who]);
+        $request = Request::create('https://kit.test/@acme/settings/platform-mail', $method, $input, server: ['HTTP_ACCEPT' => 'application/json']);
+        $request->setUserResolver(fn () => $people[$who]);
+        $app->instance('request', $request);
+        try {
+            $response = $app['router']->dispatch($request);
+        } catch (Throwable $error) {
+            $response = $app->make(ExceptionHandler::class)->render($request, $error);
+        }
+
+        return [$response->getStatusCode(), json_decode((string) $response->getContent(), true)];
+    };
+    $platformMail = fn (): string => (string) (new FluentMailMessage)->subject('Reset')->paragraph('Hi.')->render();
+    $beforePlatform = $platformMail();
+    $beforeWorkspaceHtml = $beforeHtml;
+    $saved = fn () => DB::table(AdoptableTables::settingsTable())->where('group', 'kit')->where('name', 'mail.platform');
+    $visible = fn (string $who): array => array_column($workspace->execute(fn (): array => SettingsSections::visible('workspace', $workspace, new Principal((int) $people[$who]->getKey()), Request::create('https://kit.test/@acme/settings'))), 'key');
+    [$status] = $platform('owner', 'GET');
+    [$putStatus] = $platform('owner', 'PUT', ['mailing_address' => 'Hijack Street']);
+    httpCheck($status === 404 && $putStatus === 404 && $saved()->count() === 0 && ! in_array('platform-mail', $visible('owner'), true) && in_array('email', $visible('owner'), true), 'a workspace owner who is not an operator gets a 404, saves nothing, and never sees the section');
+    DB::table('operators')->insert(['actor_id' => $people['member']->getKey()]);
+    [$status, $body] = $platform('member', 'GET');
+    httpCheck($status === 200 && $body['mailing_address'] === null && $body['credit_text'] === null && $body['default_mailing_address'] === '1 Example Street, Example City' && $body['default_credit'] === 'Built by Example Company' && $body['contact'] === 'support@example.com' && in_array('platform-mail', $visible('member'), true), 'an operator (here a plain member of the workspace) reads it, with what each empty field keeps, and sees the section');
+    [$status, $body] = $platform('member', 'PUT', ['credit_url' => 'https://acme.example']);
+    [$badStatus, $bad] = $platform('member', 'PUT', ['credit_text' => 'Built by Acme', 'credit_url' => 'javascript:alert(1)']);
+    httpCheck($status === 422 && isset($body['errors']['credit_text']) && $badStatus === 422 && isset($bad['errors']['credit_url']) && $saved()->count() === 0, 'a credit link without its line, or one that is not http(s), is refused and nothing is saved');
+    [$status, $body] = $platform('member', 'PUT', ['mailing_address' => "PO Box 42\nHalifax NS", 'credit_text' => 'Run by Harbour Ops', 'credit_url' => 'https://harbour.example/about']);
+    $html = $platformMail();
+    httpCheck($status === 200 && $body['credit_text'] === 'Run by Harbour Ops' && preg_match('#<a [^>]*href="https://harbour.example/about"[^>]*>Run by Harbour Ops</a> · PO Box 42, Halifax NS · support@example.com#', $html) === 1 && ! str_contains($html, 'Example Company') && ! str_contains($html, '1 Example Street'), 'a saved address and linked credit line take the place of kit.brand\'s in platform mail, read at render time with no reboot');
+    $send($workspace);
+    [$html, $text] = $last();
+    httpCheck(str_contains($html, 'PO Box 42, Halifax NS') && str_contains($text, 'Run by Harbour Ops · PO Box 42, Halifax NS · support@example.com (https://harbour.example/about)'), 'workspace mail carries the platform footer too, and the text part gives the link after the line');
+    $tenant = (string) (new FluentMailMessage)->as(['name' => 'Alder Studio', 'postal_address' => '9 Alder Lane', 'powered_by' => ['name' => 'Kit', 'url' => null]])->paragraph('Hi.')->render();
+    httpCheck(str_contains($tenant, '9 Alder Lane') && ! str_contains($tenant, 'Harbour Ops') && ! str_contains($tenant, 'PO Box 42'), 'a tenant\'s own mail (as()) keeps the tenant\'s footer, not the platform\'s');
+    [$status, $body] = $platform('member', 'PUT', ['mailing_address' => '', 'credit_text' => '', 'credit_url' => '']);
+    $send($workspace);
+    [$html] = $last();
+    httpCheck($status === 200 && $body['mailing_address'] === null && $body['credit_text'] === null && $platformMail() === $beforePlatform && $html === $beforeWorkspaceHtml, 'saved empty, platform and workspace mail are byte for byte what they were before');
+    DB::table('operators')->where('actor_id', $people['member']->getKey())->delete();
+    [$status] = $platform('member', 'GET');
+    httpCheck($status === 404 && ! in_array('platform-mail', $visible('member'), true), 'once no longer an operator, a 404 again and no section');
 
     httpCheck(Workspace::current() === null, 'no tenant context leaks out of the checks');
     echo "Workspace mail identity checks on SQLite memory: router dispatch, a fake provider, mail only to the array transport.\n";

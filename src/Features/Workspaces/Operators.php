@@ -45,9 +45,10 @@ final class Operators
         return self::refusal($user) === null && self::listed((int) $user->getKey());
     }
 
+    /** Whether the person has a row, read once per request (the settings sections and the page both ask). A write empties the memo. */
     public static function listed(int $id): bool
     {
-        return DB::table('operators')->where('actor_id', $id)->exists();
+        return RequestMemo::instance()->get('operator:'.$id, fn (): bool => DB::table('operators')->where('actor_id', $id)->exists());
     }
 
     /** @return list<string> the configured platform owners, normalised as Concierge does (trimmed, lower-cased), unique */

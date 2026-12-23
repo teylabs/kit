@@ -13566,7 +13566,7 @@ test('General settings: an empty display name is refused with the error inline o
 // renders and saves them; Check now asks MailDomainCheckController. The store follows WorkspaceMailIdentity: `root` is stored as `domain` with the bare domain.
 const utc = (date) => date.toISOString().slice(0, 19).replace('T', ' ');
 function emailForm({ domain = null, status = 'none', checkedAt = null, guide = false } = {}) {
-    const store = { sender_name: null, from_mode: domain ? 'domain' : 'platform', domain, from_local: 'hello', domain_status: status, checked_at: checkedAt, reply_to_mode: 'member', reply_to_address: null, version: 1 };
+    const store = { sender_name: null, from_mode: domain ? 'domain' : 'platform', domain, from_local: 'hello', domain_status: status, checked_at: checkedAt, reply_to_mode: 'member', reply_to_address: null, sign_off: null, mailing_address: null, version: 1 };
     // Named relative to the zone, as Resend names them: northwind.example's own records, or send.northwind.example's under `send`.
     const records = (state) => {
         const under = store.domain.startsWith('send.') ? '.send' : '';
@@ -13590,7 +13590,10 @@ function emailForm({ domain = null, status = 'none', checkedAt = null, guide = f
             if (!['platform', 'domain', 'root'].includes(body.from_mode)) errors.from_mode = 'Choose where mail comes from.';
             if (body.from_mode !== 'platform' && !/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(body.domain ?? ''))) errors.domain = 'Enter a domain like example.com.';
             if (body.reply_to_mode === 'custom' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(body.reply_to_address ?? ''))) errors.reply_to_address = 'Enter a valid email address.';
+            if (String(body.sign_off ?? '').length > 500) errors.sign_off = 'The sign off field must not be greater than 500 characters.';
             if (Object.keys(errors).length) return { errors, flash: {} };
+            // Left out, each keeps its value (WorkspaceMailIdentity::update()); posted empty, it is cleared.
+            for (const key of ['sign_off', 'mailing_address']) if (key in body) store[key] = String(body[key]).trim() || null;
             const domain = { domain: `send.${String(body.domain).replace(/^send\./, '')}`, root: body.domain, platform: store.domain }[body.from_mode];
             Object.assign(store, { sender_name: body.sender_name || null, from_mode: body.from_mode === 'platform' ? 'platform' : 'domain', domain, from_local: body.from_local ?? store.from_local, domain_status: domain === store.domain ? store.domain_status : 'pending', reply_to_mode: body.reply_to_mode, reply_to_address: body.reply_to_mode === 'custom' ? body.reply_to_address : null, version: store.version + 1 });
             return saved('Email sending saved.');
@@ -13624,7 +13627,7 @@ test('Email sending: a person picks Your own domain (recommended), fills the dom
         assert.equal(await toast('Email sending saved.'), 1);
         assert.equal(posts.length, 1, 'one save');
         assert.equal(posts[0].method, 'PUT');
-        assert.deepEqual({ ...posts[0].body }, { expected_version: '1', sender_name: 'Northwind Support', from_mode: 'root', domain: 'northwind.example', from_local: 'news', reply_to_mode: 'custom', reply_to_address: 'help@northwind.example' });
+        assert.deepEqual({ ...posts[0].body }, { expected_version: '1', sender_name: 'Northwind Support', from_mode: 'root', domain: 'northwind.example', from_local: 'news', reply_to_mode: 'custom', reply_to_address: 'help@northwind.example', sign_off: '', mailing_address: '' });
         payloadFixture('email-root', posts[0].body);
         for (const when of ['after the redirect', 'after a reload']) {
             assert.equal(await tab.inputValue('#sender-name'), 'Northwind Support', when);
@@ -13832,6 +13835,151 @@ test('Email sending, Check now: a provider refusal (422 from verify or get) show
             await tab.screenshot({ path: `${formsShots}/email-check-error-${width}.png`, fullPage: true });
         }
     });
+});
+
+test('Email sending, Sign-off and Mailing address: empty by default with the Preview saying so; typed, the Preview follows; saved, both come back after the redirect and a reload', async () => {
+    const email = emailForm();
+    await formsPage(email, async ({ tab, posts, toast, reload }) => {
+        const preview = async () => ({ signOff: (await tab.innerText('[data-sign-off-preview]')).trim(), legal: (await tab.innerText('[data-legal-preview]')).trim() });
+        assert.deepEqual(await preview(), { signOff: 'No sign-off', legal: 'No mailing address: the footer leaves the line out.' }, 'nothing set: no sign-off and no foot line');
+        assert.equal(await tab.inputValue('#sign-off'), '');
+        assert.equal(await tab.inputValue('#mailing-address'), '');
+        await tab.getByRole('textbox', { name: 'Sign-off', exact: true }).fill('Thanks,\nThe Northwind team');
+        await tab.getByRole('textbox', { name: 'Mailing address', exact: true }).fill('12 Harbour Road\n\nHalifax NS B3H 1A1');
+        assert.deepEqual(await preview(), { signOff: 'Thanks,\nThe Northwind team', legal: 'Acme Workshop, 12 Harbour Road, Halifax NS B3H 1A1' }, 'the Preview follows the form as it is typed: the sign-off on its own lines, the foot line with blank lines dropped');
+        assert.equal(posts.length, 0, 'nothing is posted while typing');
+        await tab.getByRole('button', { name: 'Save' }).click();
+        assert.equal(await toast('Email sending saved.'), 1);
+        assert.deepEqual({ ...posts[0].body }, { expected_version: '1', sender_name: '', from_mode: 'platform', reply_to_mode: 'member', sign_off: 'Thanks,\nThe Northwind team', mailing_address: '12 Harbour Road\n\nHalifax NS B3H 1A1' });
+        payloadFixture('email-sign-off', posts[0].body);
+        for (const when of ['after the redirect', 'after a reload']) {
+            assert.equal(await tab.inputValue('#sign-off'), 'Thanks,\nThe Northwind team', when);
+            assert.equal(await tab.inputValue('#mailing-address'), '12 Harbour Road\n\nHalifax NS B3H 1A1', when);
+            assert.equal((await preview()).legal, 'Acme Workshop, 12 Harbour Road, Halifax NS B3H 1A1', when);
+            if (when === 'after the redirect') await reload();
+        }
+        // Emptied again: posted empty, cleared, and the Preview says so.
+        await tab.getByRole('textbox', { name: 'Sign-off', exact: true }).fill('');
+        await tab.getByRole('textbox', { name: 'Mailing address', exact: true }).fill('');
+        await tab.getByRole('button', { name: 'Save' }).click();
+        await tab.waitForFunction(() => document.querySelector('[data-sign-off-preview]')?.textContent.trim() === 'No sign-off');
+        assert.equal(posts.length, 2);
+        assert.equal(email.store.sign_off, null);
+        assert.equal(email.store.mailing_address, null);
+    });
+});
+
+test('Email sending, Sign-off: one over 500 characters is refused with the error on its field, and nothing is saved', async () => {
+    const email = emailForm();
+    await formsPage(email, async ({ tab, posts }) => {
+        // maxlength stops typing past 500, so the long value is set directly, as a pasted value from an older browser would arrive.
+        await tab.$eval('#sign-off', (el) => { el.removeAttribute('maxlength'); });
+        await tab.getByRole('textbox', { name: 'Sign-off', exact: true }).fill('x'.repeat(501));
+        await tab.getByRole('button', { name: 'Save' }).click();
+        await tab.waitForSelector('#sign-off-error');
+        assert.equal(posts.length, 1);
+        assert.match(await tab.textContent('#sign-off-error'), /500 characters/);
+        assert.equal(await tab.getAttribute('#sign-off', 'aria-invalid'), 'true');
+        assert.equal(email.store.sign_off, null, 'nothing saved');
+    });
+});
+
+// Platform mail, for the platform's operators (PlatformMailController): the mailing address and credit line over the app's brand settings, each empty field
+// showing what it keeps as its placeholder. The store follows PlatformMail::save(): an empty field is saved as none.
+function platformMailForm() {
+    const store = { mailing_address: null, credit_text: null, credit_url: null };
+    return {
+        store,
+        form: 'PlatformMail',
+        component: 'Workspace/Settings/PlatformMail/Page',
+        save: '/@acme/settings/platform-mail',
+        page: () => ({
+            title: 'Platform mail',
+            layout: { title: 'Platform mail' },
+            mail: { ...store, default_identity: '© 2026 Example Product', default_credit: 'Built by Example Company', default_mailing_address: '1 Example Street, Example City', contact: 'support@example.com' },
+            save: { label: 'Save', url: '/@acme/settings/platform-mail', method: 'put', key: 'save' },
+        }),
+        accept: (body) => {
+            const errors = {};
+            if (String(body.credit_url ?? '').trim() !== '' && String(body.credit_text ?? '').trim() === '') errors.credit_text = 'Add the credit line to link it.';
+            if (String(body.credit_url ?? '').trim() !== '' && !/^https?:\/\//.test(String(body.credit_url))) errors.credit_url = 'The credit url field must be a valid URL.';
+            if (Object.keys(errors).length) return { errors, flash: {} };
+            for (const key of Object.keys(store)) store[key] = String(body[key] ?? '').trim() || null;
+            return saved('Platform mail saved.');
+        },
+    };
+}
+const footerText = async (tab) => (await tab.innerText('[data-platform-mail-preview] [data-footer-sender]')).trim();
+
+test('Platform mail: each empty field shows what it keeps; typed, the footer Preview follows; saved, the values come back after the redirect and a reload', async () => {
+    const platform = platformMailForm();
+    await formsPage(platform, async ({ tab, posts, toast, reload }) => {
+        assert.equal(await tab.getAttribute('#platform-mailing-address', 'placeholder'), '1 Example Street, Example City');
+        assert.equal(await tab.getAttribute('#credit-text', 'placeholder'), 'Built by Example Company');
+        assert.equal((await tab.innerText('[data-footer-identity]')).trim(), '© 2026 Example Product');
+        assert.equal(await footerText(tab), 'Built by Example Company · 1 Example Street, Example City · support@example.com', 'nothing saved: the brand settings\' footer');
+        await tab.getByRole('textbox', { name: 'Mailing address', exact: true }).fill('PO Box 42\nHalifax NS');
+        await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Run by Harbour Ops');
+        await tab.getByRole('textbox', { name: 'Credit link', exact: true }).fill('https://harbour.example/about');
+        assert.equal(await footerText(tab), 'Run by Harbour Ops · PO Box 42, Halifax NS · support@example.com', 'the Preview follows the form as it is typed');
+        assert.match(await tab.getAttribute('[data-footer-credit]', 'class'), /underline/, 'a linked credit line shows as a link');
+        await tab.getByRole('button', { name: 'Save' }).click();
+        assert.equal(await toast('Platform mail saved.'), 1);
+        assert.deepEqual({ ...posts[0].body }, { mailing_address: 'PO Box 42\nHalifax NS', credit_text: 'Run by Harbour Ops', credit_url: 'https://harbour.example/about' });
+        payloadFixture('platform-mail', posts[0].body);
+        for (const when of ['after the redirect', 'after a reload']) {
+            assert.equal(await tab.inputValue('#platform-mailing-address'), 'PO Box 42\nHalifax NS', when);
+            assert.equal(await tab.inputValue('#credit-text'), 'Run by Harbour Ops', when);
+            assert.equal(await tab.inputValue('#credit-url'), 'https://harbour.example/about', when);
+            assert.equal(await footerText(tab), 'Run by Harbour Ops · PO Box 42, Halifax NS · support@example.com', when);
+            if (when === 'after the redirect') await reload();
+        }
+    });
+});
+
+test('Platform mail: a credit link without its line is refused with the error on the line, and nothing is saved', async () => {
+    const platform = platformMailForm();
+    await formsPage(platform, async ({ tab, posts }) => {
+        await tab.getByRole('textbox', { name: 'Credit link', exact: true }).fill('https://harbour.example');
+        await tab.getByRole('button', { name: 'Save' }).click();
+        await tab.waitForSelector('#credit-text-error');
+        assert.equal(posts.length, 1);
+        assert.equal((await tab.textContent('#credit-text-error')).trim(), 'Add the credit line to link it.');
+        assert.equal(await tab.getAttribute('#credit-text', 'aria-invalid'), 'true');
+        assert.equal(await footerText(tab), 'Built by Example Company · 1 Example Street, Example City · support@example.com', 'no link without a line');
+        assert.deepEqual(platform.store, { mailing_address: null, credit_text: null, credit_url: null }, 'nothing saved');
+    });
+});
+
+// QA captures (KIT_FORMS_SCREENSHOTS): each page filled, at 1280 and 390px, light and dark, each in a fresh browser context with no session; run through axe.
+test('Email sending and Platform mail at 1280 and 390px, light and dark: no page overflow, and axe finds nothing', async () => {
+    for (const [name, make, fill] of [
+        ['email-sign-off', () => emailForm({ domain: 'northwind.example', status: 'pending' }), async (tab) => {
+            await tab.getByRole('textbox', { name: 'Sign-off', exact: true }).fill('Thanks,\nThe Northwind team');
+            await tab.getByRole('textbox', { name: 'Mailing address', exact: true }).fill('12 Harbour Road\nHalifax NS B3H 1A1');
+        }],
+        ['email-empty', () => emailForm(), async () => {}],
+        ['platform-mail', platformMailForm, async (tab) => {
+            await tab.getByRole('textbox', { name: 'Mailing address', exact: true }).fill('PO Box 42\nHalifax NS');
+            await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Run by Harbour Ops');
+            await tab.getByRole('textbox', { name: 'Credit link', exact: true }).fill('https://harbour.example/about');
+        }],
+        ['platform-mail-empty', platformMailForm, async () => {}],
+    ]) {
+        for (const dark of [false, true]) {
+            for (const width of [1280, 390]) {
+                await formsPage(make(), async ({ tab }) => {
+                    await tab.setViewportSize({ width, height: 900 });
+                    // Colours switch at once, as on a load with &dark: axe never reads a control mid-transition.
+                    if (dark) await tab.evaluate(() => { document.head.insertAdjacentHTML('beforeend', '<style>*, *::before, *::after { transition: none !important; }</style>'); document.documentElement.classList.add('dark'); });
+                    await fill(tab);
+                    assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} ${width}px: no sideways scroll`);
+                    assert.deepEqual(await menuAxe(tab), [], `${name} ${width}px ${dark ? 'dark' : 'light'}: axe, contrast included`);
+                    if (formsShots) await tab.screenshot({ path: `${formsShots}/${name}-${width}-${dark ? 'dark' : 'light'}.png`, fullPage: true });
+                });
+            }
+        }
+    }
 });
 
 // The MCP consent page's Approve (auth.html?auth=Mcp/Authorize): a plain form post that ends in a redirect to the assistant. Passport's approve is the server:

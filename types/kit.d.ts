@@ -1191,6 +1191,17 @@ fixed_reply_to: string | null,
 effective_from: string,
 version: number,
 guide: { zone: string; host: { key: string; label: string; help_url: string | null; steps: string[] }; records: { type: string; host: string; value: string; priority: number | null; ttl: string | null; status: 'pending' | 'verified' | 'failed'; optional: boolean }[] } | null,
+sign_off: string | null,
+mailing_address: string | null,
+};
+export type PlatformMailView = {
+mailing_address: string | null,
+credit_text: string | null,
+credit_url: string | null,
+default_identity: string,
+default_credit: string,
+default_mailing_address: string,
+contact: string,
 };
 export type SettingsView = {
 workspace_id: number,
@@ -1235,6 +1246,12 @@ readonly layout: Tey.Kit.Features.Core.Data.PageLayout,
 readonly identity: Tey.Kit.Features.Settings.Data.MailIdentityView,
 readonly save: Tey.Kit.Features.Core.Data.Action | null,
 readonly check: Tey.Kit.Features.Core.Data.Action | null,
+};
+export type EditPlatformMailViewModel = {
+readonly title: string,
+readonly layout: Tey.Kit.Features.Core.Data.PageLayout,
+readonly mail: Tey.Kit.Features.Settings.Data.PlatformMailView,
+readonly save: Tey.Kit.Features.Core.Data.Action,
 };
 export type EditSettingsViewModel = {
 readonly title: string,

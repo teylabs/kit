@@ -4,6 +4,8 @@
 // Inertia visit sends them (X-Inertia, a JSON body), by an admin of a synthetic workspace on SQLite memory, with a fake SendingDomains: no provider is called.
 // Each save must answer with the redirect to its page, no validation errors, and the values stored. The MCP consent payload is posted in
 // McpExplicitGrantsCheck, which has Passport's authorization request to approve.
+use Tey\Kit\Features\Workspaces\AdoptableTables;
+use Tey\Kit\Features\Settings\Mail\PlatformMail;
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Bus\BusServiceProvider;
@@ -301,6 +303,23 @@ try {
     httpCheck($saved($result, 'https://kit.test/@platform/settings/email'), 'Email sending, platform address: the recorded payload saves, redirecting to the page with no errors'.$describe($result));
     $row = DB::table('workspace_mail_identities')->where('workspace_id', $platform->id)->first();
     httpCheck($row !== null && $row->sender_name === null && $row->from_mode === 'platform' && $row->reply_to_mode === 'member', 'Email sending, platform address: stored, with the empty sender name kept as none');
+
+    // Email sending, Sign-off and Mailing address: both stored as typed, on a workspace's own identity.
+    $signed = $fresh('signed');
+    $result = $save($signed, 'settings/email', $fixture('email-sign-off'));
+    httpCheck($saved($result, 'https://kit.test/@signed/settings/email'), 'Email sending, sign-off: the recorded payload saves, redirecting to the page with no errors'.$describe($result));
+    $row = DB::table('workspace_mail_identities')->where('workspace_id', $signed->id)->first();
+    httpCheck($row !== null && $row->sign_off === "Thanks,\nThe Northwind team" && $row->mailing_address === "12 Harbour Road\n\nHalifax NS B3H 1A1" && $row->from_mode === 'platform', 'Email sending, sign-off: the sign-off and mailing address are stored');
+
+    // Platform mail: refused (404) for an admin who is not an operator, saved once they are.
+    $platformMail = $fresh('platformmail');
+    $result = $save($platformMail, 'settings/platform-mail', $fixture('platform-mail'));
+    httpCheck($result[0] === 404 && DB::table(AdoptableTables::settingsTable())->where('group', 'kit')->where('name', 'mail.platform')->doesntExist(), 'Platform mail: the recorded payload from a non-operator is a 404 and saves nothing'.$describe($result));
+    DB::table('operators')->insert(['actor_id' => $people['admin']->id]);
+    $result = $save($platformMail, 'settings/platform-mail', $fixture('platform-mail'));
+    httpCheck($saved($result, 'https://kit.test/@platformmail/settings/platform-mail'), 'Platform mail: the recorded payload saves for an operator, redirecting to the page with no errors'.$describe($result));
+    httpCheck(PlatformMail::saved() === ['mailing_address' => "PO Box 42\nHalifax NS", 'credit_text' => 'Run by Harbour Ops', 'credit_url' => 'https://harbour.example/about'], 'Platform mail: every value is stored');
+    DB::table('operators')->where('actor_id', $people['admin']->id)->delete();
 
     httpCheck(Workspace::current() === null, 'no tenant context leaks out of the checks');
     echo "Form payload checks on SQLite memory: the browser job's recorded payloads, router dispatch, a fake provider.\n";
