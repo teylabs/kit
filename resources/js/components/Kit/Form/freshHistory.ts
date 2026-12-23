@@ -90,7 +90,9 @@ export function keepHistoryFresh() {
         return config;
     });
 
-    // Before Inertia's own listener (a capture listener on the target runs first): a stale entry is read again instead of shown.
+    // Before Inertia's own listener (a capture listener on the target runs first): a stale entry is read again instead of shown. The leave guard's history
+    // fallback (formFrame.ts) acts only on its own entry, whose state is null, and Back from an unsaved form lands there first, so it is passed through and the
+    // guard still asks; Leave then goes back onto the stale entry, which is read again here.
     window.addEventListener(
         'popstate',
         (event) => {
