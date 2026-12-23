@@ -1,0 +1,6 @@
+{
+    "name": "fixture/email-message-delivery-preview",
+    "require": {
+        "tey/kit": "^0.186"
+    }
+}

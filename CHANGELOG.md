@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.185.0
+
+A page that previews outgoing mail with Deliver's DeliveryPreview no longer reads hand-rolled in the adoption report. Nothing to do on upgrade.
+
+Features affected: none (the adoption inventory and docs only; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+An operator portal previewed its outgoing mail with DeliveryPreview, inside a wrapper of its own named EmailPreview. The adoption row `text.email-message` named only EmailMessage, so the wrapper's name made the row read hand-rolled.
+
+### Fixed
+
+- **`text.email-message` counts DeliveryPreview** ([docs/text.md](docs/text.md#emailmessage)). Rendering `<DeliveryPreview>`, imported from `@/components/Kit/Deliver/DeliveryPreview.vue`, satisfies the row as EmailMessage does (`uses.components`, since Deliver's components are imported by path, not from the barrel). DeliveryPreview is the kit's own view of an email about to be sent: it frames the email as EmailMessage does and adds the document line, loading and empty states and a 32rem frame. So EmailMessage gets no size prop: a host previewing outgoing mail should keep DeliveryPreview. A component of the app's own named EmailPreview, MailMessage or EmailMessage that renders neither still reads hand-rolled.
+
+Checked by test:adoption-fixtures with two new fixtures that are the same EmailPreview wrapper (with a date-fns "Sends at" line): one renders DeliveryPreview and reads adopted, and one draws its own frame and reads hand-rolled. On the inventory before this change both read hand-rolled. Not covered: a real host's adoption report.
+
 ## v0.184.0
 
 A host with core, shell and session-ui only (no workspaces) can now take the kit's account home instead of declaring `/me`, Profile and Password itself. It is opt-in, so nothing changes until a host turns it on, and hosts with workspace-ui are unchanged.

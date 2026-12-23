@@ -143,6 +143,8 @@ Tests: `tests/js/text.test.mjs` (`composer test:js`) covers `copyText` with and 
 <EmailMessage title="What came in" :from="mail.from" :to="mail.to" :date="mail.date" :subject="mail.subject" :body="mail.text" :attachments="mail.files" />
 ```
 
+**An email about to be sent is DeliveryPreview's.** EmailMessage reads a message that came in. To show one before it goes, exactly as it will be sent, use Deliver's `DeliveryPreview` (`@/components/Kit/Deliver/DeliveryPreview.vue`). It frames the email the same way and adds what a send needs: the document line (attached, or linked because it is too large), loading and empty states, and a taller frame (32rem, against EmailMessage's 18rem, which a reader can drag taller). The adoption row `text.email-message` counts either one, so a page that previews outgoing mail with DeliveryPreview reads adopted.
+
 ### Forwarded messages
 
 By default the body is split at forwarded-message blocks: Gmail's `---------- Forwarded message ---------`, Apple Mail's `Begin forwarded message:`, and Outlook's `From: … Sent: … To: … Subject:` run (after an optional `-----Original Message-----` or `_____` rule). The text above the first block stays the body. Each forward becomes a collapsed disclosure, "Forwarded from Ana Lopez, Mon, Nov 9, 2026 at 3:14 PM" (the sender's display name, or the address, and the date as written), that opens on its header lines; its own text stays visible below it as "Message from Ana Lopez". A forward of a forward is the next block, outermost first. A body with no forward renders as before; `:forwarded="false"` turns the split off. With `limit`, each part is its own TextLong. The splitting is `splitForwards(text)` in `Kit/Text/emailForwards.ts` (plain TypeScript), for a host that wants the parts itself.

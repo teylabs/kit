@@ -21,6 +21,20 @@
       "why": "A published resources/views/vendor/mail layout replaces the kit's branded one."
     },
     {
+      "app": "email-message-delivery-preview",
+      "surface": "text.email-message",
+      "facts": {},
+      "row": "adopted",
+      "why": "An app's EmailPreview wrapper (it imports date-fns for a Sends at line) renders the kit's DeliveryPreview, the email as it will be sent: the kit's own preview, so the row is adopted, not hand-rolled through the wrapper's name."
+    },
+    {
+      "app": "email-message-hand-rolled",
+      "surface": "text.email-message",
+      "facts": {},
+      "row": "hand-rolled",
+      "why": "The same EmailPreview wrapper drawing the email in its own frame, with no kit component: hand-rolled through its name (replaces EmailPreview)."
+    },
+    {
       "app": "inputs-hidden-search",
       "surface": "form.inputs",
       "facts": {
