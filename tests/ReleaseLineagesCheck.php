@@ -49,6 +49,27 @@ try {
     }
     releaseLineagesCheck($refused, 'a src/Catalog.php without FEATURES pins is refused, never read as no change');
 
+    // The release's CHANGELOG.md section may already carry the line (a change to core's classes moves no pin): it is kept, and nothing is put above it.
+    $notes = function (array $base, array $head, string $section) use ($catalog): ?string {
+        try {
+            return releaseLineagesNotes(releaseLineagePins($catalog($base)), releaseLineagePins($catalog($head)), $section);
+        } catch (UnexpectedValueException) {
+            return null;
+        }
+    };
+    $section = fn (string $lines): string => "## v0.2.0\n\n{$lines}\n\n### Fixed\n\n- **A fix.**\n  Features affected: shell\n";
+    releaseLineagesCheck($notes($v1, $v1, $section('Features affected: core')) === '', "a section naming features whose pins didn't move keeps its line: nothing is added, not 'none'");
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['shell' => 'shell-2']), $section('Features affected: core, shell. Config: none.')) === '', 'a section that names the changed pin keeps its line');
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['shell' => 'shell-2']), $section('Features affected: none (no pins move). Config: none.')) === null, "a section saying none while a pin changed is refused, though an entry's own line names it");
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['notes' => 'notes-2']), $section('Features affected: core, workspace-ui')) === null, 'a section leaving out one changed pin is refused');
+    releaseLineagesCheck($notes($v1, $v1 + ['deliver' => 'deliver-1'], $section('Features affected: core')) === null, 'a section without a New features line naming a new feature is refused');
+    releaseLineagesCheck($notes($v1, $v1 + ['deliver' => 'deliver-1'], $section('New features: deliver. Features affected: none re-pinned.')) === '', 'a section naming the new feature keeps its lines');
+    // As v0.156.1's line reads: each feature with its note in parentheses, so the features after the first note count too.
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['workspace-ui' => 'ui-2', 'notes' => 'notes-2']), $section('Features affected: core (re-pinned `sha256:aa…` → `sha256:bb…`: `Page.vue` (the list)), workspace-ui (re-pinned: a page) and notes (provider only). Config: none.')) === '', 'features named after a parenthesised note count too');
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['shell' => 'shell-2']), $section('Features affected: core (re-pinned; shell stays as it was). Config: none.')) === null, 'a feature named only inside a note is not named');
+    releaseLineagesCheck($notes($v1, array_replace($v1, ['shell' => 'shell-2']), $section('A patch release.')) === 'Features affected: shell', "an entry's indented line is not the section's: the computed line is added");
+    releaseLineagesCheck(releaseLineagesSection("# Changelog\n\n## Unreleased\n\nFeatures affected: core\n\n## v0.1.0\n\nFeatures affected: shell\n") === "## Unreleased\n\nFeatures affected: core\n\n", 'the release section is the first one, not an older release');
+
     // The command: with no refs it compares HEAD with the newest release before it, also when HEAD carries its own release tag.
     mkdir($repo.'/bin', 0700, true);
     mkdir($repo.'/src');
@@ -70,6 +91,18 @@ try {
     releaseLineagesCheck($run($script, []) === [0, 'Features affected: core, notes'], 'a tag on HEAD itself is not its own base');
     releaseLineagesCheck($run($script, ['v0.1.0', 'v0.1.2']) === [0, 'Features affected: core, shell, notes'], 'two named refs span every release between them');
     releaseLineagesCheck($run($script, ['no-such-ref'])[0] === 1, 'an unreadable ref fails');
+    // The release whose section already names core (a class change, no pin moved): the command prints nothing to paste, where it printed "none" above it.
+    $stdout = function (string $script): array {
+        exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($script).' 2>/dev/null', $output, $code);
+
+        return [$code, implode("\n", $output)];
+    };
+    file_put_contents($repo.'/CHANGELOG.md', "# Changelog\n\n## Unreleased\n\nFeatures affected: core\n\n### Fixed\n\n- **A core fix.**\n\n## v0.1.2\n\nFeatures affected: core, notes\n");
+    $git('add -A');
+    $git('commit -q -m core-class-fix');
+    releaseLineagesCheck($stdout($script) === [0, ''], 'with the section naming core and no pin moved, nothing is printed to paste above it');
+    $commit(array_replace($v1, ['core' => 'core-2', 'shell' => 'shell-3', 'notes' => 'notes-2']), 'shell fix');
+    releaseLineagesCheck($run($script, [])[0] === 1, "a pin the section's line leaves out fails the command");
 } catch (Throwable $e) {
     fwrite(STDERR, $e->getMessage()."\n");
     exit(1);

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.176.0
+
+Features affected: none (a release command, `bin/release-lineages.php`; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Release notes open with one Features affected line** (#1032, [docs/releasing.md](docs/releasing.md)). `bin/release-lineages.php` names the features whose pins moved, and printed `Features affected: none.` when none did. Pasted under a release's heading, that went above the section's own line, which also names features whose classes changed without moving a pin, so v0.25.0 and v0.25.1 opened with "none" and then "core". When the release's section already has its own `Features affected:` line, the command now prints nothing and keeps it. It fails, naming them, when that line leaves out a feature whose pin moved (or the section's `New features:` line a new one), so the kept line never says less than the pins. A section without the line gets the computed one, as before.
+
+Checked by test:release-lineages: in a made-up repository whose `## Unreleased` names core with no pin moved since the last tag, the command prints nothing (v0.171.5 prints `Features affected: none.`). A section saying none while a pin moved, or leaving out one changed or new feature, fails; an entry's own indented line doesn't count as the section's, and a feature named after another's parenthesised note counts (as in v0.156.1's line). On this repository's tags, v0.24.0 to v0.25.0 now adds nothing, v0.19.0 to v0.20.0 fails because v0.20.0's line leaves out settings, whose pin moved then, and every release from v0.100.0 to v0.171.5 passes. Not covered: a release section whose line spells a feature in other words than its id.
+
 ## v0.175.0
 
 Features affected: none (a type on a session-ui class, not its resources; no pins move). Config: none. No ViewModel changes shape. Routes: none.
