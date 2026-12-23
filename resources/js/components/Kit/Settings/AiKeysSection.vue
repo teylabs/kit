@@ -86,7 +86,12 @@ function details(key: AiKeyRow): string {
 }
 
 const busy = ref<string | null>(null);
-const visit = { preserveScroll: true, onFinish: () => (busy.value = null) };
+// The section's own visits keep its state, so a Test from an open Edit leaves Edit open with the result (or the refusal) in it.
+const visit = {
+    preserveScroll: true,
+    preserveState: true,
+    onFinish: () => (busy.value = null),
+};
 function toggle(key: AiKeyRow, on: boolean) {
     if (!key.save) return;
     busy.value = key.id;
@@ -242,18 +247,21 @@ const removeAction = computed(() =>
         : undefined,
 );
 
-// A refused toggle, test, move or stale save, said above the keys; a field's own error stays in its Modal.
+// A refused toggle, test, move or stale save, said above the keys; a field's own error stays in its Modal. While Edit is open, a refused Test (and a stale
+// save, which FormActions shows) is said inside it, where the person is looking.
 const page = usePage();
-const errors = computed(() => {
-    const bag = (page.props.errors ?? {}) as Record<string, string | undefined>;
-    return [
+const bag = computed(
+    () => (page.props.errors ?? {}) as Record<string, string | undefined>,
+);
+const errors = computed(() =>
+    [
         ...new Set([
-            bag.key,
-            bag.ids,
-            editOpen.value ? null : bag.lock_version,
+            editOpen.value ? null : bag.value.key,
+            bag.value.ids,
+            editOpen.value ? null : bag.value.lock_version,
         ]),
-    ].filter((error): error is string => !!error);
-});
+    ].filter((error): error is string => !!error),
+);
 </script>
 <template>
     <Stack data-ai-keys-section>
@@ -370,6 +378,13 @@ const errors = computed(() => {
             data-ai-key-edit
             @closed="editing = null"
         >
+            <Alert
+                v-if="bag.key"
+                variant="danger"
+                live="alert"
+                data-ai-key-edit-error
+                >{{ bag.key }}</Alert
+            >
             <ConnectionCard
                 :title="`${editing.provider_label} API key`"
                 :description="editState.description"

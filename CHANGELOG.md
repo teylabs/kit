@@ -15,7 +15,7 @@ Every app with AI keys drew its own key section on Agent Integration, and no two
   - **Edit** shows the saved key as a ConnectionCard (masked key, last check, error, Test) above Model, Label and an optional replacement key.
   - **Remove** asks first: "Remove {label}? {label} stops answering straight away. Its past calls and usage are kept, and you can add the key again any time."
 - **Mounting.** An app mounts the section with `kit.mcp.page.sections` (`'component' => 'AiKeys'`). The Connections page draws the kit's section when the app has no `resources/js/agent-sections/AiKeys.vue` of its own; an app file of that name still wins.
-- **`Tey\Kit\Support\AiKeysSection`** builds the props: `props()` for the section and `key()` for each row. `hint()` gives a key's last four characters to store beside it. A row carries that hint, never the key, and `key()` refuses a hint longer than four characters, an unknown provider and an unknown status. `AiKeysSectionProps` is typed in the `@kit/ui` contract.
+- **`Tey\Kit\Support\AiKeysSection`** builds the props: `props()` for the section and `key()` for each row. `hint()` gives a key's last four characters to store beside it. A row carries that hint, never the key. `key()` refuses any hint that isn't exactly four characters, an unknown provider and an unknown status, and it redacts key-like strings from a provider's error. `props()` takes only rows `key()` built. `AiKeysSectionProps` is typed in the `@kit/ui` contract.
 
 What apps do: take the Agent Integration page (`php artisan kit:scaffold mcp --diff --only=resources/js/pages/Workspace/Settings/Connections/Page.vue`), or `--force` it if never edited. To adopt the section, follow docs/ai-keys.md: add the `AiKeys` entry, build its props with `AiKeysSection`, and point its actions at your key routes. Then delete your own key section, such as Hubcommons' `agent-sections/AiKeys.vue`, AppraisalBench's Assistant page or Bluecone's key block. An app that keeps its own `AiKeys.vue` sees no change.
 
@@ -25,7 +25,7 @@ The browser job (floor 766 to 768, `people.html` on the real Inertia and inertia
 - Add key's fields come in the agreed order, and the key field is named for its provider.
 - It posts the provider's default model by name, and the new key shows only masked; the synthetic key is nowhere in the page.
 - The switch PUTs `enabled` with the key's version, and Test POSTs the check.
-- Edit shows the key as a connection and never fills in the saved key. It PUTs the fields, and an empty key keeps the saved one.
+- Edit shows the key as a connection and never fills in the saved key. A refused Test from its card is said inside Edit, which stays open. It PUTs the fields, and an empty key keeps the saved one.
 - Move down PUTs the whole order, and Remove's confirm says what's kept and that the key can be added again, then DELETEs.
 
 Not covered: an app's real key routes, storage and encryption; a provider call; Safari and Firefox.

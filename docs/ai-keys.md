@@ -22,6 +22,9 @@ final class AiKeysProps
     /** Null leaves the section out: no AI on this plan, or someone who may not read the keys. */
     public function __invoke(int $workspace): ?array
     {
+        if (! Gate::allows('ai.keys.read')) {
+            return null; // before any key is read, so nothing about them reaches the page
+        }
         $writable = Gate::allows('ai.keys.manage');
         $keys = AiKey::query()->orderBy('position')->get()->map(fn (AiKey $key) => AiKeysSection::key(
             $key->id, $key->label, $key->provider, $key->model, $key->key_hint, $key->enabled, $key->status,
@@ -41,7 +44,7 @@ final class AiKeysProps
 }
 ```
 
-When a key is saved, store `AiKeysSection::hint($key)` (its last four characters) beside the encrypted key. `key()` refuses a hint longer than four characters, so a full key can't reach the page by mistake. `hint()` refuses a key shorter than eight characters.
+When a key is saved, store `AiKeysSection::hint($key)` (its last four characters) beside the encrypted key. Three guards keep a full key off the page. `key()` refuses any hint that isn't exactly four characters. It redacts any run of 20 or more key characters in a provider's error to "••••". `props()` takes only rows `key()` built. `hint()` refuses a key shorter than eight characters.
 
 ## What the section does
 
@@ -53,7 +56,7 @@ When a key is saved, store `AiKeysSection::hint($key)` (its last four characters
 | Edit | `Modal` with a `ConnectionCard` | Title "Edit {label}". The card: "{Provider} API key", the model's name (and "Not tested yet" or "Switched off"), Failed or Connected, "Connected to •••• 1234", the last check, the last error, and Test. Then Model, Label and "Replace the {Provider} API key" ("Leave empty to keep the saved key. Stored encrypted; never shown again."), with `lock_version` hidden. Save PUTs to `save`. |
 | Remove | `Dialog variant="danger"` | "Remove {label}?" / "{label} stops answering straight away. Its past calls and usage are kept, and you can add the key again any time." / "Remove key". DELETE `remove`. |
 
-A refused toggle, test or move comes back as `errors.key` or `errors.ids`, and a stale save as `errors.lock_version`; the section shows them in an Alert above the keys. A field's error stays in its Modal. The section emits no events and has no slots: every write is a descriptor from the server.
+A refused toggle, test or move comes back as `errors.key` or `errors.ids`, and a stale save as `errors.lock_version`. The section shows them in an Alert above the keys, or inside Edit while it is open (a refused Test from its card). A field's error stays in its Modal. The section emits no events and has no slots: every write is a descriptor from the server.
 
 ## Your routes
 

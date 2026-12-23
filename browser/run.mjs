@@ -16161,6 +16161,7 @@ function aiKeysServe(store, method, pathname, body) {
         return {};
     }
     if ((match = pathname.match(/^\/@northwind\/settings\/ai\/keys\/(\d+)\/check$/)) && method === 'POST') {
+        if (store.refuseCheck) return { errors: { key: 'Testing is paused: this workspace has used its AI limit for the month.' } };
         Object.assign(key(match[1]), { status: 'failed', last_error: 'The provider refused the key (401).', checked_at: '2026-12-23T09:00:00+00:00' });
         return {};
     }
@@ -16209,6 +16210,8 @@ async function agentPage(store, run, { width = 1280, dark = false } = {}) {
     }
 }
 const aiKeyRow = (tab, label) => tab.locator('[data-ai-key]', { hasText: label });
+// A Modal or Dialog fades and slides in: axe reads colours only once every finite animation has finished, or it measures a half-faded frame.
+const aiSettled = (tab) => tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {})))));
 
 test('Agent Integration › Keys: Add key asks for Provider, Model, Label and "{Provider} API key" in that order, posts them, and the new key shows only masked, at 1280 and 390px, light and dark, with axe', async () => {
     for (const width of [1280, 390]) {
@@ -16224,6 +16227,7 @@ test('Agent Integration › Keys: Add key asks for Provider, Model, Label and "{
                 await modal.waitFor();
                 assert.deepEqual(await modal.locator('[data-field-name]').evaluateAll((els) => els.map((el) => el.getAttribute('data-field-name'))), ['provider', 'model', 'label', 'api_key'], `${when}: Provider, Model, Label, then the key`);
                 assert.equal(await modal.getByLabel('Anthropic API key', { exact: true }).count(), 1, `${when}: the key field is named for its provider`);
+                await aiSettled(tab);
                 assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast, Add a key open`);
                 if (process.env.KIT_AI_KEYS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AI_KEYS_SCREENSHOT}-add-${width}${dark ? '-dark' : ''}.png` });
                 await modal.getByRole('combobox', { name: 'Provider' }).click();
@@ -16265,10 +16269,16 @@ test('Agent Integration › Keys: the switch, Test, Edit as a connection, Move a
                 await menuItem('Main key', 'Edit');
                 const edit = tab.getByRole('dialog', { name: 'Edit Main key' });
                 await edit.waitFor();
+                store.refuseCheck = true;
+                await edit.locator('[data-ai-key-connection]').getByRole('button', { name: 'Test', exact: true }).click();
+                await edit.locator('[data-ai-key-edit-error]').waitFor();
+                assert.equal((await edit.locator('[data-ai-key-edit-error]').innerText()).trim(), 'Testing is paused: this workspace has used its AI limit for the month.', `${when}: a refused Test is said inside Edit, which stays open`);
+                assert.deepEqual(writes.at(-1), { method: 'POST', url: aiKeysAt('/1/check'), body: {} }, `${when}: Test from Edit POSTs the key's check`);
                 const connection = edit.locator('[data-ai-key-connection]');
                 assert.match(await connection.innerText(), /Anthropic API key[\s\S]*Failed[\s\S]*Connected to\s*•••• 9F2A[\s\S]*The provider refused the key \(401\)\./, `${when}: the saved key as a connection: provider, status, masked key, error`);
                 assert.deepEqual(await edit.locator('[data-field-name]').evaluateAll((els) => els.map((el) => el.getAttribute('data-field-name'))), ['model', 'label', 'api_key'], `${when}: Model, Label, then a replacement key`);
                 assert.equal(await edit.getByLabel('Replace the Anthropic API key', { exact: true }).inputValue(), '', `${when}: the saved key is never filled in`);
+                await aiSettled(tab);
                 assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast, Edit open`);
                 if (process.env.KIT_AI_KEYS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AI_KEYS_SCREENSHOT}-edit-${width}${dark ? '-dark' : ''}.png` });
                 await edit.getByLabel('Label', { exact: true }).fill('Main Anthropic key');
@@ -16285,6 +16295,7 @@ test('Agent Integration › Keys: the switch, Test, Edit as a connection, Move a
                 const confirm = tab.getByRole('alertdialog', { name: 'Remove Backup?' });
                 await confirm.waitFor();
                 assert.equal((await confirm.innerText()).includes('Backup stops answering straight away. Its past calls and usage are kept, and you can add the key again any time.'), true, `${when}: the confirm says what's kept and that it can be added again`);
+                await aiSettled(tab);
                 assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast, Remove open`);
                 if (process.env.KIT_AI_KEYS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AI_KEYS_SCREENSHOT}-remove-${width}${dark ? '-dark' : ''}.png` });
                 await confirm.getByRole('button', { name: 'Remove key', exact: true }).click();

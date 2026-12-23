@@ -75,7 +75,10 @@ aiModelsCheck($row['usage'] === ['calls' => 42, 'failed' => 1] && $row['save'] =
 aiModelsCheck(AiKeysSection::key(8, 'Backup', 'openai', 'gpt-6.2-sol-2026-11', '7c1e', false, 'working')['status'] === 'off', 'a key that is off reads Off, whatever its last test said');
 aiModelsCheck(AiKeysSection::key(8, 'Backup', 'openai', 'gpt-6.2-sol-2026-11', '7c1e', true, 'failed')['model_name'] === 'gpt-6.2-sol-2026-11', 'a model the list does not name shows its id');
 aiModelsCheck($refuses(fn () => AiKeysSection::key(9, 'Leak', 'anthropic', null, $synthetic, true, 'working'), 'last four'), 'a hint longer than four characters is refused: it may be the key itself');
-aiModelsCheck($refuses(fn () => AiKeysSection::key(9, 'Empty', 'anthropic', null, '', true, 'working'), 'last four'), 'an empty hint is refused');
+aiModelsCheck($refuses(fn () => AiKeysSection::key(9, 'Empty', 'anthropic', null, '', true, 'working'), 'last four') && $refuses(fn () => AiKeysSection::key(9, 'Short', 'anthropic', null, 'k3y', true, 'working'), 'last four'), 'an empty or shorter hint is refused: a hint is exactly four characters');
+$leaky = AiKeysSection::key(9, 'Leaky', 'openai', null, '4321', true, 'failed', "Incorrect API key provided: {$synthetic}. Status 401 (invalid_api_key).");
+aiModelsCheck($leaky['last_error'] === 'Incorrect API key provided: ••••. Status 401 (invalid_api_key).', 'a provider error that echoes the key shows it redacted, and keeps its words and codes');
+aiModelsCheck($refuses(fn () => AiKeysSection::props([array_replace($row, ['key_hint' => $synthetic])]), 'key() only') && $refuses(fn () => AiKeysSection::props([$row + ['api_key' => $synthetic]]), 'key() only'), 'props() refuses a row key() did not build: a long hint, or a field it does not name');
 aiModelsCheck($refuses(fn () => AiKeysSection::key(9, 'Odd', 'mistral', null, '4321', true, 'working'), 'mistral'), 'a provider AiModels does not list is refused, by name');
 aiModelsCheck($refuses(fn () => AiKeysSection::key(9, 'Odd', 'anthropic', null, '4321', true, 'broken'), 'status'), 'a status outside working, failed, untested and off is refused');
 $props = AiKeysSection::props([$row], new Action('Add key', '/@acme/settings/ai/keys', 'post'), null, '/@acme/settings/ai-usage', ['openai', 'anthropic']);
