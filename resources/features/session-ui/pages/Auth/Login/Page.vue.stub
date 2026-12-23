@@ -5,6 +5,7 @@ import { nextTick, onMounted, ref } from 'vue';
 import { ActionGroup, Alert, Button, Field, FormStatus, Input, InputCheckbox, Page, PasswordInput, Stack, passkeySignInSupported, signInWithPasskey } from '@kit/ui';
 
 // A forgotten password is reset by emailed link (Auth/ForgotPassword). `status`, `localLogin` and `register` are the view model's: an app that offers a one-click local sign-in passes the offer, and one that opens registration (Fortify's `registration` feature) the link to Auth/Register (null elsewhere).
+// `email` fills in the address just reset (or the one a failed sign-in was tried with); with it, focus starts on the password.
 // A guest card is not a settings form: no sticky FormActions bar; its actions stack full-width (ActionGroup's column), Sign in first, everything aligned to the card's left edge.
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.LoginViewModel>();
 
@@ -78,10 +79,10 @@ async function passkeySignIn(): Promise<void> {
         <Form ref="form" novalidate v-slot="{ errors, processing }" action="/login" method="post" :reset-on-success="['password']" :reset-on-error="['password']" class="grid gap-4" @start="throttled = null" @error="refocus" :options="formOptions">
             <Alert v-if="throttled" variant="danger" live="alert" data-auth-throttled>{{ throttled }}</Alert>
             <Field id="email" name="email" label="Email address">
-                <Input id="email" name="email" type="email" required autofocus autocomplete="username" placeholder="email@example.com" :invalid="Boolean(errors.email)" />
+                <Input id="email" name="email" type="email" required :autofocus="!email" :model-value="email ?? undefined" autocomplete="username" placeholder="email@example.com" :invalid="Boolean(errors.email)" />
             </Field>
             <Field id="password" name="password" label="Password">
-                <PasswordInput id="password" v-model="password" name="password" required autocomplete="current-password" placeholder="Password" :invalid="Boolean(errors.password)" />
+                <PasswordInput id="password" v-model="password" name="password" required :autofocus="Boolean(email)" autocomplete="current-password" placeholder="Password" :invalid="Boolean(errors.password)" />
             </Field>
             <div class="flex items-center justify-between gap-3">
                 <InputCheckbox id="remember" name="remember" value="1">Remember me</InputCheckbox>

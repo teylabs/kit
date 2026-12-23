@@ -18,8 +18,9 @@ final class LoginViewModel extends PageViewModel
      * @param  ?string  $register  the "Create an account" link, while Fortify's registration feature is on (null where registration is closed)
      * @param  ?array{options_url: string, login_url: string}  $passkey  Fortify's passkey sign-in endpoints, while its passkeys feature is on (else null)
      * @param  ?string  $forgot  the "Forgot your password?" link, while Fortify's resetPasswords feature is on (null where it is off: the route does not exist)
+     * @param  ?string  $email  the address to fill in: the one just reset, or the one a failed sign-in was tried with (the old input; null otherwise)
      */
-    public function __construct(private string $title, private ?string $status = null, private ?array $localLogin = null, private ?string $register = null, private ?array $passkey = null, private ?string $forgot = null) {}
+    public function __construct(private string $title, private ?string $status = null, private ?array $localLogin = null, private ?string $register = null, private ?array $passkey = null, private ?string $forgot = null, private ?string $email = null) {}
 
     public function title(): string
     {
@@ -45,6 +46,11 @@ final class LoginViewModel extends PageViewModel
     public function forgot(): ?string
     {
         return $this->forgot;
+    }
+
+    public function email(): ?string
+    {
+        return $this->email;
     }
 
     /** @return ?array{options_url: string, login_url: string} */

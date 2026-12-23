@@ -342,6 +342,40 @@ try {
     httpCheck($status === 422 && ($body['errors']['password'][0] ?? null) === 'This password has appeared in a data breach, so it isn\'t safe. Pick another.', 'a breached reset gets the plain message');
     [$status, $body] = $send(null, 'POST', '/reset-password', ['token' => $resetToken, 'email' => $created->email, 'password' => 'a brand new one', 'password_confirmation' => 'a brand new one']);
     httpCheck($status === 200 && Illuminate\Support\Facades\Hash::check('a brand new one', (string) $created->fresh()->password), 'a reset under the policy saves the new password');
+    // From the browser, a reset lands on sign in with the address filled in: flashed as old input, never in the URL. Fortify's own response flashes only `status`.
+    $browser = function (string $path, array $data) use ($app): array {
+        Auth::guard('web')->logout();
+        $request = Request::create('https://kit.test'.$path, 'POST', $data, server: ['HTTP_ACCEPT' => 'text/html', 'HTTP_REFERER' => 'https://kit.test'.$path]);
+        $app->instance('request', $request);
+        try {
+            $response = $app['router']->dispatch($request);
+        } catch (Throwable $error) {
+            $response = $app->make(Illuminate\Contracts\Debug\ExceptionHandler::class)->render($request, $error);
+        }
+
+        return [$response->getStatusCode(), (string) $response->headers->get('Location')];
+    };
+    $resetToken = Illuminate\Support\Facades\Password::broker()->createToken($created);
+    [$status, $location] = $browser('/reset-password', ['token' => $resetToken, 'email' => $created->email, 'password' => 'another new one', 'password_confirmation' => 'another new one']);
+    httpCheck($status === 302 && $location === 'https://kit.test/login', 'a browser reset redirects to sign in, with no address in the URL ('.$status.' '.$location.')');
+    $login = $page('/login');
+    httpCheck(($login['component'] ?? null) === 'Auth/Login/Page' && ($login['props']['email'] ?? null) === $created->email && ($login['props']['status'] ?? null) === trans(Illuminate\Support\Facades\Password::PASSWORD_RESET), 'the sign-in page after a reset carries the reset address as `email`, with the reset status');
+    $login = $page('/login');
+    httpCheck(array_key_exists('email', $login['props'] ?? []) && $login['props']['email'] === null, 'a plain visit to sign in carries a null `email`');
+    $browser('/login', ['email' => $created->email, 'password' => 'not the password']);
+    httpCheck(($page('/login')['props']['email'] ?? null) === $created->email, 'a failed sign-in keeps the address it was tried with');
+    $browser('/login', ['email' => [$created->email], 'password' => 'not the password']);
+    httpCheck(array_key_exists('email', $login = $page('/login')['props'] ?? []) && $login['email'] === null, 'an old `email` that is not a string is never passed on');
+    $hostReset = new class implements Laravel\Fortify\Contracts\PasswordResetResponse
+    {
+        public function toResponse($request)
+        {
+            return new Illuminate\Http\JsonResponse(['host' => true], 200);
+        }
+    };
+    $app->bind(Laravel\Fortify\Contracts\PasswordResetResponse::class, fn () => $hostReset);
+    httpCheck($app->make(Laravel\Fortify\Contracts\PasswordResetResponse::class, ['status' => Illuminate\Support\Facades\Password::PASSWORD_RESET]) === $hostReset, 'a host that binds its own password reset response keeps it');
+    $app->singleton(Laravel\Fortify\Contracts\PasswordResetResponse::class, Laravel\Fortify\Http\Responses\PasswordResetResponse::class);
 
     // Password confirmation (Fortify's password.confirm) on the kit's page, with a safe Cancel and a safe return.
     $confirmer = HttpUser::create(['name' => 'Confirmer', 'email' => 'confirmer@example.test', 'email_verified_at' => now(), 'password' => Illuminate\Support\Facades\Hash::make('a long passphrase')]);

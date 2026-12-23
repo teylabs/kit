@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.180.0
+
+After a password reset, sign in opens with the address just reset filled in and the password field focused.
+
+Features affected: session-ui. Pins: session-ui `sha256:127cc60fc94d7618eea07ae32db13f3c4970536aef3b4fe0aa34e78f16ccef5e` to `sha256:065de30e60f032702d9ea039dae46cb1d6e2fa975bef60d8f841322bfbd6fce0` (the Login page stub). Config: none. ViewModels: `LoginViewModel` gains a trailing `email` (`?string`, null by default). Routes: none.
+
+### Added
+
+- **Sign in remembers the address you just reset.** Fortify's own reset response flashes only the status, so sign in opened empty. The kit now wraps Fortify's response (`SignInAfterReset`): the JSON answer and the redirect (Fortify's `password-reset` redirect, sign in by default) are Fortify's, and the redirect also flashes the reset address as old input. It travels in the session, never in the URL. `LoginViewModel::email()` is that old input, so it also keeps the address after a failed sign-in. Anything other than a string is ignored. The Login page fills the email input with it and, when there is one, focuses the password field instead of the email. An app that binds its own `PasswordResetResponse` keeps it.
+
+Checked by test:onboarding: a browser reset redirects to `/login` with no address in the URL, the sign-in page that follows carries the reset address as `email` with the reset status, a plain visit carries a null `email`, a failed sign-in keeps its address, an array `email` is dropped, and a host's own reset response is kept. The reset and plain-visit checks fail on v0.171.5. The browser job mounts the Login page with an `email` and finds the input filled in, the password focused, and the address posted and kept after a failed sign-in; it fails on v0.171.5's page. Browser QA in the starter, in fresh logged-out browsers at 1280 and 390px: ask for a link, open it from the logged mail, choose a new password, and land on `/login` (no address in the URL) with the address filled in, the reset status and the password focused; a plain visit to sign in stays empty with the email focused, and the new password signs in. Not covered: a host that renames Fortify's `email` field (the old input is read from `Fortify::email()` but stored as `email`, the Login page's input), a real mail provider, and Safari or a password manager filling over the address.
+
+### Upgrading
+
+1. Take the page: `php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Auth/Login/Page.vue`, or `--force` it if never edited. An app that edited its copy makes the two changes by hand: on the email `Input`, replace `autofocus` with `:autofocus="!email" :model-value="email ?? undefined"`, and add `:autofocus="Boolean(email)"` to the password `PasswordInput`. Until then, sign in keeps working and stays empty after a reset.
+2. **An app that sets its own `Fortify::loginView`** (to pass the local offer, say) replaces the kit's, so it passes the address itself: add `email: is_string($email = old('email')) ? $email : null` to its `LoginViewModel`. Without it, sign in stays empty after a reset.
+3. Regenerate the app's TypeScript types (`php artisan types:generate`, or the app's own command) so the page's props declare `email`.
+
 ## v0.179.0
 
 Fewer repeated reads per request, with the same pages and the same authorization: the shared-cache column checks take one round trip, the People and settings pages stop re-reading the viewer's membership, the owner and the workspace row, and a new `Permissions::allowsFor()` checks a record without reading its workspace when it is the current one.

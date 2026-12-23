@@ -1928,6 +1928,18 @@ test('Login: email focused on load; each failed sign-in shows the alert and clea
     });
 });
 
+test('Login after a password reset: the address is filled in and the password has focus; a failed sign-in still clears only the password', async () => {
+    await authPage('Login', async ({ tab, submit, posted }) => {
+        assert.equal(await tab.inputValue('input[name=email]'), 'ada@example.com', 'the email input holds the view model\'s email');
+        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('name')), 'password', 'the password field has focus on first render');
+        await tab.fill('input[name=password]', 'wrong-password');
+        await submit(credentials);
+        assert.equal(posted().email, 'ada@example.com', 'the filled-in address is posted');
+        assert.equal(await tab.inputValue('input[name=email]'), 'ada@example.com');
+        assert.equal(await tab.inputValue('input[name=password]'), '');
+    }, '&email');
+});
+
 test('Login: bad credentials mark the email invalid, keep it, clear the password and refocus the email, on the same page', async () => {
     await authPage('Login', async ({ tab, submit, text }) => {
         await tab.fill('input[name=email]', 'ada@example.com');
