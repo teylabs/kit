@@ -104,3 +104,5 @@ export { default as List } from '@/components/Kit/Layout/List.vue';
 export { default as ListRow } from '@/components/Kit/Layout/ListRow.vue';
 export { default as LockedForm } from '@/components/Kit/Form/LockedForm.vue';
 export { default as Modal } from '@/components/Kit/Overlay/Modal.vue';
+// The Agent Integration page's kit AI keys section (its `AiKeys` fallback), so the page builds in auth.html and people.html.
+export { default as AiKeysSection } from '@/components/Kit/Settings/AiKeysSection.vue';

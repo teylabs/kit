@@ -1247,3 +1247,10 @@ export interface TextTagsProps {
     tone?: import('./Feedback/tones').Tone;
     size?: 'sm' | 'md';
 }
+
+/**
+ * Settings › Agent Integration's AI keys (docs/ai-keys.md), which the Connections page draws for an `AiKeys` section the app has no file for: one
+ * CollectionCard of ListRows (a switch and a menu each), Add a key and Edit in the kit Modal (Edit around a ConnectionCard), Remove in a danger Dialog. Props
+ * as Tey\Kit\Support\AiKeysSection::props() builds them; no events, no slots.
+ */
+export type AiKeysSectionProps = import('./Settings/aiKeys').AiKeysSectionProps;

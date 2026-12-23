@@ -142294,7 +142294,7 @@
                 "database/migrations/kit/mcp/0001_01_02_000603_create_kit_mcp_registrations_table.php": "f23c91b55f3d8301f822fb60dce41edf4e01890c3250a34d9e68f5069002d69e",
                 "database/migrations/kit/mcp/0001_01_02_000604_create_kit_mcp_runs_table.php": "d349bbe2bbd8b33dd91d76974f9366d54a3298c348fd9f3a07c3546962e6b944",
                 "resources/js/pages/Mcp/Authorize/Page.vue": "3fbeee94a35dc0ef721ac9ab6de9bc121443b57d2ce2c98282e20db01a25523e",
-                "resources/js/pages/Workspace/Settings/Connections/Page.vue": "03d51673b92179f71dd92d66289d029f56de2210bae60efa41b2c0f4c6f08dc8"
+                "resources/js/pages/Workspace/Settings/Connections/Page.vue": "3e788fbc542972edab3c3a62f70ab4c4f605dbcb7b783e4072920b6a7ecab752"
             },
             "notes": {
                 "database/migrations/kit/notes/0001_01_02_000701_create_kit_notes_table.php": "cb2a94dd9fe6badf4005b97aec576461f27ab5a430bbc4042d1be952d6e886c3",

@@ -4202,6 +4202,10 @@
       "reason": "A bot-check widget an app places inside its own public forms; no hand-rolled equivalent to detect."
     },
     {
+      "ref": "@/components/Kit:AiKeysSection",
+      "reason": "Agent Integration's AI keys section, drawn by the kit's Connections page when an app mounts AiKeys with kit.mcp.page.sections; standards has no fact yet for an app that keeps AI keys, so no row could say where it applies."
+    },
+    {
       "ref": "@/components/Kit:ModelSelect",
       "reason": "An AI key's model, from AiModels, placed inside an app's own Add a key form; standards has no fact yet for an app that keeps AI keys, so no row could say where it applies."
     },
