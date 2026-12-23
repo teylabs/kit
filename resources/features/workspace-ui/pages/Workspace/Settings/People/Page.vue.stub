@@ -1,13 +1,29 @@
 <script setup lang="ts">
+import { router } from '@inertiajs/vue3';
 import { visitModal } from '@inertiaui/modal-vue';
 import { Avatar, CopyButton, Stack, DataTable, DateTime, EmptyState, Page } from '@kit/ui';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 // Settings › People: the Members and Invitations tabs as one server-driven table. Concierge decides the rows, the counts and each row's actions (an admin has none on
 // the owner); this page only renders them. Removing and revoking ask first (the action's own confirm text, in the table); changing a role, making someone owner and inviting open a dialog.
 // An invitation's link (after Invite, Resend or the row's Copy link, which sends no email) is shown once, with Copy link beside it. An invitation's row is
 // Resend with a menu of Copy link and Revoke.
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.PeopleViewModel>();
+// The link lets anyone join, so it stays out of browser history: the page keeps it here and blanks the prop in the current history entry, so Back or Forward onto
+// this page on a shared computer shows no link. Leaving the document (signing out, closing the tab) drops it too, so the back/forward cache can't bring it back.
+const inviteLink = ref<string | null>(null);
+function keep(link: string | null) {
+    if (!link) return;
+    inviteLink.value = link;
+    router.replaceProp('invite_link', null);
+}
+watch(() => props.invite_link, keep);
+const forget = () => (inviteLink.value = null);
+onMounted(() => {
+    keep(props.invite_link);
+    window.addEventListener('pagehide', forget);
+});
+onBeforeUnmount(() => window.removeEventListener('pagehide', forget));
 type Row = Record<string, any>;
 // Named, not inline: vue-tsc 2 can't parse an inline object type in a template expression (TS1005).
 type RoleLabel = { label: string };
@@ -33,9 +49,9 @@ const onlyOwner = computed(() => members.value && !props.table.search && props.t
 <template>
     <Page md :actions="inviteAction ? [inviteAction] : []">
         <Stack>
-            <div v-if="invite_link" class="flex flex-wrap items-center gap-x-3 gap-y-2" data-invite-link-panel>
-                <p class="min-w-0 flex-1 text-sm" role="status" data-invite-link>Invitation link (send it to them; it is shown once): <code class="break-all">{{ invite_link }}</code></p>
-                <CopyButton :value="invite_link" label="Copy link" copied-label="Copied" />
+            <div v-if="inviteLink" class="flex flex-wrap items-center gap-x-3 gap-y-2" data-invite-link-panel>
+                <p class="min-w-0 flex-1 text-sm" role="status" data-invite-link>Invitation link (send it to them; it is shown once): <code class="break-all">{{ inviteLink }}</code></p>
+                <CopyButton :value="inviteLink" label="Copy link" copied-label="Copied" />
             </div>
             <DataTable :table="table as never" :empty="members ? null : { title: 'No invitations yet', description: 'Invite someone and they show up here until they join.', icon: 'mail' }" :intercept="['change-role', 'transfer-ownership']" :row-actions="members ? null : { primary: 'resend' }" :row-label="rowLabel" :search-label="members ? 'Search members' : 'Search invitations'" @act="act">
                 <template #cell-member="{ row }">
