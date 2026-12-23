@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.174.0
+
+Features affected: none (core's provider, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Changed
+
+- **A cookie-less unmatched-route 404 never touches the session store** ([docs/public-shell.md](docs/public-shell.md)). The error page for a URL that matches no route (a 404, or a 405 for a method it doesn't take) still runs the host's `web` group, but a request with no session cookie and no remember-me cookie (`remember_*`), such as a scanner's `/wp-login.php`, now gets an in-memory session in place of `StartSession`. With the database session driver that is no query where there were three, so a serverless database stays asleep, and no session cookie is set. The page is byte for byte the guest page it was. A request with the session cookie (even an expired one) or a remember-me cookie goes through the whole group as before, so a signed-in or remembered viewer still gets their own shell.
+
+Checked by test:inertia-shares, with sessions in the database: `GET /a/b/c` (404), `GET /only-put` and `POST /only-put` (405) with no cookie run no query, set no session cookie, and return the same body as with an unknown session cookie, which reads the store and renews the cookie. A request with only a remember-me cookie still reads the store. It fails on v0.171.5 (3 queries). Not covered: a 404 a matched route throws (`abort(404)`, a missing model), which runs the session as before; Octane workers; and a host's own session middleware: a subclass of `StartSession` is skipped like it (it would read the store), while one that doesn't extend it still runs and is not checked.
+
 ## v0.173.0
 
 Features affected: none (a kit component, not a feature resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.

@@ -27,6 +27,7 @@ The shell feature's `mention` host step names this: `resources/js/app.ts` (or an
 - **The header:** the product lockup (Wordmark; the `mark` slot replaces the symbol), with the lockup's wordmark at every width (the signed-in bar shows it from `sm` up; here and in the GuestShell it shows on a phone too, and a long name truncates rather than overflow), a `nav` slot for the page's own links (a labelled `nav`), and a call to action.
   - The CTA is "Sign in" for a guest and "Open your workspace" for a signed-in viewer. It reads only the shared shell's `kind`, nothing else about the viewer.
   - The error page for a URL that matches no route (a 404, or a 405 for a method it doesn't take) knows a signed-in viewer too: the kit renders it through the `web` group, so its shell is not a guest's.
+  - A request for such a URL with no session cookie and no remember-me cookie (`remember_*`), such as a scanner's probe, can't be anyone signed in. It still runs the `web` group, the host's own shares included, but with an in-memory session in place of `StartSession`: the session store is never read or written and no session cookie is set. Its page is the same guest page.
   - The shell knows no session route, so pass the URLs (`sign-in-url="/login"`, `workspace-url="/me/workspaces"`). It shows only when the URL for the viewer's state is given.
   - The `cta` slot replaces it, and `:cta="false"` hides it.
 - **Main**, at `width`:
