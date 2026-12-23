@@ -16111,6 +16111,191 @@ test('People, Revoke: on the Invitations tab a person picks Revoke, confirms, se
     });
 });
 
+// ── Settings › Agent Integration's kit AI keys section (people.html, on the real Inertia and inertiaui/modal): the app mounts `AiKeys` with
+// kit.mcp.page.sections and no file of its own, so the page draws the kit's AiKeysSection. The test's store answers each visit as the app's routes would,
+// with the props Tey\Kit\Support\AiKeysSection builds (tests/AiModelsCheck.php checks the builder). The keys are synthetic; none is a real key.
+// KIT_AI_KEYS_SCREENSHOT=<path prefix> saves Add a key, the list, Edit and the Remove confirm at each width and scheme.
+const aiModels = {
+    anthropic: { label: 'Anthropic', default: 'claude-sonnet-5-5', models: [{ value: 'claude-opus-5-6', label: 'Claude Opus 5.6' }, { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }] },
+    openai: { label: 'OpenAI', default: 'gpt-6.2-sol', models: [{ value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' }, { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }] },
+};
+const aiKeysAt = (suffix = '') => `/@northwind/settings/ai/keys${suffix}`;
+function aiKeysStore() {
+    return {
+        next: 3,
+        keys: [
+            { id: '1', label: 'Main key', provider: 'anthropic', model: 'claude-sonnet-5-5', hint: '9F2A', enabled: true, status: 'working', last_error: null, checked_at: '2026-12-20T09:00:00+00:00', lock: 3, usage: { calls: 42, failed: 1 } },
+            { id: '2', label: 'Backup', provider: 'openai', model: 'gpt-6.2-sol', hint: '7c1e', enabled: false, status: 'untested', last_error: null, checked_at: null, lock: 1, usage: { calls: 0, failed: 0 } },
+        ],
+    };
+}
+const aiAction = (label, url, method, destructive = false) => ({ label, url, method, destructive });
+function aiKeysProps(store) {
+    const name = (provider, model) => aiModels[provider].models.find((m) => m.value === model)?.label ?? model;
+    const keys = store.keys.map((k) => ({
+        id: k.id, label: k.label, provider: k.provider, provider_label: aiModels[k.provider].label, model: k.model, model_name: name(k.provider, k.model), key_hint: k.hint,
+        enabled: k.enabled, status: k.enabled ? k.status : 'off', last_error: k.last_error, checked_at: k.checked_at, lock_version: k.lock, usage: k.usage,
+        save: aiAction('Save', aiKeysAt(`/${k.id}`), 'put'), remove: aiAction('Remove', aiKeysAt(`/${k.id}`), 'delete', true), check: aiAction('Test', aiKeysAt(`/${k.id}/check`), 'post'),
+    }));
+    return { keys, models: aiModels, add: aiAction('Add key', aiKeysAt(), 'post'), reorder: store.keys.length > 1 ? aiAction('Reorder', aiKeysAt('/order'), 'put') : null, usage: '/@northwind/settings/ai-usage' };
+}
+function agentPageProps(store) {
+    return {
+        title: 'Agent Integration', layout: { title: 'Agent Integration' },
+        pending: [], scopes: [], approve: null, intent_key: 'k', server_url: 'https://northwind.example.com/mcp', allowed: true, cards: false, access: null, assistants: [],
+        table: { rows: [], columns: [], sort: null, search: null, filters: [], tabs: [], bulkActions: [], pagination: { page: 1, perPage: 10, total: 0, from: null, to: null, lastPage: 1 }, emptyState: null },
+        sections: [{ key: 'AiKeys', component: 'AiKeys', props: aiKeysProps(store) }, { key: 'connections', component: null, props: {} }],
+    };
+}
+// The app's key routes, as docs/ai-keys.md's example has them: a refusal is a field error, a stale lock_version a form error.
+function aiKeysServe(store, method, pathname, body) {
+    const key = (id) => store.keys.find((k) => k.id === id);
+    let match;
+    if (pathname === aiKeysAt() && method === 'POST') {
+        if (!String(body.api_key ?? '').trim()) return { errors: { api_key: 'Enter the API key.' } };
+        store.keys.push({ id: String(store.next++), label: body.label || aiModels[body.provider].label, provider: body.provider, model: body.model, hint: String(body.api_key).slice(-4), enabled: true, status: 'untested', last_error: null, checked_at: null, lock: 1, usage: { calls: 0, failed: 0 } });
+        return {};
+    }
+    if (pathname === aiKeysAt('/order') && method === 'PUT') {
+        store.keys = body.ids.map((id) => key(String(id)));
+        return {};
+    }
+    if ((match = pathname.match(/^\/@northwind\/settings\/ai\/keys\/(\d+)\/check$/)) && method === 'POST') {
+        Object.assign(key(match[1]), { status: 'failed', last_error: 'The provider refused the key (401).', checked_at: '2026-12-23T09:00:00+00:00' });
+        return {};
+    }
+    if ((match = pathname.match(/^\/@northwind\/settings\/ai\/keys\/(\d+)$/))) {
+        const k = key(match[1]);
+        if (method === 'DELETE') {
+            store.keys = store.keys.filter((x) => x !== k);
+            return {};
+        }
+        if (Number(body.lock_version) !== k.lock) return { errors: { lock_version: 'This key changed since you opened it. Reload to see the change.' } };
+        if ('enabled' in body) k.enabled = body.enabled;
+        if (body.model) k.model = body.model;
+        if ('label' in body) k.label = body.label || aiModels[k.provider].label;
+        if (body.api_key) Object.assign(k, { hint: String(body.api_key).slice(-4), status: 'untested' });
+        k.lock++;
+        return {};
+    }
+    throw new Error(`no write at ${method} ${pathname}`);
+}
+async function agentPage(store, run, { width = 1280, dark = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+        if (dark) await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark')));
+        const tab = await context.newPage();
+        const pageErrors = [];
+        tab.on('pageerror', (error) => pageErrors.push(error.message));
+        const writes = [];
+        const html = readFileSync(path.join(here, 'dist-people/people.html'), 'utf8');
+        const answer = (errors = {}) => ({ component: 'Workspace/Settings/Connections/Page', props: { ...agentPageProps(store), errors }, url: '/@northwind/settings/connections', version: null, flash: {}, clearHistory: false, encryptHistory: false });
+        await tab.route((u) => u.pathname.startsWith('/@northwind/'), async (route) => {
+            const request = route.request();
+            if (!request.headers()['x-inertia']) return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+            const at = new URL(request.url());
+            if (request.method() === 'GET') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(answer()) });
+            const body = request.postDataJSON() ?? {};
+            writes.push({ method: request.method(), url: at.pathname, body });
+            const { errors = {} } = aiKeysServe(store, request.method(), at.pathname, body);
+            return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(answer(errors)) });
+        });
+        await tab.goto(`${peopleUrl}/@northwind/settings/connections`);
+        await tab.waitForSelector('[data-ai-keys]');
+        await run({ tab, writes });
+        assert.deepEqual(pageErrors, []);
+    } finally {
+        await context.close();
+    }
+}
+const aiKeyRow = (tab, label) => tab.locator('[data-ai-key]', { hasText: label });
+
+test('Agent Integration › Keys: Add key asks for Provider, Model, Label and "{Provider} API key" in that order, posts them, and the new key shows only masked, at 1280 and 390px, light and dark, with axe', async () => {
+    for (const width of [1280, 390]) {
+        for (const dark of [false, true]) {
+            const when = `${width}px${dark ? ', dark' : ''}`;
+            const store = aiKeysStore();
+            await agentPage(store, async ({ tab, writes }) => {
+                assert.equal(await tab.locator('[data-agent-section="AiKeys"]').count(), 1, `${when}: the kit's section fills the app's AiKeys slot`);
+                assert.deepEqual(await tab.$$eval('[data-ai-key] [data-key-status]', (els) => els.map((el) => el.textContent.trim())), ['Working', 'Off'], `${when}: each key's status, Off when switched off`);
+                assert.match(await aiKeyRow(tab, 'Main key').innerText(), /Anthropic · Claude Sonnet 5\.5 · •••• 9F2A · 42 calls \(1 failed\) in 30 days · tested/, `${when}: provider, model by name, the masked key, use and last test`);
+                await tab.getByRole('button', { name: 'Add key', exact: true }).click();
+                const modal = tab.getByRole('dialog', { name: 'Add a key' });
+                await modal.waitFor();
+                assert.deepEqual(await modal.locator('[data-field-name]').evaluateAll((els) => els.map((el) => el.getAttribute('data-field-name'))), ['provider', 'model', 'label', 'api_key'], `${when}: Provider, Model, Label, then the key`);
+                assert.equal(await modal.getByLabel('Anthropic API key', { exact: true }).count(), 1, `${when}: the key field is named for its provider`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast, Add a key open`);
+                if (process.env.KIT_AI_KEYS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AI_KEYS_SCREENSHOT}-add-${width}${dark ? '-dark' : ''}.png` });
+                await modal.getByRole('combobox', { name: 'Provider' }).click();
+                await tab.getByRole('option', { name: 'OpenAI' }).click();
+                assert.equal(await modal.getByLabel('OpenAI API key', { exact: true }).count(), 1, `${when}: choosing OpenAI renames the key field`);
+                await modal.getByLabel('Label', { exact: true }).fill('Nightly jobs');
+                await modal.getByLabel('OpenAI API key', { exact: true }).fill('sk-test-synthetic-0000-4321');
+                await modal.getByRole('button', { name: 'Add key', exact: true }).click();
+                await aiKeyRow(tab, 'Nightly jobs').waitFor();
+                assert.deepEqual(writes.map(({ method, url }) => [method, url]), [['POST', aiKeysAt()]], `${when}: one POST to add`);
+                assert.deepEqual(writes[0].body, { provider: 'openai', model: 'gpt-6.2-sol', label: 'Nightly jobs', api_key: 'sk-test-synthetic-0000-4321' }, `${when}: the provider's default model, chosen by name, never blank`);
+                assert.match(await aiKeyRow(tab, 'Nightly jobs').innerText(), /OpenAI · GPT-6\.2 Sol · •••• 4321/, `${when}: the new key, masked`);
+                assert.equal((await tab.content()).includes('sk-test-synthetic'), false, `${when}: the key itself is nowhere in the page`);
+                await tab.getByRole('dialog', { name: 'Add a key' }).waitFor({ state: 'detached' });
+                if (process.env.KIT_AI_KEYS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AI_KEYS_SCREENSHOT}-list-${width}${dark ? '-dark' : ''}.png`, fullPage: true });
+            }, { width, dark });
+        }
+    }
+});
+
+test('Agent Integration › Keys: the switch, Test, Edit as a connection, Move and Remove each send the key\'s own write; Remove says what is kept and that the key can be added again; at 1280 and 390px, light and dark, with axe', async () => {
+    for (const width of [1280, 390]) {
+        for (const dark of [false, true]) {
+            const when = `${width}px${dark ? ', dark' : ''}`;
+            const store = aiKeysStore();
+            await agentPage(store, async ({ tab, writes }) => {
+                const menuItem = async (label, item) => {
+                    await aiKeyRow(tab, label).getByRole('button', { name: `Actions for ${label}`, exact: true }).click();
+                    await tab.getByRole('menuitem', { name: `${item} ${label}`, exact: true }).click();
+                };
+                await aiKeyRow(tab, 'Backup').getByRole('switch').click();
+                await tab.waitForFunction(() => document.querySelector('[data-ai-key="2"] [data-key-status]')?.textContent.trim() === 'Not tested');
+                assert.deepEqual(writes.at(-1), { method: 'PUT', url: aiKeysAt('/2'), body: { enabled: true, lock_version: 1 } }, `${when}: the switch PUTs enabled with the key's version`);
+
+                await menuItem('Main key', 'Test');
+                await tab.waitForFunction(() => document.querySelector('[data-ai-key="1"] [data-key-status]')?.textContent.trim() === 'Failed');
+                assert.deepEqual(writes.at(-1), { method: 'POST', url: aiKeysAt('/1/check'), body: {} }, `${when}: Test POSTs the key's check`);
+
+                await menuItem('Main key', 'Edit');
+                const edit = tab.getByRole('dialog', { name: 'Edit Main key' });
+                await edit.waitFor();
+                const connection = edit.locator('[data-ai-key-connection]');
+                assert.match(await connection.innerText(), /Anthropic API key[\s\S]*Failed[\s\S]*Connected to\s*•••• 9F2A[\s\S]*The provider refused the key \(401\)\./, `${when}: the saved key as a connection: provider, status, masked key, error`);
+                assert.deepEqual(await edit.locator('[data-field-name]').evaluateAll((els) => els.map((el) => el.getAttribute('data-field-name'))), ['model', 'label', 'api_key'], `${when}: Model, Label, then a replacement key`);
+                assert.equal(await edit.getByLabel('Replace the Anthropic API key', { exact: true }).inputValue(), '', `${when}: the saved key is never filled in`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast, Edit open`);
+                if (process.env.KIT_AI_KEYS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AI_KEYS_SCREENSHOT}-edit-${width}${dark ? '-dark' : ''}.png` });
+                await edit.getByLabel('Label', { exact: true }).fill('Main Anthropic key');
+                await edit.getByRole('button', { name: 'Save', exact: true }).click();
+                await aiKeyRow(tab, 'Main Anthropic key').waitFor();
+                assert.deepEqual(writes.at(-1), { method: 'PUT', url: aiKeysAt('/1'), body: { lock_version: '3', model: 'claude-sonnet-5-5', label: 'Main Anthropic key', api_key: '' } }, `${when}: Edit PUTs the fields with the version it read; an empty key keeps the saved one`);
+                assert.equal(store.keys[0].hint, '9F2A', `${when}: the saved key is kept`);
+
+                await menuItem('Main Anthropic key', 'Move down');
+                await tab.waitForFunction(() => document.querySelector('[data-ai-key]')?.getAttribute('data-ai-key') === '2');
+                assert.deepEqual(writes.at(-1), { method: 'PUT', url: aiKeysAt('/order'), body: { ids: ['2', '1'] } }, `${when}: Move down PUTs the whole order`);
+
+                await menuItem('Backup', 'Remove');
+                const confirm = tab.getByRole('alertdialog', { name: 'Remove Backup?' });
+                await confirm.waitFor();
+                assert.equal((await confirm.innerText()).includes('Backup stops answering straight away. Its past calls and usage are kept, and you can add the key again any time.'), true, `${when}: the confirm says what's kept and that it can be added again`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast, Remove open`);
+                if (process.env.KIT_AI_KEYS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_AI_KEYS_SCREENSHOT}-remove-${width}${dark ? '-dark' : ''}.png` });
+                await confirm.getByRole('button', { name: 'Remove key', exact: true }).click();
+                await aiKeyRow(tab, 'Backup').waitFor({ state: 'detached' });
+                assert.deepEqual(writes.at(-1), { method: 'DELETE', url: aiKeysAt('/2'), body: {} }, `${when}: Remove DELETEs the key`);
+                assert.equal(await tab.locator('[data-ai-key]').count(), 1, `${when}: one key left`);
+            }, { width, dark });
+        }
+    }
+});
+
 const transferOpen = async (tab) => {
     await rowAction(tab, 'Ana Lopez', 'Make owner');
     const modal = tab.getByRole('dialog', { name: 'Transfer ownership to Ana Lopez' });

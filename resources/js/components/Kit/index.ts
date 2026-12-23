@@ -344,6 +344,12 @@ export { default as RegionSelect } from './Form/RegionSelect.vue';
 // An AI key's model: the provider's models by name from AiModels::picker(), the default preselected, free text for one not listed (docs/ai-models.md).
 export { default as ModelSelect } from './Form/ModelSelect.vue';
 export type { AiModelPicker } from './Form/ModelSelect.vue';
+export { default as AiKeysSection } from './Settings/AiKeysSection.vue';
+export type {
+    AiKeyRow,
+    AiKeyStatus,
+    AiKeysSectionProps,
+} from './Settings/aiKeys';
 export {
     addressLines,
     countryName,
