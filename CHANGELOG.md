@@ -13,6 +13,7 @@ Checked by `composer test:catalog` and `php bin/catalog-pins.php --check` (the r
 ### Upgrading
 
 1. Take the page: `php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Auth/Login/Page.vue`, or `--force` it if never edited. An app that edited its copy changes the one line by hand. Until then, its sign-in page keeps the old wording.
+2. The failed-save fixes below need nothing more when the app's JS entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()` (check: `grep -rE 'bridgeInertiaUIToasts|applyFormDefaults' resources/js`). An entry that calls neither gets none of them: call `applyFormDefaults()` once before `createInertiaApp()`. The 419 retry also needs session-ui, which serves `GET /kit/session`; without it a 419 shows the expired line and never retries. Rebuild the assets.
 
 Features affected: session-ui (a new kit route, no stub moving), and library components `Kit/Form/FormActions.vue`, `Kit/Form/formFrame.ts`, `Kit/Form/formDefaults.ts` and `Kit/Form/submitForm.ts`, and `<x-kit::brand>`'s `BrandHead`; no resource pins change. Config: none. No ViewModel changes shape. Routes: one added, `GET /kit/session` (`kit.session`), with session-ui.
 
