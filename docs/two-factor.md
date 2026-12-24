@@ -19,7 +19,7 @@ The routes:
 - `POST`, `PUT` and `DELETE /me/security/two-factor`: turn it on (the password again), confirm it (the app's code), turn it off (the password again).
 - `POST /me/security/recovery-codes`: new codes in place of the old ones (the password again). They are shown once.
 - `DELETE /me/security/sessions` and `DELETE /me/security/devices/{device}`: sign out every other device, or one ([signed-in-devices.md](signed-in-devices.md)). Neither needs Concierge.
-- `PATCH` and `DELETE /me/security/passkeys/{passkey}`: rename or remove a passkey (a 404 without Fortify's passkeys feature).
+- `PATCH` and `DELETE /me/security/passkeys/{key}`: rename or remove a passkey (a 404 without Fortify's passkeys feature).
 
 **An auth-only host needs the page file.** The page is workspace-ui's stub, `resources/js/pages/Workspace/Account/Security/Page.vue`. Write it into the app once with:
 

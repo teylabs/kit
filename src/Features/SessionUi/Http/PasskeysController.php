@@ -15,18 +15,18 @@ use Tey\Kit\Features\SessionUi\PasskeyOffer;
  */
 class PasskeysController
 {
-    public function update(Request $request, int $passkey): mixed
+    public function update(Request $request, int $key): mixed
     {
-        $found = $this->passkey($request, $passkey);
+        $found = $this->passkey($request, $key);
         $name = trim((string) $request->validate(['name' => ['required', 'string', 'max:60']])['name']);
         $found->forceFill(['name' => $name])->save();
 
         return $request->expectsJson() ? response()->json(['id' => $found->getKey(), 'name' => $name]) : back();
     }
 
-    public function destroy(Request $request, int $passkey, DeletePasskey $delete): mixed
+    public function destroy(Request $request, int $key, DeletePasskey $delete): mixed
     {
-        $found = $this->passkey($request, $passkey);
+        $found = $this->passkey($request, $key);
         PasswordConfirmation::require($request, $request->user('web'));
         $delete($request->user('web'), $found);
 

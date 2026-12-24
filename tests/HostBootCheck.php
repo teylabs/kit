@@ -280,8 +280,8 @@ try {
         'POST me/security/recovery-codes Tey\\Kit\\Features\\SessionUi\\Http\\RecoveryCodesController@store web,{mw},throttle:10,1',
         'DELETE me/security/sessions Tey\\Kit\\Features\\SessionUi\\Http\\SessionsController@destroy web,{mw},throttle:10,1',
         'DELETE me/security/devices/{device} Tey\\Kit\\Features\\SessionUi\\Http\\DevicesController@destroy web,{mw},throttle:10,1',
-        'PATCH me/security/passkeys/{passkey} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@update web,{mw},throttle:10,1',
-        'DELETE me/security/passkeys/{passkey} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@destroy web,{mw},throttle:10,1',
+        'PATCH me/security/passkeys/{key} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@update web,{mw},throttle:10,1',
+        'DELETE me/security/passkeys/{key} Tey\\Kit\\Features\\SessionUi\\Http\\PasskeysController@destroy web,{mw},throttle:10,1',
     ]);
     check($security($full) === $expected('auth:web,concierge.active'), 'with workspace-ui, Security\'s routes are as in 0.136.0, each once'.($security($full) === $expected('auth:web,concierge.active') ? '' : ': '.json_encode($security($full))));
     check($security($auth) === $expected('auth:web,concierge.active'), 'auth-only (with workspaces): session-ui serves Security\'s routes, each once, behind Concierge\'s active check'.($security($auth) === $expected('auth:web,concierge.active') ? '' : ': '.json_encode($security($auth))));

@@ -27,6 +27,7 @@ use Illuminate\Hashing\HashServiceProvider;
 use Illuminate\Http\Request;
 use Illuminate\Pipeline\PipelineServiceProvider;
 use Illuminate\Queue\QueueServiceProvider;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\RoutingServiceProvider;
 use Illuminate\Session\Middleware\StartSession;
@@ -135,8 +136,9 @@ try {
         $app->register($provider);
     }
     $app->make(Registry::class);
-    // The host's `web` group, with an Inertia middleware (the kit's plain one): session-ui's props are shared by its provider, not by a middleware.
-    $app->make(Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, HandleInertiaRequests::class]]);
+    // The host's `web` group, with an Inertia middleware (the kit's plain one): session-ui's props are shared by its provider, not by a middleware. Its
+    // route bindings run too, so laravel/passkeys' global `passkey` binding meets the kit's routes as on a host.
+    $app->make(Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, SubstituteBindings::class, HandleInertiaRequests::class]]);
     $app->boot();
     $app['router']->aliasMiddleware('auth', Authenticate::class);
     $app['router']->aliasMiddleware('guest', RedirectIfAuthenticated::class);
@@ -230,7 +232,8 @@ try {
     $log = $page['props']['log'] ?? null;
     httpCheck(($log['title'] ?? null) === 'Security log' && $log['state'] === (($page['props']['events'] ?? []) === [] ? 'empty' : 'ready') && $log['empty']['title'] === 'Nothing yet' && $log['seeAll'] === null && $log['maxHeight'] === null, 'Security\'s log is a CollectionSectionData: its title, ready or empty by its events, and the empty state\'s words');
 
-    // Rename: their own only; another person's is a 404.
+    // Rename: their own only; another person's is a 404. laravel/passkeys binds `passkey` globally to its model; the kit's routes must not take it.
+    httpCheck($app['router']->getBindingCallback('passkey') !== null, 'laravel/passkeys\' global passkey route binding is registered');
     [$status] = $send('alice', 'PATCH', '/me/security/passkeys/'.$phone, ['name' => '  Work phone ']);
     httpCheck($status === 200 && DB::table('passkeys')->where('id', $phone)->value('name') === 'Work phone', 'a passkey is renamed, trimmed');
     [$status] = $send('alice', 'PATCH', '/me/security/passkeys/'.$phone, ['name' => '']);

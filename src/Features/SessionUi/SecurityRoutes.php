@@ -40,9 +40,10 @@ final class SecurityRoutes
                 Route::delete('{device}', 'destroy')->whereNumber('device');
             });
             // Passkeys: rename, or remove with the current password. Adding one is Fortify's registration (/user/passkeys). 404 without Fortify's passkeys feature.
+            // `{key}`, never `{passkey}`: laravel/passkeys binds `passkey` globally to its model, and the controller finds only the person's own.
             Route::controller(PasskeysController::class)->prefix('passkeys')->middleware('throttle:10,1')->group(function (): void {
-                Route::patch('{passkey}', 'update')->whereNumber('passkey');
-                Route::delete('{passkey}', 'destroy')->whereNumber('passkey');
+                Route::patch('{key}', 'update')->whereNumber('key');
+                Route::delete('{key}', 'destroy')->whereNumber('key');
             });
         });
     }
