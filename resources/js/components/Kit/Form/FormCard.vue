@@ -33,6 +33,7 @@ const props = withDefaults(
         dirtyLabel?: string;
         errorsLabel?: string;
         upToDateLabel?: string;
+        failedLabel?: string;
         cancelUrl?: string;
         cancel?: boolean;
         sticky?: boolean;
@@ -171,6 +172,7 @@ provideCard();
                 :dirty-label="dirtyLabel"
                 :errors-label="errorsLabel"
                 :up-to-date-label="upToDateLabel"
+                :failed-label="failedLabel"
                 :cancel-url="cancelUrl"
                 :cancel="cancel"
                 :sticky="sticky"

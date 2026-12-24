@@ -80,7 +80,8 @@ A failure is read in this order:
    - A **409 `{ "error": "stale_write" }`** sets `conflict`, with a `_form` line. The edits are kept.
    - **Any other status**, or a 422 or 409 whose body doesn't match, is the generic `_form` message.
 3. **A thrown plain object of Laravel's 422 shape** (`{ title: ['Required.'] }`) maps to the fields.
-4. **Anything else** is the generic `_form` message: "This could not be saved. Try again."
+4. **A network failure** (fetch's `TypeError`, in Chrome's, Firefox's or Safari's wording, or `useHttp`'s `HttpNetworkError`) is the offline `_form` message: "You're offline, so this wasn't saved. Your changes are still here." Any other `TypeError` is a bug, not a lost connection, and stays generic.
+5. **Anything else** is the generic `_form` message: "This could not be saved. Try again."
 
 Laravel's shape means exactly a non-empty plain object whose every value is a non-empty list of strings. Anything else, an `errors` that is a string, a list, or a field whose value isn't a list of strings, is never mapped: it's the generic message. Only the first message per field is kept.
 
@@ -192,3 +193,20 @@ import { keepHistoryFresh } from '@/components/Kit';
 
 keepHistoryFresh(); // already installed by applyFormDefaults() and bridgeInertiaUIToasts()
 ```
+
+## A save that fails: keepFormsOnFailure()
+
+A save can fail with no answer the form can show as field errors: a 500, another error page (a 403, a 404), or no response at all. Inertia then opens its error modal over the page, swaps the error page in for the form, or does nothing visible and leaves an unhandled rejection. Since v0.186, `applyFormDefaults()` (so `bridgeInertiaUIToasts()` too) also installs `keepFormsOnFailure()`, and a kit form keeps the person's input on screen instead:
+
+- **Which saves.** The save's own visit: the first visit other than GET that starts in the same task as the submit a `FormActions` lets through (`<Form>` and `useForm` start theirs there; a visit sent later, from an async `@submit` handler, keeps Inertia's default), from a `FormCard` inside `<Form>`, over `useForm` with `@submit`, or a bare `FormActions` with a form. Only that visit's own `onHttpException` and `onNetworkError` are wrapped (after any your page passed); there is no global listener, so a host's own post or an async reload sent while the save is in flight keeps Inertia's default and never marks the form. A host's own form, any GET visit and a Workbench's `:form` keep Inertia's default, and so does a 500 in a dev build, so its stack trace still shows.
+- **What it shows.** The visit's error page, Inertia's modal or the network failure's rejection gives way (its `httpException` or `networkError` event never fires), and the bar shows one line in place of its form error line, `role="alert"` with `data-form-failure` set to the kind, then a **Try again** button that submits the form again with what it holds now. The status reads "Not saved". The line clears on the next submit, edit or successful save.
+
+| Kind | When | Message |
+| --- | --- | --- |
+| `unavailable` | Any other Inertia error page (a 403, a 404) | The page's own `message` prop |
+| `server` | A response that isn't Inertia's (a 500's HTML) | Something went wrong on our side. Your changes are still here. |
+| `offline` | No response at all | You're offline, so this wasn't saved. Your changes are still here. |
+
+An `offline` failure's Try again stays disabled while the browser says it is offline and turns on with the `online` event. A retry is never automatic: a request that failed on the network may already have been written, so a retried create can make a second record. Give a create that may be retried an idempotency key (a hidden `intent_key` the server records, as the settings pages send), so a second arrival is a no-op.
+
+The messages are `SAVE_FAILURE_MESSAGES` (`server`, `offline`), and `SaveFailure` (`{ kind, message }`) is the type. Nothing to do in an app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()`; an entry that calls neither calls `keepFormsOnFailure()` once, before `createInertiaApp()`.

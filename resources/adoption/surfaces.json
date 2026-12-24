@@ -4194,6 +4194,10 @@
   ],
   "nonSurfaces": [
     {
+      "ref": "@/components/Kit:keepFormsOnFailure",
+      "reason": "Keeps a kit form on screen when its save fails (a 500, another error page, no response); installed by applyFormDefaults() (the form.defaults surface) and bridgeInertiaUIToasts(), so an app calls it itself only when its entry calls neither."
+    },
+    {
       "ref": "@/components/Kit:keepHistoryFresh",
       "reason": "Back and Forward read a page from before a save again; installed by applyFormDefaults() (the form.defaults surface) and bridgeInertiaUIToasts(), so an app calls it itself only when its entry calls neither."
     },
@@ -4936,6 +4940,10 @@
     {
       "ref": "@/components/Kit:SUBMIT_MESSAGE_MAX",
       "reason": "useSubmitForm's message cap, behind form.frame."
+    },
+    {
+      "ref": "@/components/Kit:SAVE_FAILURE_MESSAGES",
+      "reason": "The inline messages of a save that failed with no answer (FormActions and useSubmitForm), behind form.frame."
     },
     {
       "ref": "@/components/Kit:usePendingWork",

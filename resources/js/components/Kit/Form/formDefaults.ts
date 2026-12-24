@@ -1,5 +1,6 @@
 import { Form } from '@inertiajs/vue3';
 import { getCurrentInstance, onBeforeUnmount } from 'vue';
+import { keepFormsOnFailure } from './formFrame';
 import { keepHistoryFresh } from './freshHistory';
 
 type FormComponent = {
@@ -21,9 +22,13 @@ let guarded = false;
  *
  * It also installs keepHistoryFresh() (freshHistory.ts): Back and Forward onto a page from before a save read it again, so a form never refills with the values
  * the save replaced.
+ *
+ * And it installs keepFormsOnFailure() (formFrame.ts): a kit form's save that fails with a 500, another error page or no response keeps the form on screen with
+ * its input, and says why inline with Try again, instead of Inertia's error modal or the error page.
  */
 export function applyFormDefaults(): boolean {
     keepHistoryFresh();
+    keepFormsOnFailure();
     const form = Form as unknown as FormComponent;
 
     if (!form.props?.setDefaultsOnSuccess) {

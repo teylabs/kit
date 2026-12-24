@@ -244,6 +244,7 @@ export {
     isSubmitForm,
     useSubmitForm,
     SUBMIT_MESSAGE_MAX,
+    SAVE_FAILURE_MESSAGES,
 } from './Form/submitForm';
 export type {
     HttpSubmitHooks,
@@ -672,6 +673,8 @@ export { default as Spinner } from './Feedback/BusyIndicator.vue';
 export { reveal } from './Layout/reveal';
 export { applyFormDefaults } from './Form/formDefaults';
 export { keepHistoryFresh } from './Form/freshHistory';
+export { keepFormsOnFailure } from './Form/formFrame';
+export type { SaveFailure, SaveFailureKind } from './Form/formFrame';
 export { default as TextTruncate } from './Text/TextTruncate.vue';
 export { default as TextCopy } from './Text/TextCopy.vue';
 export { default as CopyField } from './Text/CopyField.vue';

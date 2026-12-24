@@ -14,6 +14,8 @@ import {
 import { usePendingWork } from './pendingWork';
 import {
     readCanSubmit,
+    SAVE_FAILURE_MESSAGES,
+    SUBMIT_GENERIC_MESSAGE,
     submitBlock,
     submitBlockMessages,
     type SubmitBlock,
@@ -70,8 +72,9 @@ export interface FormLike {
     resetAndClearErrors?(): void;
 }
 export type FormFrameState =
-    'busy' | 'errors' | 'dirty' | 'saved' | 'idle' | 'readonly';
+    'busy' | 'failed' | 'errors' | 'dirty' | 'saved' | 'idle' | 'readonly';
 export type FormFrameLabels = {
+    failedLabel?: string;
     busyLabel: string;
     savedLabel: string;
     dirtyLabel: string;
@@ -79,13 +82,14 @@ export type FormFrameLabels = {
     upToDateLabel: string;
 };
 
-/** Status, one at a time: read-only (a locked submit with a reason), busy, errors, unsaved changes, saved, else idle. */
+/** Status, one at a time: read-only (a locked submit with a reason), busy, not saved (a save that failed: useSaveFailure), errors, unsaved changes, saved, else idle. */
 export function useFormFrameStatus(
     source: () => FormLike | undefined,
     options: {
         labels: () => FormFrameLabels;
         locked?: () => boolean;
         reason?: () => string | null | undefined;
+        failed?: () => boolean;
     },
 ) {
     const processing = computed(() => Boolean(source()?.processing));
@@ -93,6 +97,7 @@ export function useFormFrameStatus(
     const state = computed<FormFrameState>(() => {
         if (options.locked?.() && options.reason?.()) return 'readonly';
         if (processing.value) return 'busy';
+        if (options.failed?.()) return 'failed';
         if (source()?.hasErrors) return 'errors';
         if (source()?.isDirty) return 'dirty';
         if (source()?.recentlySuccessful) return 'saved';
@@ -110,6 +115,7 @@ export function useFormFrameStatus(
                 ? `Uploading… ${Math.round(progress.value)}%`
                 : labels.busyLabel;
         return {
+            failed: labels.failedLabel ?? 'Not saved',
             errors: formConflict(source())?.message || labels.errorsLabel,
             dirty: labels.dirtyLabel,
             saved: labels.savedLabel,
@@ -120,6 +126,7 @@ export function useFormFrameStatus(
     const statusClass = computed(
         () =>
             ({
+                failed: 'text-destructive-text',
                 errors: 'text-destructive-text',
                 dirty: 'text-muted-foreground',
                 saved: 'text-success-text',
@@ -226,6 +233,156 @@ const GUARDED: InjectionKey<() => boolean> = Symbol('kit.form-leave-guard');
 const frames = new Set<() => boolean>();
 export function pageUnsaved(): boolean {
     return [...frames].some((unsaved) => unsaved());
+}
+
+/**
+ * A save that got no answer the form can show as errors. `expired`: a 419 (the session or its CSRF token); `unavailable`: any other Inertia error page (a
+ * 403, a 404), its message the page's own; `server`: a response that isn't Inertia's (a 500's HTML); `offline`: no response at all.
+ */
+export type SaveFailureKind = 'expired' | 'unavailable' | 'server' | 'offline';
+export type SaveFailure = { kind: SaveFailureKind; message: string };
+// A frame's claim on the next visit it sends: set when its form's submit goes through (FormActions), taken by the first visit other than a GET that starts
+// in that submit's task, dropped at the end of the task (and when the frame stops saving) with no visit taken.
+type FailingFrame = {
+    claimed: boolean;
+    fail: (failure: SaveFailure) => void;
+    succeed: () => void;
+};
+// Each mounted FormActions, in mount order: a visit is taken by the last one with a claim.
+const failing = new Set<FailingFrame>();
+type FailedResponse = {
+    status: number;
+    data: unknown;
+    headers: Record<string, string | undefined>;
+};
+type VisitCallbacks = {
+    method?: string;
+    prefetch?: boolean;
+    onHttpException?: (response: FailedResponse) => unknown;
+    onNetworkError?: (error: unknown) => unknown;
+    onSuccess?: (...args: unknown[]) => unknown;
+};
+
+/** What a failed visit's response means for a kit form, or null to leave it to Inertia (a 500 in a dev build keeps its stack trace in Inertia's modal). */
+export function saveFailureOf(
+    response: FailedResponse,
+    dev = Boolean(import.meta.env?.DEV),
+): SaveFailure | null {
+    const page = response.data as { props?: { message?: unknown } } | null;
+    if (response.headers?.['x-inertia'] && page && typeof page === 'object') {
+        if (response.status === 419) return null;
+        const message = page.props?.message;
+        return {
+            kind: 'unavailable',
+            message:
+                typeof message === 'string' && message.trim() !== ''
+                    ? message
+                    : SUBMIT_GENERIC_MESSAGE,
+        };
+    }
+    return dev
+        ? null
+        : { kind: 'server', message: SAVE_FAILURE_MESSAGES.server };
+}
+
+let failuresKept = false;
+/**
+ * Keeps a kit form on screen when its save fails (applyFormDefaults() installs it once). The save's own visit is the first visit other than a GET that starts
+ * after a FormActions let its form's submit through; that visit's own `onHttpException` and `onNetworkError` are wrapped (after any the page passed), so its
+ * error page, Inertia's modal for a non-Inertia response, and the unhandled rejection of a network failure give way to the failure shown inline with Try
+ * again. Its `onSuccess` clears a failure still showing. No global listener: any other visit, a host's own post or an async reload sent meanwhile, keeps
+ * Inertia's default and never marks the form, and so do a Workbench, a host's own form and a 500 in a dev build.
+ */
+export function keepFormsOnFailure(): void {
+    if (failuresKept || typeof document === 'undefined') return;
+    failuresKept = true;
+    router.on('start', (event) => {
+        const visit = event.detail.visit as unknown as VisitCallbacks;
+        if (visit.method === 'get' || visit.prefetch) return;
+        const frame = [...failing].reverse().find((each) => each.claimed);
+        if (!frame) return;
+        frame.claimed = false;
+        const { onHttpException, onNetworkError, onSuccess } = visit;
+        visit.onHttpException = (response) => {
+            if (onHttpException?.(response) === false) return false;
+            const failure = saveFailureOf(response);
+            if (!failure) return undefined;
+            frame.fail(failure);
+            return false;
+        };
+        visit.onNetworkError = (error) => {
+            if (onNetworkError?.(error) === false) return false;
+            frame.fail({
+                kind: 'offline',
+                message: SAVE_FAILURE_MESSAGES.offline,
+            });
+            return false;
+        };
+        visit.onSuccess = (...args) => {
+            frame.succeed();
+            return onSuccess?.(...args);
+        };
+    });
+}
+
+/**
+ * A FormActions' failed save (keepFormsOnFailure): `failure` until the next submit, edit or successful save, and `retry()`, which submits the form again.
+ * `claim()` is called for each submit the bar lets through, so the next visit is this form's save. An `offline` failure can't be retried while the browser
+ * says it is offline; the `online` event turns Try again back on. A retry is never automatic: a request that failed on the network may still have been written.
+ */
+export function useSaveFailure(
+    saving: () => boolean,
+    ownForm: () => HTMLFormElement | null | undefined,
+) {
+    const failure = ref<SaveFailure | null>(null);
+    const online = ref(true);
+    const clear = () => {
+        failure.value = null;
+    };
+    const frame: FailingFrame = {
+        claimed: false,
+        fail: (next) => {
+            online.value = navigator.onLine;
+            failure.value = next;
+        },
+        succeed: clear,
+    };
+    watch(saving, (now) => {
+        if (!now) frame.claimed = false;
+    });
+    const onOnline = () => (online.value = true);
+    const onOffline = () => (online.value = false);
+    let form: HTMLFormElement | null | undefined;
+    onMounted(() => {
+        form = ownForm();
+        form?.addEventListener('submit', clear, true);
+        form?.addEventListener('input', clear);
+        failing.add(frame);
+        window.addEventListener('online', onOnline);
+        window.addEventListener('offline', onOffline);
+    });
+    onBeforeUnmount(() => {
+        form?.removeEventListener('submit', clear, true);
+        form?.removeEventListener('input', clear);
+        failing.delete(frame);
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+    });
+    return {
+        failure,
+        // The claim lasts the submit's own task: <Form> and useForm start their visit inside it (microtasks included), so they keep it; a save that
+        // starts later (a useSubmitForm, an async @submit handler) leaves nothing an unrelated visit could take, and keeps Inertia's default.
+        claim: () => {
+            frame.claimed = true;
+            setTimeout(() => {
+                frame.claimed = false;
+            }, 0);
+        },
+        canRetry: computed(
+            () => failure.value?.kind !== 'offline' || online.value,
+        ),
+        retry: () => ownForm()?.requestSubmit(),
+    };
 }
 
 type NavigateEvent = Event & {

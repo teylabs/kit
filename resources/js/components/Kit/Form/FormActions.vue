@@ -20,6 +20,7 @@ import Dialog from '@/components/Kit/Overlay/Dialog.vue';
 import {
     useFormFrameStatus,
     useLeaveGuard,
+    useSaveFailure,
     useSubmitGate,
     warnOnce,
     type FormLike,
@@ -33,7 +34,7 @@ import {
  * While the page is unsaved (the form dirty, or pending work such as an upload), leaving asks first (an Inertia visit, Back and Forward, and closing the tab;
  * formFrame.ts), and upload progress shows as a bar and a percentage. `warnOnLeave` false registers no guard at all (no router listener, no popstate or
  * navigate listener, no `beforeunload`), so a host that owns its own leave guard has it to itself. Every status line is
- * overridable: `dirtyLabel`, `errorsLabel`, `upToDateLabel` (empty by default) and `savedLabel`.
+ * overridable: `dirtyLabel`, `errorsLabel`, `upToDateLabel` (empty by default), `savedLabel` and `failedLabel` ("Not saved", a save that failed).
  * Cancel (no `cancel-url`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way (reset() below).
  * Save is disabled, and a second submit is swallowed, from the submit event until the save and its follow-up visit have finished (formFrame.ts's `saving`),
  * so a double click or a repeated Enter sends one save, even through an app's own button in the `submit` slot.
@@ -46,6 +47,10 @@ import {
  * first error no field on the form claims. A field claims a name with `data-field-name` (every kit Field with a `name`), read inside the closest <form>
  * once mounted. The `form-error` slot ({ message, key }) replaces the whole line; an empty one turns it off for a form that lists its errors itself.
  * While the line (or its slot) shows, the errors status (`errorsLabel`) is left out, so the bar holds one red message; ordinary field errors keep it.
+ * A save that fails with no answer the form can show (formFrame.ts's keepFormsOnFailure, installed by applyFormDefaults()): a 500, another error page (403,
+ * 404) or no response at all keeps the form and its input, and the bar shows the failure in place of the form error line (role="alert", data-form-failure
+ * with its kind) with a Try again button that submits the form again, and the status "Not saved". It clears on the next submit, edit or successful save. Only this
+ * form's own save is kept: each submit the bar lets through claims the next visit (useSaveFailure's claim()).
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press. `destructive` draws it as the destructive button (a Modal
@@ -67,6 +72,7 @@ const props = withDefaults(
         dirtyLabel?: string;
         errorsLabel?: string;
         upToDateLabel?: string;
+        failedLabel?: string;
         cancelUrl?: string;
         cancel?: boolean;
         sticky?: boolean;
@@ -82,6 +88,7 @@ const props = withDefaults(
         dirtyLabel: 'Unsaved changes',
         errorsLabel: 'There are errors in your submission.',
         upToDateLabel: '',
+        failedLabel: 'Not saved',
         form: undefined,
         submit: undefined,
         submitLabel: 'Save',
@@ -107,12 +114,14 @@ if (!props.form && !context) {
 
 const locked = computed(() => Boolean(props.submit?.disabled));
 const label = computed(() => props.submit?.label ?? props.submitLabel);
-// Status, the dirty flag and the leave guard are the form frame's (formFrame.ts), shared with the Workbench's `:form`.
+// Status, the dirty flag and the leave guard are the form frame's (formFrame.ts), shared with the Workbench's `:form`. A failed save (below) shows "Not saved".
+let saveFailure: ReturnType<typeof useSaveFailure> | undefined;
 const { processing, progress, state, dirty, statusText, statusClass } =
     useFormFrameStatus(() => source.value, {
         labels: () => props,
         locked: () => locked.value,
         reason: () => props.submit?.reason,
+        failed: () => Boolean(saveFailure?.failure.value),
     });
 
 // Why Save cannot succeed now, if it cannot: the button is disabled and described by it, and the form's own submit (Enter) is stopped before it starts.
@@ -136,6 +145,7 @@ let submitting = false;
 function holdSubmit(event: Event) {
     if (!gate.blocked.value && !processing.value && !submitting) {
         submitting = true;
+        saveFailure?.claim();
         return;
     }
     event.preventDefault();
@@ -253,6 +263,12 @@ const { askLeave, leave, saving } = useLeaveGuard(
 watch(saving, (now) => {
     if (!now) submitting = false;
 });
+// A save that failed with no answer the form can show (a 500, another error page, the network): the form stays, the line says why and offers Try again.
+saveFailure = useSaveFailure(
+    () => saving.value,
+    () => bar.value?.closest('form'),
+);
+const { failure, canRetry, retry } = saveFailure;
 let ownForm: HTMLFormElement | null | undefined;
 onMounted(() => {
     const form = bar.value?.closest('form');
@@ -313,7 +329,26 @@ onBeforeUnmount(() => {
                 :style="{ '--kit-form-progress': `${progress}%` }"
             />
         </div>
-        <template v-if="formError">
+        <div
+            v-if="failure"
+            role="alert"
+            class="text-destructive-text flex min-w-0 basis-full flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+            :data-form-failure="failure.kind"
+        >
+            <span class="min-w-0" data-form-failure-message>{{
+                failure.message
+            }}</span>
+            <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                :disabled="!canRetry || processing || saving"
+                data-form-retry
+                @click="retry"
+                >Try again</Button
+            >
+        </div>
+        <template v-else-if="formError">
             <slot
                 v-if="$slots['form-error']"
                 name="form-error"
