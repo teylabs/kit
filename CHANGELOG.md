@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.186.0
 
 **Urgent:** the kit's sign-in limiter no longer tells a registered email from an unknown one. On Fortify 1.45 it keyed a registered email by the account's id and an unknown one by the typed text, so where the user lookup matches case exactly (PostgreSQL), five tries as `BEFORE@x` then one as `before@x` got 302 for a real account and 429 for an unknown one. A typed `user:<id>` also used up that person's attempts. Upgrade now; every app on the kit's `login` limiter gets the fix with no change.
 
