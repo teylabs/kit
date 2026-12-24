@@ -369,7 +369,7 @@ export interface FileInputProps {
 
 /**
  * The bar at the foot of a form (status, Cancel, submit; right-aligned; sticky). It reads Inertia's <Form> context, or `form` (a useForm() or useSubmitForm() result). `submit` is the server's action descriptor (its label, `disabled` with a `reason` shown in the status slot, and `destructive`, which draws the destructive button); `submitLabel` is the verb
- * for the action, never "Submit"; `busyLabel` follows it. `dirtyLabel`, `errorsLabel`, `upToDateLabel` and `savedLabel` replace the status lines. `warnOnLeave` false registers no leave guard at all. `density` compact drops the bar's top border and padding and tightens its gap, for a bar inside something small with its own edge (a comment composer). `formErrorKeys` (default `['_form', 'lock_version', 'version']`) are the errors the bar shows on its form error line (a FormError: role="alert", `data-form-error`), before any error no Field on the form claims (`data-field-name`). Slots: `status` (slot props `{ state }`), `form-error` (`{ message, key }`, replaces the line), `actions` (before Cancel), `submit`. Cancel (without `cancelUrl`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way. Delete never goes here.
+ * for the action, never "Submit"; `busyLabel` follows it. `dirtyLabel`, `errorsLabel`, `upToDateLabel`, `savedLabel` and `failedLabel` ("Not saved", after a save that failed with no answer the form can show) replace the status lines. `warnOnLeave` false registers no leave guard at all. `density` compact drops the bar's top border and padding and tightens its gap, for a bar inside something small with its own edge (a comment composer). `formErrorKeys` (default `['_form', 'lock_version', 'version']`) are the errors the bar shows on its form error line (a FormError: role="alert", `data-form-error`), before any error no Field on the form claims (`data-field-name`). Slots: `status` (slot props `{ state }`), `form-error` (`{ message, key }`, replaces the line), `actions` (before Cancel), `submit`. Cancel (without `cancelUrl`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way. Delete never goes here.
  */
 export interface FormActionsProps {
     form?: object;
@@ -385,6 +385,7 @@ export interface FormActionsProps {
     dirtyLabel?: string;
     errorsLabel?: string;
     upToDateLabel?: string;
+    failedLabel?: string;
     cancelUrl?: string;
     cancel?: boolean;
     sticky?: boolean;

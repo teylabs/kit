@@ -19,7 +19,7 @@ writeFileSync(join(vue, 'index.js'), "export const reactive = (value) => value;\
 copyFileSync(new URL('http.ts', kit), join(dir, 'http.ts'));
 // Node resolves only explicit extensions; a host's bundler resolves the stub's '../http' as written.
 writeFileSync(join(dir, 'Form', 'submitForm.ts'), readFileSync(new URL('Form/submitForm.ts', kit), 'utf8').replace("from '../http';", "from '../http.ts';"));
-const { useSubmitForm, SubmitError, isSubmitForm, SUBMIT_MESSAGE_MAX, SUBMIT_GENERIC_MESSAGE, SUBMIT_TIMEOUT_MESSAGE, readCanSubmit, submitBlock, submitBlockMessages, SUBMIT_BLOCK_MESSAGES } = await import(pathToFileURL(join(dir, 'Form', 'submitForm.ts')).href);
+const { useSubmitForm, SubmitError, isSubmitForm, SUBMIT_MESSAGE_MAX, SUBMIT_GENERIC_MESSAGE, SUBMIT_TIMEOUT_MESSAGE, readCanSubmit, submitBlock, submitBlockMessages, SUBMIT_BLOCK_MESSAGES, SAVE_FAILURE_MESSAGES } = await import(pathToFileURL(join(dir, 'Form', 'submitForm.ts')).href);
 const staleWrite = JSON.parse(readFileSync(new URL('../fixtures/stale-write-409.json', import.meta.url), 'utf8'));
 
 const json = (status, body, type = 'application/json') => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': type } });
@@ -330,7 +330,19 @@ test('httpSubmit: a 500 and a network failure reject', async () => {
     await assert.rejects(network({}), TypeError);
     const offline = httpForm(fakeUseHttp(async () => { throw new TypeError('Failed to fetch'); }));
     assert.equal(await offline.submit(), false);
-    assert.deepEqual({ ...offline.errors }, { _form: SUBMIT_GENERIC_MESSAGE });
+    assert.deepEqual({ ...offline.errors }, { _form: SAVE_FAILURE_MESSAGES.offline });
+});
+
+test('a network failure is the offline message: fetch\'s TypeError in each browser\'s wording and useHttp\'s HttpNetworkError; any other TypeError stays generic', async () => {
+    const networkError = Object.assign(new Error('Network error'), { name: 'HttpNetworkError' });
+    for (const thrown of [new TypeError('Failed to fetch'), new TypeError('NetworkError when attempting to fetch resource.'), new TypeError('Load failed'), networkError]) {
+        const form = useSubmitForm({ title: '' }, reject(thrown));
+        assert.equal(await form.submit(), false);
+        assert.deepEqual({ ...form.errors }, { _form: SAVE_FAILURE_MESSAGES.offline }, thrown.message);
+    }
+    const bug = useSubmitForm({ title: '' }, reject(new TypeError("Cannot read properties of undefined (reading 'id')")));
+    await bug.submit();
+    assert.deepEqual({ ...bug.errors }, { _form: SUBMIT_GENERIC_MESSAGE }, 'a bug is not offline');
 });
 
 test('httpSubmit: a success resolves with the response data, and an empty 2xx body (null) is a success', async () => {

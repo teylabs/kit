@@ -14,6 +14,8 @@ import {
 import { usePendingWork } from './pendingWork';
 import {
     readCanSubmit,
+    SAVE_FAILURE_MESSAGES,
+    SUBMIT_GENERIC_MESSAGE,
     submitBlock,
     submitBlockMessages,
     type SubmitBlock,
@@ -70,8 +72,9 @@ export interface FormLike {
     resetAndClearErrors?(): void;
 }
 export type FormFrameState =
-    'busy' | 'errors' | 'dirty' | 'saved' | 'idle' | 'readonly';
+    'busy' | 'failed' | 'errors' | 'dirty' | 'saved' | 'idle' | 'readonly';
 export type FormFrameLabels = {
+    failedLabel?: string;
     busyLabel: string;
     savedLabel: string;
     dirtyLabel: string;
@@ -79,13 +82,14 @@ export type FormFrameLabels = {
     upToDateLabel: string;
 };
 
-/** Status, one at a time: read-only (a locked submit with a reason), busy, errors, unsaved changes, saved, else idle. */
+/** Status, one at a time: read-only (a locked submit with a reason), busy, not saved (a save that failed: useSaveFailure), errors, unsaved changes, saved, else idle. */
 export function useFormFrameStatus(
     source: () => FormLike | undefined,
     options: {
         labels: () => FormFrameLabels;
         locked?: () => boolean;
         reason?: () => string | null | undefined;
+        failed?: () => boolean;
     },
 ) {
     const processing = computed(() => Boolean(source()?.processing));
@@ -93,6 +97,7 @@ export function useFormFrameStatus(
     const state = computed<FormFrameState>(() => {
         if (options.locked?.() && options.reason?.()) return 'readonly';
         if (processing.value) return 'busy';
+        if (options.failed?.()) return 'failed';
         if (source()?.hasErrors) return 'errors';
         if (source()?.isDirty) return 'dirty';
         if (source()?.recentlySuccessful) return 'saved';
@@ -110,6 +115,7 @@ export function useFormFrameStatus(
                 ? `Uploading… ${Math.round(progress.value)}%`
                 : labels.busyLabel;
         return {
+            failed: labels.failedLabel ?? 'Not saved',
             errors: formConflict(source())?.message || labels.errorsLabel,
             dirty: labels.dirtyLabel,
             saved: labels.savedLabel,
@@ -120,6 +126,7 @@ export function useFormFrameStatus(
     const statusClass = computed(
         () =>
             ({
+                failed: 'text-destructive-text',
                 errors: 'text-destructive-text',
                 dirty: 'text-muted-foreground',
                 saved: 'text-success-text',
@@ -226,6 +233,134 @@ const GUARDED: InjectionKey<() => boolean> = Symbol('kit.form-leave-guard');
 const frames = new Set<() => boolean>();
 export function pageUnsaved(): boolean {
     return [...frames].some((unsaved) => unsaved());
+}
+
+/**
+ * A save that got no answer the form can show as errors. `expired`: a 419 (the session or its CSRF token); `unavailable`: any other Inertia error page (a
+ * 403, a 404), its message the page's own; `server`: a response that isn't Inertia's (a 500's HTML); `offline`: no response at all.
+ */
+export type SaveFailureKind = 'expired' | 'unavailable' | 'server' | 'offline';
+export type SaveFailure = { kind: SaveFailureKind; message: string };
+type FailingFrame = {
+    saving: () => boolean;
+    fail: (failure: SaveFailure) => void;
+};
+// Each mounted FormActions, in mount order: the frame a failed save belongs to is the last one saving.
+const failing = new Set<FailingFrame>();
+type FailedResponse = {
+    status: number;
+    data: unknown;
+    headers: Record<string, string | undefined>;
+};
+
+/** What a failed visit's response means for a kit form, or null to leave it to Inertia (a 500 in a dev build keeps its stack trace in Inertia's modal). */
+export function saveFailureOf(
+    response: FailedResponse,
+    dev = Boolean(import.meta.env?.DEV),
+): SaveFailure | null {
+    const page = response.data as { props?: { message?: unknown } } | null;
+    if (response.headers?.['x-inertia'] && page && typeof page === 'object') {
+        if (response.status === 419) return null;
+        const message = page.props?.message;
+        return {
+            kind: 'unavailable',
+            message:
+                typeof message === 'string' && message.trim() !== ''
+                    ? message
+                    : SUBMIT_GENERIC_MESSAGE,
+        };
+    }
+    return dev
+        ? null
+        : { kind: 'server', message: SAVE_FAILURE_MESSAGES.server };
+}
+
+let failuresKept = false;
+/**
+ * Keeps a kit form on screen when its save fails (applyFormDefaults() installs it once). While a FormActions is saving (its submit until the visit and its
+ * follow-up end) and a visit other than a GET is in flight, Inertia's `httpException` (an error page would replace the page, a non-Inertia response would
+ * open its modal) and `networkError` (an unhandled rejection, and nothing shown) are cancelled, and the frame shows the failure inline instead, with Try again.
+ * Anything else keeps Inertia's default: a host's own form, a GET visit, a Workbench, and a 500 in a dev build.
+ */
+export function keepFormsOnFailure(): void {
+    if (failuresKept || typeof document === 'undefined') return;
+    failuresKept = true;
+    const writes = new Set<unknown>();
+    const visitKey = (visit: { id?: unknown }) => visit.id ?? visit;
+    router.on('start', (event) => {
+        const visit = event.detail.visit;
+        if (visit.method !== 'get') writes.add(visitKey(visit));
+    });
+    router.on('finish', (event) => {
+        writes.delete(visitKey(event.detail.visit));
+    });
+    const saving = () =>
+        writes.size > 0
+            ? [...failing].reverse().find((frame) => frame.saving())
+            : undefined;
+    router.on('httpException', (event) => {
+        const frame = saving();
+        const failure = frame
+            ? saveFailureOf(event.detail.response as FailedResponse)
+            : null;
+        if (!frame || !failure) return;
+        event.preventDefault();
+        frame.fail(failure);
+    });
+    router.on('networkError', (event) => {
+        const frame = saving();
+        if (!frame) return;
+        event.preventDefault();
+        frame.fail({ kind: 'offline', message: SAVE_FAILURE_MESSAGES.offline });
+    });
+}
+
+/**
+ * A FormActions' failed save (keepFormsOnFailure): `failure` until the next submit or edit in its form, and `retry()`, which submits the form again. An
+ * `offline` failure can't be retried while the browser says it is offline; the `online` event turns Try again back on. A retry is never automatic: a request
+ * that failed on the network may still have been written.
+ */
+export function useSaveFailure(
+    saving: () => boolean,
+    ownForm: () => HTMLFormElement | null | undefined,
+) {
+    const failure = ref<SaveFailure | null>(null);
+    const online = ref(true);
+    const frame: FailingFrame = {
+        saving,
+        fail: (next) => {
+            online.value = navigator.onLine;
+            failure.value = next;
+        },
+    };
+    const clear = () => {
+        failure.value = null;
+    };
+    const onOnline = () => (online.value = true);
+    const onOffline = () => (online.value = false);
+    let form: HTMLFormElement | null | undefined;
+    onMounted(() => {
+        form = ownForm();
+        form?.addEventListener('submit', clear, true);
+        form?.addEventListener('input', clear);
+        failing.add(frame);
+        window.addEventListener('online', onOnline);
+        window.addEventListener('offline', onOffline);
+    });
+    onBeforeUnmount(() => {
+        form?.removeEventListener('submit', clear, true);
+        form?.removeEventListener('input', clear);
+        failing.delete(frame);
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+    });
+    return {
+        failure,
+        canRetry: computed(
+            () => failure.value?.kind !== 'offline' || online.value,
+        ),
+        retry: () => ownForm()?.requestSubmit(),
+    };
 }
 
 type NavigateEvent = Event & {

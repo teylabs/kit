@@ -38,14 +38,14 @@ test('Surface is exported and typed in the contract', () => {
     for (const member of ["tone?: 'default' | 'inverse'", "shape?: 'default' | 'pill'", "padding?: 'none' | 'sm' | 'md'", 'as?: string', 'clip?: boolean', 'translucent?: boolean']) assert.ok([...props.values()].includes(member), member);
 });
 
-test('FormActions: every status line is overridable (dirty, errors, up to date, saved), and FormCard passes them through', () => {
-    assert.match(flat(actions), /dirtyLabel: 'Unsaved changes', errorsLabel: 'There are errors in your submission\.', upToDateLabel: ''/);
-    assert.match(flat(actions), /useFormFrameStatus\(\(\) => source\.value, \{labels: \(\) => props, locked: \(\) => locked\.value, reason: \(\) => props\.submit\?\.reason\}\)/);
-    assert.match(flat(frame), /return \{errors: formConflict\(source\(\)\)\?\.message \|\| labels\.errorsLabel, dirty: labels\.dirtyLabel, saved: labels\.savedLabel, idle: labels\.upToDateLabel, readonly: options\.reason\?\.\(\) \?\? ''\}\[state\.value\]/);
+test('FormActions: every status line is overridable (dirty, errors, up to date, saved, not saved), and FormCard passes them through', () => {
+    assert.match(flat(actions), /dirtyLabel: 'Unsaved changes', errorsLabel: 'There are errors in your submission\.', upToDateLabel: '', failedLabel: 'Not saved'/);
+    assert.match(flat(actions), /useFormFrameStatus\(\(\) => source\.value, \{labels: \(\) => props, locked: \(\) => locked\.value, reason: \(\) => props\.submit\?\.reason, failed: \(\) => Boolean\(saveFailure\?\.failure\.value\)\}\)/);
+    assert.match(flat(frame), /return \{failed: labels\.failedLabel \?\? 'Not saved', errors: formConflict\(source\(\)\)\?\.message \|\| labels\.errorsLabel, dirty: labels\.dirtyLabel, saved: labels\.savedLabel, idle: labels\.upToDateLabel, readonly: options\.reason\?\.\(\) \?\? ''\}\[state\.value\]/);
     const card = flat(read('Form/FormCard.vue'));
-    for (const prop of ['dirty-label="dirtyLabel"', 'errors-label="errorsLabel"', 'up-to-date-label="upToDateLabel"']) assert.ok(card.includes(`:${prop}`), prop);
+    for (const prop of ['dirty-label="dirtyLabel"', 'errors-label="errorsLabel"', 'up-to-date-label="upToDateLabel"', 'failed-label="failedLabel"']) assert.ok(card.includes(`:${prop}`), prop);
     const props = [...members(contract, 'FormActionsProps').values()];
-    for (const member of ['savedLabel?: string', 'dirtyLabel?: string', 'errorsLabel?: string', 'upToDateLabel?: string']) assert.ok(props.includes(member), member);
+    for (const member of ['savedLabel?: string', 'dirtyLabel?: string', 'errorsLabel?: string', 'upToDateLabel?: string', 'failedLabel?: string']) assert.ok(props.includes(member), member);
 });
 
 test('FormActions: warnOnLeave false (on the bar, or on a useSubmitForm) registers no router before listener and no beforeunload, so the host owns its guard', () => {

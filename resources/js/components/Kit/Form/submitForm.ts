@@ -16,7 +16,8 @@ import { errorJson, responseJson } from '../http';
  *   2. a thrown fetch Response, or an error with a `response` (Inertia's useHttp / HttpResponseError), read through http.ts: a 422 whose `errors` is Laravel's shape
  *      maps to the fields; a 409 `{ error: 'stale_write' }` sets `conflict` (and a `_form` line); any other status is the generic `_form` message;
  *   3. a thrown plain object of Laravel's 422 shape (field => list of strings) maps to the fields;
- *   4. anything else, and any `errors` that is not exactly that shape, is the generic `_form` message.
+ *   4. a network failure (fetch's TypeError, or useHttp's HttpNetworkError) is the offline message (SAVE_FAILURE_MESSAGES.offline);
+ *   5. anything else, and any `errors` that is not exactly that shape, is the generic `_form` message.
  * Only the first message per field is kept, as plain text capped at SUBMIT_MESSAGE_MAX characters: the kit renders it as text, never as HTML.
  * `timeout` (ms, off by default) fails a handler that has not settled by then with `_form` "Timed out." (the handler itself is not cancelled).
  * `warnOnLeave` false opts this form out of the leave-page guard FormActions and the Workbench register; the default is unchanged (they guard).
@@ -35,6 +36,15 @@ export const SUBMIT_GENERIC_MESSAGE = 'This could not be saved. Try again.';
 export const SUBMIT_TIMEOUT_MESSAGE = 'Timed out. Try again.';
 export const SUBMIT_CONFLICT_MESSAGE =
     'Someone else changed this. Reload to see their version before you save again.';
+/**
+ * A failed save's inline message, where no answer came back the form can show as errors (formFrame.ts's SaveFailure; useSubmitForm's `_form` for a network
+ * failure). `unavailable` takes the error page's own message instead.
+ */
+export const SAVE_FAILURE_MESSAGES = {
+    server: 'Something went wrong on our side. Your changes are still here.',
+    offline:
+        "You're offline, so this wasn't saved. Your changes are still here.",
+} as const;
 const SUCCESS_MS = 2000;
 
 /** A client-side refusal from a handler: `throw new SubmitError({ title: 'Required' }, 'Fix the title.')`, with no request made. */
@@ -393,7 +403,20 @@ export async function readFailure(error: unknown): Promise<Failure> {
     }
     if (isLaravelErrors(error))
         return { errors: fieldErrors(error, first), conflict: false };
+    if (isNetworkFailure(error)) return generic(SAVE_FAILURE_MESSAGES.offline);
     return generic(SUBMIT_GENERIC_MESSAGE);
+}
+
+/** A request that never got an answer: useHttp's HttpNetworkError, or fetch's TypeError in Chrome, Firefox or Safari wording (not any TypeError: a bug is not offline). */
+function isNetworkFailure(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    if (error.name === 'HttpNetworkError') return true;
+    return (
+        error instanceof TypeError &&
+        /failed to fetch|networkerror|load failed|network request failed/i.test(
+            error.message,
+        )
+    );
 }
 
 /** Laravel's 422 `errors`: a non-empty plain object whose every value is a non-empty list of strings. */

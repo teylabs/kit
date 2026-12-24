@@ -63,7 +63,8 @@
 // A cold load (blade/boot.html, <x-kit::brand> in an app's root view, the app's script held) shows the brand head's spinner in Inertia's empty root, gone
 // once the app renders.
 // On its failed-save page (formcard.html?failures) a double click, Enter pressed twice and two submits in one task send one save, through an app's own
-// #submit button too.
+// #submit button too. A save answered with a 500, another error page or no response keeps the form and its input: an inline alert with Try again (offline,
+// only once the browser is back online), "Not saved", no modal, no page swap and no unhandled rejection, while a host's own form keeps Inertia's default.
 // Page grounds (?tinted, light and dark, at 1280px): on the sample tinted ground a DataTable, FormCard, EmptyState and PageSection each sit on one card with a
 // --border edge and a background other than the ground, none nested, the chrome on the ground, and axe passes; on the white ground (?tinted=white) no card is added.
 // The settings forms (forms.html) and the MCP consent page's Approve, filled and submitted as a person would: the toast or landing page, the posted values, the
@@ -7248,6 +7249,97 @@ test('a FormCard sends one save for a double click on Save, for Enter pressed tw
             held.shift()();
             await settled(card);
         }
+    });
+});
+
+test('a save answered with a 500 keeps the form: no error modal, the typed value and an inline alert whose Try again sends the same body, axe light and dark at 1280 and 390px', async () => {
+    for (const scheme of formCardRuns) {
+        await failurePage(scheme, async ({ tab, saves, answers, settled, fits }) => {
+            const card = '[data-notes]';
+            answers['/notes'] = [serverErrorHtml];
+            await tab.fill('#note', 'Closed on Monday');
+            await tab.click(`${card} [data-form-submit]`);
+            const alert = tab.locator(`${card} [data-form-failure]`);
+            await alert.waitFor({ timeout: 2000 });
+            assert.equal(await alert.getAttribute('role'), 'alert');
+            assert.equal(await alert.getAttribute('data-form-failure'), 'server');
+            assert.equal((await alert.locator('[data-form-failure-message]').textContent()).trim(), 'Something went wrong on our side. Your changes are still here.');
+            assert.equal(await tab.locator('dialog, iframe').count(), 0, 'no error modal');
+            assert.equal(await tab.inputValue('#note'), 'Closed on Monday', 'the typed value is kept');
+            assert.equal(await tab.textContent(`${card} [data-form-status]`), failureNotSaved);
+            assert.equal(await tab.getAttribute(`${card} [data-form-actions]`, 'data-state'), 'failed');
+            assert.equal(await fits(), true, 'no sideways scroll');
+            assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast (${scheme.name})`);
+            if (process.env.KIT_FAILED_SAVE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FAILED_SAVE_SCREENSHOT}-server-${scheme.name}.png`, fullPage: true });
+            await alert.getByRole('button', { name: 'Try again' }).click();
+            await tab.waitForFunction(() => document.querySelector('[data-notes] [data-form-actions]')?.dataset.state === 'saved');
+            await settled(card);
+            assert.equal(saves('/notes').length, 2, 'Try again sends the save again');
+            assert.equal(saves('/notes')[1].body, saves('/notes')[0].body, 'with the same body');
+            assert.equal(await alert.count(), 0, 'the alert clears once the save succeeds');
+        });
+    }
+});
+
+test('a save that fails offline keeps the form: an alert within 1s and no unhandled rejection; Try again waits for the online event, then sends the same body', async () => {
+    await failurePage({}, async ({ tab, saves, answers, settled }) => {
+        const card = '[data-profile]';
+        answers['/profile'] = ['offline'];
+        await tab.fill('#name', 'Fern Gully');
+        await tab.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }));
+        await tab.click(`${card} [data-form-submit]`);
+        const alert = tab.locator(`${card} [data-form-failure]`);
+        await alert.waitFor({ timeout: 1000 });
+        assert.equal(await alert.getAttribute('data-form-failure'), 'offline');
+        assert.equal((await alert.locator('[data-form-failure-message]').textContent()).trim(), 'You\'re offline, so this wasn\'t saved. Your changes are still here.');
+        assert.equal(await tab.inputValue('#name'), 'Fern Gully', 'the typed value is kept');
+        assert.equal(await tab.textContent(`${card} [data-form-status]`), failureNotSaved);
+        const retry = alert.getByRole('button', { name: 'Try again' });
+        assert.equal(await retry.isDisabled(), true, 'Try again waits while the browser is offline');
+        await tab.evaluate(() => {
+            Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+            window.dispatchEvent(new Event('online'));
+        });
+        await tab.waitForFunction(() => !document.querySelector('[data-profile] [data-form-failure] button')?.disabled);
+        await retry.click();
+        await tab.waitForFunction(() => document.querySelector('[data-profile] [data-form-actions]')?.dataset.state === 'saved');
+        await settled(card);
+        assert.deepEqual(saves('/profile').map(save => save.body), ['{"name":"Fern Gully"}', '{"name":"Fern Gully"}'], 'Try again sends the same body, once');
+        // An edit clears a failure: a second offline save shows it, typing takes it away.
+        answers['/profile'] = ['offline'];
+        await tab.click(`${card} [data-form-submit]`);
+        await alert.waitFor({ timeout: 1000 });
+        await tab.fill('#name', 'Fern');
+        assert.equal(await alert.count(), 0, 'an edit clears the failure');
+    });
+});
+
+test('a save refused with another error page (403) keeps the form: no page swap, the page\'s message inline, the typed value kept', async () => {
+    await failurePage({}, async ({ tab, answers }) => {
+        const card = '[data-notes]';
+        answers['/notes'] = [inertiaErrorPage(403, 'Not allowed', 'This request is unavailable. Your access or the resource may have changed.')];
+        await tab.fill('#note', 'Back at noon');
+        await tab.click(`${card} [data-form-submit]`);
+        const alert = tab.locator(`${card} [data-form-failure]`);
+        await alert.waitFor({ timeout: 2000 });
+        assert.equal(await alert.getAttribute('data-form-failure'), 'unavailable');
+        assert.equal((await alert.locator('[data-form-failure-message]').textContent()).trim(), 'This request is unavailable. Your access or the resource may have changed.', 'the message is the error page\'s own');
+        assert.equal(await tab.locator('[data-error-page]').count(), 0, 'the error page did not replace the form');
+        assert.equal(await tab.inputValue('#note'), 'Back at noon');
+    });
+});
+
+test('a host\'s own form keeps Inertia\'s default on a failed save: the error modal for a 500 and the error page for a 403', async () => {
+    await failurePage({}, async ({ tab, answers }) => {
+        answers['/own'] = [serverErrorHtml, inertiaErrorPage(403, 'Not allowed', 'This request is unavailable.')];
+        await tab.fill('#own-title', 'Mine');
+        await tab.click('[data-own] button');
+        await tab.locator('dialog, iframe').first().waitFor({ timeout: 2000 });
+        await tab.keyboard.press('Escape');
+        await tab.waitForFunction(() => !document.querySelector('dialog, iframe'));
+        await tab.click('[data-own] button');
+        await tab.locator('[data-error-page]').waitFor({ timeout: 2000 });
+        assert.equal(await tab.textContent('[data-error-page] h1'), 'Not allowed');
     });
 });
 
