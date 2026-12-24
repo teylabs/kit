@@ -3,6 +3,7 @@
 // FluentMailMessage and the mail conformance scanner, on a synthetic app with no provider of the kit's: every block renders through the layout, escaped by
 // default, text part without the preheader, macroable, and the scanner flags a Mailable, the Mail facade and a stock MailMessage.
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Config\Repository;
 use Illuminate\Container\Container;
 use Illuminate\Events\EventServiceProvider;
@@ -10,6 +11,7 @@ use Illuminate\Filesystem\FilesystemServiceProvider;
 use Illuminate\Foundation\Application;
 use Illuminate\Mail\MailServiceProvider;
 use Illuminate\Mail\Markdown;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Translation\TranslationServiceProvider;
 use Illuminate\View\ViewServiceProvider;
@@ -213,6 +215,11 @@ try {
     $html = tidy($mail);
     mailCheck($mail instanceof FluentMailMessage && $mail->preheaderText === 'Come & see' && str_contains($html, 'Ada invited you to Acme') && str_contains($html, 'Come &amp; see') && str_contains($html, 'href="https://example.test/i/1"'), 'the kit\'s invitation is composed with FluentMailMessage');
     mailCheck(MailConformance::offenders(dirname(__DIR__).'/src') === [], 'the kit\'s own src conforms to the mail rules');
+
+    // An invitee often has no account yet: on-demand (email-only) mail leaves out the manage-notifications link; a registered user keeps it.
+    $manage = static fn (object $to): array => [$invite->toMail($to)->securityMail, str_contains(tidy($invite->toMail($to)), 'Manage notifications')];
+    mailCheck($manage((new AnonymousNotifiable)->route('mail', 'new@example.test')) === [true, false], 'an invitation to an on-demand recipient is external: no manage-notifications link');
+    mailCheck($manage(new GenericUser(['id' => 1, 'email' => 'ada@example.test'])) === [false, true], 'an invitation to a registered user keeps the manage-notifications link');
 
     // Laravel's fallback only (#1179, #1192): its "having trouble clicking" line once in each part, the link once in that line, and no hand-rolled
     // fallback paragraph ("If the button does not work…") in any kit mail.

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.185.2
+
+Features affected: none (`InviteNotification` is kit code, not a published resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **An invitation to someone with no account leaves out the Manage notifications link.** With branded mail on, the kit's `InviteNotification` showed the footer's Manage notifications link, which goes to an account page an invitee can't open yet. Mail to an on-demand, email-only recipient (`Notification::route('mail', …)`, as Concierge's invitations are) is now `external()`, as [docs/mail.md](docs/mail.md) asks apps to do; a registered user (any `Authenticatable`) keeps the link. Apps change nothing.
+
+Checked by `composer test:mail`: an invitation to an on-demand recipient has no manage link, one to a registered user keeps it. On v0.185.1 the first fails; an invitation that is always external fails the second. Not covered: a real mail client.
+
 ## v0.185.1
 
 **Urgent:** the kit's migrations run on MySQL and MariaDB again. Two indexes had generated names past their 64-character limit, so `migrate` stopped with error 1059: mcp's 0.76 migration (`mcp_intents_actor_id_connection_id_workspace_id_intent_key_unique`, 65 characters) and finalize's baseline (`kit_finalize_confirmations_workspace_id_flow_subject_key_step_id_index`, 70). Both are named now, and an app whose `migrate` stopped at either finishes it with `php artisan migrate`. Apps on PostgreSQL or SQLite that already ran them run nothing again.
