@@ -128,7 +128,8 @@ try {
     $app->instance('config', new Repository([
         'app' => ['name' => 'Northwind Farms', 'url' => 'https://kit.test', 'locale' => 'en', 'key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC', 'debug' => false, 'env' => 'testing'],
         'auth' => ['defaults' => ['guard' => 'web', 'passwords' => 'users'], 'guards' => ['web' => ['driver' => 'session', 'provider' => 'users']], 'providers' => ['users' => ['driver' => 'eloquent', 'model' => SignInUser::class]], 'passwords' => ['users' => ['provider' => 'users', 'table' => 'password_reset_tokens', 'expire' => 60, 'throttle' => 60]]],
-        'cache' => ['default' => 'array', 'stores' => ['array' => ['driver' => 'array']], 'prefix' => ''],
+        // The database store, as CACHE_STORE=database: its key column is 255 characters (PostgreSQL and MySQL refuse a longer key; SQLite stores it).
+        'cache' => ['default' => 'database', 'stores' => ['database' => ['driver' => 'database', 'connection' => 'testing', 'table' => 'cache', 'lock_table' => 'cache_locks']], 'prefix' => ''],
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false],
         'view' => ['paths' => [$root.'/resources/views'], 'compiled' => $root.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]]],
@@ -183,6 +184,16 @@ try {
         $table->timestamp('two_factor_confirmed_at')->nullable();
         $table->rememberToken();
         $table->timestamps();
+    });
+    Schema::create('cache', function (Blueprint $table) {
+        $table->string('key')->primary();
+        $table->mediumText('value');
+        $table->integer('expiration')->index();
+    });
+    Schema::create('cache_locks', function (Blueprint $table) {
+        $table->string('key')->primary();
+        $table->string('owner');
+        $table->integer('expiration')->index();
     });
     (require dirname(__DIR__).'/vendor/spatie/laravel-medialibrary/database/migrations/create_media_table.php.stub')->up();
     $migrations = glob(dirname(__DIR__).'/database/migrations/{core,shell,session-ui}/*.php', GLOB_BRACE);
@@ -244,7 +255,7 @@ try {
     // Keyed by the typed email only, folded, never by the account it names: Fortify 1.45's throttleKeyFor() keys a registered email by user id and an
     // unknown one by the typed string, so with an exact-match lookup (SQLite here, PostgreSQL in production) case variants told the two apart, and a typed
     // `user:<id>` landed in that person's bucket. Each case from its own address, so no bucket carries over.
-    $variants = fn (string $local): array => [strtoupper($local).'@EXAMPLE.TEST', ucfirst($local).'@Example.test', $local.'@Example.TEST', 'À'.substr($local, 1).'@example.test', $local.'@EXAMPLE.test'];
+    $variants = fn (string $local): array => [strtoupper($local).'@EXAMPLE.TEST', ucfirst($local).'@Example.test', $local.'@Example.TEST', $local[0].strtoupper(substr($local, 1)).'@example.test', $local.'@EXAMPLE.test'];
     $folded = function (string $local, string $ip) use ($variants, $dispatch): array {
         $statuses = array_map(fn (string $email): int => $dispatch('POST', '/login', ['email' => $email, 'password' => 'not the passphrase'], [], $ip)->getStatusCode(), $variants($local));
         $statuses[] = $dispatch('POST', '/login', ['email' => $local.'@example.test', 'password' => 'not the passphrase'], [], $ip)->getStatusCode();
@@ -253,13 +264,43 @@ try {
     };
     $registered = $folded('ada', '198.51.100.1');
     $unknown = $folded('aby', '198.51.100.2');
-    check($registered === [302, 302, 302, 302, 302, 429] && $unknown === $registered, $host.': a registered and an unknown email throttle alike, case and accent variants sharing one bucket ('.json_encode([$registered, $unknown]).')');
+    check($registered === [302, 302, 302, 302, 302, 429] && $unknown === $registered, $host.': a registered and an unknown email throttle alike, case variants sharing one bucket ('.json_encode([$registered, $unknown]).')');
+    // MySQL's and MariaDB's *_ci collations find bea@example.test from each of these (a zero-weight U+200B, U+05B1, U+064E or U+034F; U+212C or É matching b or e),
+    // which no PHP folding is sure to match: on v0.186.0 each got its own 5 tries. Every non-ASCII email now shares one `*` bucket per address, apart from
+    // the plain email's own (up to 10 tries in all, as the CHANGELOG says).
+    SignInUser::create(['name' => 'Bea Example', 'email' => 'bea@example.test', 'password' => Hash::make('a long passphrase')]);
+    $marked = function (string $local, string $ip) use ($dispatch, $attempts): array {
+        [$b, $e, $rest] = str_split($local);
+        $tries = ['ℬ'.$e.$rest, $b.$e."\u{200B}".$rest, $b."\u{05B1}".$e.$rest, $b.$e."\u{064E}".$rest, $b.'É'.$rest, $b.$e."\u{034F}".$rest, strtoupper($local)."\u{200B}"];
+        $statuses = array_map(fn (string $email): int => $dispatch('POST', '/login', ['email' => $email.'@example.test', 'password' => 'not the passphrase'], [], $ip)->getStatusCode(), $tries);
+
+        return [$statuses, $attempts(6, '/login', ['email' => $local.'@example.test', 'password' => 'not the passphrase'], [], $ip)];
+    };
+    $registered = $marked('bea', '198.51.100.6');
+    $unknown = $marked('bez', '198.51.100.7');
+    check($registered === [[302, 302, 302, 302, 302, 429, 429], [302, 302, 302, 302, 302, 429]] && $unknown === $registered, $host.': zero-weight marks and look-alike symbols share one `*` bucket, registered or not, and the plain email keeps its own ('.json_encode([$registered, $unknown]).')');
+    $empty = $attempts(6, '/login', ['email' => '', 'password' => 'x'], [], '198.51.100.8');
+    $elsewhere = $attempts(1, '/login', ['email' => '', 'password' => 'x'], [], '198.51.100.9');
+    $star = $attempts(1, '/login', ['email' => "bea\u{200B}@example.test", 'password' => 'x'], [], '198.51.100.8');
+    check($empty === [302, 302, 302, 302, 302, 429] && $elsewhere === [302] && $star === [302], $host.': an empty email has its own bucket per address, apart from `*` ('.json_encode([$empty, $elsewhere, $star]).')');
     $padded = $attempts(5, '/login', ['email' => ' ada@example.test ', 'password' => 'x'], [], '198.51.100.4');
     $plain = $attempts(1, '/login', $wrongPassword, [], '198.51.100.4');
     check($padded === [302, 302, 302, 302, 302] && $plain === [429], $host.': spaces around the email are trimmed: 5 padded tries fill the plain email\'s bucket ('.json_encode([$padded, $plain]).')');
     $typed = $attempts(5, '/login', ['email' => 'user:'.$user->id, 'password' => 'x'], [], '198.51.100.3');
     $ada = $attempts(1, '/login', $wrongPassword, [], '198.51.100.3');
     check($typed === [302, 302, 302, 302, 302] && $ada === [302], $host.': typing `user:'.$user->id.'` as the email does not fill that person\'s bucket ('.json_encode([$typed, $ada]).')');
+    // Fortify still counts each failed sign-in on its own LoginRateLimiter (a cache key of its own, not through ThrottleRequests): resolved as the kit's,
+    // keyed as the `login` limiter, hashed, never `user:<id>`. Fortify's keyed a registered email by account and an unknown one by its raw text.
+    $expected = fn (string $email, string $ip): string => 'kit-login:'.hash('sha256', 'email:'.$email.'|'.$ip);
+    $keyFor = fn (string $email, string $ip): string => app(Laravel\Fortify\LoginRateLimiter::class)->throttleKeyFor(Request::create('https://kit.test/login', 'POST', ['email' => $email], server: ['REMOTE_ADDR' => $ip]));
+    $keys = [$keyFor(' ADA@Example.test ', '198.51.100.10'), $keyFor('nobody@example.test', '198.51.100.10'), $keyFor("ada\u{034F}@example.test", '198.51.100.10')];
+    check($keys === [$expected('ada@example.test', '198.51.100.10'), $expected('nobody@example.test', '198.51.100.10'), $expected('*', '198.51.100.10')], $host.': Fortify\'s LoginRateLimiter gives the kit\'s key, a registered email\'s as an unknown one\'s ('.json_encode($keys).')');
+    $cached = $app['db']->table('cache')->pluck('key')->all();
+    check($cached !== [] && array_filter($cached, fn (string $key): bool => str_contains($key, 'user:') || str_contains($key, '@')) === [], $host.': after the failed sign-ins above no cache key names an account or a typed email ('.count($cached).' keys)');
+    $long = str_repeat('x', 288).'@example.test';
+    $status = $dispatch('POST', '/login', ['email' => $long, 'password' => 'x'], [], '198.51.100.11')->getStatusCode();
+    $longest = max(array_map('strlen', $app['db']->table('cache')->pluck('key')->all()));
+    check($status === 302 && $longest <= 255, $host.': a 300-character email is an ordinary failed sign-in, and every cache key fits the database store\'s 255 characters ('.$status.', longest '.$longest.')');
     $twoFactor = $attempts(6, '/two-factor-challenge', $wrongCode, $challenged);
     check($twoFactor === [302, 302, 302, 302, 302, 429], $host.': the 6th two-factor code in a minute is a 429 ('.json_encode($twoFactor).')');
     // With no sign-in pending (no login.id), Fortify's stub keys every request alike (an empty key): 5 junk requests from one address would lock out everyone.

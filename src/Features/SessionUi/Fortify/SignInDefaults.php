@@ -6,9 +6,9 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\LoginRateLimiter as FortifyLoginRateLimiter;
 use Tey\Kit\Features\SessionUi\Http\Middleware\NoIndex;
 
 /**
@@ -18,7 +18,7 @@ use Tey\Kit\Features\SessionUi\Http\Middleware\NoIndex;
  * - Registration is on only when the app's own config/fortify.php lists Features::registration() in `features`.
  * - Sign-in, two-factor and passkeys are rate limited: an empty fortify.limiters.<name> names the kit's limiter, defined as Fortify's install stub defines it
  *   (5 a minute for login and two-factor, 10 for passkeys), sign-in keyed by the typed email alone. An app's own limiter name, or its own RateLimiter::for()
- *   of that name, wins.
+ *   of that name, wins. Fortify's own LoginRateLimiter, which still counts failed sign-ins, is keyed the same way (LoginRateLimiter), unless the app binds its own.
  * - Fortify's routes send `X-Robots-Tag: noindex, nofollow` (NoIndex, appended to fortify.middleware), unless the response already has one.
  *
  * Settled as the app boots (session-ui's provider), after every provider has registered and before Fortify defines its routes in its boot.
@@ -36,6 +36,11 @@ final class SignInDefaults
                 $config->set('fortify.limiters.'.$name, $name);
             }
         }
+        // Fortify still counts each failed sign-in on its own LoginRateLimiter, keyed by account (`user:<id>`) or by the raw typed email: keyed as the kit's
+        // limiter instead, so a custom pipeline's EnsureLoginIsNotThrottled or a limiter on throttleKeyFor() gets it too. An app's own binding wins.
+        if (! $app->bound(FortifyLoginRateLimiter::class)) {
+            $app->bind(FortifyLoginRateLimiter::class, LoginRateLimiter::class);
+        }
         $middleware = (array) $config->get('fortify.middleware', ['web']);
         if (! in_array(NoIndex::class, $middleware, true)) {
             $config->set('fortify.middleware', [...$middleware, NoIndex::class]);
@@ -46,7 +51,7 @@ final class SignInDefaults
     public static function defineLimiters(): void
     {
         $limits = [
-            // By the typed username, trimmed and case- and accent-folded, and the address; never by the account it names. Fortify 1.45's throttleKeyFor() keys a
+            // By the typed username, trimmed and lowercased (any with a character outside a-z0-9@._+- as `*`), and the address (loginKey); never by the account it names. Fortify 1.45's throttleKeyFor() keys a
             // registered email by user id and an unknown one by the typed string, so with an exact-match lookup (PostgreSQL) a case variant reached a fresh
             // bucket only for a real account, which told the two apart, and a typed `user:<id>` filled that person's bucket. The `email:` prefix keeps any
             // typed value apart from every other key.
@@ -63,11 +68,20 @@ final class SignInDefaults
         }
     }
 
-    private static function loginKey(Request $request): string
+    /**
+     * The sign-in's throttle key, for the `login` limiter and Fortify's own LoginRateLimiter alike: the typed username, trimmed and lowercased, when it is a
+     * plain email (a-z, 0-9 and @._+-), any other as `*`, and the address, hashed. MySQL's and MariaDB's *_ci collations ignore marks such as U+200B, U+034F
+     * and U+064E and match symbols such as U+212C to `b`, so such a variant finds the account yet no PHP folding is sure to give it the plain email's key:
+     * each would get 5 fresh tries. The cost is that every other try from one address (non-ASCII, or ASCII such as o'brien@) shares one bucket, and an
+     * account gets up to 10 a minute per address (its own bucket and `*`). Empty input keeps its own per-address bucket. Hashed so no typed length reaches
+     * a cache key (Fortify's LoginRateLimiter uses it as one; a database store's key column is 255 characters).
+     */
+    public static function loginKey(Request $request): string
     {
         $username = $request->input(Fortify::username());
+        $email = strtolower(trim(is_string($username) ? $username : ''));
 
-        return 'email:'.Str::transliterate(Str::lower(trim(is_string($username) ? $username : ''))).'|'.$request->ip();
+        return 'kit-login:'.hash('sha256', 'email:'.(preg_match('/\A[a-z0-9@._+-]*\z/', $email) === 1 ? $email : '*').'|'.$request->ip());
     }
 
     private static function twoFactorKey(Request $request): string
