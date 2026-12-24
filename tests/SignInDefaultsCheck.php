@@ -240,7 +240,26 @@ try {
     check(! Features::enabled(Features::registration()) && $register === 404 && $dispatch('POST', '/register', ['name' => 'Eve', 'email' => 'eve@example.test', 'password' => 'x', 'password_confirmation' => 'x'])->getStatusCode() !== 200 && SignInUser::query()->count() === 1, $host.': registration is off: GET /register is a 404 and posting it creates nothing ('.$register.')');
     $login = $attempts(6, '/login', $wrongPassword);
     check($login === [302, 302, 302, 302, 302, 429], $host.': the 6th sign-in attempt in a minute is a 429 ('.json_encode($login).')');
-    check($dispatch('POST', '/login', ['email' => 'other@example.test', 'password' => 'x'])->getStatusCode() === 302, $host.': keyed by the email and address, as Fortify\'s stub keys it: another address still gets an answer');
+    check($dispatch('POST', '/login', ['email' => 'other@example.test', 'password' => 'x'])->getStatusCode() === 302, $host.': keyed by the typed email and address: another email still gets an answer');
+    // Keyed by the typed email only, folded, never by the account it names: Fortify 1.45's throttleKeyFor() keys a registered email by user id and an
+    // unknown one by the typed string, so with an exact-match lookup (SQLite here, PostgreSQL in production) case variants told the two apart, and a typed
+    // `user:<id>` landed in that person's bucket. Each case from its own address, so no bucket carries over.
+    $variants = fn (string $local): array => [strtoupper($local).'@EXAMPLE.TEST', ucfirst($local).'@Example.test', $local.'@Example.TEST', 'À'.substr($local, 1).'@example.test', $local.'@EXAMPLE.test'];
+    $folded = function (string $local, string $ip) use ($variants, $dispatch): array {
+        $statuses = array_map(fn (string $email): int => $dispatch('POST', '/login', ['email' => $email, 'password' => 'not the passphrase'], [], $ip)->getStatusCode(), $variants($local));
+        $statuses[] = $dispatch('POST', '/login', ['email' => $local.'@example.test', 'password' => 'not the passphrase'], [], $ip)->getStatusCode();
+
+        return $statuses;
+    };
+    $registered = $folded('ada', '198.51.100.1');
+    $unknown = $folded('aby', '198.51.100.2');
+    check($registered === [302, 302, 302, 302, 302, 429] && $unknown === $registered, $host.': a registered and an unknown email throttle alike, case and accent variants sharing one bucket ('.json_encode([$registered, $unknown]).')');
+    $padded = $attempts(5, '/login', ['email' => ' ada@example.test ', 'password' => 'x'], [], '198.51.100.4');
+    $plain = $attempts(1, '/login', $wrongPassword, [], '198.51.100.4');
+    check($padded === [302, 302, 302, 302, 302] && $plain === [429], $host.': spaces around the email are trimmed: 5 padded tries fill the plain email\'s bucket ('.json_encode([$padded, $plain]).')');
+    $typed = $attempts(5, '/login', ['email' => 'user:'.$user->id, 'password' => 'x'], [], '198.51.100.3');
+    $ada = $attempts(1, '/login', $wrongPassword, [], '198.51.100.3');
+    check($typed === [302, 302, 302, 302, 302] && $ada === [302], $host.': typing `user:'.$user->id.'` as the email does not fill that person\'s bucket ('.json_encode([$typed, $ada]).')');
     $twoFactor = $attempts(6, '/two-factor-challenge', $wrongCode, $challenged);
     check($twoFactor === [302, 302, 302, 302, 302, 429], $host.': the 6th two-factor code in a minute is a 429 ('.json_encode($twoFactor).')');
     // With no sign-in pending (no login.id), Fortify's stub keys every request alike (an empty key): 5 junk requests from one address would lock out everyone.

@@ -9,7 +9,6 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
-use Laravel\Fortify\LoginRateLimiter;
 use Tey\Kit\Features\SessionUi\Http\Middleware\NoIndex;
 
 /**
@@ -18,7 +17,8 @@ use Tey\Kit\Features\SessionUi\Http\Middleware\NoIndex;
  *
  * - Registration is on only when the app's own config/fortify.php lists Features::registration() in `features`.
  * - Sign-in, two-factor and passkeys are rate limited: an empty fortify.limiters.<name> names the kit's limiter, defined as Fortify's install stub defines it
- *   (5 a minute for login and two-factor, 10 for passkeys, keyed the same way). An app's own limiter name, or its own RateLimiter::for() of that name, wins.
+ *   (5 a minute for login and two-factor, 10 for passkeys), sign-in keyed by the typed email alone. An app's own limiter name, or its own RateLimiter::for()
+ *   of that name, wins.
  * - Fortify's routes send `X-Robots-Tag: noindex, nofollow` (NoIndex, appended to fortify.middleware), unless the response already has one.
  *
  * Settled as the app boots (session-ui's provider), after every provider has registered and before Fortify defines its routes in its boot.
@@ -46,10 +46,11 @@ final class SignInDefaults
     public static function defineLimiters(): void
     {
         $limits = [
-            // Keyed as the installed Fortify's stub keys it: its LoginRateLimiter's key where it offers one, else (as 1.41's did) the username and address.
-            'login' => fn (Request $request): Limit => Limit::perMinute(5)->by(method_exists(LoginRateLimiter::class, 'throttleKeyFor')
-                ? app(LoginRateLimiter::class)->throttleKeyFor($request)
-                : Str::transliterate(Str::lower((string) $request->input(Fortify::username())).'|'.$request->ip())),
+            // By the typed username, trimmed and case- and accent-folded, and the address; never by the account it names. Fortify 1.45's throttleKeyFor() keys a
+            // registered email by user id and an unknown one by the typed string, so with an exact-match lookup (PostgreSQL) a case variant reached a fresh
+            // bucket only for a real account, which told the two apart, and a typed `user:<id>` filled that person's bucket. The `email:` prefix keeps any
+            // typed value apart from every other key.
+            'login' => fn (Request $request): Limit => Limit::perMinute(5)->by(self::loginKey($request)),
             // By the person being challenged, as Fortify's stub keys it; with no sign-in pending (no login.id) by the address instead, never an empty key, which
             // every such request would share: a few junk requests would then lock everyone out of two-factor.
             'two-factor' => fn (Request $request): Limit => Limit::perMinute(5)->by(self::twoFactorKey($request)),
@@ -60,6 +61,13 @@ final class SignInDefaults
                 RateLimiter::for($name, $limit);
             }
         }
+    }
+
+    private static function loginKey(Request $request): string
+    {
+        $username = $request->input(Fortify::username());
+
+        return 'email:'.Str::transliterate(Str::lower(trim(is_string($username) ? $username : ''))).'|'.$request->ip();
     }
 
     private static function twoFactorKey(Request $request): string

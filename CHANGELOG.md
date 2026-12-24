@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Urgent:** the kit's sign-in limiter no longer tells a registered email from an unknown one. On Fortify 1.45 it keyed a registered email by the account's id and an unknown one by the typed text, so where the user lookup matches case exactly (PostgreSQL), five tries as `BEFORE@x` then one as `before@x` got 302 for a real account and 429 for an unknown one. A typed `user:<id>` also used up that person's attempts. Upgrade now; every app on the kit's `login` limiter gets the fix with no change.
+
+Features affected: session-ui (its Fortify defaults, no stub moving); no resource pins change. Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Sign-in is limited by the typed email alone** (`SignInDefaults`). The `login` limiter keys on `email:` plus the typed email, trimmed and folded for case and accents, plus the address, as before; it never looks up the account. Registered and unknown emails throttle alike (the 6th try in a minute from one address is a 429 whatever the case), and no typed value reaches another key. An app that names its own `fortify.limiters.login`, or defines its own `login` limiter, keeps it; one keyed by Fortify's `throttleKeyFor()`, or a custom login pipeline (`fortify.pipelines.login` or `Fortify::authenticateThrough()`) that includes `EnsureLoginIsNotThrottled`, has the same flaw and should key on the typed email the same way. Two-factor (by the pending sign-in) and passkeys (by credential) were not keyed by email; the reset-link request has no email limiter and already answers alike.
+
+Checked by `composer test:sign-in-defaults`: on SQLite, whose `=` matches case exactly, five case and accent variants of a registered and of an unknown email then the plain email each end `[302,302,302,302,302,429]`, five tries with spaces around the email fill the plain email's bucket, and five tries as `user:<id>` leave that person's next try a 302. On v0.185.2 the registered email ends 302 where the unknown one is a 429, the padded email gets its own bucket, and `user:<id>` makes the person's next try a 429. Not covered: PostgreSQL itself, and an app's own limiter.
+
 Features affected: session-ui. Pins: session-ui `sha256:065de30e60f032702d9ea039dae46cb1d6e2fa975bef60d8f841322bfbd6fce0` to `sha256:1c8ee7308394823e82258eb7d15a038265404cc922426745c0d6c92b8301aa4d` (the Login page stub). Config: none. No ViewModel changes shape. Routes: none.
 
 ### Fixed
