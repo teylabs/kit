@@ -93,6 +93,10 @@ function host(array $files = [], array $kit = []): Application
     file_put_contents($root.'/config/permission.php', '<?php return '.var_export(['teams' => false, 'table_names' => ['roles' => 'roles', 'permissions' => 'permissions', 'model_has_permissions' => 'model_has_permissions', 'model_has_roles' => 'model_has_roles', 'role_has_permissions' => 'role_has_permissions'], 'column_names' => ['role_pivot_key' => null, 'permission_pivot_key' => null, 'model_morph_key' => 'model_id', 'team_foreign_key' => 'team_id']], true).';');
     $app = Application::configure($root)->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([FeaturesServiceProvider::class])->create();
     $app->make(Kernel::class)->bootstrap();
+    // Every app's index and foreign key names, checked against MySQL's limit at the end.
+    global $indexNames;
+    $indexNames ??= [];
+    (require __DIR__.'/fixtures/index-names.php')($app, $indexNames);
 
     return $app;
 }
@@ -527,6 +531,39 @@ try {
     file_put_contents($up025->databasePath('migrations/2026_11_14_032334_adopt_session_ui_tables.php'), $adopt019);
     $ran = migrate($up025);
     check(in_array('0001_01_02_000102_unprefix_kit_tables', $ran, true) && in_array('2026_11_14_032334_adopt_session_ui_tables', $ran, true) && $up025['db']->table('app_meta')->where('key', 'adopt.synthetic')->value('value') === 'renamed' && ! Schema::hasTable('kit_meta'), 'upgrading the 0.25 app runs 000102 and the 0.19 adopt migration, which records in app_meta');
+
+    // Every catalog feature on one fresh database, migrated, then rolled back down to core and workspaces (rolling those back leaves audit_events' key to
+    // workspaces, which PostgreSQL refuses). With every app above, no index or foreign key a kit migration names, by default or by hand, is too long for
+    // MySQL and MariaDB, which refuse a name past 64 characters (PostgreSQL cuts it to 63, SQLite keeps it, so neither run here fails on its own).
+    $every = host([], ['features' => array_map('basename', glob(__DIR__.'/../resources/features/*', GLOB_ONLYDIR))]);
+    $ran = migrate($every);
+    $base = ['0001_01_01_000000_create_users_table', ...array_map(fn (string $file): string => basename($file, '.php'), [...listed($every, 'core'), ...listed($every, 'workspaces')])];
+    check($every->make(Kernel::class)->call('migrate:rollback', ['--force' => true, '--step' => count(array_diff($ran, $base))]) === 0 && $every['db']->table('migrations')->pluck('migration')->all() === array_values(array_intersect($ran, $base)), 'every feature migrates on one fresh database and rolls back to core and workspaces ('.count($ran).' migrations)');
+    // What a run of finalize's 000801 on MySQL or MariaDB left before its index was named: kit_finalize_confirmations and its foreign key, no index (error
+    // 1059), the migration unrecorded. migrate again adds the index under its name; a table by that name with other columns stops it, naming them.
+    $confirmations = function (array $extra = []): void {
+        Schema::create('kit_finalize_confirmations', function ($t) use ($extra): void {
+            $t->id();
+            $t->foreignId('workspace_id')->constrained();
+            foreach (['flow' => 64, 'subject_key' => 191, 'step' => 64, 'fingerprint' => 64, ...$extra] as $column => $length) {
+                $t->string($column, $length);
+            }
+            $t->unsignedBigInteger('confirmed_by');
+            $t->string('channel', 16);
+            $t->timestamp('confirmed_at');
+        });
+    };
+    $confirmations();
+    $ran = migrate($every);
+    $indexes = array_values(array_filter(Schema::getIndexes('kit_finalize_confirmations'), fn (array $index): bool => ! $index['primary']));
+    check(in_array('0001_01_02_000801_create_kit_finalize_tables', $ran, true) && Schema::hasTable('kit_finalizations') && array_map(fn (array $index): array => [$index['name'], $index['columns']], $indexes) === [['kit_finalize_confirmations_subject_step_index', ['workspace_id', 'flow', 'subject_key', 'step', 'id']]] && count(Schema::getForeignKeys('kit_finalize_confirmations')) === 1, 'migrate after a finalize 000801 that stopped at its index adds the index under its name, one foreign key, and kit_finalizations');
+    check($every->make(Kernel::class)->call('migrate:rollback', ['--force' => true, '--step' => count(array_diff($ran, $base))]) === 0 && ! Schema::hasTable('kit_finalize_confirmations'), 'and rolls back');
+    $confirmations(['other' => 10]);
+    $refused = rescue(fn () => migrate($every), fn (Throwable $error): string => $error->getMessage(), false);
+    check(is_string($refused) && str_contains($refused, 'kit_finalize_confirmations already exists with the columns') && str_contains($refused, 'other') && ! Schema::hasTable('kit_finalizations'), 'a kit_finalize_confirmations of another shape stops 000801 before it creates anything, naming its columns');
+
+    $tooLong = array_filter(array_keys($indexNames), fn (string $name): bool => strlen($name) > 64);
+    check(count($indexNames) > 80 && $tooLong === [], 'no index or foreign key name is longer than MySQL\'s and MariaDB\'s 64 characters ('.count($indexNames).' names'.($tooLong === [] ? '' : ': '.implode(', ', array_map(fn (string $name): string => $name.' ('.$indexNames[$name].', '.strlen($name).')', $tooLong))).')');
     echo 'Package migrations and the 0.18 and 0.51 renames on '.(getenv('DB_CONNECTION') === 'pgsql' ? 'PostgreSQL (throwaway schemas)' : 'SQLite files').", synthetic apps and rows. A consumer app is not covered here.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

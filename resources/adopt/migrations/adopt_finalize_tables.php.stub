@@ -18,6 +18,8 @@ return new class extends Migration
         'kit_finalizations' => 'finalizations',
     ];
 
+    private const CONFIRMATION_INDEX = ['workspace_id', 'flow', 'subject_key', 'step', 'id'];
+
     public function up(): void
     {
         if (! Schema::hasTable('app_meta')) {
@@ -84,7 +86,9 @@ return new class extends Migration
         $missing = array_values(array_filter(self::TABLES, fn (string $table): bool => ! Schema::hasTable($table)));
         // Who confirmed a step, when, and the fingerprint of what they confirmed. A row is never updated: confirming again adds one, and a confirmation counts
         // only while its fingerprint equals the step's current one.
-        if (! Schema::hasTable('finalization_confirmations')) {
+        if (Schema::hasTable('finalization_confirmations')) {
+            $this->finishConfirmations();
+        } else {
             Schema::create('finalization_confirmations', function (Blueprint $t): void {
                 $t->id();
                 $t->foreignId('workspace_id')->constrained();
@@ -95,7 +99,8 @@ return new class extends Migration
                 $t->unsignedBigInteger('confirmed_by');
                 $t->string('channel', 16);
                 $t->timestamp('confirmed_at');
-                $t->index(['workspace_id', 'flow', 'subject_key', 'step', 'id']);
+                // Named, since the generated name (70 characters) is past MySQL's and MariaDB's limit of 64; the kit's index, renamed, takes the same name.
+                $t->index(self::CONFIRMATION_INDEX, 'finalization_confirmations_subject_step_index');
             });
         }
         // One row per finalization; a row is never deleted, so the history reads finalized, un-finalized, finalized.
@@ -123,6 +128,27 @@ return new class extends Migration
         }
 
         return $missing;
+    }
+
+    /**
+     * Before the index was named, MySQL and MariaDB refused its generated name (error 1059) after creating finalization_confirmations and its foreign key,
+     * and their DDL is not transactional: the table stayed, and nothing was recorded. A table with exactly the columns create() gives and no index on
+     * them is that one, and gets what that run did not add. It is still recorded as left, since a table of the app's own may share that shape, so a
+     * rollback keeps it. Any other table by this name is left as it is.
+     */
+    private function finishConfirmations(): void
+    {
+        if (Schema::getColumnListing('finalization_confirmations') !== ['id', 'workspace_id', 'flow', 'subject_key', 'step', 'fingerprint', 'confirmed_by', 'channel', 'confirmed_at']
+            || collect(Schema::getIndexes('finalization_confirmations'))->contains(fn (array $index): bool => $index['columns'] === self::CONFIRMATION_INDEX)) {
+            return;
+        }
+        $foreign = collect(Schema::getForeignKeys('finalization_confirmations'))->contains(fn (array $key): bool => $key['columns'] === ['workspace_id']);
+        Schema::table('finalization_confirmations', function (Blueprint $t) use ($foreign): void {
+            if (! $foreign) {
+                $t->foreign('workspace_id')->references('id')->on('workspaces');
+            }
+            $t->index(self::CONFIRMATION_INDEX, 'finalization_confirmations_subject_step_index');
+        });
     }
 
     /**

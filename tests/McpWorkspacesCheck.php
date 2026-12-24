@@ -274,6 +274,19 @@ try {
     $rows = DB::table('mcp_connection_workspaces')->where('connection_id', $legacy)->get();
     httpCheck(count($rows) === 1 && (int) $rows[0]->workspace_id === (int) $old->id && $rows[0]->scopes === json_encode(['mcp:act']) && $rows[0]->revoked_at === null && $rows[0]->added_via === 'backfill', 'a pre-migration connection backfills to exactly one live row in its own workspace, with its scopes');
     httpCheck((int) DB::table('mcp_intents')->where('connection_id', $legacy)->value('workspace_id') === (int) $old->id, 'and its intents take its workspace');
+    // MySQL and MariaDB refused 0.76's generated unique name (65 characters) after every step before it had run, outside any transaction: up() again
+    // finishes with the named index and repeats none of them.
+    Schema::table('mcp_intents', fn (Blueprint $t) => $t->dropUnique('mcp_intents_actor_connection_workspace_intent_unique'));
+    $migration->up();
+    $unique = collect(Schema::getIndexes('mcp_intents'))->filter(fn (array $index): bool => $index['unique'] && ! $index['primary'])->map(fn (array $index): array => [$index['name'], $index['columns']])->values()->all();
+    httpCheck($unique === [['mcp_intents_actor_connection_workspace_intent_unique', ['actor_id', 'connection_id', 'workspace_id', 'intent_key']]] && DB::table('mcp_connection_workspaces')->where('connection_id', $legacy)->count() === 1 && (int) DB::table('mcp_intents')->where('connection_id', $legacy)->value('workspace_id') === (int) $old->id, 'up() again after a run that stopped at the unique index adds it under its name, and backfills nothing twice');
+    // A mcp_connection_workspaces of another shape is not one that run left: up() stops before changing anything, naming its columns.
+    $migration->down();
+    Schema::create('mcp_connection_workspaces', fn (Blueprint $t) => $t->id());
+    $refused = rescue(fn () => $migration->up(), fn (Throwable $error): string => $error->getMessage(), false);
+    httpCheck(is_string($refused) && str_contains($refused, 'mcp_connection_workspaces already exists with the columns id,') && ! Schema::hasColumn('mcp_intents', 'workspace_id'), 'up() refuses a mcp_connection_workspaces of another shape, before it changes mcp_intents');
+    Schema::drop('mcp_connection_workspaces');
+    $migration->up();
     DB::table('mcp_intents')->delete();
     DB::table('mcp_connection_workspaces')->delete();
     DB::table('mcp_connections')->delete();

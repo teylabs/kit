@@ -129,6 +129,10 @@ function boot(string $root): Application
 {
     $app = Application::configure($root)->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([KitServiceProvider::class, FeaturesServiceProvider::class])->create();
     $app->make(Kernel::class)->bootstrap();
+    // Every app's index and foreign key names, the adopt migrations' among them, checked against MySQL's limit at the end.
+    global $indexNames;
+    $indexNames ??= [];
+    (require __DIR__.'/fixtures/index-names.php')($app, $indexNames);
 
     return $app;
 }
@@ -408,6 +412,24 @@ try {
     [$code] = artisan($fresh, 'migrate:rollback', ['--force' => true, '--path' => glob($rootB.'/database/migrations/*_adopt_*.php'), '--realpath' => true]);
     check($code === 0 && array_filter(PAIRS, fn (string $to): bool => Schema::hasTable($to)) === [] && Schema::hasTable('workspaces'), 'rolling the adopt migrations back on the fresh database drops the tables they created, and nothing else');
 
+    // What a run on MySQL or MariaDB left before the confirmations index was named: the table and its foreign key, no index (error 1059), nothing recorded.
+    // up() again adds the index under its name, and records the table as left, since it cannot tell it from one of the app's own.
+    Schema::create('finalization_confirmations', function ($t): void {
+        $t->id();
+        $t->foreignId('workspace_id')->constrained();
+        foreach (['flow' => 64, 'subject_key' => 191, 'step' => 64, 'fingerprint' => 64] as $column => $length) {
+            $t->string($column, $length);
+        }
+        $t->unsignedBigInteger('confirmed_by');
+        $t->string('channel', 16);
+        $t->timestamp('confirmed_at');
+    });
+    migrate($fresh);
+    $indexes = array_values(array_filter(Schema::getIndexes('finalization_confirmations'), fn (array $index): bool => ! $index['primary']));
+    check(array_map(fn (array $index): array => [$index['name'], $index['columns']], $indexes) === [['finalization_confirmations_subject_step_index', ['workspace_id', 'flow', 'subject_key', 'step', 'id']]] && count(Schema::getForeignKeys('finalization_confirmations')) === 1 && records()['finalization_confirmations'] === 'left' && records()['finalizations'] === 'created', 'up() after a run that stopped at the confirmations index adds it under its name, records the table as left, and creates the rest');
+    artisan($fresh, 'migrate:rollback', ['--force' => true, '--path' => glob($rootB.'/database/migrations/*_adopt_*.php'), '--realpath' => true]);
+    Schema::drop('finalization_confirmations');
+
     // A table the app already had under the app's name, which the kit never created here: up() records it as left, and down() leaves it, rows and all.
     // down() drops only what up() recorded as created; a table it has no record of stays as it is, never a guess.
     $adoptPaths = ['--force' => true, '--path' => glob($rootB.'/database/migrations/*_adopt_*.php'), '--realpath' => true];
@@ -551,6 +573,10 @@ try {
     $child = proc_open(['bash', '-c', 'trap "" XFSZ; ulimit -f 8; exec "$0" "$@"', PHP_BINARY, __FILE__, $argv[1], 'partial-write', $rootG], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
     $out = (string) stream_get_contents($pipes[1]);
     check(proc_close($child) === 0 && str_contains($out, 'exit=1') && str_contains($out, 'Could not write database/migrations/') && glob($rootG.'/app/Models/*') === [] && glob($rootG.'/database/migrations/*_adopt_*') === [] && file_get_contents($rootG.'/config/kit.php') === $config, 'a migration write cut short part way refuses, and the partial migration and the models written before it are removed'.(str_contains($out, 'exit=1') ? '' : ': '.substr($out, 0, 300)));
+
+    // The adopt migrations create their tables under the app's names and rename the kit's indexes after them: none of those names is too long for MySQL and MariaDB.
+    $tooLong = array_filter(array_keys($indexNames), fn (string $name): bool => strlen($name) > 64);
+    check(count(preg_grep('/\Afinalization_confirmations_/', array_keys($indexNames))) > 0 && $tooLong === [], 'no index or foreign key name the adopt migrations give is longer than MySQL\'s and MariaDB\'s 64 characters ('.count($indexNames).' names'.($tooLong === [] ? '' : ': '.implode(', ', array_map(fn (string $name): string => $name.' ('.$indexNames[$name].', '.strlen($name).')', $tooLong))).')');
 
     echo 'Domain table adoption on '.($pgsql ? 'PostgreSQL (throwaway schemas)' : 'SQLite files').', synthetic apps and rows. MySQL, a consumer app and the kit\'s pages on adopted tables are not covered here.'."\n";
 } catch (Throwable $error) {
