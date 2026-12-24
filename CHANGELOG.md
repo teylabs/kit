@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.186.4
 
 Features affected: shell (re-pinned `sha256:cc7b8735…68f95bb8` → `sha256:a093f4c1…8ab794e2`: `Workspace/Partials/FocusShell.vue`'s Switch account posts) and core (its error rendering). Config: none. No ViewModel changes shape. Routes: none.
 
