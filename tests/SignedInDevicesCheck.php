@@ -680,6 +680,15 @@ try {
     [$status, , $body] = $signOut($xBrowser, (int) $rowOf($xOtherId)->id, null);
     check($status === 422 && isset($body['errors']['password']) && $rowOf($xOtherId) !== null, 'no password is refused too');
     check($signOut(new Browser, $yDevice)[0] === 401 && $rowOf($yId) !== null, 'a guest gets 401');
+    // Signed out elsewhere: Xena signs her Windows device out from her Mac; that device's next kit save (an Inertia PUT that wants a page) is cut off by
+    // TrackSignedInDevice, and core answers it 419, the kit form's expired path, not sign-in's redirect that would swap the page and lose the form.
+    // Its next JSON request still gets 401.
+    [$status] = $signOut($xBrowser, (int) $rowOf($xOtherId)->id);
+    check($status < 400 && $rowOf($xOtherId) === null, 'Xena signs her other device out');
+    $xOther->headers = ['Accept' => 'text/html, application/xhtml+xml', 'Sec-Fetch-Site' => 'same-origin'];
+    [$status, $location] = $send($xOther, 'POST', '/kit-probe/regenerate');
+    check($status === 419 && $location === null && ! $signedIn($xOther), 'its next kit save (an Inertia visit wanting a page) is the 419 expired page, not a redirect to sign in (got '.$status.' '.json_encode($location).')');
+    $xOther->headers = [];
     $throttled = $person('throttled');
     $tBrowser = new Browser;
     $signIn($tBrowser, $throttled);

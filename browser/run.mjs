@@ -68,6 +68,7 @@
 // while a kit save is in flight; a successful save leaves no failure behind.
 // A 419 asks /kit/session?as=<the page's person>: signed in as them, the same save goes again once with the fresh XSRF token; signed out or as someone
 // else, the alert links to sign in in a new tab. Save is disabled while it asks, and a save sent meanwhile cancels the retry.
+// A kit save leaves the browser with Sec-Fetch-Site: same-origin (read from the network over CDP), the header Laravel 13's CSRF check accepts unread.
 // Page grounds (?tinted, light and dark, at 1280px): on the sample tinted ground a DataTable, FormCard, EmptyState and PageSection each sit on one card with a
 // --border edge and a background other than the ground, none nested, the chrome on the ground, and axe passes; on the white ground (?tinted=white) no card is added.
 // The settings forms (forms.html) and the MCP consent page's Approve, filled and submitted as a person would: the toast or landing page, the posted values, the
@@ -7590,6 +7591,29 @@ test('an automatic retry the browser refuses (a required field emptied during th
         await tab.waitForFunction(() => document.querySelector('[data-notes] [data-form-actions]')?.dataset.state === 'saved', null, { timeout: 3000 });
         await settled(card);
         assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7', 'PUT /notes', 'GET /kit/session?as=7', 'PUT /notes']);
+    });
+});
+
+// Why a 419 is the server's to send: a kit save leaves the browser with `Sec-Fetch-Site: same-origin`, which Laravel 13's CSRF check accepts before it reads the
+// token, so a save after the session ended reaches `auth` (core answers that visit 419, tests/SessionUiCoreCheck.php). page.route never sees the header (the
+// network stack adds it), so this save goes out to the preview server and the header is read from what Chromium sent (CDP).
+test('a kit save is sent with Sec-Fetch-Site: same-origin, read from the network, so its CSRF token is never checked', async () => {
+    await failurePage({}, async ({ tab, settled }) => {
+        const cdp = await tab.context().newCDPSession(tab);
+        await cdp.send('Network.enable');
+        const sent = [];
+        cdp.on('Network.requestWillBeSentExtraInfo', (event) => {
+            const headers = Object.fromEntries(Object.entries(event.headers).map(([name, value]) => [name.toLowerCase(), value]));
+            if (headers['x-inertia']) sent.push(headers);
+        });
+        await tab.route(/\/notes$/, route => route.continue());
+        await tab.fill('#note', 'Open late Friday');
+        await tab.click('[data-notes] [data-form-submit]');
+        await settled('[data-notes]');
+        const save = sent.find(headers => headers[':method'] === 'PUT' || headers['x-xsrf-token'] !== undefined);
+        assert.ok(save, 'the save left the browser');
+        assert.equal(save['sec-fetch-site'], 'same-origin');
+        assert.equal(save['x-xsrf-token'], 'first', 'with the page\'s XSRF token, which Laravel no longer compares');
     });
 });
 

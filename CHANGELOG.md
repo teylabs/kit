@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Features affected: core. No resource pins change. Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Urgent: a save after the session ended keeps the form again** ([docs/submit-form.md](docs/submit-form.md#a-save-that-fails-keepformsonfailure)). Laravel 13's `PreventRequestForgery` (13.49.0 here) passes a request with `Sec-Fetch-Site: same-origin` before it compares the CSRF token, and every current browser sends that header on a same-origin save over HTTPS or localhost. So a kit save sent after the session ended never got its 419: it reached `auth`, whose redirect to sign in Inertia followed, swapping in the sign-in page and losing the form, and the 419 recovery (the session check, the one retry, the Sign in link) never ran outside the stubbed browser tests. Core now answers an `AuthenticationException` on an Inertia visit other than GET or HEAD that wants a page (not JSON) as a CSRF mismatch: the same 419 "Page expired" response (the app's error page, else Laravel's), so a kit form's `expired` recovery runs unchanged. A device signed out from elsewhere (`TrackSignedInDevice`) is covered too. A GET, a full-page form post and a JSON request keep `auth`'s redirect or 401.
+
+  Checked by test:session-ui-core, through the real CSRF middleware in production with the host's default guest redirect: an Inertia PUT with a stale XSRF token and no session is the 419 page with no `Sec-Fetch-Site`, with `same-origin` (a 303 to sign in on the previous commit) and with `cross-site`; an Inertia GET and a plain form PUT still redirect to `/login`, and a JSON PUT is still 401, with or without `X-Inertia`. test:signed-in-devices signs a device out from another of the person's devices; that device's next kit save (an Inertia POST wanting a page) is the 419, where the previous commit answered 401. The browser job reads a kit save's real network headers over CDP (`page.route` never sees them): `Sec-Fetch-Site: same-origin` with the page's XSRF token. Not covered: a real expired session end to end in a browser (the browser job has no PHP server), and a host whose own `AuthenticationException` renderer answers first.
+
 ## v0.186.0
 
 **Urgent:** the kit's sign-in limiter no longer tells a registered email from an unknown one. On Fortify 1.45 it keyed a registered email by the account's id and an unknown one by the typed text, so where the user lookup matches case exactly (PostgreSQL), five tries as `BEFORE@x` then one as `before@x` got 302 for a real account and 429 for an unknown one. A typed `user:<id>` also used up that person's attempts. Upgrade now; every app on the kit's `login` limiter gets the fix with no change.

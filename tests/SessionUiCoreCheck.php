@@ -297,6 +297,7 @@ try {
     // signed-in person and a guest, on a full page load and an Inertia visit. Through the HTTP kernel, so a URL no route matches goes through the `web` group.
     $app['router']->middleware(['web', Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->post('notes', fn () => 'saved');
     $app['router']->middleware('web')->get('kit-forbidden', fn () => abort(403));
+    $app['router']->middleware(['web', Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'auth:web'])->match(['GET', 'PUT'], 'kit-save', fn () => 'saved');
     $app['router']->getRoutes()->refreshNameLookups();
     file_put_contents($root.'/app.blade.php', '<div id="app" data-page="{{ json_encode($page) }}"></div>');
     Illuminate\Support\Facades\View::addLocation($root);
@@ -362,6 +363,35 @@ try {
             $props = $page['props'] ?? [];
             check($got === 419 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($props['title'] ?? null) === 'Page expired' && ($props['recovery_label'] ?? null) === 'Reload the page' && ($props['message'] ?? null) === 'This page was open too long, so it expired. Reload it and try again.' && str_contains($robots, 'noindex') && ($props['breadcrumbs'] ?? null) === [],
                 'a POST with no CSRF token, '.$who.', is the 419 "Page expired" page with Reload the page and noindex (got '.$got.' '.json_encode(array_intersect_key($props, array_flip(['title', 'recovery_label']))).')');
+        }
+        // A save sent after the session ended, from a current browser: `Sec-Fetch-Site: same-origin` passes Laravel 13's CSRF check before the token is read,
+        // so `auth` answers. With the host's default guest redirect (bootstrap/app.php), an Inertia PUT would follow it to sign in and lose the form; it is
+        // the 419 "Page expired" page instead, as the stale token's mismatch is without the header. A GET, a plain form post and JSON keep auth's answers.
+        Authenticate::redirectUsing(fn () => route('login'));
+        try {
+            $sameOrigin = ['HTTP_SEC_FETCH_SITE' => 'same-origin', 'HTTP_X_XSRF_TOKEN' => 'stale-token-from-the-ended-session'];
+            foreach (['no Sec-Fetch-Site' => [], 'Sec-Fetch-Site: same-origin' => $sameOrigin, 'Sec-Fetch-Site: cross-site' => [...$sameOrigin, 'HTTP_SEC_FETCH_SITE' => 'cross-site']] as $how => $extra) {
+                [$got, $page] = $error(null, 'PUT', '/kit-save', [...$inertia, ...$extra]);
+                check($got === 419 && ($page['component'] ?? null) === 'Workspace/Error/Page' && ($page['props']['title'] ?? null) === 'Page expired' && ($page['props']['recovery_label'] ?? null) === 'Reload the page',
+                    'an Inertia PUT after the session ended, with a stale XSRF token and '.$how.', is the 419 "Page expired" page, never sign-in\'s redirect (got '.$got.' '.json_encode($page['component'] ?? null).')');
+            }
+            $plain = function (string $method, array $server) use ($app, $kernel): Symfony\Component\HttpFoundation\Response {
+                Auth::guard('web')->logout();
+                $request = Request::create('https://kit.test/kit-save', $method, server: $server);
+                $app->instance('request', $request);
+
+                return tap($kernel->handle($request), fn ($response) => $kernel->terminate($request, $response));
+            };
+            $response = $plain('GET', [...$inertia, 'HTTP_SEC_FETCH_SITE' => 'same-origin']);
+            check(in_array($response->getStatusCode(), [302, 303], true) && $response->headers->get('Location') === 'https://kit.test/login', 'an Inertia GET after the session ended still goes to sign in (got '.$response->getStatusCode().' '.$response->headers->get('Location').')');
+            $response = $plain('PUT', ['HTTP_ACCEPT' => 'text/html', ...$sameOrigin]);
+            check(in_array($response->getStatusCode(), [302, 303], true) && $response->headers->get('Location') === 'https://kit.test/login', 'a plain form PUT (no X-Inertia) after the session ended still goes to sign in (got '.$response->getStatusCode().' '.$response->headers->get('Location').')');
+            $response = $plain('PUT', ['HTTP_ACCEPT' => 'application/json', ...$sameOrigin]);
+            check($response->getStatusCode() === 401, 'a JSON PUT after the session ended is still 401 (got '.$response->getStatusCode().')');
+            $response = $plain('PUT', ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_INERTIA' => 'true', ...$sameOrigin]);
+            check($response->getStatusCode() === 401, 'a PUT that asks for JSON is still 401 even with X-Inertia: only a visit that wants a page is the 419 (got '.$response->getStatusCode().')');
+        } finally {
+            Authenticate::redirectUsing(fn () => null);
         }
         // JSON callers keep JSON, and the MCP and API paths never get the page.
         [$got, $page, , $body] = $error($user, 'GET', '/nowhere', ['HTTP_ACCEPT' => 'application/json']);

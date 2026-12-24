@@ -4,6 +4,7 @@ namespace Tey\Kit\Features\Core;
 
 use ErrorException;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Contracts\Support\Responsable;
@@ -16,6 +17,7 @@ use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\TokenMismatchException;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\Store;
 use Illuminate\Support\ServiceProvider;
@@ -110,6 +112,18 @@ final class CoreProvider extends ServiceProvider implements Contributes
             }
 
             return $request->expectsJson() ? response()->json(['error' => 'bad_request'], 400) : response('Bad Request', 400);
+        });
+        // A save sent after the session ended (an Inertia visit other than GET or HEAD, wanting a page, that finds no one signed in) is answered as an expired page (419),
+        // as a CSRF mismatch is: Laravel 13's PreventRequestForgery passes a browser's `Sec-Fetch-Site: same-origin` before it reads the token, so the
+        // visit reaches `auth` and would follow its redirect to sign in, swapping the page and losing the form. The 419 lets a kit form keep its input and
+        // ask /kit/session (formFrame.ts). A full page load, a plain form post and a GET keep the redirect; a request that asks for JSON (even with X-Inertia)
+        // keeps its 401.
+        $handler->renderable(function (AuthenticationException $e, Request $request) use ($handler) {
+            if (! $request->header('X-Inertia') || $request->wantsJson() || in_array($request->method(), ['GET', 'HEAD'], true)) {
+                return null;
+            }
+
+            return $handler->render($request, new TokenMismatchException('CSRF token mismatch.', 0, $e));
         });
         // A query the table cannot honour (a sort or filter the server does not allow, from a stale link or a hand-edited URL) never reaches the client as a raw 400: an Inertia
         // visit is sent back to the same page without the bad parameter, with a toast; a JSON request gets a 400 it can read; anything else falls through to the error page below.
