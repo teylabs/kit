@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.186.3
 
 Features affected: core (its error rendering, `StalePage::refuse()` takes an optional message), session-ui (`GET /kit/session`'s answer gains `guest`; `MatchPageUser`'s Sign out line) and library components (FormActions, `formFrame.ts`, `SAVE_FAILURE_MESSAGES`); no resource pins change. Config: none. No ViewModel changes shape. Routes: Security's passkey routes take `{key}` in place of `{passkey}` (`PATCH` and `DELETE /me/security/passkeys/{key}`); their URLs are unchanged.
 
