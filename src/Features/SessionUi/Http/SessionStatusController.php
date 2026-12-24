@@ -17,7 +17,7 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
  * person's only one) is that workspace: then the save is retried once. A remember-me cookie that restarted the session leaves no remembered workspace, so
  * a page drawn for one of several workspaces is not retried into whichever the session would fall back to. `workspace_matches` is false only when that
  * person is signed in but in another workspace (or none), and the form says so instead of asking them to sign in; it is true otherwise, so it never says
- * anything about someone else's session. Signed out, signed in as someone else, or no `as`, answers `signed_in` false, and the form says the session
+ * anything about someone else's session (`guest` says only whether anyone is signed in, never who). Signed out, signed in as someone else, or no `as`, answers `signed_in` false, and the form says the session
  * ended and links to sign in. `guest` is true while no one is signed in: a page drawn for a guest (a public form, `kitSession.user` null) asks with no
  * `as`, and retries its 419 once only while the browser is still a guest, so a sign-in in another tab before the check stops the retry. It never says who is
  * signed in or where. Reading the user signs a remember-me cookie back in, and the `web` group's
