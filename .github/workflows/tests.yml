@@ -21,11 +21,13 @@ jobs:
 
   changelog:
     name: Changelog (released notes unchanged)
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: git fetch --depth=1 origin "$GITHUB_BASE_REF" && git show FETCH_HEAD:CHANGELOG.md > "$RUNNER_TEMP/base-changelog.md"
+      # A pull request compares against its base branch; a push to main compares against the commit main held before it.
+      - run: git fetch --depth=1 origin "${GITHUB_BASE_REF:-$BEFORE}" && git show FETCH_HEAD:CHANGELOG.md > "$RUNNER_TEMP/base-changelog.md"
+        env:
+          BEFORE: ${{ github.event.before }}
       - run: php bin/changelog-check.php "$RUNNER_TEMP/base-changelog.md"
 
   form-payload:
