@@ -46,10 +46,11 @@ final class StalePage
     /**
      * The 409: `{ message, code }` for a JSON caller, else the app's error page at 409 (the kit's carries `code` in its props), else the message as text.
      * Never the back-with-errors a registered 409 conflict gets: the page was drawn for someone or somewhere else, so its form has nothing to correct.
+     * `$message` replaces the code's own line where it doesn't fit (a refused Sign out saved nothing).
      */
-    public static function refuse(string $code, Request $request): Response
+    public static function refuse(string $code, Request $request, ?string $message = null): Response
     {
-        $message = self::MESSAGES[$code];
+        $message ??= self::MESSAGES[$code];
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json(['message' => $message, 'code' => $code], 409);
         }
