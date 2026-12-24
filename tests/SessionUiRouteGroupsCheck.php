@@ -78,6 +78,38 @@ try {
             groupsCheck(str_contains($error->getMessage(), 'kit.routes.session-ui.'.array_key_first($bad)), 'refused at boot with a clear error: '.json_encode($bad).' ('.$error->getMessage().')');
         }
     }
+    // kit.routes.session-ui.check_path: the session check at /session by default, with the deprecated /kit/session beside it; a host path moves it
+    // (never the group's prefix), and a malformed one stops the boot.
+    $uris = fn (Application $app): array => [$app['router']->getRoutes()->getByName('kit.session')?->uri(), $app['router']->getRoutes()->getByName('kit.session.legacy')?->uri()];
+    groupsCheck($uris($on) === ['session', 'kit/session'], 'the session check answers at /session, and the deprecated /kit/session beside it ('.json_encode($uris($on)).')');
+    $moved = groupsHost(['check_path' => '/auth/check', 'prefix' => 'k']);
+    groupsCheck($uris($moved) === ['auth/check', 'kit/session'] && str_contains($matched($moved, 'GET', '/auth/check'), 'SessionStatusController'), 'check_path /auth/check moves it there, never under the prefix, and keeps the deprecated alias ('.json_encode($uris($moved)).')');
+    $legacyOnly = groupsHost(['check_path' => '/kit/session']);
+    groupsCheck($uris($legacyOnly) === ['kit/session', null], 'check_path /kit/session registers it once, with no alias beside it');
+    foreach (['session', '/', '/session/', '/a//b', '/s?x=1', '/s/{id}', '/../x', 'https://x.test/s', 7, ''] as $badPath) {
+        try {
+            groupsHost(['check_path' => $badPath]);
+            groupsCheck(false, 'a malformed check_path is refused: '.json_encode($badPath));
+        } catch (InvalidArgumentException $error) {
+            groupsCheck(str_contains($error->getMessage(), 'kit.routes.session-ui.check_path'), 'a malformed check_path is refused at boot: '.json_encode($badPath));
+        }
+    }
+    // A host route at check_path stops the boot, naming check_path: the kit's would replace it. A catch-all registered before the kit's routes that
+    // merely answers GET /session first (one segment, or `.*` over any depth) boots and logs a warning naming check_path: such a host must still run
+    // artisan and package:discover, and a kit form reads the host's HTML as no answer (its `expired` line).
+    try {
+        groupsHost([], [], "Route::get('session', fn () => 'host session');\n");
+        groupsCheck(false, 'a host route at the check path is refused');
+    } catch (InvalidArgumentException $error) {
+        groupsCheck(str_contains($error->getMessage(), 'kit.routes.session-ui.check_path "/session" is already a route of the host'), 'a host GET /session stops the boot naming check_path ('.$error->getMessage().')');
+    }
+    foreach (["Route::get('{page}', fn (string \$page) => 'host page '.\$page);\n" => '/{page}', "Route::get('{any}', fn () => 'host spa')->where('any', '.*');\n" => '/{any}'] as $hostRoute => $uri) {
+        $caught = groupsHost([], [], $hostRoute);
+        $log = (string) @file_get_contents($caught->storagePath('logs/laravel.log'));
+        groupsCheck(str_contains($matched($caught, 'GET', '/session'), 'Closure') && str_contains($log, 'WARNING') && str_contains($log, 'kit.routes.session-ui.check_path "/session" does not reach the kit\'s session check') && str_contains($log, '('.$uri.')'), 'a host catch-all '.$uri.' registered first boots, and logs a warning naming check_path ('.trim(substr($log, 0, 220)).')');
+    }
+    $hostSession = groupsHost(['check_path' => '/auth/session'], [], "Route::get('session', fn () => 'host session');\n");
+    groupsCheck(str_contains($matched($hostSession, 'GET', '/session'), 'Closure') && str_contains($matched($hostSession, 'GET', '/auth/session'), 'SessionStatusController'), 'with check_path /auth/session, the host keeps its own /session and the check answers at /auth/session');
     try {
         SessionUiRoutes::on('invitation');
         groupsCheck(false, 'an unknown group name in kit code is refused');

@@ -116,7 +116,7 @@ final class CoreProvider extends ServiceProvider implements Contributes
         // A save sent after the session ended (an Inertia visit other than GET or HEAD, wanting a page, that finds no one signed in) is answered as an expired page (419),
         // as a CSRF mismatch is: Laravel 13's PreventRequestForgery passes a browser's `Sec-Fetch-Site: same-origin` before it reads the token, so the
         // visit reaches `auth` and would follow its redirect to sign in, swapping the page and losing the form. The 419 lets a kit form keep its input and
-        // ask /kit/session (formFrame.ts). A full page load, a plain form post and a GET keep the redirect; a request that asks for JSON (even with X-Inertia)
+        // ask the session check (session-ui's SessionStatusController, formFrame.ts). A full page load, a plain form post and a GET keep the redirect; a request that asks for JSON (even with X-Inertia)
         // keeps its 401. Fortify's Sign out (route `logout`) and session-ui's Switch account (route `account.switch`) keep the redirect too: from a tab whose
         // session already ended there is nothing to keep, both go to sign in anyway, and each is the shell's Inertia POST that would otherwise show "This page
         // expired".

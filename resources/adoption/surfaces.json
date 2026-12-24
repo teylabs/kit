@@ -4199,7 +4199,7 @@
     },
     {
       "ref": "@/components/Kit:kitPageHeaders",
-      "reason": "The page's own person and workspace as X-Kit-Page-User and X-Kit-Page-Workspace, for an app's own fetch that saves outside Inertia's client; Inertia's visits and useHttp send them through sendPageIdentity()."
+      "reason": "The page's own person and workspace as X-Page-User and X-Page-Workspace, for an app's own fetch that saves outside Inertia's client; Inertia's visits and useHttp send them through sendPageIdentity()."
     },
     {
       "ref": "@/components/Kit:sendPageIdentity",

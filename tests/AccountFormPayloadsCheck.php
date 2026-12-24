@@ -429,18 +429,21 @@ try {
     httpCheck($redirected($result), 'Notes, delete: the recorded payload deletes it, redirecting back with no errors'.$describe($result));
     httpCheck($notes()->where('id', $deleted)->whereNull('deleted_at')->doesntExist(), 'Notes, delete: the note is gone from the wall');
 
-    // A stale page (StalePage): one browser, so one session cookie for every tab. Each page's writes send back the ids its `kitSession` names, as the kit's
-    // client does (X-Kit-Page-User, X-Kit-Page-Workspace). A page drawn for another person or workspace than the session now has is refused 409 and nothing
-    // is written; without the check, each of these saved into the other workspace or as the other person.
+    // A stale page (StalePage): one browser, so one session cookie for every tab. Each page's writes send back the ids its `pageSession` share names, as the kit's
+    // client does (X-Page-User, X-Page-Workspace). A page drawn for another person or workspace than the session now has is refused 409 and nothing
+    // is written; without the check, each of these saved into the other workspace or as the other person. `$legacy` sends ids under the names a tab
+    // from before 0.187 sends (X-Kit-Page-User, X-Kit-Page-Workspace), still honoured for one release, the new names winning when both come.
     $jar = null;
-    $tab = function (HttpUser $as, string $method, string $path, array $payload = [], ?array $drawn = null, bool $json = false) use ($app, &$jar): array {
+    $tab = function (HttpUser $as, string $method, string $path, array $payload = [], ?array $drawn = null, bool $json = false, ?array $legacy = null) use ($app, &$jar): array {
         Auth::guard('web')->logout();
         Auth::guard('web')->setUser($as);
         $url = 'https://kit.test'.$path;
         $server = $json ? ['HTTP_ACCEPT' => 'application/json', 'CONTENT_TYPE' => 'application/json'] : ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_REFERER' => $url, 'CONTENT_TYPE' => 'application/json'];
-        foreach (['user' => 'HTTP_X_KIT_PAGE_USER', 'workspace' => 'HTTP_X_KIT_PAGE_WORKSPACE'] as $key => $header) {
-            if (($drawn[$key] ?? null) !== null) {
-                $server[$header] = (string) $drawn[$key];
+        foreach ([[$drawn, 'HTTP_X_PAGE_'], [$legacy, 'HTTP_X_KIT_PAGE_']] as [$ids, $prefix]) {
+            foreach (['user' => 'USER', 'workspace' => 'WORKSPACE'] as $key => $name) {
+                if (($ids[$key] ?? null) !== null) {
+                    $server[$prefix.$name] = (string) $ids[$key];
+                }
             }
         }
         $request = Request::create($url, $method, server: $server, content: $method === 'GET' ? null : json_encode($payload, JSON_THROW_ON_ERROR));
@@ -490,21 +493,29 @@ try {
     $alpha = $space('alpha', $solo);
     $bravo = $space('bravo');
     [$status, $page, $current] = $tab($solo, 'GET', '/settings/general');
-    $drawnAlpha = $page['props']['kitSession'] ?? null;
-    httpCheck($status === 200 && $drawnAlpha === ['user' => $solo->id, 'workspace' => $alpha->id] && $current === $alpha->id && ($page['props']['save']['url'] ?? null) === '/settings/general', 'stale page: Solo\'s short-form General page saves to /settings/general and shares kitSession { user, workspace } for Solo and alpha'.json_encode([$drawnAlpha, $page['props']['save'] ?? null]));
+    $drawnAlpha = $page['props']['pageSession'] ?? null;
+    httpCheck(($page['props']['kitSession'] ?? null) === ['user' => $solo->id, 'workspace' => $alpha->id], 'stale page: the deprecated `kitSession` share names the same person and workspace, for a tab still on 0.186\'s client'.json_encode($page['props']['kitSession'] ?? null));
+    httpCheck($status === 200 && $drawnAlpha === ['user' => $solo->id, 'workspace' => $alpha->id, 'path' => '/session'] && $current === $alpha->id && ($page['props']['save']['url'] ?? null) === '/settings/general', 'stale page: Solo\'s short-form General page saves to /settings/general and shares `pageSession` { user, workspace, path } for Solo and alpha'.json_encode([$drawnAlpha, $page['props']['save'] ?? null]));
     // Tab 2: Solo joins bravo and opens it; the session's workspace is bravo now.
     $join($solo, $bravo);
     [, $page, $current] = $tab($solo, 'GET', '/@bravo/settings/general');
-    $drawnBravo = $page['props']['kitSession'] ?? null;
-    httpCheck($current === $bravo->id && $drawnBravo === ['user' => $solo->id, 'workspace' => $bravo->id], 'stale page: tab 2 opens /@bravo, and the session\'s workspace is bravo');
+    $drawnBravo = $page['props']['pageSession'] ?? null;
+    httpCheck($current === $bravo->id && $drawnBravo === ['user' => $solo->id, 'workspace' => $bravo->id, 'path' => '/session'], 'stale page: tab 2 opens /@bravo, and the session\'s workspace is bravo');
     $result = $tab($solo, 'PUT', '/settings/general', $general('Alpha Renamed', 'stale-alpha'), $drawnAlpha);
     httpCheck($refused($result, 'workspace_changed') && $named($bravo) === 'Bravo' && $named($alpha) === 'Alpha' && $result[2] === $bravo->id, 'stale page: tab 1\'s alpha form saved to /settings/general is refused 409 workspace_changed, the error page with its code; neither workspace changes and the session stays on bravo'.$got($result));
     // A JSON caller gets exactly tests/fixtures/stale-page-409.json, the bodies tests/js/submit-form.test.mjs feeds useSubmitForm.
     $contract = json_decode((string) file_get_contents(dirname(__DIR__).'/tests/fixtures/stale-page-409.json'), true, flags: JSON_THROW_ON_ERROR);
     $result = $tab($solo, 'PUT', '/settings/general', $general('Alpha Renamed', 'stale-alpha-json'), $drawnAlpha, true);
     httpCheck([$result[0], $result[1]] === [$contract['workspace_changed']['status'], $contract['workspace_changed']['body']] && $named($bravo) === 'Bravo', 'stale page: as JSON, the refusal is exactly the 409 { message, code: workspace_changed } in tests/fixtures/stale-page-409.json'.$got($result));
-    $result = $tab($solo, 'PUT', '/settings/general', $general('Bravo Renamed', 'fresh-bravo'), $drawnBravo);
-    httpCheck(in_array($result[0], [302, 303], true) && $named($bravo) === 'Bravo Renamed', 'stale page: tab 2\'s own bravo page, with its own ids, saves'.$got($result));
+    // The names before 0.187: alpha's ids sent only as X-Kit-Page-Workspace (a tab opened before the upgrade) are refused the same way.
+    $result = $tab($solo, 'PUT', '/settings/general', $general('Alpha Renamed', 'stale-alpha-legacy'), legacy: $drawnAlpha);
+    httpCheck($refused($result, 'workspace_changed') && $named($bravo) === 'Bravo' && $named($alpha) === 'Alpha', 'stale page: alpha\'s ids sent under the old X-Kit-Page-* names are still refused 409 workspace_changed; neither workspace changes'.$got($result));
+    // Both names: the new one is read. Stale under X-Page-*, fresh under X-Kit-Page-*, is refused...
+    $result = $tab($solo, 'PUT', '/settings/general', $general('Alpha Renamed', 'stale-alpha-both'), $drawnAlpha, legacy: $drawnBravo);
+    httpCheck($refused($result, 'workspace_changed') && $named($bravo) === 'Bravo', 'stale page: alpha\'s ids under X-Page-* with bravo\'s under X-Kit-Page-* are refused: the new names win'.$got($result));
+    // ...and tab 2's own ids under X-Page-*, with stale ones under X-Kit-Page-*, save.
+    $result = $tab($solo, 'PUT', '/settings/general', $general('Bravo Renamed', 'fresh-bravo'), $drawnBravo, legacy: $drawnAlpha);
+    httpCheck(in_array($result[0], [302, 303], true) && $named($bravo) === 'Bravo Renamed', 'stale page: tab 2\'s own bravo page, with its own ids (and stale ones under the old names), saves'.$got($result));
     $result = $tab($solo, 'PUT', '/settings/general', ['expected_version' => '2', 'intent_key' => 'no-header', 'display_name' => 'Bravo Again', 'timezone' => 'Europe/Amsterdam']);
     httpCheck(in_array($result[0], [302, 303], true) && $named($bravo) === 'Bravo Again', 'stale page: a write without the headers (an app\'s own fetch, an older page) is not checked: the accepted fail-open'.$got($result));
 
@@ -520,7 +531,7 @@ try {
     $result = $tab($lee, 'PUT', '/settings/general', $general('Lima Renamed', 'unresolved-plain'));
     httpCheck(in_array($result[0], [302, 303], true) && $named($lima) === 'Lima', 'stale page: the same write without the header still goes to the chooser'.$got($result));
 
-    // GET /kit/session?as=&in= (a kit form's check after a 419): signed_in only for the page's person in the page's workspace, as the session would
+    // GET /session?as=&in= (a kit form's check after a 419): signed_in only for the page's person in the page's workspace, as the session would
     // resolve a short-form page (the remembered workspace, else the person's only one). workspace_matches is false only for that person somewhere else.
     $asks = function (array $query, array $cookies = []) use ($app): array {
         Auth::forgetGuards();
@@ -528,7 +539,7 @@ try {
         if (! isset($cookies['s'])) {
             $app['session']->driver()->flush();
         }
-        $request = Request::create('https://kit.test/kit/session?'.http_build_query($query), 'GET', cookies: $cookies, server: ['HTTP_ACCEPT' => 'application/json']);
+        $request = Request::create('https://kit.test/session?'.http_build_query($query), 'GET', cookies: $cookies, server: ['HTTP_ACCEPT' => 'application/json']);
         $app->instance('request', $request);
         $body = json_decode((string) $app['router']->dispatch($request)->getContent(), true);
 
@@ -542,11 +553,11 @@ try {
     [$there] = $asks(['as' => $solo->id, 'in' => $alpha->id], ['s' => $jar, ...$remember]);
     [$personal] = $asks(['as' => $solo->id], ['s' => $jar, ...$remember]);
     [$other] = $asks(['as' => $person('Otto')->id, 'in' => $alpha->id], ['s' => $jar, ...$remember]);
-    httpCheck($here === $both(true, true) && $there === $both(false, false) && $personal === $both(true, true) && $other === $both(false, true), 'kit/session: in bravo\'s session, Solo asked in bravo is signed in; in alpha, not (workspace_matches false: switched, never retried); with no `in` (a personal page), signed in; asked as someone else, signed out with workspace_matches true'.json_encode([$here, $there, $personal, $other]));
+    httpCheck($here === $both(true, true) && $there === $both(false, false) && $personal === $both(true, true) && $other === $both(false, true), 'session check: in bravo\'s session, Solo asked in bravo is signed in; in alpha, not (workspace_matches false: switched, never retried); with no `in` (a personal page), signed in; asked as someone else, signed out with workspace_matches true'.json_encode([$here, $there, $personal, $other]));
     // A remember-me cookie that restarts the session (no session cookie) leaves no remembered workspace. Solo has two, so there is no fallback; Remy had two,
     // left one, and falls back to the other. Neither page's workspace is the session's: never retried there.
     [$restarted, $who] = $asks(['as' => $solo->id, 'in' => $alpha->id], $remember);
-    httpCheck($restarted === $both(false, false) && $who === $solo->id, 'kit/session: after a remember-me restart (Solo signed back in, nothing remembered, two workspaces), a page drawn for alpha gets workspace_matches false'.json_encode($restarted));
+    httpCheck($restarted === $both(false, false) && $who === $solo->id, 'session check: after a remember-me restart (Solo signed back in, nothing remembered, two workspaces), a page drawn for alpha gets workspace_matches false'.json_encode($restarted));
     $remy = $person('Remy');
     $delta = $space('delta', $remy);
     $echo = $space('echo', $remy);
@@ -555,7 +566,7 @@ try {
     $rememberRemy = [Auth::guard('web')->getRecallerName() => $remy->id.'|'.str_repeat('m', 60).'|'.$remy->password];
     [$fallback, $who] = $asks(['as' => $remy->id, 'in' => $echo->id], $rememberRemy);
     [$fallbackHere] = $asks(['as' => $remy->id, 'in' => $delta->id], $rememberRemy);
-    httpCheck($fallback === $both(false, false) && $who === $remy->id && $fallbackHere === $both(true, true), 'kit/session: after a remember-me restart that falls back to Remy\'s only workspace (delta), a page drawn for echo gets workspace_matches false, and one drawn for delta is signed in'.json_encode([$fallback, $fallbackHere]));
+    httpCheck($fallback === $both(false, false) && $who === $remy->id && $fallbackHere === $both(true, true), 'session check: after a remember-me restart that falls back to Remy\'s only workspace (delta), a page drawn for echo gets workspace_matches false, and one drawn for delta is signed in'.json_encode([$fallback, $fallbackHere]));
     Auth::forgetGuards();
 
     // The sign-in swap. Pat's page is drawn; Pat signs out and Quinn signs in in another tab (a new session in the same cookie); Pat's tab saves.
@@ -565,19 +576,24 @@ try {
     $quebec = $space('quebec', $quinn);
     $jar = null;
     [, $page] = $tab($pat, 'GET', '/settings/general');
-    $drawnPat = $page['props']['kitSession'] ?? null;
+    $drawnPat = $page['props']['pageSession'] ?? null;
     [, $page] = $tab($pat, 'GET', '/@papa/settings/general');
-    $drawnPatFull = $page['props']['kitSession'] ?? null;
-    httpCheck($drawnPat === ['user' => $pat->id, 'workspace' => $papa->id] && $drawnPatFull === $drawnPat, 'stale page: Pat\'s General page, short and full form, is drawn for Pat and papa');
+    $drawnPatFull = $page['props']['pageSession'] ?? null;
+    httpCheck($drawnPat === ['user' => $pat->id, 'workspace' => $papa->id, 'path' => '/session'] && $drawnPatFull === $drawnPat, 'stale page: Pat\'s General page, short and full form, is drawn for Pat and papa');
     $jar = null;
     $tab($quinn, 'GET', '/@quebec/settings/general');
     $result = $tab($quinn, 'PUT', '/settings/general', $general('Papa Renamed', 'swap-short'), $drawnPat);
     httpCheck($refused($result, 'session_changed') && $named($quebec) === 'Quebec' && $named($papa) === 'Papa', 'stale page: Pat\'s short-form form, sent with Quinn signed in, is refused 409 session_changed; Quinn\'s workspace is untouched'.$got($result));
+    $result = $tab($quinn, 'PUT', '/settings/general', $general('Papa Renamed', 'swap-short-legacy'), legacy: $drawnPat);
+    httpCheck($refused($result, 'session_changed') && $named($quebec) === 'Quebec', 'stale page: Pat\'s ids sent only under the old X-Kit-Page-User name are still refused 409 session_changed'.$got($result));
+    // An empty X-Page-User says nothing, so the old name is read: Pat's stale id under X-Kit-Page-User is still refused, never let through by the empty new one.
+    $result = $tab($quinn, 'PUT', '/settings/general', $general('Papa Renamed', 'swap-short-empty'), ['user' => '', 'workspace' => null], legacy: ['user' => $pat->id, 'workspace' => null]);
+    httpCheck($refused($result, 'session_changed') && $named($quebec) === 'Quebec' && $named($papa) === 'Papa', 'stale page: an empty X-Page-User with Pat\'s stale id under X-Kit-Page-User is refused 409 session_changed'.$got($result));
     $join($quinn, $papa);
     $result = $tab($quinn, 'PUT', '/@papa/settings/general', $general('Papa Full', 'swap-full'), $drawnPatFull);
     httpCheck($refused($result, 'session_changed') && $named($papa) === 'Papa', 'stale page: Pat\'s full-form form, with Quinn now a member of papa, is refused 409 session_changed too: never saved as Quinn'.$got($result));
     [, $page] = $tab($quinn, 'GET', '/@papa/settings/general');
-    $result = $tab($quinn, 'PUT', '/@papa/settings/general', $general('Papa by Quinn', 'quinn-own'), $page['props']['kitSession'] ?? null);
+    $result = $tab($quinn, 'PUT', '/@papa/settings/general', $general('Papa by Quinn', 'quinn-own'), $page['props']['pageSession'] ?? null);
     httpCheck(in_array($result[0], [302, 303], true) && $named($papa) === 'Papa by Quinn', 'stale page: Quinn\'s own page of papa saves'.$got($result));
 
     // The welcome workspace-timezone step is about the session's welcome workspace, which every dashboard visit moves. Wendy owns west and wharf: west's
@@ -601,10 +617,10 @@ try {
     $jar = null;
     $tab($wendy, 'GET', '/@west');
     [$status, $page] = $tab($wendy, 'GET', '/welcome/workspace-timezone');
-    $drawnWest = $page['props']['kitSession'] ?? null;
-    httpCheck($status === 200 && $drawnWest === ['user' => $wendy->id, 'workspace' => $west->id], 'welcome: after west\'s dashboard, the workspace-timezone step is drawn for west (kitSession names it)'.json_encode([$status, $drawnWest]));
+    $drawnWest = $page['props']['pageSession'] ?? null;
+    httpCheck($status === 200 && $drawnWest === ['user' => $wendy->id, 'workspace' => $west->id, 'path' => '/session'], 'welcome: after west\'s dashboard, the workspace-timezone step is drawn for west (the `pageSession` share names it)'.json_encode([$status, $drawnWest]));
     [, $page] = $tab($wendy, 'GET', '/welcome/timezone');
-    httpCheck(($page['props']['kitSession'] ?? null) === ['user' => $wendy->id, 'workspace' => null], 'welcome: the person\'s own timezone step names no workspace');
+    httpCheck(($page['props']['pageSession'] ?? null) === ['user' => $wendy->id, 'workspace' => null, 'path' => '/session'], 'welcome: the person\'s own timezone step names no workspace');
     $tab($wendy, 'GET', '/@wharf');
     foreach (['PUT /welcome/workspace-timezone' => ['timezone' => 'Europe/Paris'], 'POST /welcome/workspace-timezone' => ['timezone' => 'Europe/Paris'], 'POST /welcome/workspace-timezone/skip' => []] as $call => $payload) {
         [$method, $path] = explode(' ', $call);
@@ -612,7 +628,7 @@ try {
         httpCheck($refused($result, 'workspace_changed') && $zones === [] && DB::table('user_state')->where('key', 'workspace.timezone.confirmed')->whereIn('workspace_id', [$west->id, $wharf->id])->doesntExist() && ! DB::table('user_state')->where(['user_id' => $wendy->id, 'key' => 'onboarding.skipped.workspace-timezone'])->exists(), 'welcome: west\'s step, '.$call.' after wharf\'s dashboard opened in another tab, is refused 409 workspace_changed, and wharf\'s timezone is untouched'.$got($result));
     }
     [, $page] = $tab($wendy, 'GET', '/welcome/workspace-timezone');
-    $result = $tab($wendy, 'PUT', '/welcome/workspace-timezone', ['timezone' => 'Europe/Paris'], $page['props']['kitSession'] ?? null);
+    $result = $tab($wendy, 'PUT', '/welcome/workspace-timezone', ['timezone' => 'Europe/Paris'], $page['props']['pageSession'] ?? null);
     httpCheck(in_array($result[0], [302, 303], true) && $zones === [$wharf->id => 'Europe/Paris'], 'welcome: the step drawn for wharf saves into wharf'.$got($result).json_encode($zones));
     $result = $tab($wendy, 'PUT', '/welcome/timezone', ['timezone' => 'Europe/Lisbon'], $drawnWest);
     httpCheck(in_array($result[0], [302, 303], true), 'welcome: the person\'s own timezone step is not about a workspace, so a header naming another one is not refused'.$got($result));
@@ -620,8 +636,8 @@ try {
     // The same swap on Robin's own pages: Profile and its Date & time land on no one.
     $jar = null;
     [, $page] = $tab($people['robin'], 'GET', '/me/profile');
-    $drawnRobin = $page['props']['kitSession'] ?? null;
-    httpCheck($drawnRobin === ['user' => $people['robin']->id, 'workspace' => null], 'stale page: a personal page shares kitSession with no workspace'.json_encode($drawnRobin));
+    $drawnRobin = $page['props']['pageSession'] ?? null;
+    httpCheck($drawnRobin === ['user' => $people['robin']->id, 'workspace' => null, 'path' => '/session'], 'stale page: a personal page shares `pageSession` with no workspace'.json_encode($drawnRobin));
     $jar = null;
     $tab($people['sam'], 'GET', '/me/profile');
     $samBefore = [$fresh('sam')->name, $fresh('sam')->email, $clockRow('sam')];
@@ -639,7 +655,7 @@ try {
     // Signed out altogether: no one to compare, so `auth` decides, and core answers the Inertia write 419 (the kit form's expired recovery).
     $jar = null;
     Auth::guard('web')->logout();
-    $request = Request::create('https://kit.test/me/profile/clock', 'PUT', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'CONTENT_TYPE' => 'application/json', 'HTTP_X_KIT_PAGE_USER' => (string) $people['robin']->id], content: json_encode($fixture('profile-clock')));
+    $request = Request::create('https://kit.test/me/profile/clock', 'PUT', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'CONTENT_TYPE' => 'application/json', 'HTTP_X_PAGE_USER' => (string) $people['robin']->id], content: json_encode($fixture('profile-clock')));
     $app->instance('request', $request);
     try {
         $response = $app['router']->dispatch($request);

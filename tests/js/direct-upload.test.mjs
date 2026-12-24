@@ -7,8 +7,8 @@ import { pathToFileURL } from 'node:url';
 
 // The stub is TypeScript with a .stub suffix; node strips types from a plain .ts copy. The transport is faked: no network.
 const dir = mkdtempSync(join(tmpdir(), 'kit-direct-upload-'));
-// pageIdentity reads the Inertia page; here it is a stand-in that names user 7 in workspace 3, as a page's kitSession would.
-writeFileSync(join(dir, 'pageIdentity.ts'), "export const kitPageHeaders = () => ({ 'X-Kit-Page-User': '7', 'X-Kit-Page-Workspace': '3' });\n");
+// pageIdentity reads the Inertia page; here it is a stand-in that names user 7 in workspace 3, as a page's `pageSession` share would.
+writeFileSync(join(dir, 'pageIdentity.ts'), "export const kitPageHeaders = () => ({ 'X-Page-User': '7', 'X-Page-Workspace': '3' });\n");
 writeFileSync(
     join(dir, 'directUpload.ts'),
     readFileSync(
@@ -37,8 +37,8 @@ test('the browser transport sends the page\'s own person and workspace (kitPageH
     }
     assert.equal(sent.length, 2);
     for (const headers of sent) {
-        assert.equal(headers['X-Kit-Page-User'], '7');
-        assert.equal(headers['X-Kit-Page-Workspace'], '3');
+        assert.equal(headers['X-Page-User'], '7');
+        assert.equal(headers['X-Page-Workspace'], '3');
         assert.equal(headers.Accept, 'application/json');
     }
 });

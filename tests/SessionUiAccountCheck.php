@@ -2,8 +2,8 @@
 
 // session-ui's account home on a core and shell host (`kit.routes.session-ui.account` on, no workspace-ui): Account at /me lists Profile, Password and
 // Security, each page renders in the Account frame with its own section current and a trail under Account, the time format offers the language's own clock
-// (no workspace's), the clock saves, and the account menu links Account settings. GET /kit/session?as=<id> answers { signed_in, workspace_matches, guest } (signed_in true only for that
-// person, guest true only signed out) with a fresh XSRF-TOKEN, behind no auth, and the page's kitSession names who it was rendered for. No workspace, access or Concierge class is loaded. Synthetic host app in a
+// (no workspace's), the clock saves, and the account menu links Account settings. GET /session?as=<id> (and the deprecated /kit/session) answers { signed_in, workspace_matches, guest } (signed_in true only for that
+// person, guest true only signed out) with a fresh XSRF-TOKEN, behind no auth, and the page's `pageSession` share names who it was rendered for. No workspace, access or Concierge class is loaded. Synthetic host app in a
 // temp directory, SQLite memory, real Fortify and Inertia, synthetic users; no network, no browser.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -237,16 +237,19 @@ try {
     [$status] = $send(null, 'GET', '/me/profile');
     check($status !== 200 && Auth::guard('web')->guest(), 'a guest does not get the page ('.$status.')');
 
-    // GET /kit/session (SessionStatusController), which a kit form asks after a save comes back 419: in the `web` group, throttled, never behind `auth`, never
-    // cached. Signed in, signed out, and signed back in by a remember-me cookie; through the CSRF middleware its answer carries a fresh XSRF-TOKEN cookie.
-    $route = $app['router']->getRoutes()->getByName('kit.session');
-    $middleware = $route?->gatherMiddleware() ?? [];
-    check($route !== null && $route->uri() === 'kit/session' && $route->methods() === ['GET', 'HEAD'] && in_array('web', $middleware, true) && in_array('throttle:60,1', $middleware, true), 'GET /kit/session is in the web group and throttled ('.json_encode($middleware).')');
-    check(array_filter($middleware, fn ($name): bool => is_string($name) && (str_starts_with($name, 'auth') || str_starts_with($name, 'guest') || str_contains($name, 'Authenticate'))) === [], 'GET /kit/session has no auth or guest middleware');
+    // GET /session (SessionStatusController, `kit.routes.session-ui.check_path`), which a kit form asks after a save comes back 419: in the `web` group,
+    // throttled, never behind `auth`, never cached; the deprecated GET /kit/session beside it, the same. Signed in, signed out, and signed back in by a
+    // remember-me cookie; through the CSRF middleware its answer carries a fresh XSRF-TOKEN cookie.
+    foreach (['kit.session' => 'session', 'kit.session.legacy' => 'kit/session'] as $name => $uri) {
+        $route = $app['router']->getRoutes()->getByName($name);
+        $middleware = $route?->gatherMiddleware() ?? [];
+        check($route !== null && $route->uri() === $uri && $route->methods() === ['GET', 'HEAD'] && in_array('web', $middleware, true) && in_array('throttle:60,1', $middleware, true), 'GET /'.$uri.' is in the web group and throttled ('.json_encode($middleware).')');
+        check(array_filter($middleware, fn ($name): bool => is_string($name) && (str_starts_with($name, 'auth') || str_starts_with($name, 'guest') || str_contains($name, 'Authenticate'))) === [], 'GET /'.$uri.' has no auth or guest middleware');
+    }
     $app['router']->middlewareGroup('web', [StartSession::class, Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class, HandleInertiaRequests::class]);
-    $session = function (array $cookies = [], ?string $as = null) use ($dispatch, $user): array {
+    $session = function (array $cookies = [], ?string $as = null, string $path = '/session') use ($dispatch, $user): array {
         $as ??= (string) $user->id;
-        $response = $dispatch(Request::create('https://kit.test/kit/session'.($as === '' ? '' : '?as='.$as), 'GET', cookies: $cookies, server: ['HTTP_ACCEPT' => 'application/json']));
+        $response = $dispatch(Request::create('https://kit.test'.$path.($as === '' ? '' : '?as='.$as), 'GET', cookies: $cookies, server: ['HTTP_ACCEPT' => 'application/json']));
         $xsrf = array_values(array_filter($response->headers->getCookies(), fn ($cookie): bool => $cookie->getName() === 'XSRF-TOKEN'));
 
         return [$response->getStatusCode(), json_decode((string) $response->getContent(), true), (string) $response->headers->get('Cache-Control'), $xsrf[0] ?? null];
@@ -256,6 +259,9 @@ try {
     check($status === 200 && $body === ['signed_in' => true, 'workspace_matches' => true, 'guest' => false], 'signed in, asked as that person, it answers { signed_in: true, workspace_matches: true, guest: false } ('.$status.' '.json_encode($body).')');
     check(str_contains($cache, 'no-store'), 'never cached ('.$cache.')');
     check($xsrf !== null && $xsrf->getValue() === $app['session']->driver()->token() && ! $xsrf->isHttpOnly(), 'its answer sets the XSRF-TOKEN cookie to the session\'s token, readable by the page\'s script');
+    // The deprecated /kit/session (a tab opened before the upgrade) answers the same, with the same fresh token and no-store.
+    [$legacyStatus, $legacyBody, $legacyCache, $legacyXsrf] = $session([], null, '/kit/session');
+    check($legacyStatus === 200 && $legacyBody === $body && str_contains($legacyCache, 'no-store') && $legacyXsrf !== null, 'the deprecated GET /kit/session answers as /session does ('.$legacyStatus.' '.json_encode($legacyBody).')');
     $other = CoreUser::create(['name' => 'Bea Example', 'email' => 'bea@example.test', 'email_verified_at' => now(), 'password' => Hash::make('another passphrase')]);
     [, $asOther] = $session([], (string) $other->id);
     [, $asNobody] = $session([], '');
@@ -265,7 +271,7 @@ try {
     [, $swapped] = $session();
     check($swapped === ['signed_in' => false, 'workspace_matches' => true, 'guest' => false], 'signed out and back in as another person, a page rendered for the first person is told signed out ('.json_encode($swapped).')');
     [, $asSelf] = $session([], (string) $other->id);
-    $request = Request::create('https://kit.test/kit/session?as='.$other->id.'&in=3', 'GET', server: ['HTTP_ACCEPT' => 'application/json']);
+    $request = Request::create('https://kit.test/session?as='.$other->id.'&in=3', 'GET', server: ['HTTP_ACCEPT' => 'application/json']);
     $inSomewhere = json_decode((string) $dispatch($request)->getContent(), true);
     check($inSomewhere === ['signed_in' => false, 'workspace_matches' => false, 'guest' => false], 'with no workspaces, a page that names one (`in`) never matches: not retried there ('.json_encode($inSomewhere).')');
     check($asSelf === ['signed_in' => true, 'workspace_matches' => true, 'guest' => false], 'and that other person, asking as themselves, is told signed in');
@@ -286,7 +292,9 @@ try {
     Auth::forgetGuards();
     [, $page] = $send($user, 'GET', '/me/profile');
     [, $guestPage] = $send(null, 'GET', '/login');
-    check(($page['props']['kitSession'] ?? null) === ['user' => $user->id, 'workspace' => null] && ($guestPage['props']['kitSession'] ?? null) === ['user' => null, 'workspace' => null], 'kitSession names the page\'s person ('.$user->id.') and is null for a guest ('.json_encode([$page['props']['kitSession'] ?? null, $guestPage['props']['kitSession'] ?? null]).')');
+    check(($page['props']['pageSession'] ?? null) === ['user' => $user->id, 'workspace' => null, 'path' => '/session'] && ($guestPage['props']['pageSession'] ?? null) === ['user' => null, 'workspace' => null, 'path' => '/session'], 'the `pageSession` share names the page\'s person ('.$user->id.'), null for a guest, and the session check\'s path ('.json_encode([$page['props']['pageSession'] ?? null, $guestPage['props']['pageSession'] ?? null]).')');
+    // Deprecated for this release: `kitSession`, the same ids for a tab still on 0.186's client (which reads it and sends X-Kit-Page-*), no path.
+    check(($page['props']['kitSession'] ?? null) === ['user' => $user->id, 'workspace' => null] && ($guestPage['props']['kitSession'] ?? null) === ['user' => null, 'workspace' => null], 'the deprecated `kitSession` share still carries the same { user, workspace } ('.json_encode([$page['props']['kitSession'] ?? null, $guestPage['props']['kitSession'] ?? null]).')');
 
     $loaded = forbidden();
     check($loaded === [], 'no workspace, access, workspace-ui, settings, Concierge, Pennant, multitenancy, spatie permission or tey/mod maintenance class was loaded'.($loaded === [] ? '' : ': '.implode(', ', $loaded)));
