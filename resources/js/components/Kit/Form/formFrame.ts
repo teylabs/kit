@@ -243,11 +243,7 @@ export function pageUnsaved(): boolean {
  * Inertia's (a 500's HTML); `offline`: no response at all.
  */
 export type SaveFailureKind =
-    | 'expired'
-    | 'switched'
-    | 'unavailable'
-    | 'server'
-    | 'offline';
+    'expired' | 'switched' | 'unavailable' | 'server' | 'offline';
 export type SaveFailure = { kind: SaveFailureKind; message: string };
 // A frame's claim on the next visit it sends: set when its form's submit goes through (FormActions), taken by the first visit other than a GET that starts
 // in that submit's task, dropped at the end of the task (and when the frame stops saving) with no visit taken.
