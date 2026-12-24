@@ -631,6 +631,11 @@ try {
     httpCheck([$result[0], $result[1]] === [$contract['session_changed']['status'], $contract['session_changed']['body']], 'stale page: as JSON, the refusal is exactly the 409 { message, code: session_changed } in tests/fixtures/stale-page-409.json'.$got($result));
     $result = $tab($people['sam'], 'PUT', '/me/profile/clock', $fixture('profile-clock'), $drawnRobin);
     httpCheck($refused($result, 'session_changed') && $clockRow('sam') === $samBefore[2], 'stale page: Robin\'s Date & time form is refused 409 session_changed and Sam\'s clock is unchanged'.$got($result));
+    // Sign out from Robin's stale tab is refused too, so it never signs Sam out, and says so: it was no save.
+    $result = $tab($people['sam'], 'POST', '/logout', [], $drawnRobin);
+    httpCheck($refused($result, 'session_changed') && $result[1]['props']['message'] === 'This tab belongs to another sign-in, so it didn\'t sign anyone out. Reload the page.' && Auth::guard('web')->id() === $people['sam']->id, 'stale page: Sign out from Robin\'s tab, with Sam signed in, is refused 409 session_changed with the sign-out line (not "nothing was saved"), and Sam stays signed in'.$got($result).json_encode($result[1]['props']['message'] ?? null));
+    $result = $tab($people['sam'], 'POST', '/logout', [], $drawnRobin, true);
+    httpCheck([$result[0], $result[1]] === [409, ['message' => 'This tab belongs to another sign-in, so it didn\'t sign anyone out. Reload the page.', 'code' => 'session_changed']], 'stale page: as JSON, the refused Sign out is the 409 { message, code: session_changed } with the sign-out line'.$got($result));
     // Signed out altogether: no one to compare, so `auth` decides, and core answers the Inertia write 419 (the kit form's expired recovery).
     $jar = null;
     Auth::guard('web')->logout();

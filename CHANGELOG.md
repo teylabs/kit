@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-Features affected: core (its error rendering); no resource pins change. Config: none. No ViewModel changes shape. Routes: none.
+Features affected: core (its error rendering, `StalePage::refuse()` takes an optional message) and session-ui (`MatchPageUser`'s Sign out line); no resource pins change. Config: none. No ViewModel changes shape. Routes: none.
 
 ### Fixed
+
+- **A refused Sign out from a stale tab no longer says "nothing was saved".** Sign out (an Inertia POST to Fortify's `logout`) from a tab drawn for one person while another is now signed in is still refused 409 `session_changed`, so a stale tab never signs the other person out, but it showed the save line "This browser is now signed in as someone else, so nothing was saved. Reload the page." It now says "This tab belongs to another sign-in, so it didn't sign anyone out. Reload the page.", on the error page and in the JSON `{ message, code }`. Every other refused write keeps its message and the fixture in `tests/fixtures/stale-page-409.json`.
+
+  Checked by `composer test:account-form-payloads`: with Sam signed in, Sign out sent from Robin's tab is the 409 error page with code `session_changed` and the sign-out line, Sam stays signed in, and as JSON it is `{ message, code: session_changed }` with that line. It fails on the previous commit. Not covered: a browser run of the shell's Sign out.
 
 - **Sign out from an ended session goes to sign-in again.** Since v0.186.1 an Inertia visit other than GET or HEAD that finds no one signed in is the 419 "This page expired" page, so a kit form keeps its input. The shell's Sign out (the user menu, the drawer and the focus shell) is such a visit, an Inertia POST to `/logout`, so from a tab whose session had already ended it showed "This page expired" with Reload. Fortify's `logout` route (by name) now keeps auth's redirect to sign-in.
 
