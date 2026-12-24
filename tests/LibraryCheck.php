@@ -324,9 +324,10 @@ try {
     // Partial selections contribute only their own seams; optional integrations need both sides.
     $auth = registryFor(['core', 'workspaces', 'access', 'session-ui']);
     libraryCheck(array_map(fn (array $route): string => basename($route['file']), $auth->routeFiles()) === ['workspaces.php', 'session.php', 'kit-session.php'] && $auth->navigationLinks() === [] && $auth->errorPage() !== null && $auth->widgets() === [] && ! isset($auth->abilityMap()['dashboard.read']) && $auth->adopts('session-ui') && ! $auth->adopts('workspace-ui'), 'session-ui alone (auth-only) registers its sign-in routes, GET /kit/session and the kit\'s error page, and no workspace pages, navigation, widgets or dashboard ability');
-    $named = registryFor(['core', 'workspaces', 'access', 'shell', 'session-ui', 'workspace-ui'], ['routes' => ['session-ui' => ['name' => 'kit.', 'prefix' => 'k'], 'workspace-ui' => ['name' => 'other.']]]);
+    $named = registryFor(['core', 'workspaces', 'access', 'shell', 'session-ui', 'workspace-ui'], ['routes' => ['session-ui' => ['name' => 'kit.', 'prefix' => 'k', 'middleware' => ['robots']], 'workspace-ui' => ['name' => 'other.']]]);
     $options = array_column(array_map(fn (array $route): array => [basename($route['file']), $route['options']], $named->routeFiles()), 1, 0);
     libraryCheck($options['session.php']['name'] === 'kit.' && $options['workspace.php'] === $options['session.php'], 'workspace-ui\'s routes keep session-ui\'s `kit.routes.session-ui` options, as before the split');
+    libraryCheck($options['kit-session.php'] === ['prefix' => '', 'middleware' => ['robots'], 'name' => ''], 'GET /kit/session takes session-ui\'s middleware but never its prefix or name ('.json_encode($options['kit-session.php']).')');
     $workspaces = registryFor(['core', 'workspaces']);
     libraryCheck($workspaces->mcpTools() === [] && $workspaces->navigationLinks() === [] && $workspaces->abilityMap() === [] && $workspaces->errorPage() === null && count($workspaces->routeFiles()) === 1, 'core and workspaces alone register one route file and no tools, abilities or pages');
     $settings = registryFor(['core', 'workspaces', 'access', 'settings']);

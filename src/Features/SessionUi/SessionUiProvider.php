@@ -75,8 +75,9 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // `kit.routes.session-ui.<group> => false` switches one group off (SessionUiRoutes); an unknown key or a non-boolean stops the boot here.
         SessionUiRoutes::validate();
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
-        // GET /kit/session, for a kit form whose save came back 419 (SessionStatusController): never prefixed, and left out with the rest when session-ui's routes are.
-        $registry->routes(__DIR__.'/routes/kit-session.php', 'web', ['enabled' => $routes['enabled'] ?? true]);
+        // GET /kit/session, for a kit form whose save came back 419 (SessionStatusController): never prefixed or renamed, but behind session-ui's middleware (a
+        // host's noindex header, say), and left out with the rest when session-ui's routes are.
+        $registry->routes(__DIR__.'/routes/kit-session.php', 'web', ['enabled' => $routes['enabled'] ?? true, 'middleware' => $routes['middleware'] ?? []]);
         // Profile, Password and Security as personal sections, on a host without workspace-ui that turns the account home on (workspace-ui registers them otherwise).
         if (! in_array('workspace-ui', $features, true) && SessionUiRoutes::on('account')) {
             AccountRoutes::sections($registry);

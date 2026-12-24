@@ -13,6 +13,14 @@ Features affected: session-ui (its Fortify defaults, and a `Laravel\Fortify\Logi
 
 Checked by `composer test:sign-in-defaults`, now on the database cache store (SQLite): ASCII case variants of a registered and of an unknown email then the plain email end `[302,302,302,302,302,429]`; one try each with U+212C, U+200B, U+05B1, U+064E, `É` and U+034F in the email, then a seventh non-ASCII try, end `[302,302,302,302,302,429,429]`, registered or not, and the plain email then still gets its own 5; 5 empty emails from one address throttle neither another address nor `*`. The resolved `LoginRateLimiter` gives the kit's key for a registered, an unknown and a non-ASCII email; after the failed sign-ins no cache key holds `user:` or a typed email; a 300-character email is a plain failed sign-in and every cache key fits 255 characters. On v0.186.1 the variants never reach a 429, Fortify's key is the raw typed email, and the cache holds it. On MariaDB 11.8 (`utf8mb4_unicode_ci`, Laravel's default, and `utf8mb4_uca1400_ai_ci`, MariaDB's), each of those variants finds `bea@example.test`, and `-`, `.`, `_` and `+` are not ignorable, so no two plain emails match one account. Not covered: MySQL itself, PostgreSQL (SQLite does not enforce the 255-character key, so the check measures the keys instead), a full sign-in against MariaDB, and an app's own limiter.
 
+Features affected: session-ui (its provider, no stub moving); no resource pins change. Config: none. No ViewModel changes shape. Routes: `GET /kit/session` now carries `kit.routes.session-ui.middleware`.
+
+### Fixed
+
+- **`GET /kit/session` takes session-ui's middleware.** A host's `kit.routes.session-ui.middleware` (such as one that sends `X-Robots-Tag: noindex`) reached every session-ui route but `GET /kit/session`, the route a kit form asks after a 419. It now applies there too; the prefix and route-name prefix still never move it, since the client asks `/kit/session`.
+
+Checked by `composer test:library`: with `kit.routes.session-ui` set to a prefix, a name and a middleware, `GET /kit/session`'s route file gets the middleware and neither of the others. On v0.186.1 its middleware is empty. Not covered: a request through a host's own middleware.
+
 ## v0.186.1
 
 Features affected: core (`StalePage`), workspaces (`ResolveWorkspace`), session-ui (a new `web` middleware, `MatchPageUser`; `kitSession` gains `workspace`; `GET /kit/session` takes `in` and answers `workspace_matches`), and library components `Kit/Form/formFrame.ts`, `Kit/Form/formDefaults.ts`, `Kit/Form/submitForm.ts`, `Kit/Form/FormActions.vue`, `Kit/Form/directUpload.ts`, a new `Kit/Form/pageIdentity.ts` and `Kit/index.ts` (exports `kitPageHeaders` and `sendPageIdentity`). No resource pins change. Config: none. ViewModels: `ErrorViewModel` gains `code` (nullable; `types/kit.d.ts` regenerated). Routes: none.
