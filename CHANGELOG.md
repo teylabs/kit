@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Features affected: shell (re-pinned `sha256:cc7b8735…68f95bb8` → `sha256:a093f4c1…8ab794e2`: `Workspace/Partials/FocusShell.vue`'s Switch account posts) and core (its error rendering). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Urgent: Switch account in the focus shell signs out and goes to sign-in, not a 405.** The focus shell (the welcome steps, no workspace yet) drew Switch account as a plain Inertia link, a GET to `/switch-account`, but session-ui's `account.switch` route takes POST only, so every click showed "405 Method Not Allowed" and nobody could switch. It now posts, as Sign out beside it does (`method="post" as="button"`), keeping its classes, its 44px target and `data-focus-switch`. From a tab whose session had already ended, Switch account goes to sign-in too, like Sign out: core's 419 for an Inertia save after the session ended now also skips the `account.switch` route (by name), since there is no form to keep and it lands on sign-in anyway.
+
+  What apps do: take the partial (`php artisan kit:scaffold shell --diff --only=resources/js/pages/Workspace/Partials/FocusShell.vue`, or `--force` it if never edited), or add `method="post" as="button"` to its Switch account `<Link>`. The 419 change needs nothing.
+
+  Checked by the browser job on `shell.html?focus` (the Workspace Layout with a focus shell on the real `@inertiajs/vue3`), whose stand-in server takes POST `/switch-account` only and answers any other method with a 405: clicking Switch account sends one Inertia POST and no GET, the visit ends on the sign-in page at `/login`, and Switch account is a button with its `min-h-11` target. On v0.186.3 the click sends a GET. `composer test:session-ui-core`: through the HTTP kernel with the host's guest redirect, a signed-out Inertia POST `/switch-account` with `Sec-Fetch-Site: same-origin` is a 302 to `/login`, as POST `/logout` is, while an Inertia PUT to an `auth` route is still the 419; on v0.186.3 the POST `/switch-account` is a 419. Not covered: a real host's redirect followed by the browser (the stand-in answers the POST with the sign-in page itself), and Concierge's switch-account flow, which replaces the route.
+
 ## v0.186.3
 
 Features affected: core (its error rendering, `StalePage::refuse()` takes an optional message), session-ui (`GET /kit/session`'s answer gains `guest`; `MatchPageUser`'s Sign out line) and library components (FormActions, `formFrame.ts`, `SAVE_FAILURE_MESSAGES`); no resource pins change. Config: none. No ViewModel changes shape. Routes: Security's passkey routes take `{key}` in place of `{passkey}` (`PATCH` and `DELETE /me/security/passkeys/{key}`); their URLs are unchanged.

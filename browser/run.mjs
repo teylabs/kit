@@ -12021,6 +12021,37 @@ test('SearchBox: the results end with "All results" and an arrow, kept in view w
     }
 });
 
+// ── The focus shell's Switch account (shell.html?focus): `account.switch` is POST-only, so the account cluster's Switch account must post, as Sign out does ──
+// The stand-in server answers as session-ui's routes do: POST /switch-account signs out and redirects to sign in (answered here as the sign-in page at /login,
+// which the browser's fetch ends on once it follows that redirect; Playwright does not route a fulfilled redirect's target), any other method is Laravel's 405.
+test('the focus shell\'s Switch account is a button that sends one POST to /switch-account and lands on sign in, never a GET (the route\'s 405)', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        const sent = [];
+        await tab.route('**/switch-account', async (route) => {
+            const request = route.request();
+            sent.push(`${request.method()} ${request.headers()['x-inertia'] ?? ''}`);
+            await route.fulfill(request.method() === 'POST' ? inertiaPage('Auth/Login', '/login') : { status: 405, contentType: 'text/html', body: '<h1>405 Method Not Allowed</h1>' });
+        });
+        await tab.goto(`${authUrl}shell.html?focus`);
+        const button = tab.locator('[data-focus-switch]');
+        const shape = await button.evaluate((el) => ({ tag: el.tagName, type: el.getAttribute('type'), href: el.getAttribute('href'), classes: el.className }));
+        await button.click();
+        await until(() => sent.length > 0, 'clicking Switch account sends a request');
+        await tab.waitForTimeout(300);
+        assert.deepEqual(sent, ['POST true'], 'one Inertia POST to /switch-account, no GET');
+        await tab.locator('[data-sign-in]').waitFor({ timeout: 5000 });
+        assert.equal(new URL(tab.url()).pathname, '/login', 'and the visit ends on sign in');
+        assert.deepEqual({ ...shape, classes: shape.classes.includes('min-h-11') }, { tag: 'BUTTON', type: 'button', href: null, classes: true }, 'Switch account is a button with its 44px target, as Sign out is, not a link a GET could follow');
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 // ── The shell in print (shell.html?module=1, `&strip`): the chrome is hidden and the page prints alone, full width ─────────────────────────────────────
 test('printing hides the shell\'s bar, trail, module tabs and strip, and the content column takes the full width', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });

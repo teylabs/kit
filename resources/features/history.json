@@ -142223,7 +142223,7 @@
                 "resources/js/pages/Workspace/Layout.vue": "03ce4fbd0194d0b8a3e849c957f85bb783b96b872ca885966aa6b9c70753501e",
                 "resources/js/pages/Workspace/Notifications/Page.vue": "62ea49f5785ba19ab85b6ce4f9063118214a41bbf7f09b4b298d971c096d9bc9",
                 "resources/js/pages/Workspace/Partials/Breadcrumbs.vue": "260cebb033875998fefca59e11860f14447e31e01a8005e67df663b6eb9440d1",
-                "resources/js/pages/Workspace/Partials/FocusShell.vue": "6c192e3e11f245f244841b3393baa87735b95249151c14bf9924b433f43da353",
+                "resources/js/pages/Workspace/Partials/FocusShell.vue": "068e1c614621f68f0ee21bfb7abd4f9ee6503299ad3374270dfa8db4d0b601ee",
                 "resources/js/pages/Workspace/Partials/GlobalSearch.vue": "e52fff71506a00684dac1058617798930e19a7b4caf4b2405ac0272f9163d100",
                 "resources/js/pages/Workspace/Partials/GuestShell.vue": "74d792fb8449b165c98b6732692228381a8218fb0728ab0951dddbe6e975a993",
                 "resources/js/pages/Workspace/Partials/PrimaryNav.vue": "cab42bc871d2cbd31cf60379f7c9ebd53b7191380eddf3bf9f3afd6cb8df63c5",

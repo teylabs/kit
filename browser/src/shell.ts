@@ -275,12 +275,16 @@ const unread = notifications === 'empty' ? 0 : listPage ? 25 : 2;
 const inbox = notifications === null ? {} : { kitNotificationCentre: true, ...(live ? { kitNotificationCentreLive: { broadcast: live === 'echo', poll: live === 'poll' ? 1000 : null } } : {}), ...(query.has('page') || listPage ? { kitNotificationCentrePage: '/me/notifications' } : {}), ...(query.has('preferences') ? { kitNotificationPreferences: '/me/notifications/preferences' } : {}), inertiauiInbox: { url: '/_inertia-notifications', channel: live === 'echo' ? 'App.Models.User.7' : null, announcementsChannel: null, user: 'synthetic-ada', allowedActions: ['snooze', 'archive', 'mute'], selectable: true, categoryFilter: [], tabs: [], pause: null, push: null, unread, unseen: unread, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
 const first = listPage ? (window as unknown as { kitNotificationsFirst: { props: Record<string, unknown>; scrollProps: unknown; mergeProps: string[] } }).kitNotificationsFirst : null;
 if (first) slots.default = () => h(NotificationsPage);
-const Shown = { render: () => h(Layout, { shell: state, subNav: query.has('strip') ? 'strip' : undefined, breadcrumbs: trail.value }, slots) };
+// `?focus`: the Layout with a focus shell (session-ui's FocusShellData for the welcome steps), whose account cluster has Switch account and Sign out; a visit
+// that lands on `Auth/Login` draws a stand-in sign-in page, so run.mjs can follow Switch account to sign in.
+const focusShell = query.has('focus') ? { kind: 'focus', product: shell.product, user: shell.user, links: { sign_out: '/logout', switch_account: '/switch-account' }, step: { current: 1, total: 3, label: 'Your timezone' } } : null;
+const SignIn = { render: () => h('h1', { class: 'p-8 text-xl font-semibold', 'data-sign-in': '' }, 'Sign in') };
+const Shown = { render: () => h(Layout, { shell: focusShell ?? state, subNav: query.has('strip') ? 'strip' : undefined, breadcrumbs: trail.value }, slots) };
 const layout = listPage ? { documentTitle: 'Notifications', title: 'Notifications', breadcrumbs: [], navigation: [] } : module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: query.has('no-tabs') ? [] : sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
 (window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...inbox, ...(first?.props ?? {}), ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, ...(first ? { scrollProps: first.scrollProps, mergeProps: first.mergeProps } : {}), url: first ? '/me/notifications' : module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
 void fonts.then(() => createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
-    resolve: () => Shown,
+    resolve: (name: string) => (name === 'Auth/Login' ? SignIn : Shown),
     setup: ({ el, App, props, plugin }) => createApp({ render: () => h(App, props) }).use(plugin).mount(el),
     progress: false,
 }));
