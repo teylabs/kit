@@ -268,9 +268,10 @@ export function saveFailureOf(
     response: FailedResponse,
     dev = Boolean(import.meta.env?.DEV),
 ): SaveFailure | null {
+    if (response.status === 419)
+        return { kind: 'expired', message: SAVE_FAILURE_MESSAGES.expired };
     const page = response.data as { props?: { message?: unknown } } | null;
     if (response.headers?.['x-inertia'] && page && typeof page === 'object') {
-        if (response.status === 419) return null;
         const message = page.props?.message;
         return {
             kind: 'unavailable',
@@ -290,7 +291,8 @@ let failuresKept = false;
  * Keeps a kit form on screen when its save fails (applyFormDefaults() installs it once). The save's own visit is the first visit other than a GET that starts
  * after a FormActions let its form's submit through; that visit's own `onHttpException` and `onNetworkError` are wrapped (after any the page passed), so its
  * error page, Inertia's modal for a non-Inertia response, and the unhandled rejection of a network failure give way to the failure shown inline with Try
- * again. Its `onSuccess` clears a failure still showing. No global listener: any other visit, a host's own post or an async reload sent meanwhile, keeps
+ * again (a 419 asks GET /kit/session first, and retries once on its own while the same person is still signed in: useSaveFailure). Its `onSuccess` clears a
+ * failure still showing. No global listener: any other visit, a host's own post or an async reload sent meanwhile, keeps
  * Inertia's default and never marks the form, and so do a Workbench, a host's own form and a 500 in a dev build.
  */
 export function keepFormsOnFailure(): void {
@@ -326,9 +328,46 @@ export function keepFormsOnFailure(): void {
 }
 
 /**
+ * GET /kit/session?as=<id> (session-ui's SessionStatusController): whether this browser is still signed in as the person this page was rendered for. Signed
+ * in as someone else (they signed out and back in as another person in another tab) answers false. Its answer carries a fresh XSRF-TOKEN cookie, which
+ * Inertia sends on the next visit. No answer reads as signed out.
+ */
+export async function stillSignedIn(as: string | null): Promise<boolean> {
+    if (as === null) return false;
+    try {
+        const response = await fetch(
+            `/kit/session?as=${encodeURIComponent(as)}`,
+            {
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                credentials: 'same-origin',
+                cache: 'no-store',
+            },
+        );
+        if (!response.ok) return false;
+        const body = (await response.json()) as { signed_in?: unknown } | null;
+        return body?.signed_in === true;
+    } catch {
+        return false;
+    }
+}
+
+type SessionProps = {
+    shell?: { links?: { sign_in?: unknown } };
+    kitSession?: { user?: unknown };
+};
+
+/**
  * A FormActions' failed save (keepFormsOnFailure): `failure` until the next submit, edit or successful save, and `retry()`, which submits the form again.
  * `claim()` is called for each submit the bar lets through, so the next visit is this form's save. An `offline` failure can't be retried while the browser
- * says it is offline; the `online` event turns Try again back on. A retry is never automatic: a request that failed on the network may still have been written.
+ * says it is offline; the `online` event turns Try again back on, and it is never retried on its own: a request that failed on the network may still have
+ * been written. An `expired` one (a 419) asks GET /kit/session first, as the page's own person (`kitSession.user`): still signed in as them (a rotated token,
+ * or a remember-me cookie that restarted the session), the save is sent again once on its own, with the fresh token; signed out, or signed in as someone
+ * else, the failure shows with a Sign in link (the shell's, opened in a new tab), and Try again asks again before it submits. While a check is out
+ * `checking` is true (FormActions disables Save); a submit meanwhile cancels the retry it would have sent, and a person's own submit makes the next 419
+ * retry once again. A retry the browser refuses to submit (failed validation) shows the failure instead.
  */
 export function useSaveFailure(
     saving: () => boolean,
@@ -336,33 +375,100 @@ export function useSaveFailure(
 ) {
     const failure = ref<SaveFailure | null>(null);
     const online = ref(true);
+    const checking = ref(false);
+    let page: { props: unknown } | null = null;
+    try {
+        page = usePage();
+    } catch {
+        // No Inertia page (a test mount): signed out, the default sign-in address.
+    }
+    const props = () => (page?.props ?? {}) as SessionProps;
+    const signInUrl = computed(() => {
+        const url = props().shell?.links?.sign_in;
+        return typeof url === 'string' ? url : '/login';
+    });
+    const pageUser = () => {
+        const user = props().kitSession?.user;
+        return typeof user === 'number' || typeof user === 'string'
+            ? String(user)
+            : null;
+    };
+    // `retried`: this save's one automatic retry after a 419 is spent; `automatic`: the submit about to run is that retry; `attempt` counts submits, so a
+    // check that comes back after a newer submit sends nothing.
+    let retried = false;
+    let automatic = false;
+    let attempt = 0;
     const clear = () => {
         failure.value = null;
     };
+    const idle = () =>
+        new Promise<void>((resolve) => {
+            if (!saving()) return resolve();
+            const stop = watch(saving, (now) => {
+                if (now) return;
+                stop();
+                resolve();
+            });
+        });
+    async function signedIn(): Promise<boolean> {
+        checking.value = true;
+        try {
+            return await stillSignedIn(pageUser());
+        } finally {
+            checking.value = false;
+        }
+    }
     const frame: FailingFrame = {
         claimed: false,
         fail: (next) => {
             online.value = navigator.onLine;
-            failure.value = next;
+            if (next.kind !== 'expired' || retried) {
+                failure.value = next;
+                return;
+            }
+            retried = true;
+            const mine = attempt;
+            void signedIn().then(async (yes) => {
+                if (mine !== attempt) return;
+                if (!yes) {
+                    failure.value = next;
+                    return;
+                }
+                await idle();
+                if (mine !== attempt) return;
+                automatic = true;
+                ownForm()?.requestSubmit();
+                // No submit event: the browser refused it (failed validation). Nothing was sent, so say why.
+                if (automatic) {
+                    automatic = false;
+                    failure.value = next;
+                }
+            });
         },
         succeed: clear,
     };
     watch(saving, (now) => {
         if (!now) frame.claimed = false;
     });
+    const onSubmit = () => {
+        clear();
+        attempt++;
+        if (automatic) automatic = false;
+        else retried = false;
+    };
     const onOnline = () => (online.value = true);
     const onOffline = () => (online.value = false);
     let form: HTMLFormElement | null | undefined;
     onMounted(() => {
         form = ownForm();
-        form?.addEventListener('submit', clear, true);
+        form?.addEventListener('submit', onSubmit, true);
         form?.addEventListener('input', clear);
         failing.add(frame);
         window.addEventListener('online', onOnline);
         window.addEventListener('offline', onOffline);
     });
     onBeforeUnmount(() => {
-        form?.removeEventListener('submit', clear, true);
+        form?.removeEventListener('submit', onSubmit, true);
         form?.removeEventListener('input', clear);
         failing.delete(frame);
         window.removeEventListener('online', onOnline);
@@ -370,6 +476,8 @@ export function useSaveFailure(
     });
     return {
         failure,
+        checking,
+        signInUrl,
         // The claim lasts the submit's own task: <Form> and useForm start their visit inside it (microtasks included), so they keep it; a save that
         // starts later (a useSubmitForm, an async @submit handler) leaves nothing an unrelated visit could take, and keeps Inertia's default.
         claim: () => {
@@ -379,9 +487,16 @@ export function useSaveFailure(
             }, 0);
         },
         canRetry: computed(
-            () => failure.value?.kind !== 'offline' || online.value,
+            () =>
+                !checking.value &&
+                (failure.value?.kind !== 'offline' || online.value),
         ),
-        retry: () => ownForm()?.requestSubmit(),
+        retry: async () => {
+            const mine = attempt;
+            if (failure.value?.kind === 'expired' && !(await signedIn()))
+                return;
+            if (mine === attempt) ownForm()?.requestSubmit();
+        },
     };
 }
 

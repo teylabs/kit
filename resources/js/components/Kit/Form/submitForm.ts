@@ -14,7 +14,8 @@ import { errorJson, responseJson } from '../http';
  * `resetOnSuccess` fields go back to their defaults from before the submit, and `recentlySuccessful` is true for about 2 seconds. A failure is read in this order:
  *   1. a SubmitError: its field messages, and its summary as `_form`;
  *   2. a thrown fetch Response, or an error with a `response` (Inertia's useHttp / HttpResponseError), read through http.ts: a 422 whose `errors` is Laravel's shape
- *      maps to the fields; a 409 `{ error: 'stale_write' }` sets `conflict` (and a `_form` line); any other status is the generic `_form` message;
+ *      maps to the fields; a 409 `{ error: 'stale_write' }` sets `conflict` (and a `_form` line); a 419 is the expired message (SAVE_FAILURE_MESSAGES.expired);
+ *      any other status is the generic `_form` message;
  *   3. a thrown plain object of Laravel's 422 shape (field => list of strings) maps to the fields;
  *   4. a network failure (fetch's TypeError, or useHttp's HttpNetworkError) is the offline message (SAVE_FAILURE_MESSAGES.offline);
  *   5. anything else, and any `errors` that is not exactly that shape, is the generic `_form` message.
@@ -41,6 +42,8 @@ export const SUBMIT_CONFLICT_MESSAGE =
  * failure). `unavailable` takes the error page's own message instead.
  */
 export const SAVE_FAILURE_MESSAGES = {
+    expired:
+        'Your session ended. Sign in, then save again. Your changes are still here.',
     server: 'Something went wrong on our side. Your changes are still here.',
     offline:
         "You're offline, so this wasn't saved. Your changes are still here.",
@@ -399,6 +402,8 @@ export async function readFailure(error: unknown): Promise<Failure> {
                 errors: { _form: SUBMIT_CONFLICT_MESSAGE },
                 conflict: true,
             };
+        if (response.status === 419)
+            return generic(SAVE_FAILURE_MESSAGES.expired);
         return generic(SUBMIT_GENERIC_MESSAGE);
     }
     if (isLaravelErrors(error))

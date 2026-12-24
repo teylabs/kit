@@ -50,7 +50,9 @@ import {
  * A save that fails with no answer the form can show (formFrame.ts's keepFormsOnFailure, installed by applyFormDefaults()): a 500, another error page (403,
  * 404) or no response at all keeps the form and its input, and the bar shows the failure in place of the form error line (role="alert", data-form-failure
  * with its kind) with a Try again button that submits the form again, and the status "Not saved". It clears on the next submit, edit or successful save. Only this
- * form's own save is kept: each submit the bar lets through claims the next visit (useSaveFailure's claim()).
+ * form's own save is kept: each submit the bar lets through claims the next visit (useSaveFailure's claim()). A 419 asks GET /kit/session first, as the
+ * page's own person, and sends the save again once on its own while they are still signed in (Save is disabled while it asks); signed out, or signed in as
+ * someone else, the line links to sign in (a new tab).
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press. `destructive` draws it as the destructive button (a Modal
@@ -268,7 +270,7 @@ saveFailure = useSaveFailure(
     () => saving.value,
     () => bar.value?.closest('form'),
 );
-const { failure, canRetry, retry } = saveFailure;
+const { failure, checking, signInUrl, canRetry, retry } = saveFailure;
 let ownForm: HTMLFormElement | null | undefined;
 onMounted(() => {
     const form = bar.value?.closest('form');
@@ -338,6 +340,15 @@ onBeforeUnmount(() => {
             <span class="min-w-0" data-form-failure-message>{{
                 failure.message
             }}</span>
+            <a
+                v-if="failure.kind === 'expired'"
+                :href="signInUrl"
+                target="_blank"
+                rel="noopener"
+                class="focus-visible:ring-ring rounded-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none"
+                data-form-sign-in
+                >Sign in</a
+            >
             <Button
                 variant="secondary"
                 size="sm"
@@ -401,7 +412,11 @@ onBeforeUnmount(() => {
                 type="submit"
                 :variant="submit?.destructive ? 'destructive' : 'primary'"
                 :disabled="
-                    processing || saving || locked || !!gate.blocked.value
+                    processing ||
+                    saving ||
+                    checking ||
+                    locked ||
+                    !!gate.blocked.value
                 "
                 :aria-busy="processing || undefined"
                 data-form-submit

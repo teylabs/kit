@@ -34,6 +34,7 @@ use Tey\Kit\Features\Core\KitShares;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Core\Resolved;
+use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\Core\ViewModels\PageLayouts;
 use Tey\Kit\Features\Core\Workbench\WorkbenchPreferences;
 use Tey\Kit\Features\SessionUi\Account\SecurityLog;
@@ -73,6 +74,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // `kit.routes.session-ui.<group> => false` switches one group off (SessionUiRoutes); an unknown key or a non-boolean stops the boot here.
         SessionUiRoutes::validate();
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
+        // GET /kit/session, for a kit form whose save came back 419 (SessionStatusController): never prefixed, and left out with the rest when session-ui's routes are.
+        $registry->routes(__DIR__.'/routes/kit-session.php', 'web', ['enabled' => $routes['enabled'] ?? true]);
         // Profile, Password and Security as personal sections, on a host without workspace-ui that turns the account home on (workspace-ui registers them otherwise).
         if (! in_array('workspace-ui', $features, true) && SessionUiRoutes::on('account')) {
             AccountRoutes::sections($registry);
@@ -161,6 +164,9 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
             'passkeyOffer' => fn (): ?array => SessionUiRoutes::on('passkey-offer') ? PasskeyOffer::shared(request()->user('web')) : null,
             // The viewer's timezone for timed values (DateTime, the pickers): a calendar date never uses it.
             'kitTimezone' => fn (): string => ClientTimezone::forViewer(request()),
+            // Who this page was rendered for (the user's id, null for a guest): a kit form whose save came back 419 asks GET /kit/session?as=<id> whether
+            // that same person is still signed in before it retries (SessionStatusController).
+            'kitSession' => fn (): array => ['user' => Users::is($user = request()->user('web')) ? $user->getAuthIdentifier() : null],
             // The page each of the viewer's workspaces opens on (PageShell::landings()), as `{id, url}`: an optional prop, never in a page's own response,
             // asked for by the switcher's partial reload when it opens (pages/Workspace/Partials/workspaceLandings.ts), so a page costs the same with any number.
             'kitSwitcherLandings' => Inertia::optional(fn (): array => array_map(fn (int $id, ?string $url): array => ['id' => $id, 'url' => $url], array_keys($landings = app(PageShell::class)->landings(request())), $landings)),

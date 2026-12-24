@@ -2,7 +2,8 @@
 
 // session-ui's account home on a core and shell host (`kit.routes.session-ui.account` on, no workspace-ui): Account at /me lists Profile, Password and
 // Security, each page renders in the Account frame with its own section current and a trail under Account, the time format offers the language's own clock
-// (no workspace's), the clock saves, and the account menu links Account settings. No workspace, access or Concierge class is loaded. Synthetic host app in a
+// (no workspace's), the clock saves, and the account menu links Account settings. GET /kit/session?as=<id> answers { signed_in } (true only for that
+// person) with a fresh XSRF-TOKEN, behind no auth, and the page's kitSession names who it was rendered for. No workspace, access or Concierge class is loaded. Synthetic host app in a
 // temp directory, SQLite memory, real Fortify and Inertia, synthetic users; no network, no browser.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -235,6 +236,51 @@ try {
 
     [$status] = $send(null, 'GET', '/me/profile');
     check($status !== 200 && Auth::guard('web')->guest(), 'a guest does not get the page ('.$status.')');
+
+    // GET /kit/session (SessionStatusController), which a kit form asks after a save comes back 419: in the `web` group, throttled, never behind `auth`, never
+    // cached. Signed in, signed out, and signed back in by a remember-me cookie; through the CSRF middleware its answer carries a fresh XSRF-TOKEN cookie.
+    $route = $app['router']->getRoutes()->getByName('kit.session');
+    $middleware = $route?->gatherMiddleware() ?? [];
+    check($route !== null && $route->uri() === 'kit/session' && $route->methods() === ['GET', 'HEAD'] && in_array('web', $middleware, true) && in_array('throttle:60,1', $middleware, true), 'GET /kit/session is in the web group and throttled ('.json_encode($middleware).')');
+    check(array_filter($middleware, fn ($name): bool => is_string($name) && (str_starts_with($name, 'auth') || str_starts_with($name, 'guest') || str_contains($name, 'Authenticate'))) === [], 'GET /kit/session has no auth or guest middleware');
+    $app['router']->middlewareGroup('web', [StartSession::class, Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class, HandleInertiaRequests::class]);
+    $session = function (array $cookies = [], ?string $as = null) use ($dispatch, $user): array {
+        $as ??= (string) $user->id;
+        $response = $dispatch(Request::create('https://kit.test/kit/session'.($as === '' ? '' : '?as='.$as), 'GET', cookies: $cookies, server: ['HTTP_ACCEPT' => 'application/json']));
+        $xsrf = array_values(array_filter($response->headers->getCookies(), fn ($cookie): bool => $cookie->getName() === 'XSRF-TOKEN'));
+
+        return [$response->getStatusCode(), json_decode((string) $response->getContent(), true), (string) $response->headers->get('Cache-Control'), $xsrf[0] ?? null];
+    };
+    Auth::guard('web')->login($user);
+    [$status, $body, $cache, $xsrf] = $session();
+    check($status === 200 && $body === ['signed_in' => true], 'signed in, asked as that person, it answers { signed_in: true } ('.$status.' '.json_encode($body).')');
+    check(str_contains($cache, 'no-store'), 'never cached ('.$cache.')');
+    check($xsrf !== null && $xsrf->getValue() === $app['session']->driver()->token() && ! $xsrf->isHttpOnly(), 'its answer sets the XSRF-TOKEN cookie to the session\'s token, readable by the page\'s script');
+    $other = CoreUser::create(['name' => 'Bea Example', 'email' => 'bea@example.test', 'email_verified_at' => now(), 'password' => Hash::make('another passphrase')]);
+    [, $asOther] = $session([], (string) $other->id);
+    [, $asNobody] = $session([], '');
+    check($asOther === ['signed_in' => false] && $asNobody === ['signed_in' => false], 'asked as someone else, or with no `as`, it answers { signed_in: false }: the page\'s person is not the one signed in ('.json_encode([$asOther, $asNobody]).')');
+    Auth::guard('web')->logout();
+    Auth::guard('web')->login($other);
+    [, $swapped] = $session();
+    check($swapped === ['signed_in' => false], 'signed out and back in as another person, a page rendered for the first person is told signed out ('.json_encode($swapped).')');
+    [, $asSelf] = $session([], (string) $other->id);
+    check($asSelf === ['signed_in' => true], 'and that other person, asking as themselves, is told signed in');
+    Auth::guard('web')->logout();
+    Auth::guard('web')->login($user);
+    Auth::guard('web')->logout();
+    $app['session']->driver()->flush();
+    [$status, $body, , $xsrf] = $session();
+    check($status === 200 && $body === ['signed_in' => false] && $xsrf !== null, 'signed out, it answers { signed_in: false } with a 200, not a redirect to sign in, and still sets XSRF-TOKEN ('.$status.' '.json_encode($body).')');
+    Auth::forgetGuards();
+    $user->forceFill(['remember_token' => str_repeat('r', 60)])->save();
+    [, $body] = $session([Auth::guard('web')->getRecallerName() => $user->id.'|'.str_repeat('r', 60).'|'.$user->password]);
+    check($body === ['signed_in' => true] && Auth::guard('web')->id() === $user->id, 'a remember-me cookie with no session signs back in, and it answers { signed_in: true } ('.json_encode($body).')');
+    Auth::guard('web')->logout();
+    Auth::forgetGuards();
+    [, $page] = $send($user, 'GET', '/me/profile');
+    [, $guestPage] = $send(null, 'GET', '/login');
+    check(($page['props']['kitSession'] ?? null) === ['user' => $user->id] && ($guestPage['props']['kitSession'] ?? null) === ['user' => null], 'kitSession names the page\'s person ('.$user->id.') and is null for a guest ('.json_encode([$page['props']['kitSession'] ?? null, $guestPage['props']['kitSession'] ?? null]).')');
 
     $loaded = forbidden();
     check($loaded === [], 'no workspace, access, workspace-ui, settings, Concierge, Pennant, multitenancy, spatie permission or tey/mod maintenance class was loaded'.($loaded === [] ? '' : ': '.implode(', ', $loaded)));

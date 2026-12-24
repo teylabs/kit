@@ -18,7 +18,7 @@ const socket = useSubmitForm({ topic: 'Hours' }, () => new Promise<void>((resolv
         <h1 class="text-xl font-semibold">Settings</h1>
         <Form action="/notes" method="put" data-inertia-form>
             <FormCard title="Notes" description="What the team sees on the front desk." :sticky="false" data-notes>
-                <Field id="note" name="note" label="Note"><Input id="note" name="note" model-value="Open at nine" /></Field>
+                <Field id="note" name="note" label="Note"><Input id="note" name="note" model-value="Open at nine" required /></Field>
             </FormCard>
         </Form>
         <Form action="/hours" method="put" data-inertia-form>

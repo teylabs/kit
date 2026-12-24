@@ -80,8 +80,9 @@ A failure is read in this order:
    - A **409 `{ "error": "stale_write" }`** sets `conflict`, with a `_form` line. The edits are kept.
    - **Any other status**, or a 422 or 409 whose body doesn't match, is the generic `_form` message.
 3. **A thrown plain object of Laravel's 422 shape** (`{ title: ['Required.'] }`) maps to the fields.
-4. **A network failure** (fetch's `TypeError`, in Chrome's, Firefox's or Safari's wording, or `useHttp`'s `HttpNetworkError`) is the offline `_form` message: "You're offline, so this wasn't saved. Your changes are still here." Any other `TypeError` is a bug, not a lost connection, and stays generic.
-5. **Anything else** is the generic `_form` message: "This could not be saved. Try again."
+4. **A 419** is the expired `_form` message: "Your session ended. Sign in, then save again. Your changes are still here." useSubmitForm never retries on its own.
+5. **A network failure** (fetch's `TypeError`, in Chrome's, Firefox's or Safari's wording, or `useHttp`'s `HttpNetworkError`) is the offline `_form` message: "You're offline, so this wasn't saved. Your changes are still here." Any other `TypeError` is a bug, not a lost connection, and stays generic.
+6. **Anything else** is the generic `_form` message: "This could not be saved. Try again."
 
 Laravel's shape means exactly a non-empty plain object whose every value is a non-empty list of strings. Anything else, an `errors` that is a string, a list, or a field whose value isn't a list of strings, is never mapped: it's the generic message. Only the first message per field is kept.
 
@@ -203,10 +204,13 @@ A save can fail with no answer the form can show as field errors: a 500, another
 
 | Kind | When | Message |
 | --- | --- | --- |
+| `expired` | A 419 (the session or its CSRF token) | Your session ended. Sign in, then save again. Your changes are still here. |
 | `unavailable` | Any other Inertia error page (a 403, a 404) | The page's own `message` prop |
 | `server` | A response that isn't Inertia's (a 500's HTML) | Something went wrong on our side. Your changes are still here. |
 | `offline` | No response at all | You're offline, so this wasn't saved. Your changes are still here. |
 
+**A 419 asks first.** The form calls `GET /kit/session?as=<id>` (session-ui, in the `web` group, throttled, no `auth`, never cached) with the id of the person its page was rendered for, from session-ui's `kitSession` share (`{ user }`, null for a guest). It answers `{ "signed_in": true|false }`, true only when the session's user is that person, and sets a fresh `XSRF-TOKEN` cookie; it never says who is signed in. Still signed in as them (the token rotated, or a remember-me cookie restarted the session), the form sends the same save again once on its own, with the new token, and no failure shows. A second 419 stops there. Signed out, or signed in as someone else in another tab, the `expired` line shows with a **Sign in** link (the shell's sign-in address, else `/login`) that opens in a new tab, so the form stays and nothing is saved as the other person; Try again asks `/kit/session` again and saves only once it answers signed in. Save is disabled while the form asks, and a submit that gets through meanwhile (a script, an app's own button) is the save: the retry is dropped. A retry the browser refuses to submit (a required field emptied meanwhile) shows the `expired` line. A host without session-ui has no `/kit/session`, so a 419 there shows the `expired` line. A full-page (non-Inertia) form still gets the error page.
+
 An `offline` failure's Try again stays disabled while the browser says it is offline and turns on with the `online` event. A retry is never automatic: a request that failed on the network may already have been written, so a retried create can make a second record. Give a create that may be retried an idempotency key (a hidden `intent_key` the server records, as the settings pages send), so a second arrival is a no-op.
 
-The messages are `SAVE_FAILURE_MESSAGES` (`server`, `offline`), and `SaveFailure` (`{ kind, message }`) is the type. Nothing to do in an app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()`; an entry that calls neither calls `keepFormsOnFailure()` once, before `createInertiaApp()`.
+The messages are `SAVE_FAILURE_MESSAGES` (`expired`, `server`, `offline`), and `SaveFailure` (`{ kind, message }`) is the type. Nothing to do in an app whose entry calls `bridgeInertiaUIToasts()` or `applyFormDefaults()`; an entry that calls neither calls `keepFormsOnFailure()` once, before `createInertiaApp()`.

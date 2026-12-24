@@ -333,6 +333,14 @@ test('httpSubmit: a 500 and a network failure reject', async () => {
     assert.deepEqual({ ...offline.errors }, { _form: SAVE_FAILURE_MESSAGES.offline });
 });
 
+test('a 419 (a fetch Response or a useHttp error) is the expired message, not the generic one', async () => {
+    for (const thrown of [json(419, { message: 'CSRF token mismatch.' }), httpError(419, { message: 'CSRF token mismatch.' })]) {
+        const form = useSubmitForm({ title: '' }, reject(thrown));
+        assert.equal(await form.submit(), false);
+        assert.deepEqual({ ...form.errors }, { _form: SAVE_FAILURE_MESSAGES.expired });
+    }
+});
+
 test('a network failure is the offline message: fetch\'s TypeError in each browser\'s wording and useHttp\'s HttpNetworkError; any other TypeError stays generic', async () => {
     const networkError = Object.assign(new Error('Network error'), { name: 'HttpNetworkError' });
     for (const thrown of [new TypeError('Failed to fetch'), new TypeError('NetworkError when attempting to fetch resource.'), new TypeError('Load failed'), networkError]) {
