@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Features affected: core (its error rendering); no resource pins change. Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **Sign out from an ended session goes to sign-in again.** Since v0.186.1 an Inertia visit other than GET or HEAD that finds no one signed in is the 419 "This page expired" page, so a kit form keeps its input. The shell's Sign out (the user menu, the drawer and the focus shell) is such a visit, an Inertia POST to `/logout`, so from a tab whose session had already ended it showed "This page expired" with Reload. Fortify's `logout` route (by name) now keeps auth's redirect to sign-in.
+
+Checked by `composer test:session-ui-core`: through the HTTP kernel with the host's guest redirect, a signed-out Inertia POST `/logout` with `Sec-Fetch-Site: same-origin` is a 302 to `/login`, while an Inertia PUT to an `auth` route is still the 419. On v0.186.1 the POST `/logout` is a 419. Not covered: a browser run of the shell's Sign out.
+
 ## v0.186.2
 
 **Urgent:** v0.186.1's sign-in limiter could still be bypassed on MySQL and MariaDB. Their `_ci` collations ignore marks such as U+200B (zero-width space), U+034F (combining grapheme joiner), U+05B1 and U+064E, and match symbols such as U+212C (ℬ) to `b`, so `ℬea@x`, or `bea@x` with a zero-width space inside, finds the account `bea@x`, but the limiter folded each to its own key, and every variant got 5 fresh tries. Separately, Fortify's own login counter still keyed a registered email by account (`user:<id>`) and an unknown one by its raw text, so with `CACHE_STORE=database` on PostgreSQL an unknown email of about 221 characters or more was a 500, and its lookup was a narrow sign of whether an account exists. Upgrade now; every app on the kit's `login` limiter gets both fixes with no change.

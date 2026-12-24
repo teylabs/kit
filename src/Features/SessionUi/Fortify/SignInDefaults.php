@@ -74,7 +74,9 @@ final class SignInDefaults
      * and U+064E and match symbols such as U+212C to `b`, so such a variant finds the account yet no PHP folding is sure to give it the plain email's key:
      * each would get 5 fresh tries. The cost is that every other try from one address (non-ASCII, or ASCII such as o'brien@) shares one bucket, and an
      * account gets up to 10 a minute per address (its own bucket and `*`). Empty input keeps its own per-address bucket. Hashed so no typed length reaches
-     * a cache key (Fortify's LoginRateLimiter uses it as one; a database store's key column is 255 characters).
+     * a cache key (Fortify's LoginRateLimiter uses it as one; a database store's key column is 255 characters). Not covered: Lithuanian collations (i = y)
+     * and Roman ones (i = j, u = v) match plain ASCII variants such as kim@ and kym@ to one account, which key apart there; no default Laravel, MySQL or
+     * MariaDB collation does.
      */
     public static function loginKey(Request $request): string
     {

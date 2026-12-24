@@ -382,6 +382,13 @@ try {
 
                 return tap($kernel->handle($request), fn ($response) => $kernel->terminate($request, $response));
             };
+            // The shell's Sign out from a tab whose session already ended: an Inertia POST to Fortify's /logout goes to sign in, while another save is the 419.
+            Auth::guard('web')->logout();
+            $request = Request::create('https://kit.test/logout', 'POST', server: [...$inertia, ...$sameOrigin]);
+            $app->instance('request', $request);
+            $response = tap($kernel->handle($request), fn ($response) => $kernel->terminate($request, $response));
+            [$save] = $error(null, 'PUT', '/kit-save', [...$inertia, ...$sameOrigin]);
+            check(in_array($response->getStatusCode(), [302, 303], true) && $response->headers->get('Location') === 'https://kit.test/login' && $save === 419, 'a signed-out Inertia POST /logout (the shell\'s Sign out) goes to sign in, not the 419, while an Inertia PUT is still the 419 (got '.$response->getStatusCode().' '.$response->headers->get('Location').', '.$save.')');
             $response = $plain('GET', [...$inertia, 'HTTP_SEC_FETCH_SITE' => 'same-origin']);
             check(in_array($response->getStatusCode(), [302, 303], true) && $response->headers->get('Location') === 'https://kit.test/login', 'an Inertia GET after the session ended still goes to sign in (got '.$response->getStatusCode().' '.$response->headers->get('Location').')');
             $response = $plain('PUT', ['HTTP_ACCEPT' => 'text/html', ...$sameOrigin]);
