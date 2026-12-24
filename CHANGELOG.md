@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.185.3
+
+Features affected: session-ui. Pins: session-ui `sha256:065de30e60f032702d9ea039dae46cb1d6e2fa975bef60d8f841322bfbd6fce0` to `sha256:1c8ee7308394823e82258eb7d15a038265404cc922426745c0d6c92b8301aa4d` (the Login page stub). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **The local sign-in line no longer says "click".** Under the local "Sign in as …" button, the Login page read "One-click sign-in, offered only locally", a device-specific word the fleet's UI text rules swap out (the app audit's Language module, from Hubcommons). It now reads "Instant sign-in, offered only locally".
+
+Checked by `composer test:catalog` and `php bin/catalog-pins.php --check` (the re-pin) and `php bin/catalog-history.php --check`. Not covered: a browser render; the line shows only when an app offers local sign-in.
+
+### Upgrading
+
+1. Take the page: `php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Auth/Login/Page.vue`, or `--force` it if never edited. An app that edited its copy changes the one line by hand. Until then, its sign-in page keeps the old wording.
+
 ## v0.185.2
 
 Features affected: none (`InviteNotification` is kit code, not a published resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.
