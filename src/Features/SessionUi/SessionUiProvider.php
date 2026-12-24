@@ -47,6 +47,7 @@ use Tey\Kit\Features\SessionUi\Fortify\SignInAfterReset;
 use Tey\Kit\Features\SessionUi\Fortify\SignInDefaults;
 use Tey\Kit\Features\SessionUi\Fortify\UpdatePassword;
 use Tey\Kit\Features\SessionUi\Fortify\UpdateProfile;
+use Tey\Kit\Features\SessionUi\Http\Middleware\MatchPageUser;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Kit\Features\SessionUi\Http\Middleware\PrepareKitRequest;
 use Tey\Kit\Features\SessionUi\Http\Middleware\KeepFlashForThePage;
@@ -164,9 +165,10 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
             'passkeyOffer' => fn (): ?array => SessionUiRoutes::on('passkey-offer') ? PasskeyOffer::shared(request()->user('web')) : null,
             // The viewer's timezone for timed values (DateTime, the pickers): a calendar date never uses it.
             'kitTimezone' => fn (): string => ClientTimezone::forViewer(request()),
-            // Who this page was rendered for (the user's id, null for a guest): a kit form whose save came back 419 asks GET /kit/session?as=<id> whether
-            // that same person is still signed in before it retries (SessionStatusController).
-            'kitSession' => fn (): array => ['user' => Users::is($user = request()->user('web')) ? $user->getAuthIdentifier() : null],
+            // Who and where this page was rendered for: the user's id (null for a guest), and the workspace ResolveWorkspace resolved for it (null on a
+            // personal page). The kit's client sends both back on every write (X-Kit-Page-User, X-Kit-Page-Workspace), and a mismatch is refused 409
+            // (StalePage); a kit form whose save came back 419 asks GET /kit/session?as=<user> whether that same person is still signed in before it retries.
+            'kitSession' => fn (): array => ['user' => Users::is($user = request()->user('web')) ? $user->getAuthIdentifier() : null, 'workspace' => request()->attributes->get('kit.page_workspace')],
             // The page each of the viewer's workspaces opens on (PageShell::landings()), as `{id, url}`: an optional prop, never in a page's own response,
             // asked for by the switcher's partial reload when it opens (pages/Workspace/Partials/workspaceLandings.ts), so a page costs the same with any number.
             'kitSwitcherLandings' => Inertia::optional(fn (): array => array_map(fn (int $id, ?string $url): array => ['id' => $id, 'url' => $url], array_keys($landings = app(PageShell::class)->landings(request())), $landings)),
@@ -181,6 +183,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // Each signed-in session's device row, and a device signed out elsewhere cut off on its next request (SignedInDevices). A bad kit.devices stops the boot.
         SignedInDevices::validate();
         $kernel->appendMiddlewareToGroup('web', TrackSignedInDevice::class);
+        // A write from a page drawn for another person (someone else signed in in another tab) is refused 409 before any route runs (MatchPageUser, StalePage).
+        $kernel->appendMiddlewareToGroup('web', MatchPageUser::class);
         // kit.two_factor.required: a signed-in person without a confirmed authenticator goes to Security first (RequireTwoFactor; off by default, a no-op then).
         $kernel->appendMiddlewareToGroup('web', RequireTwoFactor::class);
         // Inertia still needs one middleware for the root view and asset version: the host's own, or, when its `web` group has none, the kit's plain one.

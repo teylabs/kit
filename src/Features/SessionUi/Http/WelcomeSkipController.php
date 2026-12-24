@@ -15,6 +15,9 @@ class WelcomeSkipController
         abort_unless(Users::is($user), 401);
         Onboarding::context((int) $user->getKey(), ($workspace = $request->session()->get(WelcomeController::SESSION_WORKSPACE)) === null ? null : (int) $workspace);
         Onboarding::find($step) ?? abort(404);
+        if (($refused = WelcomeController::staleWorkspace($request, $step)) !== null) {
+            return $refused;
+        }
         Onboarding::skip((int) $user->getKey(), $step);
 
         return redirect('/welcome');

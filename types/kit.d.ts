@@ -904,6 +904,7 @@ readonly message: string,
 readonly recovery_url: string,
 readonly recovery_label: string,
 readonly home_url: string,
+readonly code: string | null,
 };
 export type InvitationViewModel = {
 readonly title: string,

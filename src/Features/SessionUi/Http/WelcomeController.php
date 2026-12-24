@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Tey\Kit\Features\Core\Data\Action;
+use Tey\Kit\Features\Core\StalePage;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\ClientTimezone;
 use Tey\Kit\Features\SessionUi\FocusStep;
@@ -32,6 +33,28 @@ class WelcomeController
     /** The workspace the person just joined, so the steps that are about it (its timezone, for an owner) can be asked. */
     public const SESSION_WORKSPACE = 'welcome.workspace';
 
+    /**
+     * A workspace step (scope `workspace`, such as its timezone) is about the session's welcome workspace, which every dashboard visit moves: its page names
+     * that workspace (`kit.page_workspace`, so `kitSession` carries it and its writes send it back), and a write whose page was drawn for another one (a
+     * dashboard opened in another tab since) is refused 409 `workspace_changed` (StalePage). A person's own steps are not checked: they are about no workspace.
+     */
+    public static function staleWorkspace(Request $request, string $step): mixed
+    {
+        if (Onboarding::scope($step) !== 'workspace') {
+            return null;
+        }
+        $workspace = $request->session()->get(self::SESSION_WORKSPACE);
+        $drawn = StalePage::drawn($request, StalePage::WORKSPACE_HEADER);
+        if ($drawn !== null && $drawn !== (string) $workspace) {
+            return StalePage::refuse(StalePage::WORKSPACE_CHANGED, $request);
+        }
+        if ($workspace !== null) {
+            $request->attributes->set('kit.page_workspace', (int) $workspace);
+        }
+
+        return null;
+    }
+
     public function index(Request $request): mixed
     {
         $user = $this->user($request);
@@ -44,6 +67,7 @@ class WelcomeController
     {
         $user = $this->user($request);
         $found = Onboarding::find($step) ?? abort(404);
+        self::staleWorkspace($request, $step);
         // Coming back to a skipped step from the dashboard: finish on the page that sent them.
         $back = (string) $request->headers->get('referer');
         if (! $request->session()->has(self::SESSION_NEXT) && str_starts_with($back, url('/')) && ! str_contains($back, '/welcome')) {
@@ -80,6 +104,9 @@ class WelcomeController
     {
         $user = $this->user($request);
         Onboarding::find($step) ?? abort(404);
+        if (($refused = self::staleWorkspace($request, $step)) !== null) {
+            return $refused;
+        }
         $zone = ClientTimezone::valid($request->input('timezone')) ?? throw ValidationException::withMessages(['timezone' => 'Choose a timezone from the list.']);
         Onboarding::save((int) $user->getKey(), $step, $zone);
 
@@ -91,6 +118,9 @@ class WelcomeController
     {
         $user = $this->user($request);
         Onboarding::find($step) ?? abort(404);
+        if (($refused = self::staleWorkspace($request, $step)) !== null) {
+            return $refused;
+        }
         $id = (int) $user->getKey();
         if (in_array($step, ['timezone', 'workspace-timezone'], true)) {
             $zone = ClientTimezone::valid($request->input('timezone')) ?? throw ValidationException::withMessages(['timezone' => 'Choose a timezone from the list.']);

@@ -66,9 +66,12 @@
 // #submit button too. A save answered with a 500, another error page or no response keeps the form and its input: an inline alert with Try again (offline,
 // only once the browser is back online), "Not saved", no modal, no page swap and no unhandled rejection, while a host's own form keeps Inertia's default, as do an async reload and a host post that fail
 // while a kit save is in flight; a successful save leaves no failure behind.
-// A 419 asks /kit/session?as=<the page's person>: signed in as them, the same save goes again once with the fresh XSRF token; signed out or as someone
+// A 419 asks /kit/session?as=<the page's person>&in=<its workspace>: signed in as them there, the same save goes again once with the fresh XSRF token; signed in
+// as them elsewhere (workspace_matches false), the line is `switched` and nothing is retried; signed out or as someone
 // else, the alert links to sign in in a new tab. Save is disabled while it asks, and a save sent meanwhile cancels the retry.
 // A kit save leaves the browser with Sec-Fetch-Site: same-origin (read from the network over CDP), the header Laravel 13's CSRF check accepts unread.
+// Every write (a kit save, a host's post, a useHttp save; never a GET) sends the page's kitSession as X-Kit-Page-User and X-Kit-Page-Workspace. A 409
+// session_changed is the expired path (asks /kit/session, no retry); a 409 workspace_changed shows `switched` with Reload, no Try again and no retry.
 // Page grounds (?tinted, light and dark, at 1280px): on the sample tinted ground a DataTable, FormCard, EmptyState and PageSection each sit on one card with a
 // --border edge and a background other than the ground, none nested, the chrome on the ground, and axe passes; on the white ground (?tinted=white) no card is added.
 // The settings forms (forms.html) and the MCP consent page's Approve, filled and submitted as a person would: the toast or landing page, the posted values, the
@@ -7186,9 +7189,12 @@ test('a FormCard over useForm with @submit clears a write-only secret after a re
 const failureNotSaved = 'Not saved';
 const serverErrorHtml = { status: 500, contentType: 'text/html', body: '<!doctype html><html><head><title>Server Error</title></head><body><h1>Server Error</h1></body></html>' };
 const inertiaErrorPage = (status, title, message) => ({ ...inertiaPage('Workspace/Error/Page', '/settings', { title, status, message }), status });
-// The page's person is user 7 (kitSession), on its first load and on every page a save answers with.
-const failuresPage = () => inertiaPage('FormCard/Failures', '/settings', { kitSession: { user: 7 } });
-const sessionAnswer = (signedIn, token) => ({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store', ...(token ? { 'Set-Cookie': `XSRF-TOKEN=${token}; Path=/` } : {}) }, body: JSON.stringify({ signed_in: signedIn }) });
+// The page's person is user 7 in workspace 3 (kitSession), on its first load and on every page a save answers with.
+const failuresPage = (kitSession = { user: 7, workspace: 3 }) => inertiaPage('FormCard/Failures', '/settings', { kitSession });
+// StalePage's 409 (src/Features/Core/StalePage.php): the error page, with its code.
+const stalePage = (code) => ({ ...inertiaPage('Workspace/Error/Page', '/settings', { title: 'Out of date', status: 409, message: 'Nothing was saved. Reload the page.', code }), status: 409 });
+// An answer without workspace_matches (an older server) reads as the workspace matching.
+const sessionAnswer = (signedIn, token, workspaceMatches) => ({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store', ...(token ? { 'Set-Cookie': `XSRF-TOKEN=${token}; Path=/` } : {}) }, body: JSON.stringify({ signed_in: signedIn, ...(workspaceMatches === undefined ? {} : { workspace_matches: workspaceMatches }) }) });
 async function failurePage({ dark = false, width = 1280 } = {}, run) {
     const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 800 } });
     try {
@@ -7199,10 +7205,11 @@ async function failurePage({ dark = false, width = 1280 } = {}, run) {
         const requests = [];
         const answers = {};
         const held = [];
-        await tab.route(/\/(notes|hours|profile|own|settings|kit\/session|login)(\?.*)?$/, (route) => {
+        await tab.route(/\/(notes|hours|profile|own|tags|settings|kit\/session|login)(\?.*)?$/, (route) => {
             const request = route.request();
             const { pathname: path, search: query } = new URL(request.url());
-            requests.push({ method: request.method(), path, query, body: request.postData() ?? '', xsrf: request.headers()['x-xsrf-token'] ?? null });
+            const headers = request.headers();
+            requests.push({ method: request.method(), path, query, body: request.postData() ?? '', xsrf: headers['x-xsrf-token'] ?? null, page: [headers['x-kit-page-user'] ?? null, headers['x-kit-page-workspace'] ?? null] });
             let answer = answers[path]?.shift() ?? (path === '/kit/session' ? sessionAnswer(false) : failuresPage());
             if (typeof answer === 'function') answer = answer(new URL(request.url()));
             if (answer === 'offline') return route.abort('internetdisconnected');
@@ -7298,7 +7305,7 @@ test('a save that fails offline keeps the form: an alert within 1s and no unhand
         const alert = tab.locator(`${card} [data-form-failure]`);
         await alert.waitFor({ timeout: 1000 });
         assert.equal(await alert.getAttribute('data-form-failure'), 'offline');
-        assert.equal((await alert.locator('[data-form-failure-message]').textContent()).trim(), 'You\'re offline, so this wasn\'t saved. Your changes are still here.');
+        assert.equal((await alert.locator('[data-form-failure-message]').textContent()).trim(), 'The connection dropped. This may already be saved, so check before you try again.');
         assert.equal(await tab.inputValue('#name'), 'Fern Gully', 'the typed value is kept');
         assert.equal(await tab.textContent(`${card} [data-form-status]`), failureNotSaved);
         const retry = alert.getByRole('button', { name: 'Try again' });
@@ -7421,7 +7428,7 @@ test('a save refused 419 while still signed in asks /kit/session, then sends the
         await tab.fill('#note', 'Open late Friday');
         await tab.click('[data-notes] [data-form-submit]');
         await tab.waitForFunction(() => document.querySelector('[data-notes] [data-form-actions]')?.dataset.state === 'saved', null, { timeout: 3000 });
-        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7', 'PUT /notes'], 'the save, the session check, the save again');
+        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7&in=3', 'PUT /notes'], 'the save, the session check, the save again');
         assert.deepEqual(saves('/notes').map(save => save.xsrf), ['first', 'fresh'], 'the retry sends the token /kit/session set');
         assert.equal(saves('/notes')[1].body, saves('/notes')[0].body, 'with the same body');
         assert.equal(await tab.locator('[data-error-page]').count(), 0, 'no "Page expired" page');
@@ -7452,13 +7459,13 @@ test('a save refused 419 when signed out keeps the form: the session alert with 
             // Still signed out: Try again asks again and sends nothing.
             await alert.getByRole('button', { name: 'Try again' }).click();
             await tab.waitForFunction(() => !document.querySelector('[data-notes] [data-form-failure] button')?.disabled);
-            assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7', 'GET /kit/session?as=7'], 'signed out, Try again asks and sends no save');
+            assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7&in=3', 'GET /kit/session?as=7&in=3'], 'signed out, Try again asks and sends no save');
             assert.equal(await alert.count(), 1, 'the alert stays');
             // Signed in in the other tab: Try again asks, then saves with the fresh token.
             answers['/kit/session'] = [sessionAnswer(true, 'fresh')];
             await alert.getByRole('button', { name: 'Try again' }).click();
             await tab.waitForFunction(() => document.querySelector('[data-notes] [data-form-actions]')?.dataset.state === 'saved', null, { timeout: 3000 });
-            assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`).slice(3), ['GET /kit/session?as=7', 'PUT /notes']);
+            assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`).slice(3), ['GET /kit/session?as=7&in=3', 'PUT /notes']);
             assert.equal(saves('/notes')[1].xsrf, 'fresh');
             assert.equal(saves('/notes')[1].body, saves('/notes')[0].body);
             assert.equal(requests.filter(request => request.path === '/login').length, 0, 'nothing visited sign in');
@@ -7474,7 +7481,7 @@ test('a save refused 419 again after its automatic retry stops there: two saves,
         await tab.click('[data-profile] [data-form-submit]');
         await tab.locator('[data-profile] [data-form-failure="expired"]').waitFor({ timeout: 3000 });
         await tab.waitForTimeout(500);
-        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /profile', 'GET /kit/session?as=7', 'PUT /profile'], 'one automatic retry, never a loop');
+        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /profile', 'GET /kit/session?as=7&in=3', 'PUT /profile'], 'one automatic retry, never a loop');
         assert.equal(await tab.inputValue('#name'), 'Fern Gully');
     });
 });
@@ -7488,7 +7495,7 @@ test('a save refused 419 after signing out and back in as someone else does not 
         await tab.click('[data-notes] [data-form-submit]');
         await tab.locator('[data-notes] [data-form-failure="expired"]').waitFor({ timeout: 3000 });
         await tab.waitForTimeout(400);
-        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7'], 'asked as user 7, told signed out, no retry');
+        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7&in=3'], 'asked as user 7, told signed out, no retry');
         assert.equal(saves('/notes').length, 1, 'user 7\'s edits are never saved as user 8');
         assert.equal(await tab.inputValue('#note'), 'Mine, not theirs');
     });
@@ -7511,11 +7518,11 @@ test('Save is disabled while /kit/session is asked: pressing Save and Enter mean
         await tab.click(`${card} [data-form-submit]`, { force: true });
         await tab.press('#note', 'Enter');
         await tab.waitForTimeout(300);
-        assert.deepEqual(sent(), ['PUT /notes', 'GET /kit/session?as=7'], 'pressing Save and Enter during the check send nothing');
+        assert.deepEqual(sent(), ['PUT /notes', 'GET /kit/session?as=7&in=3'], 'pressing Save and Enter during the check send nothing');
         held.shift()(sessionAnswer(true, 'fresh'));
         await tab.waitForFunction(() => document.querySelector('[data-notes] [data-form-actions]')?.dataset.state === 'saved', null, { timeout: 3000 });
         await settled(card);
-        assert.deepEqual(sent(), ['PUT /notes', 'GET /kit/session?as=7', 'PUT /notes'], 'one save: the retry');
+        assert.deepEqual(sent(), ['PUT /notes', 'GET /kit/session?as=7&in=3', 'PUT /notes'], 'one save: the retry');
         // A submit that gets through during the check (a script's requestSubmit, an app's own button) is the save; the check then sends no second one.
         answers['/notes'] = [expiredPage()];
         answers['/kit/session'] = ['hold'];
@@ -7527,7 +7534,7 @@ test('Save is disabled while /kit/session is asked: pressing Save and Enter mean
         held.shift()(sessionAnswer(true, 'fresh'));
         await tab.waitForTimeout(500);
         await settled(card);
-        assert.deepEqual(sent().slice(3), ['PUT /notes', 'GET /kit/session?as=7', 'PUT /notes'], 'the submit sent one save, and the check sent none after it');
+        assert.deepEqual(sent().slice(3), ['PUT /notes', 'GET /kit/session?as=7&in=3', 'PUT /notes'], 'the submit sent one save, and the check sent none after it');
     });
 });
 
@@ -7555,7 +7562,7 @@ test('a second click the double-submit guard swallows leaves a 419\'s retry alon
         await tab.waitForFunction(() => document.querySelector('[data-hours] [data-form-actions]')?.dataset.state === 'saved', null, { timeout: 3000 });
         await settled(card);
         assert.equal(await tab.evaluate(() => window.kitClickedDuringCheck), true, 'the second click landed');
-        assert.deepEqual(sent(), ['PUT /hours', 'GET /kit/session?as=7', 'PUT /hours'], 'the swallowed click sent nothing and kept the retry');
+        assert.deepEqual(sent(), ['PUT /hours', 'GET /kit/session?as=7&in=3', 'PUT /hours'], 'the swallowed click sent nothing and kept the retry');
         // A second click while the retry is out is swallowed too, and the retry's own 419 is not retried again.
         answers['/hours'] = [expiredPage(), 'hold'];
         answers['/kit/session'] = [sessionAnswer(true, 'fresh'), sessionAnswer(true, 'fresher')];
@@ -7568,7 +7575,7 @@ test('a second click the double-submit guard swallows leaves a 419\'s retry alon
         held.shift()(expiredPage());
         await tab.locator(`${card} [data-form-failure="expired"]`).waitFor({ timeout: 3000 });
         await tab.waitForTimeout(500);
-        assert.deepEqual(sent().slice(3), ['PUT /hours', 'GET /kit/session?as=7', 'PUT /hours'], 'one automatic retry, never a second');
+        assert.deepEqual(sent().slice(3), ['PUT /hours', 'GET /kit/session?as=7&in=3', 'PUT /hours'], 'one automatic retry, never a second');
         assert.equal(await tab.inputValue('#hours'), 'Eleven to seven');
     });
 });
@@ -7590,7 +7597,7 @@ test('an automatic retry the browser refuses (a required field emptied during th
         await tab.click(`${card} [data-form-submit]`);
         await tab.waitForFunction(() => document.querySelector('[data-notes] [data-form-actions]')?.dataset.state === 'saved', null, { timeout: 3000 });
         await settled(card);
-        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7', 'PUT /notes', 'GET /kit/session?as=7', 'PUT /notes']);
+        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7&in=3', 'PUT /notes', 'GET /kit/session?as=7&in=3', 'PUT /notes']);
     });
 });
 
@@ -7615,6 +7622,94 @@ test('a kit save is sent with Sec-Fetch-Site: same-origin, read from the network
         assert.equal(save['sec-fetch-site'], 'same-origin');
         assert.equal(save['x-xsrf-token'], 'first', 'with the page\'s XSRF token, which Laravel no longer compares');
     });
+});
+
+// A stale page (StalePage): every write sends the page's own person and workspace from kitSession (sendPageIdentity), so the server can refuse a page
+// drawn for someone or somewhere else than the session now has. Answered 409 session_changed it is an ended session; 409 workspace_changed, `switched`.
+test('every write sends the page\'s kitSession as X-Kit-Page-User and X-Kit-Page-Workspace: a kit save, a host\'s own post and a useHttp save, never a GET, and always the page now shown', async () => {
+    await failurePage({}, async ({ tab, requests, answers, settled }) => {
+        const sent = () => requests.map(request => `${request.method} ${request.path} ${JSON.stringify(request.page)}`);
+        await tab.fill('#note', 'Open late Friday');
+        await tab.click('[data-notes] [data-form-submit]');
+        await settled('[data-notes]');
+        await tab.fill('#own-title', 'Mine');
+        await tab.click('[data-own] button');
+        await tab.waitForTimeout(300);
+        await tab.fill('#tag', 'Seasonal');
+        await tab.click('[data-tags] [data-form-submit]');
+        await settled('[data-tags]');
+        await tab.click('[data-reload]');
+        await tab.waitForTimeout(300);
+        assert.deepEqual(sent(), ['PUT /notes ["7","3"]', 'POST /own ["7","3"]', 'PUT /tags ["7","3"]', 'GET /settings [null,null]'], 'the writes carry user 7 and workspace 3, the background reload neither');
+        // The next page is a personal one for user 8 (no workspace): the next write says so, and sends no workspace.
+        answers['/notes'] = [failuresPage({ user: 8, workspace: null })];
+        await tab.fill('#note', 'Closed Monday');
+        await tab.click('[data-notes] [data-form-submit]');
+        await settled('[data-notes]');
+        await tab.fill('#note', 'Closed Tuesday');
+        await tab.click('[data-notes] [data-form-submit]');
+        await settled('[data-notes]');
+        assert.deepEqual(sent().slice(-2), ['PUT /notes ["7","3"]', 'PUT /notes ["8",null]']);
+    });
+});
+
+test('a save refused 409 session_changed (someone else signed in in another tab) is an ended session: asks /kit/session as the page\'s person, keeps the form, shows Sign in, never retries', async () => {
+    await failurePage({}, async ({ tab, requests, answers, settled }) => {
+        answers['/notes'] = [stalePage('session_changed')];
+        answers['/kit/session'] = [(url) => sessionAnswer(url.searchParams.get('as') === '8', 'other')];
+        await tab.fill('#note', 'Open late Friday');
+        await tab.click('[data-notes] [data-form-submit]');
+        await tab.locator('[data-notes] [data-form-failure="expired"]').waitFor({ timeout: 3000 });
+        await settled('[data-notes]');
+        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7&in=3'], 'one save, one session check as user 7, no retry');
+        assert.equal(await tab.textContent('[data-notes] [data-form-failure-message]'), 'Your session ended. Sign in, then save again. Your changes are still here.');
+        assert.equal(await tab.locator('[data-notes] [data-form-sign-in]').getAttribute('target'), '_blank');
+        assert.equal(await tab.locator('[data-error-page]').count(), 0, 'no error page');
+        assert.equal(await tab.inputValue('#note'), 'Open late Friday');
+    });
+});
+
+test('a 419 whose session check finds the page\'s person signed in to another workspace (a remember-me restart, workspace_matches false) shows `switched`: no retry, no Sign in, Try again gone', async () => {
+    await failurePage({}, async ({ tab, requests, answers, settled }) => {
+        answers['/notes'] = [expiredPage()];
+        answers['/kit/session'] = [sessionAnswer(false, 'fresh', false)];
+        await tab.fill('#note', 'Open late Friday');
+        await tab.click('[data-notes] [data-form-submit]');
+        await tab.locator('[data-notes] [data-form-failure="switched"]').waitFor({ timeout: 3000 });
+        await settled('[data-notes]');
+        await tab.waitForTimeout(300);
+        assert.deepEqual(requests.map(request => `${request.method} ${request.path}${request.query}`), ['PUT /notes', 'GET /kit/session?as=7&in=3'], 'asked as user 7 in workspace 3, then no retry');
+        assert.equal(await tab.locator('[data-notes] [data-form-reload]').count(), 1, 'Reload');
+        assert.equal(await tab.locator('[data-notes] [data-form-retry]').count() + await tab.locator('[data-notes] [data-form-sign-in]').count(), 0, 'no Try again, no Sign in');
+        assert.equal(await tab.inputValue('#note'), 'Open late Friday');
+    });
+});
+
+test('a save refused 409 workspace_changed (another workspace opened in another tab) shows `switched` with Reload, no Try again, no session check, no retry, and keeps the form; Reload reads the page again, at 1280 and 390px', async () => {
+    for (const width of [1280, 390]) {
+        await failurePage({ width }, async ({ tab, requests, answers, settled, fits }) => {
+            answers['/notes'] = [stalePage('workspace_changed')];
+            await tab.fill('#note', 'Open late Friday');
+            await tab.click('[data-notes] [data-form-submit]');
+            await tab.locator('[data-notes] [data-form-failure="switched"]').waitFor({ timeout: 3000 });
+            await settled('[data-notes]');
+            await tab.waitForTimeout(300);
+            assert.deepEqual(requests.map(request => `${request.method} ${request.path}`), ['PUT /notes'], 'one save, no session check, no retry');
+            assert.equal(await tab.textContent('[data-notes] [data-form-failure-message]'), "You opened another workspace in another tab, so this wasn't saved. Reload the page, check the workspace, then save again.");
+            assert.equal(await tab.locator('[data-notes] [data-form-retry]').count(), 0, 'no Try again');
+            assert.equal(await tab.locator('[data-notes] [data-form-sign-in]').count(), 0, 'no Sign in');
+            assert.equal(await tab.locator('[data-error-page]').count(), 0, 'no error page');
+            assert.equal(await tab.inputValue('#note'), 'Open late Friday');
+            assert.equal(await fits(), true, 'no sideways scroll');
+            assert.deepEqual(await axeWithContrast(tab), [], `axe with contrast at ${width}px`);
+            if (process.env.KIT_STALE_PAGE_SCREENSHOT) await tab.locator('[data-notes]').screenshot({ path: `${process.env.KIT_STALE_PAGE_SCREENSHOT}-switched-${width}.png` });
+            // Inertia keeps the page's own URL (/settings) in the address bar, so Reload is a full load of it: a navigation, not a save or a visit.
+            const [reload] = await Promise.all([tab.waitForRequest(request => request.isNavigationRequest()), tab.click('[data-notes] [data-form-reload]')]);
+            assert.equal(`${reload.method()} ${new URL(reload.url()).pathname}`, 'GET /settings', 'Reload reads the page again');
+            assert.equal(reload.headers()['x-inertia'], undefined, 'as a full page load');
+            assert.equal(requests.filter(request => request.method === 'PUT').length, 1, 'and sent nothing');
+        });
+    }
 });
 
 test('a host post refused 419 while a useSubmitForm card is saving is not taken for the form: no /kit/session, no retry, Inertia\'s error page', async () => {

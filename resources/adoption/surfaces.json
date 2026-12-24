@@ -4198,6 +4198,14 @@
       "reason": "Keeps a kit form on screen when its save fails (a 500, another error page, no response); installed by applyFormDefaults() (the form.defaults surface) and bridgeInertiaUIToasts(), so an app calls it itself only when its entry calls neither."
     },
     {
+      "ref": "@/components/Kit:kitPageHeaders",
+      "reason": "The page's own person and workspace as X-Kit-Page-User and X-Kit-Page-Workspace, for an app's own fetch that saves outside Inertia's client; Inertia's visits and useHttp send them through sendPageIdentity()."
+    },
+    {
+      "ref": "@/components/Kit:sendPageIdentity",
+      "reason": "Sends the page's own person and workspace with every write through Inertia's HTTP client, so the server refuses a stale page (409); installed by applyFormDefaults() (the form.defaults surface) and bridgeInertiaUIToasts(), so an app calls it itself only when its entry calls neither."
+    },
+    {
       "ref": "@/components/Kit:keepHistoryFresh",
       "reason": "Back and Forward read a page from before a save again; installed by applyFormDefaults() (the form.defaults surface) and bridgeInertiaUIToasts(), so an app calls it itself only when its entry calls neither."
     },

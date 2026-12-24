@@ -38,7 +38,7 @@ const REQUIRES = [
 /**
  * SessionUi files that may use workspaces and access (workspace-ui's closure). Since the splits session-ui needs only core and shell, but these classes keep
  * their `SessionUi` names: workspace-ui's controllers, widgets, search and operations, which run only with workspace-ui, and the few shared ones (PageShell,
- * PageTitle, Onboarding, SettingsNav, SettingsSections, PlaceholderRoutes, the first-run demo) that reach workspaces only once it is adopted.
+ * PageTitle, Onboarding, SettingsNav, SettingsSections, PlaceholderRoutes, the first-run demo, SessionStatusController's `in`) that reach workspaces only once it is adopted.
  * composer test:session-ui-core proves at runtime that a core and shell host loads none of it.
  */
 const SESSION_UI_WORKSPACE_FILES = [
@@ -63,6 +63,7 @@ const SESSION_UI_WORKSPACE_FILES = [
     'SessionUi/Http/PeopleModalController.php',
     'SessionUi/Http/PlaceholderController.php',
     'SessionUi/Http/SearchController.php',
+    'SessionUi/Http/SessionStatusController.php',
     'SessionUi/Http/SetupBannerController.php',
     'SessionUi/Http/TransferOwnershipModalController.php',
     'SessionUi/Http/WidgetSortController.php',

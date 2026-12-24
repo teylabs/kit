@@ -1,6 +1,6 @@
 import { Form } from '@inertiajs/vue3';
 import { getCurrentInstance, onBeforeUnmount } from 'vue';
-import { keepFormsOnFailure } from './formFrame';
+import { keepFormsOnFailure, sendPageIdentity } from './formFrame';
 import { keepHistoryFresh } from './freshHistory';
 
 type FormComponent = {
@@ -25,10 +25,14 @@ let guarded = false;
  *
  * And it installs keepFormsOnFailure() (formFrame.ts): a kit form's save that fails with a 500, another error page or no response keeps the form on screen with
  * its input, and says why inline with Try again, instead of Inertia's error modal or the error page.
+ *
+ * And sendPageIdentity() (formFrame.ts): every write sends the page's own person and workspace, so the server refuses a page drawn for someone or somewhere
+ * else than the session now has (409), instead of saving it as them or into their workspace.
  */
 export function applyFormDefaults(): boolean {
     keepHistoryFresh();
     keepFormsOnFailure();
+    sendPageIdentity();
     const form = Form as unknown as FormComponent;
 
     if (!form.props?.setDefaultsOnSuccess) {

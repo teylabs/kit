@@ -147,6 +147,14 @@ final class Onboarding
         return array_map(fn (array $step): array => ['id' => $step['id'], 'label' => $step['label'], 'order' => $step['order'], 'optional' => $step['optional']], $steps);
     }
 
+    /** Whom a registered step is about, `person` or `workspace`; null for an unknown step. */
+    public static function scope(string $id): ?string
+    {
+        self::defaults();
+
+        return self::$steps[$id]['scope'] ?? null;
+    }
+
     public static function find(string $id): ?array
     {
         return collect(self::steps())->firstWhere('id', $id);

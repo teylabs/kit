@@ -15,7 +15,7 @@ use Tey\Kit\Features\Core\ViewModels\PageViewModel;
 final class ErrorViewModel extends PageViewModel
 {
     /** Marks the request as an error page as soon as one is built, whoever renders it: no trail and no breakout strip (ErrorPage). */
-    public function __construct(private string $title, private int $status, private string $message, private string $recovery_url, private string $recovery_label, private string $home_url = '/')
+    public function __construct(private string $title, private int $status, private string $message, private string $recovery_url, private string $recovery_label, private string $home_url = '/', private ?string $code = null)
     {
         ErrorPage::mark(request());
     }
@@ -49,5 +49,11 @@ final class ErrorViewModel extends PageViewModel
     public function home_url(): string
     {
         return $this->home_url;
+    }
+
+    /** The refusal's code (`session_changed`, `workspace_changed`, `http_404`, a registered code), so a kit form can tell a stale page's 409 from another. */
+    public function code(): ?string
+    {
+        return $this->code;
     }
 }

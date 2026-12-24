@@ -476,6 +476,26 @@ try {
     $jsonStray = $send($people['owner'], 'POST', $approveUrl, ['_token' => $csrf, 'token_id' => $webToken->id, 'scopes' => ['mcp:act'], 'intent_key' => 'web-json', 'stray_field' => 'x'], ['HTTP_ACCEPT' => 'application/json']);
     httpCheck($jsonStray->getStatusCode() === 422 && str_contains((string) $jsonStray->getContent(), 'unknown_arguments'), 'a JSON caller sending an argument it does not name is still refused (422 unknown_arguments)');
 
+    // Agent Integration under a sign-in swap: the owner's Connections page is drawn, then the admin (a member too) signs in in the same browser, and the
+    // owner's tab approves the owner's token. The session's CSRF token matches (one browser), so only the page's ids can tell. With session-ui's MatchPageUser
+    // in `web` (a session-ui host's group), it is refused 409 session_changed; without the header (the fail-open), the operation still refuses a token that
+    // is not the acting person's. A page drawn for another workspace is refused 409 workspace_changed by ResolveWorkspace.
+    $app['router']->middlewareGroup('web', [Illuminate\Session\Middleware\StartSession::class, EnforcedCsrf::class, Tey\Kit\Features\SessionUi\Http\Middleware\MatchPageUser::class]);
+    $swapToken = Token::query()->forceCreate(['id' => bin2hex(random_bytes(40)), 'user_id' => $people['owner']->id, 'client_id' => $client->id, 'name' => null, 'scopes' => ['mcp:use', 'mcp:act'], 'revoked' => false, 'expires_at' => now()->addHour()]);
+    $approval = ['_token' => $csrf, 'token_id' => $swapToken->id, 'scopes' => ['mcp:act'], 'intent_key' => 'swap'];
+    $ownerPage = [...$inertia, 'HTTP_X_KIT_PAGE_USER' => (string) $people['owner']->id, 'HTTP_X_KIT_PAGE_WORKSPACE' => (string) $workspace->id];
+    $swapped = $send($people['admin'], 'POST', $approveUrl, $approval, $ownerPage);
+    // This host has no error page (no session-ui), so the refusal is StalePage's message as text.
+    httpCheck($swapped->getStatusCode() === 409 && str_contains((string) $swapped->getContent(), 'signed in as someone else') && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->doesntExist(), 'Agent Integration: the owner\'s Approve sent with the admin signed in is refused 409 session_changed, and no connection is made (got '.$swapped->getStatusCode().')');
+    $headerless = $send($people['admin'], 'POST', $approveUrl, $approval, $inertia);
+    httpCheck($headerless->getStatusCode() >= 400 && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->doesntExist(), 'Agent Integration: without the header the admin still cannot bind the owner\'s token (got '.$headerless->getStatusCode().')');
+    $elsewhere = $send($people['owner'], 'POST', $approveUrl, $approval, [...$ownerPage, 'HTTP_X_KIT_PAGE_WORKSPACE' => (string) ($workspace->id + 1000)]);
+    httpCheck($elsewhere->getStatusCode() === 409 && str_contains((string) $elsewhere->getContent(), 'Another workspace was opened') && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->doesntExist(), 'Agent Integration: an Approve from a page drawn for another workspace is refused 409 workspace_changed (got '.$elsewhere->getStatusCode().')');
+    $own = $send($people['owner'], 'POST', $approveUrl, $approval, $ownerPage);
+    httpCheck($own->isRedirect() && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->whereNull('revoked_at')->exists(), 'Agent Integration: the owner\'s own page, with its own ids, binds it');
+    DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->update(['revoked_at' => now()]);
+    $app['router']->middlewareGroup('web', [Illuminate\Session\Middleware\StartSession::class, EnforcedCsrf::class]);
+
     // The browser job's recorded Approve (tests/fixtures/form-payloads/consent.json, the page's form fields in order) posted as the browser encodes it. Only
     // the values the server issued or owns are swapped in by name (the CSRF and auth tokens, the workspace id, the grant's scope); the field names and
     // their shape (`grants[]`) are the recorded ones.

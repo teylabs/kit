@@ -333,6 +333,20 @@ test('httpSubmit: a 500 and a network failure reject', async () => {
     assert.deepEqual({ ...offline.errors }, { _form: SAVE_FAILURE_MESSAGES.offline });
 });
 
+// The bodies are tests/fixtures/stale-page-409.json, the same file the PHP side checks StalePage's JSON refusal against (AccountFormPayloadsCheck).
+const stalePage = JSON.parse(readFileSync(new URL('../fixtures/stale-page-409.json', import.meta.url), 'utf8'));
+test('a stale page\'s 409 (a fetch Response or a useHttp error): session_changed is the expired message, workspace_changed the switched one, neither a conflict', async () => {
+    for (const [code, message] of [['session_changed', SAVE_FAILURE_MESSAGES.expired], ['workspace_changed', SAVE_FAILURE_MESSAGES.switched]]) {
+        const { status, body } = stalePage[code];
+        for (const thrown of [json(status, body), httpError(status, body)]) {
+            const form = useSubmitForm({ title: '' }, reject(thrown));
+            assert.equal(await form.submit(), false);
+            assert.deepEqual({ ...form.errors }, { _form: message }, code);
+            assert.equal(form.conflict, false, `${code} is not a stale-write conflict`);
+        }
+    }
+});
+
 test('a 419 (a fetch Response or a useHttp error) is the expired message, not the generic one', async () => {
     for (const thrown of [json(419, { message: 'CSRF token mismatch.' }), httpError(419, { message: 'CSRF token mismatch.' })]) {
         const form = useSubmitForm({ title: '' }, reject(thrown));

@@ -1,22 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { copyFileSync, mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // The stub is TypeScript with a .stub suffix; node strips types from a plain .ts copy. The transport is faked: no network.
 const dir = mkdtempSync(join(tmpdir(), 'kit-direct-upload-'));
-copyFileSync(
-    new URL(
-        '../../resources/js/components/Kit/Form/directUpload.ts',
-        import.meta.url,
-    ),
+// pageIdentity reads the Inertia page; here it is a stand-in that names user 7 in workspace 3, as a page's kitSession would.
+writeFileSync(join(dir, 'pageIdentity.ts'), "export const kitPageHeaders = () => ({ 'X-Kit-Page-User': '7', 'X-Kit-Page-Workspace': '3' });\n");
+writeFileSync(
     join(dir, 'directUpload.ts'),
+    readFileSync(
+        new URL(
+            '../../resources/js/components/Kit/Form/directUpload.ts',
+            import.meta.url,
+        ),
+        'utf8',
+    ).replace("from './pageIdentity';", "from './pageIdentity.ts';"),
 );
-const { directUpload, mutationFor, DirectUploadError } = await import(
-    pathToFileURL(join(dir, 'directUpload.ts')).href
-);
+const { directUpload, mutationFor, DirectUploadError, browserTransport } =
+    await import(pathToFileURL(join(dir, 'directUpload.ts')).href);
+
+test('the browser transport sends the page\'s own person and workspace (kitPageHeaders) with each request to the kit, so a stale page\'s upload is refused like its save', async () => {
+    const sent = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+        sent.push(init.headers);
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+        await browserTransport.json('/uploads', { a: 1 });
+        await browserTransport.form('/uploads/confirm', new FormData());
+    } finally {
+        globalThis.fetch = original;
+    }
+    assert.equal(sent.length, 2);
+    for (const headers of sent) {
+        assert.equal(headers['X-Kit-Page-User'], '7');
+        assert.equal(headers['X-Kit-Page-Workspace'], '3');
+        assert.equal(headers.Accept, 'application/json');
+    }
+});
 
 const routes = { request: '/uploads', confirm: '/uploads/confirm' };
 function fake(

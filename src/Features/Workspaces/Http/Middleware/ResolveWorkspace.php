@@ -11,6 +11,7 @@ use RuntimeException;
 use Tey\Concierge\Contracts\Member;
 use Tey\Concierge\Contracts\Workspace;
 use Tey\Kit\Features\Core\RequestMemo;
+use Tey\Kit\Features\Core\StalePage;
 use Tey\Kit\Features\Core\Toast;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
@@ -24,6 +25,9 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
  * and the tenant that was current before comes back afterwards, even on failure. Terminating callbacks the request
  * registers run inside the workspace too, and the tenant is restored after them even when one throws. What each person
  * may do in the workspace is still decided by each operation: an active member without the permission gets a 403.
+ *
+ * A write (not a GET) whose page was drawn for another workspace (the `X-Kit-Page-Workspace` header, StalePage) is refused 409 `workspace_changed` once the
+ * member is known, before the session's workspace moves; a request without the header is not checked.
  *
  * A workspace being deleted (closed, `deleting_at`) opens no page: its members are sent to the workspace list with a notice that the deletion is in
  * progress (a JSON request is refused `workspace_deleting`); anyone else finds it absent, as before.
@@ -39,6 +43,12 @@ class ResolveWorkspace
         if ($slug === null) {
             $workspace = $this->current($request);
             if ($workspace === null) {
+                // A write from a page drawn for a workspace the session no longer resolves to (left, or a second one joined with none remembered) is that
+                // page's refusal, not a redirect to the chooser that would swap the page and lose its form.
+                if (StalePage::drawn($request, StalePage::WORKSPACE_HEADER) !== null) {
+                    return StalePage::refuse(StalePage::WORKSPACE_CHANGED, $request);
+                }
+
                 return redirect(WorkspaceUrl::chooser());
             }
         } else {
@@ -65,6 +75,14 @@ class ResolveWorkspace
         if ($user === null || ! RequestMemo::membership($user, $workspace)?->isActive()) {
             throw new RuntimeException('workspace_not_found');
         }
+        // A write from a page drawn for another workspace (StalePage): a short-form page whose session has since opened another workspace in another tab.
+        // Refused before the session moves or anything runs in this workspace, and only after the membership check, so the answer never says a slug exists.
+        $drawn = StalePage::drawn($request, StalePage::WORKSPACE_HEADER);
+        if ($drawn !== null && $drawn !== (string) $workspace->getKey()) {
+            return StalePage::refuse(StalePage::WORKSPACE_CHANGED, $request);
+        }
+        // The workspace this page is drawn for: session-ui's `kitSession` share names it, and the page's writes send it back.
+        $request->attributes->set('kit.page_workspace', (int) $workspace->getKey());
         $request->session()->put('kit.workspace', $workspace->getKey());
         // The page and its layout look the workspace up by id (settings pages, their navigation): this row answers them.
         Workspaces::remember($workspace);

@@ -75,7 +75,7 @@ final class ErrorPages
         [$message, $url, $action] = $status === 419
             ? [$message ?? 'This page was open too long, so it expired. Reload it and try again.', ($request->hasSession() ? $request->session()->previousUrl() : null) ?? '/', 'Reload the page']
             : [$message ?? ($status === 404 ? 'This page doesn’t exist. It may have moved, or the link may be wrong.' : 'This request is unavailable. Your access or the resource may have changed.'), ...$home];
-        $response = Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message, $url, $action, $home[0]))->toResponse($request)->setStatusCode($status);
+        $response = Inertia::render('Workspace/Error/Page', new ErrorViewModel($label, $status, $message, $url, $action, $home[0], $code))->toResponse($request)->setStatusCode($status);
         $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
 
         return $response;

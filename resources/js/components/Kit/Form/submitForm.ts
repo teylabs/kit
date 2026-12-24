@@ -14,7 +14,8 @@ import { errorJson, responseJson } from '../http';
  * `resetOnSuccess` fields go back to their defaults from before the submit, and `recentlySuccessful` is true for about 2 seconds. A failure is read in this order:
  *   1. a SubmitError: its field messages, and its summary as `_form`;
  *   2. a thrown fetch Response, or an error with a `response` (Inertia's useHttp / HttpResponseError), read through http.ts: a 422 whose `errors` is Laravel's shape
- *      maps to the fields; a 409 `{ error: 'stale_write' }` sets `conflict` (and a `_form` line); a 419 is the expired message (SAVE_FAILURE_MESSAGES.expired);
+ *      maps to the fields; a 409 `{ error: 'stale_write' }` sets `conflict` (and a `_form` line); a 419, or a 409 `{ code: 'session_changed' }` (someone else
+ *      signed in in another tab), is the expired message (SAVE_FAILURE_MESSAGES.expired); a 409 `{ code: 'workspace_changed' }` is the switched message;
  *      any other status is the generic `_form` message;
  *   3. a thrown plain object of Laravel's 422 shape (field => list of strings) maps to the fields;
  *   4. a network failure (fetch's TypeError, or useHttp's HttpNetworkError) is the offline message (SAVE_FAILURE_MESSAGES.offline);
@@ -46,7 +47,9 @@ export const SAVE_FAILURE_MESSAGES = {
         'Your session ended. Sign in, then save again. Your changes are still here.',
     server: 'Something went wrong on our side. Your changes are still here.',
     offline:
-        "You're offline, so this wasn't saved. Your changes are still here.",
+        'The connection dropped. This may already be saved, so check before you try again.',
+    switched:
+        "You opened another workspace in another tab, so this wasn't saved. Reload the page, check the workspace, then save again.",
 } as const;
 const SUCCESS_MS = 2000;
 
@@ -394,6 +397,7 @@ export async function readFailure(error: unknown): Promise<Failure> {
         const body = response.body as {
             errors?: unknown;
             error?: unknown;
+            code?: unknown;
         } | null;
         if (response.status === 422 && body && isLaravelErrors(body.errors))
             return { errors: fieldErrors(body.errors, first), conflict: false };
@@ -402,8 +406,14 @@ export async function readFailure(error: unknown): Promise<Failure> {
                 errors: { _form: SUBMIT_CONFLICT_MESSAGE },
                 conflict: true,
             };
-        if (response.status === 419)
+        // A stale page (StalePage's 409 `code`): someone else signed in here reads as an ended session; another workspace opened here says so.
+        if (
+            response.status === 419 ||
+            (response.status === 409 && body?.code === 'session_changed')
+        )
             return generic(SAVE_FAILURE_MESSAGES.expired);
+        if (response.status === 409 && body?.code === 'workspace_changed')
+            return generic(SAVE_FAILURE_MESSAGES.switched);
         return generic(SUBMIT_GENERIC_MESSAGE);
     }
     if (isLaravelErrors(error))

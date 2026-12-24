@@ -5,7 +5,9 @@
  * One mutation id per File, so a retry of the same file replays the same upload. Every step that is not a 2xx rejects with a DirectUploadError.
  * With a `complete` route the client offers S3 multipart (docs/media.md › Large files): a `MULTIPART` ticket is uploaded in parts, a few at a time
  * with retries, then the parts' ETags go to `complete`. A failed or cancelled multipart upload is sent to `abort` when the host gives one.
+ * Each request and confirm sends the page's own person and workspace (kitPageHeaders), so a stale page's upload is refused like its save (StalePage).
  */
+import { kitPageHeaders } from './pageIdentity';
 export type DirectRoutes = {
     request: string;
     confirm: string;
@@ -132,7 +134,12 @@ async function send(
         method: 'POST',
         body,
         credentials: 'same-origin',
-        headers: { Accept: 'application/json', ...xsrf(), ...headers },
+        headers: {
+            Accept: 'application/json',
+            ...xsrf(),
+            ...kitPageHeaders(),
+            ...headers,
+        },
     });
     return {
         status: response.status,

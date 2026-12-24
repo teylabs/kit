@@ -52,7 +52,8 @@ import {
  * with its kind) with a Try again button that submits the form again, and the status "Not saved". It clears on the next submit, edit or successful save. Only this
  * form's own save is kept: each submit the bar lets through claims the next visit (useSaveFailure's claim()). A 419 asks GET /kit/session first, as the
  * page's own person, and sends the save again once on its own while they are still signed in (Save is disabled while it asks); signed out, or signed in as
- * someone else, the line links to sign in (a new tab).
+ * someone else (a 409 `session_changed` too), the line links to sign in (a new tab). A 409 `workspace_changed` (another workspace opened in another tab) shows
+ * the `switched` line with Reload in place of Try again, and is never sent again.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press. `destructive` draws it as the destructive button (a Modal
@@ -271,6 +272,8 @@ saveFailure = useSaveFailure(
     () => bar.value?.closest('form'),
 );
 const { failure, checking, signInUrl, canRetry, retry } = saveFailure;
+// A `switched` failure (another workspace opened in another tab) is fixed only by reading the page again: never retried.
+const reloadPage = () => window.location.reload();
 let ownForm: HTMLFormElement | null | undefined;
 onMounted(() => {
     const form = bar.value?.closest('form');
@@ -350,6 +353,16 @@ onBeforeUnmount(() => {
                 >Sign in</a
             >
             <Button
+                v-if="failure.kind === 'switched'"
+                variant="secondary"
+                size="sm"
+                type="button"
+                data-form-reload
+                @click="reloadPage"
+                >Reload</Button
+            >
+            <Button
+                v-else
                 variant="secondary"
                 size="sm"
                 type="button"

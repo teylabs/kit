@@ -1,0 +1,16 @@
+{
+    "session_changed": {
+        "status": 409,
+        "body": {
+            "message": "This browser is now signed in as someone else, so nothing was saved. Reload the page.",
+            "code": "session_changed"
+        }
+    },
+    "workspace_changed": {
+        "status": 409,
+        "body": {
+            "message": "Another workspace was opened in this browser after this page, so nothing was saved. Reload the page, check the workspace, then save again.",
+            "code": "workspace_changed"
+        }
+    }
+}
