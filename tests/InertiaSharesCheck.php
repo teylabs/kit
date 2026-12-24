@@ -235,7 +235,7 @@ function sharesProps(Response $response): array
 }
 
 $inertia = ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
-$kitKeys = ['kitPassword', 'passkeyOffer', 'environment', 'kitTimezone', 'kitClock', 'shell', 'kitUi', 'kitToasts', 'kitNumber', 'kitSession'];
+$kitKeys = ['kitPassword', 'passkeyOffer', 'environment', 'kitTimezone', 'kitClock', 'shell', 'kitUi', 'kitToasts', 'kitNumber', 'pageSession', 'kitSession'];
 $has = fn (array $props, array $keys): bool => array_diff($keys, array_keys($props)) === [];
 
 try {

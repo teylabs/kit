@@ -675,6 +675,7 @@ export { applyFormDefaults } from './Form/formDefaults';
 export { keepHistoryFresh } from './Form/freshHistory';
 export { keepFormsOnFailure, sendPageIdentity } from './Form/formFrame';
 export { kitPageHeaders } from './Form/pageIdentity';
+export type { PageSession } from './Form/pageIdentity';
 export type { SaveFailure, SaveFailureKind } from './Form/formFrame';
 export { default as TextTruncate } from './Text/TextTruncate.vue';
 export { default as TextCopy } from './Text/TextCopy.vue';

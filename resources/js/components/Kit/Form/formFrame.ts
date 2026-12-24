@@ -306,7 +306,7 @@ let failuresKept = false;
  * Keeps a kit form on screen when its save fails (applyFormDefaults() installs it once). The save's own visit is the first visit other than a GET that starts
  * after a FormActions let its form's submit through; that visit's own `onHttpException` and `onNetworkError` are wrapped (after any the page passed), so its
  * error page, Inertia's modal for a non-Inertia response, and the unhandled rejection of a network failure give way to the failure shown inline with Try
- * again (a 419 asks GET /kit/session first, and retries once on its own while the same person is still signed in: useSaveFailure). Its `onSuccess` clears a
+ * again (a 419 asks the session check first, and retries once on its own while the same person is still signed in: useSaveFailure). Its `onSuccess` clears a
  * failure still showing. No global listener: any other visit, a host's own post or an async reload sent meanwhile, keeps
  * Inertia's default and never marks the form, and so do a Workbench, a host's own form and a 500 in a dev build.
  */
@@ -342,26 +342,25 @@ export function keepFormsOnFailure(): void {
     });
 }
 
-/** What GET /kit/session answered: `signedIn` (the page's person, in its workspace), and whether the workspace is why not. */
+/** What the session check answered: `signedIn` (the page's person, in its workspace), and whether the workspace is why not. */
 export type SessionCheck = { signedIn: boolean; workspaceMatches: boolean };
 
-// GET /kit/session with `query`: its JSON body, or null with no answer.
+// GET `path` (the session check, from the `pageSession` share) with `query`: its JSON body, or null with no answer or no path (no session-ui).
 async function askSession(
+    path: string | null,
     query: URLSearchParams,
 ): Promise<Record<string, unknown> | null> {
+    if (path === null) return null;
     const search = query.toString();
     try {
-        const response = await fetch(
-            `/kit/session${search ? `?${search}` : ''}`,
-            {
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                credentials: 'same-origin',
-                cache: 'no-store',
+        const response = await fetch(`${path}${search ? `?${search}` : ''}`, {
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
             },
-        );
+            credentials: 'same-origin',
+            cache: 'no-store',
+        });
         if (!response.ok) return null;
         const body = (await response.json()) as unknown;
         return body && typeof body === 'object'
@@ -373,13 +372,14 @@ async function askSession(
 }
 
 /**
- * GET /kit/session?as=<id>&in=<workspace id> (session-ui's SessionStatusController): whether this browser is still signed in as the person this page was
+ * GET `path`?as=<id>&in=<workspace id> (session-ui's SessionStatusController, at `kit.routes.session-ui.check_path`, `/session`): whether this browser is still signed in as the person this page was
  * rendered for, in the workspace it was rendered for (`in` is left out on a personal page). `workspaceMatches` is false only when that person is signed in
  * but the session is in another workspace (or none: a remember-me cookie that restarted the session): the save must not be retried there. Signed in as
  * someone else (they signed out and back in as another person in another tab) answers not signed in. Its answer carries a fresh XSRF-TOKEN cookie, which
  * Inertia sends on the next visit. No answer reads as signed out.
  */
 export async function stillSignedIn(
+    path: string | null,
     as: string | null,
     inWorkspace: string | null = null,
 ): Promise<SessionCheck> {
@@ -387,7 +387,7 @@ export async function stillSignedIn(
     if (as === null) return signedOut;
     const query = new URLSearchParams({ as });
     if (inWorkspace !== null) query.set('in', inWorkspace);
-    const body = await askSession(query);
+    const body = await askSession(path, query);
     if (body === null) return signedOut;
     return {
         signedIn: body.signed_in === true,
@@ -396,18 +396,18 @@ export async function stillSignedIn(
 }
 
 /**
- * GET /kit/session with no `as`, for a page drawn for a guest (`kitSession.user` null): true while no one is signed in in this browser, false once
+ * GET `path` with no `as`, for a page drawn for a guest (`pageSession.user` null): true while no one is signed in in this browser, false once
  * someone has signed in since (the page's save must not go as them), null with no answer (or a server that doesn't say). Its answer carries a fresh
  * XSRF-TOKEN cookie, which Inertia sends on the next visit.
  */
-export async function stillGuest(): Promise<boolean | null> {
-    const guest = (await askSession(new URLSearchParams()))?.guest;
+export async function stillGuest(path: string | null): Promise<boolean | null> {
+    const guest = (await askSession(path, new URLSearchParams()))?.guest;
     return typeof guest === 'boolean' ? guest : null;
 }
 
 type SessionProps = {
     shell?: { links?: { sign_in?: unknown } };
-    kitSession?: { user?: unknown; workspace?: unknown };
+    pageSession?: { user?: unknown; workspace?: unknown; path?: unknown };
 };
 
 let identitySent = false;
@@ -446,11 +446,11 @@ export function sendPageIdentity(): void {
  * A FormActions' failed save (keepFormsOnFailure): `failure` until the next submit, edit or successful save, and `retry()`, which submits the form again.
  * `claim()` is called for each submit the bar lets through, so the next visit is this form's save. An `offline` failure can't be retried while the browser
  * says it is offline; the `online` event turns Try again back on, and it is never retried on its own: a request that failed on the network may still have
- * been written. An `expired` one (a 419) asks GET /kit/session first, as the page's own person in its own workspace (`kitSession`): still signed in as them
+ * been written. An `expired` one (a 419) asks the session check first (GET at the `pageSession` share's `path`), as the page's own person in its own workspace (`pageSession`): still signed in as them
  * there (a rotated token, or a remember-me cookie that restarted the session), the save is sent again once on its own, with the fresh token; signed out, or
  * signed in as someone else, the failure shows with a Sign in link (the shell's, opened in a new tab), and Try again asks again before it submits; signed
- * in as them but in another workspace (or none), it becomes `switched`, which is never retried. A page drawn for a guest (`kitSession.user` null: a
- * public form) asks GET /kit/session with no `as` instead: still a guest, the save is sent again once with the fresh token; someone signed in since, it
+ * in as them but in another workspace (or none), it becomes `switched`, which is never retried. A page drawn for a guest (`pageSession.user` null: a
+ * public form) asks the session check with no `as` instead: still a guest, the save is sent again once with the fresh token; someone signed in since, it
  * becomes `switched` (its own line) and is not retried; no answer, or a second 419, shows `expired` with the guest line and no Sign in link. While a check is out
  * `checking` is true (FormActions disables Save); a submit meanwhile cancels the retry it would have sent, and a person's own submit makes the next 419
  * retry once again. A retry the browser refuses to submit (failed validation), or the bar swallows (Save blocked meanwhile), shows the failure instead.
@@ -469,15 +469,24 @@ export function useSaveFailure(
         // No Inertia page (a test mount): signed out, the default sign-in address.
     }
     const props = () => (page?.props ?? {}) as SessionProps;
-    // Drawn for a guest: session-ui shared `kitSession` with no user (a public form). Without the share (no session-ui) it is not one.
-    const guestPage = () => props().kitSession?.user === null;
+    // Drawn for a guest: session-ui shared `pageSession` with no user (a public form). Without the share (no session-ui) it is not one.
+    const guestPage = () => props().pageSession?.user === null;
     // A guest page's 419 links nowhere: no one was signed in to begin with.
     const signInUrl = computed(() => {
         if (guestPage()) return null;
         const url = props().shell?.links?.sign_in;
         return typeof url === 'string' ? url : '/login';
     });
-    const pageUser = () => pageId(props().kitSession?.user);
+    const pageUser = () => pageId(props().pageSession?.user);
+    // The session check's path, as session-ui shares it; null without session-ui (or its routes off), and the check is then no answer.
+    const checkPath = () => {
+        const path = props().pageSession?.path;
+        return typeof path === 'string' &&
+            path.startsWith('/') &&
+            !path.startsWith('//')
+            ? path
+            : null;
+    };
     // `retried`: this save's one automatic retry after a 419 is spent; `automatic`: the submit about to run is that retry; `attempt` counts submits, so a
     // check that comes back after a newer submit sends nothing.
     let retried = false;
@@ -495,7 +504,7 @@ export function useSaveFailure(
                 resolve();
             });
         });
-    const pageWorkspace = () => pageId(props().kitSession?.workspace);
+    const pageWorkspace = () => pageId(props().pageSession?.workspace);
     const switched: SaveFailure = {
         kind: 'switched',
         message: SAVE_FAILURE_MESSAGES.switched,
@@ -511,19 +520,23 @@ export function useSaveFailure(
     // Whether the save may go again (null), else the failure to show. The page's person must still be signed in, in the page's workspace: signed in
     // but elsewhere (a remember-me restart with no remembered workspace, another workspace opened meanwhile), the failure becomes `switched`, which is
     // never retried. A guest page needs the browser still a guest: someone signed in since is `switched` too, not retried.
-    // A guest page sends no X-Kit-Page-User, so nothing on the server refuses a retry sent just after a sign-in that came between the check and the retry.
+    // A guest page sends no X-Page-User, so nothing on the server refuses a retry sent just after a sign-in that came between the check and the retry.
     async function recheck(expired: SaveFailure): Promise<SaveFailure | null> {
         checking.value = true;
         try {
             if (guestPage()) {
-                const guest = await stillGuest();
+                const guest = await stillGuest(checkPath());
                 return guest === true
                     ? null
                     : guest === false
                       ? signedInSince
                       : expired;
             }
-            const check = await stillSignedIn(pageUser(), pageWorkspace());
+            const check = await stillSignedIn(
+                checkPath(),
+                pageUser(),
+                pageWorkspace(),
+            );
             if (check.signedIn) return null;
             return check.workspaceMatches ? expired : switched;
         } finally {

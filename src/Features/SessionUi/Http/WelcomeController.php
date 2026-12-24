@@ -35,7 +35,7 @@ class WelcomeController
 
     /**
      * A workspace step (scope `workspace`, such as its timezone) is about the session's welcome workspace, which every dashboard visit moves: its page names
-     * that workspace (`kit.page_workspace`, so `kitSession` carries it and its writes send it back), and a write whose page was drawn for another one (a
+     * that workspace (`kit.page_workspace`, so the `pageSession` share carries it and its writes send it back), and a write whose page was drawn for another one (a
      * dashboard opened in another tab since) is refused 409 `workspace_changed` (StalePage). A person's own steps are not checked: they are about no workspace.
      */
     public static function staleWorkspace(Request $request, string $step): mixed

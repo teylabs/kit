@@ -483,13 +483,13 @@ try {
     $app['router']->middlewareGroup('web', [Illuminate\Session\Middleware\StartSession::class, EnforcedCsrf::class, Tey\Kit\Features\SessionUi\Http\Middleware\MatchPageUser::class]);
     $swapToken = Token::query()->forceCreate(['id' => bin2hex(random_bytes(40)), 'user_id' => $people['owner']->id, 'client_id' => $client->id, 'name' => null, 'scopes' => ['mcp:use', 'mcp:act'], 'revoked' => false, 'expires_at' => now()->addHour()]);
     $approval = ['_token' => $csrf, 'token_id' => $swapToken->id, 'scopes' => ['mcp:act'], 'intent_key' => 'swap'];
-    $ownerPage = [...$inertia, 'HTTP_X_KIT_PAGE_USER' => (string) $people['owner']->id, 'HTTP_X_KIT_PAGE_WORKSPACE' => (string) $workspace->id];
+    $ownerPage = [...$inertia, 'HTTP_X_PAGE_USER' => (string) $people['owner']->id, 'HTTP_X_PAGE_WORKSPACE' => (string) $workspace->id];
     $swapped = $send($people['admin'], 'POST', $approveUrl, $approval, $ownerPage);
     // This host has no error page (no session-ui), so the refusal is StalePage's message as text.
     httpCheck($swapped->getStatusCode() === 409 && str_contains((string) $swapped->getContent(), 'signed in as someone else') && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->doesntExist(), 'Agent Integration: the owner\'s Approve sent with the admin signed in is refused 409 session_changed, and no connection is made (got '.$swapped->getStatusCode().')');
     $headerless = $send($people['admin'], 'POST', $approveUrl, $approval, $inertia);
     httpCheck($headerless->getStatusCode() >= 400 && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->doesntExist(), 'Agent Integration: without the header the admin still cannot bind the owner\'s token (got '.$headerless->getStatusCode().')');
-    $elsewhere = $send($people['owner'], 'POST', $approveUrl, $approval, [...$ownerPage, 'HTTP_X_KIT_PAGE_WORKSPACE' => (string) ($workspace->id + 1000)]);
+    $elsewhere = $send($people['owner'], 'POST', $approveUrl, $approval, [...$ownerPage, 'HTTP_X_PAGE_WORKSPACE' => (string) ($workspace->id + 1000)]);
     httpCheck($elsewhere->getStatusCode() === 409 && str_contains((string) $elsewhere->getContent(), 'Another workspace was opened') && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->doesntExist(), 'Agent Integration: an Approve from a page drawn for another workspace is refused 409 workspace_changed (got '.$elsewhere->getStatusCode().')');
     $own = $send($people['owner'], 'POST', $approveUrl, $approval, $ownerPage);
     httpCheck($own->isRedirect() && DB::table('mcp_connections')->where('oauth_token_id', $swapToken->id)->whereNull('revoked_at')->exists(), 'Agent Integration: the owner\'s own page, with its own ids, binds it');

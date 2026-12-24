@@ -26,7 +26,7 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
  * registers run inside the workspace too, and the tenant is restored after them even when one throws. What each person
  * may do in the workspace is still decided by each operation: an active member without the permission gets a 403.
  *
- * A write (not a GET) whose page was drawn for another workspace (the `X-Kit-Page-Workspace` header, StalePage) is refused 409 `workspace_changed` once the
+ * A write (not a GET) whose page was drawn for another workspace (the `X-Page-Workspace` header, StalePage) is refused 409 `workspace_changed` once the
  * member is known, before the session's workspace moves; a request without the header is not checked.
  *
  * A workspace being deleted (closed, `deleting_at`) opens no page: its members are sent to the workspace list with a notice that the deletion is in
@@ -81,7 +81,7 @@ class ResolveWorkspace
         if ($drawn !== null && $drawn !== (string) $workspace->getKey()) {
             return StalePage::refuse(StalePage::WORKSPACE_CHANGED, $request);
         }
-        // The workspace this page is drawn for: session-ui's `kitSession` share names it, and the page's writes send it back.
+        // The workspace this page is drawn for: session-ui's `pageSession` share names it, and the page's writes send it back.
         $request->attributes->set('kit.page_workspace', (int) $workspace->getKey());
         $request->session()->put('kit.workspace', $workspace->getKey());
         // The page and its layout look the workspace up by id (settings pages, their navigation): this row answers them.

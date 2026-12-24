@@ -75,7 +75,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         // `kit.routes.session-ui.<group> => false` switches one group off (SessionUiRoutes); an unknown key or a non-boolean stops the boot here.
         SessionUiRoutes::validate();
         $registry->routes(__DIR__.'/routes/session.php', 'web', $routes);
-        // GET /kit/session, for a kit form whose save came back 419 (SessionStatusController): never prefixed or renamed, but behind session-ui's middleware (a
+        // The session check, for a kit form whose save came back 419 (SessionStatusController): at `kit.routes.session-ui.check_path` (`/session`, checked
+        // by validate() above; a host route at that path stops the boot as the routes load, one that answers it first is logged), with the deprecated /kit/session beside it for one release; never prefixed or renamed, but behind session-ui's middleware (a
         // host's noindex header, say), and left out with the rest when session-ui's routes are.
         $registry->routes(__DIR__.'/routes/kit-session.php', 'web', ['enabled' => $routes['enabled'] ?? true, 'middleware' => $routes['middleware'] ?? []]);
         // Profile, Password and Security as personal sections, on a host without workspace-ui that turns the account home on (workspace-ui registers them otherwise).
@@ -115,6 +116,12 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         $this->app->instance('kit.error-page-missing', fn (): bool => ! app(Registry::class)->hasOwnErrorPage() && ErrorPages::missing());
     }
 
+    /** The signed-in person's id for the page shares (`pageSession`, `kitSession`); null for a guest. */
+    private static function pageUser(): mixed
+    {
+        return Users::is($user = request()->user('web')) ? $user->getAuthIdentifier() : null;
+    }
+
     /** @return ?array{url: string, email: string} Concierge's local sign-in offer, as the login page takes it; null when Concierge is not booted or offers none. */
     /** The "Create an account" link on sign in: while Fortify's registration feature is on and anyone may register (Concierge's open mode, where Concierge is installed). */
     private static function registerLink(): ?string
@@ -148,6 +155,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         if (config('kit.routes.session-ui.account') === true && (string) config('kit.routes.session-ui.prefix', '') !== '') {
             throw new InvalidArgumentException('kit.routes.session-ui.account needs session-ui\'s routes at the root: the account pages link to /me. Remove kit.routes.session-ui.prefix or the account key.');
         }
+        // A bad kit.routes.session-ui.check_path stops a cached boot too (contribute() checks it otherwise): the `pageSession` share sends it to every page.
+        SessionUiRoutes::checkPath();
         // Stored rows name these models by alias, never by class, whichever class config names (kit.models).
         Kit::aliases('security_event');
         // The kit's password policy (PasswordPolicy): 8 characters, not breached, no composition rules. A host's own Password::defaults() boots later and wins.
@@ -167,9 +176,14 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
             // The viewer's timezone for timed values (DateTime, the pickers): a calendar date never uses it.
             'kitTimezone' => fn (): string => ClientTimezone::forViewer(request()),
             // Who and where this page was rendered for: the user's id (null for a guest), and the workspace ResolveWorkspace resolved for it (null on a
-            // personal page). The kit's client sends both back on every write (X-Kit-Page-User, X-Kit-Page-Workspace), and a mismatch is refused 409
-            // (StalePage); a kit form whose save came back 419 asks GET /kit/session?as=<user> whether that same person is still signed in before it retries.
-            'kitSession' => fn (): array => ['user' => Users::is($user = request()->user('web')) ? $user->getAuthIdentifier() : null, 'workspace' => request()->attributes->get('kit.page_workspace')],
+            // personal page). The kit's client sends both back on every write (X-Page-User, X-Page-Workspace), and a mismatch is refused 409
+            // (StalePage); a kit form whose save came back 419 asks GET `path`?as=<user> (the session check, null while session-ui's routes are off)
+            // whether that same person is still signed in before it retries. Like every kit prop it yields to a host's own `pageSession`, and then the
+            // check fails open: the client sends no ids it can't read, and a 419 asks nothing.
+            'pageSession' => fn (): array => ['user' => self::pageUser(), 'workspace' => request()->attributes->get('kit.page_workspace'), 'path' => config('kit.routes.session-ui.enabled', true) !== false ? SessionUiRoutes::checkPath() : null],
+            // Deprecated: the same ids under the name before 0.187, for a tab still running 0.186's client (a host whose Inertia asset version didn't
+            // change, so its visits keep that client), which reads `kitSession` and sends X-Kit-Page-*. Removed in the next release with those aliases.
+            'kitSession' => fn (): array => ['user' => self::pageUser(), 'workspace' => request()->attributes->get('kit.page_workspace')],
             // The page each of the viewer's workspaces opens on (PageShell::landings()), as `{id, url}`: an optional prop, never in a page's own response,
             // asked for by the switcher's partial reload when it opens (pages/Workspace/Partials/workspaceLandings.ts), so a page costs the same with any number.
             'kitSwitcherLandings' => Inertia::optional(fn (): array => array_map(fn (int $id, ?string $url): array => ['id' => $id, 'url' => $url], array_keys($landings = app(PageShell::class)->landings(request())), $landings)),

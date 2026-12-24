@@ -327,7 +327,7 @@ try {
     $named = registryFor(['core', 'workspaces', 'access', 'shell', 'session-ui', 'workspace-ui'], ['routes' => ['session-ui' => ['name' => 'kit.', 'prefix' => 'k', 'middleware' => ['robots']], 'workspace-ui' => ['name' => 'other.']]]);
     $options = array_column(array_map(fn (array $route): array => [basename($route['file']), $route['options']], $named->routeFiles()), 1, 0);
     libraryCheck($options['session.php']['name'] === 'kit.' && $options['workspace.php'] === $options['session.php'], 'workspace-ui\'s routes keep session-ui\'s `kit.routes.session-ui` options, as before the split');
-    libraryCheck($options['kit-session.php'] === ['prefix' => '', 'middleware' => ['robots'], 'name' => ''], 'GET /kit/session takes session-ui\'s middleware but never its prefix or name ('.json_encode($options['kit-session.php']).')');
+    libraryCheck($options['kit-session.php'] === ['prefix' => '', 'middleware' => ['robots'], 'name' => ''], 'the session check (/session, and the deprecated /kit/session) takes session-ui\'s middleware but never its prefix or name ('.json_encode($options['kit-session.php']).')');
     $workspaces = registryFor(['core', 'workspaces']);
     libraryCheck($workspaces->mcpTools() === [] && $workspaces->navigationLinks() === [] && $workspaces->abilityMap() === [] && $workspaces->errorPage() === null && count($workspaces->routeFiles()) === 1, 'core and workspaces alone register one route file and no tools, abilities or pages');
     $settings = registryFor(['core', 'workspaces', 'access', 'settings']);

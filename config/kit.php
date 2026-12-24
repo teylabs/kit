@@ -385,6 +385,8 @@ return [
     // 'session-ui' => ['invitations' => false] leaves out the kit's invitation link (transitional, for a host with its own flow), and likewise `welcome`,
     // `passkey-offer` and `demo-login`. Without workspace-ui, 'session-ui' => ['account' => true] turns on the account home (/me, Profile, Password, with Security
     // under Account); it is off by default; with workspace-ui, which always serves those pages, or under a session-ui prefix, it stops the boot. An unknown key under session-ui stops the boot.
+    // 'session-ui' => ['check_path' => '/auth/session'] moves the session check a kit form asks after a 419 (default /session, never under the prefix; an
+    // absolute path of plain segments that no host route holds, else it stops the boot; a host catch-all that answers it first is logged). The deprecated /kit/session answers beside it until the next release.
     'routes' => [],
 
     // The kit's old addresses, kept as redirects for links made before they moved: /workspaces (to /me/workspaces), /workspaces/{id or slug}/... (to /@{slug}/...),
