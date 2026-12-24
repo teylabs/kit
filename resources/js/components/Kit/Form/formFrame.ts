@@ -367,7 +367,7 @@ type SessionProps = {
  * or a remember-me cookie that restarted the session), the save is sent again once on its own, with the fresh token; signed out, or signed in as someone
  * else, the failure shows with a Sign in link (the shell's, opened in a new tab), and Try again asks again before it submits. While a check is out
  * `checking` is true (FormActions disables Save); a submit meanwhile cancels the retry it would have sent, and a person's own submit makes the next 419
- * retry once again. A retry the browser refuses to submit (failed validation) shows the failure instead.
+ * retry once again. A retry the browser refuses to submit (failed validation), or the bar swallows (Save blocked meanwhile), shows the failure instead.
  */
 export function useSaveFailure(
     saving: () => boolean,
@@ -438,7 +438,7 @@ export function useSaveFailure(
                 if (mine !== attempt) return;
                 automatic = true;
                 ownForm()?.requestSubmit();
-                // No submit event: the browser refused it (failed validation). Nothing was sent, so say why.
+                // Not claimed: the browser refused it (failed validation), or the bar's gate swallowed it (Save blocked meanwhile). Nothing was sent, so say why.
                 if (automatic) {
                     automatic = false;
                     failure.value = next;
@@ -450,25 +450,17 @@ export function useSaveFailure(
     watch(saving, (now) => {
         if (!now) frame.claimed = false;
     });
-    const onSubmit = () => {
-        clear();
-        attempt++;
-        if (automatic) automatic = false;
-        else retried = false;
-    };
     const onOnline = () => (online.value = true);
     const onOffline = () => (online.value = false);
     let form: HTMLFormElement | null | undefined;
     onMounted(() => {
         form = ownForm();
-        form?.addEventListener('submit', onSubmit, true);
         form?.addEventListener('input', clear);
         failing.add(frame);
         window.addEventListener('online', onOnline);
         window.addEventListener('offline', onOffline);
     });
     onBeforeUnmount(() => {
-        form?.removeEventListener('submit', onSubmit, true);
         form?.removeEventListener('input', clear);
         failing.delete(frame);
         window.removeEventListener('online', onOnline);
@@ -480,7 +472,12 @@ export function useSaveFailure(
         signInUrl,
         // The claim lasts the submit's own task: <Form> and useForm start their visit inside it (microtasks included), so they keep it; a save that
         // starts later (a useSubmitForm, an async @submit handler) leaves nothing an unrelated visit could take, and keeps Inertia's default.
+        // Only a submit the bar lets through gets here, so one its double-submit guard swallows changes nothing: no new attempt, no spent retry restored.
         claim: () => {
+            clear();
+            attempt++;
+            if (automatic) automatic = false;
+            else retried = false;
             frame.claimed = true;
             setTimeout(() => {
                 frame.claimed = false;

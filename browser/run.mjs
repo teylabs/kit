@@ -7530,6 +7530,48 @@ test('Save is disabled while /kit/session is asked: pressing Save and Enter mean
     });
 });
 
+// The double-submit guard swallows a second click on an app's own Save while a save is out. The swallowed submit once still counted as a new save, so it
+// dropped the retry a 419's check was about to send, or let the retry's own 419 retry again.
+test('a second click the double-submit guard swallows leaves a 419\'s retry alone: one session check, one retry, one save, and a retry refused 419 again stops there', async () => {
+    await failurePage({}, async ({ tab, requests, answers, held, settled }) => {
+        const card = '[data-hours]';
+        const sent = () => requests.map(request => `${request.method} ${request.path}${request.query}`);
+        // The second click lands as the 419 comes back, while that save is still out: the moment its session check starts.
+        await tab.evaluate(() => {
+            const fetch = window.fetch;
+            window.fetch = function (input, init) {
+                if (String(input).includes('/kit/session') && !window.kitClickedDuringCheck) {
+                    window.kitClickedDuringCheck = true;
+                    document.querySelector('[data-hours] [data-own-save]').click();
+                }
+                return fetch.call(this, input, init);
+            };
+        });
+        answers['/hours'] = [expiredPage()];
+        answers['/kit/session'] = [sessionAnswer(true, 'fresh')];
+        await tab.fill('#hours', 'Ten to six');
+        await tab.click(`${card} [data-own-save]`);
+        await tab.waitForFunction(() => document.querySelector('[data-hours] [data-form-actions]')?.dataset.state === 'saved', null, { timeout: 3000 });
+        await settled(card);
+        assert.equal(await tab.evaluate(() => window.kitClickedDuringCheck), true, 'the second click landed');
+        assert.deepEqual(sent(), ['PUT /hours', 'GET /kit/session?as=7', 'PUT /hours'], 'the swallowed click sent nothing and kept the retry');
+        // A second click while the retry is out is swallowed too, and the retry's own 419 is not retried again.
+        answers['/hours'] = [expiredPage(), 'hold'];
+        answers['/kit/session'] = [sessionAnswer(true, 'fresh'), sessionAnswer(true, 'fresher')];
+        await tab.fill('#hours', 'Eleven to seven');
+        await tab.click(`${card} [data-own-save]`);
+        for (let i = 0; !held.length && i < 100; i++) await tab.waitForTimeout(50);
+        assert.equal(held.length, 1, 'the retry is out');
+        await tab.click(`${card} [data-own-save]`);
+        await tab.waitForTimeout(300);
+        held.shift()(expiredPage());
+        await tab.locator(`${card} [data-form-failure="expired"]`).waitFor({ timeout: 3000 });
+        await tab.waitForTimeout(500);
+        assert.deepEqual(sent().slice(3), ['PUT /hours', 'GET /kit/session?as=7', 'PUT /hours'], 'one automatic retry, never a second');
+        assert.equal(await tab.inputValue('#hours'), 'Eleven to seven');
+    });
+});
+
 test('an automatic retry the browser refuses (a required field emptied during the check) shows the session alert, and the next Save may retry a 419 again', async () => {
     await failurePage({}, async ({ tab, requests, saves, answers, held, settled }) => {
         const card = '[data-notes]';
