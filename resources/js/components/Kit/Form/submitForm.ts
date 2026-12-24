@@ -50,6 +50,11 @@ export const SAVE_FAILURE_MESSAGES = {
         'The connection dropped. This may already be saved, so check before you try again.',
     switched:
         "You opened another workspace in another tab, so this wasn't saved. Reload the page, check the workspace, then save again.",
+    // A page drawn for a guest (a public form): its 419 when the retry couldn't go, and someone signed in in another tab since.
+    guestExpired:
+        "This page expired, so it wasn't saved. Try again. Your changes are still here.",
+    signedInSince:
+        "You signed in in another tab, so this wasn't saved. Reload the page, then save again.",
 } as const;
 const SUCCESS_MS = 2000;
 

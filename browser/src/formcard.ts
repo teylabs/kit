@@ -8,14 +8,15 @@ import UseForm from './formcard/UseForm.vue';
 
 // FormCard over Inertia's useForm (formcard.html, built with the auth pages by vite.auth.config.js) on the real @inertiajs/vue3, so the card's `@submit`
 // handler makes a real visit: a file upload and a write-only secret. The test answers POST /documents and PUT /secret with Playwright's page.route.
-// `?failures` is the failed-save page (formcard/Failures.vue); its page is user 7's in workspace 3 (`kitSession`), as session-ui shares it. The entry calls applyFormDefaults() before createInertiaApp(), as every app's does.
+// `?failures` is the failed-save page (formcard/Failures.vue); its page is user 7's in workspace 3 (`kitSession`), as session-ui shares it, or a guest's
+// with `&guest` (`kitSession.user` null: a public form), or none with `&nosession` (a host without session-ui). The entry calls applyFormDefaults() before createInertiaApp(), as every app's does.
 // `?dark` paints the dark tokens.
 const query = new URLSearchParams(window.location.search);
 if (query.has('dark')) document.documentElement.classList.add('dark');
 applyFormDefaults();
 const pages: Record<string, object> = { 'FormCard/UseForm': UseForm, 'FormCard/Failures': Failures, 'Workspace/Error/Page': ErrorPage };
 const component = query.has('failures') ? 'FormCard/Failures' : 'FormCard/UseForm';
-(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component, props: { errors: {}, kitSession: { user: 7, workspace: 3 } }, url: '/settings', version: null, flash: {}, clearHistory: false, encryptHistory: false };
+(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component, props: { errors: {}, ...(query.has('nosession') ? {} : { kitSession: query.has('guest') ? { user: null, workspace: null } : { user: 7, workspace: 3 } }) }, url: '/settings', version: null, flash: {}, clearHistory: false, encryptHistory: false };
 createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: (name: string) => pages[name],

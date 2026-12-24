@@ -534,7 +534,7 @@ try {
 
         return [$body, Auth::guard('web')->id()];
     };
-    $both = fn (bool $signedIn, bool $matches): array => ['signed_in' => $signedIn, 'workspace_matches' => $matches];
+    $both = fn (bool $signedIn, bool $matches): array => ['signed_in' => $signedIn, 'workspace_matches' => $matches, 'guest' => false];
     Auth::forgetGuards();
     $solo->forceFill(['remember_token' => str_repeat('s', 60)])->save();
     $remember = [Auth::guard('web')->getRecallerName() => $solo->id.'|'.str_repeat('s', 60).'|'.$solo->password];

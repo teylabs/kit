@@ -52,7 +52,8 @@ import {
  * with its kind) with a Try again button that submits the form again, and the status "Not saved". It clears on the next submit, edit or successful save. Only this
  * form's own save is kept: each submit the bar lets through claims the next visit (useSaveFailure's claim()). A 419 asks GET /kit/session first, as the
  * page's own person, and sends the save again once on its own while they are still signed in (Save is disabled while it asks); signed out, or signed in as
- * someone else (a 409 `session_changed` too), the line links to sign in (a new tab). A 409 `workspace_changed` (another workspace opened in another tab) shows
+ * someone else (a 409 `session_changed` too), the line links to sign in (a new tab). A guest page (a public form) asks whether the browser is still a
+ * guest instead, retries once while it is, and never links to sign in; someone signed in since shows a `switched` line. A 409 `workspace_changed` (another workspace opened in another tab) shows
  * the `switched` line with Reload in place of Try again, and is never sent again.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
@@ -344,7 +345,7 @@ onBeforeUnmount(() => {
                 failure.message
             }}</span>
             <a
-                v-if="failure.kind === 'expired'"
+                v-if="failure.kind === 'expired' && signInUrl"
                 :href="signInUrl"
                 target="_blank"
                 rel="noopener"

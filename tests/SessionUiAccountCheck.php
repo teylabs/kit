@@ -2,8 +2,8 @@
 
 // session-ui's account home on a core and shell host (`kit.routes.session-ui.account` on, no workspace-ui): Account at /me lists Profile, Password and
 // Security, each page renders in the Account frame with its own section current and a trail under Account, the time format offers the language's own clock
-// (no workspace's), the clock saves, and the account menu links Account settings. GET /kit/session?as=<id> answers { signed_in, workspace_matches } (signed_in true only for that
-// person) with a fresh XSRF-TOKEN, behind no auth, and the page's kitSession names who it was rendered for. No workspace, access or Concierge class is loaded. Synthetic host app in a
+// (no workspace's), the clock saves, and the account menu links Account settings. GET /kit/session?as=<id> answers { signed_in, workspace_matches, guest } (signed_in true only for that
+// person, guest true only signed out) with a fresh XSRF-TOKEN, behind no auth, and the page's kitSession names who it was rendered for. No workspace, access or Concierge class is loaded. Synthetic host app in a
 // temp directory, SQLite memory, real Fortify and Inertia, synthetic users; no network, no browser.
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -253,32 +253,35 @@ try {
     };
     Auth::guard('web')->login($user);
     [$status, $body, $cache, $xsrf] = $session();
-    check($status === 200 && $body === ['signed_in' => true, 'workspace_matches' => true], 'signed in, asked as that person, it answers { signed_in: true, workspace_matches: true } ('.$status.' '.json_encode($body).')');
+    check($status === 200 && $body === ['signed_in' => true, 'workspace_matches' => true, 'guest' => false], 'signed in, asked as that person, it answers { signed_in: true, workspace_matches: true, guest: false } ('.$status.' '.json_encode($body).')');
     check(str_contains($cache, 'no-store'), 'never cached ('.$cache.')');
     check($xsrf !== null && $xsrf->getValue() === $app['session']->driver()->token() && ! $xsrf->isHttpOnly(), 'its answer sets the XSRF-TOKEN cookie to the session\'s token, readable by the page\'s script');
     $other = CoreUser::create(['name' => 'Bea Example', 'email' => 'bea@example.test', 'email_verified_at' => now(), 'password' => Hash::make('another passphrase')]);
     [, $asOther] = $session([], (string) $other->id);
     [, $asNobody] = $session([], '');
-    check($asOther === ['signed_in' => false, 'workspace_matches' => true] && $asNobody === ['signed_in' => false, 'workspace_matches' => true], 'asked as someone else, or with no `as`, it answers { signed_in: false } (and workspace_matches true: it says nothing about another person\'s session): the page\'s person is not the one signed in ('.json_encode([$asOther, $asNobody]).')');
+    check($asOther === ['signed_in' => false, 'workspace_matches' => true, 'guest' => false] && $asNobody === ['signed_in' => false, 'workspace_matches' => true, 'guest' => false], 'asked as someone else, or with no `as`, it answers { signed_in: false } (and workspace_matches true: it says nothing about another person\'s session; guest false: someone is signed in, so a guest page never retries): the page\'s person is not the one signed in ('.json_encode([$asOther, $asNobody]).')');
     Auth::guard('web')->logout();
     Auth::guard('web')->login($other);
     [, $swapped] = $session();
-    check($swapped === ['signed_in' => false, 'workspace_matches' => true], 'signed out and back in as another person, a page rendered for the first person is told signed out ('.json_encode($swapped).')');
+    check($swapped === ['signed_in' => false, 'workspace_matches' => true, 'guest' => false], 'signed out and back in as another person, a page rendered for the first person is told signed out ('.json_encode($swapped).')');
     [, $asSelf] = $session([], (string) $other->id);
     $request = Request::create('https://kit.test/kit/session?as='.$other->id.'&in=3', 'GET', server: ['HTTP_ACCEPT' => 'application/json']);
     $inSomewhere = json_decode((string) $dispatch($request)->getContent(), true);
-    check($inSomewhere === ['signed_in' => false, 'workspace_matches' => false], 'with no workspaces, a page that names one (`in`) never matches: not retried there ('.json_encode($inSomewhere).')');
-    check($asSelf === ['signed_in' => true, 'workspace_matches' => true], 'and that other person, asking as themselves, is told signed in');
+    check($inSomewhere === ['signed_in' => false, 'workspace_matches' => false, 'guest' => false], 'with no workspaces, a page that names one (`in`) never matches: not retried there ('.json_encode($inSomewhere).')');
+    check($asSelf === ['signed_in' => true, 'workspace_matches' => true, 'guest' => false], 'and that other person, asking as themselves, is told signed in');
     Auth::guard('web')->logout();
     Auth::guard('web')->login($user);
     Auth::guard('web')->logout();
     $app['session']->driver()->flush();
     [$status, $body, , $xsrf] = $session();
-    check($status === 200 && $body === ['signed_in' => false, 'workspace_matches' => true] && $xsrf !== null, 'signed out, it answers { signed_in: false } with a 200, not a redirect to sign in, and still sets XSRF-TOKEN ('.$status.' '.json_encode($body).')');
+    check($status === 200 && $body === ['signed_in' => false, 'workspace_matches' => true, 'guest' => true] && $xsrf !== null, 'signed out, it answers { signed_in: false, guest: true } with a 200, not a redirect to sign in, and still sets XSRF-TOKEN ('.$status.' '.json_encode($body).')');
+    // A page drawn for a guest (a public form) asks with no `as`: `guest` says no one has signed in since, so its 419 may be retried once.
+    [, $asGuest] = $session([], '');
+    check($asGuest === ['signed_in' => false, 'workspace_matches' => true, 'guest' => true], 'signed out, asked with no `as` (a guest page), it answers { guest: true } ('.json_encode($asGuest).')');
     Auth::forgetGuards();
     $user->forceFill(['remember_token' => str_repeat('r', 60)])->save();
     [, $body] = $session([Auth::guard('web')->getRecallerName() => $user->id.'|'.str_repeat('r', 60).'|'.$user->password]);
-    check($body === ['signed_in' => true, 'workspace_matches' => true] && Auth::guard('web')->id() === $user->id, 'a remember-me cookie with no session signs back in, and it answers { signed_in: true } ('.json_encode($body).')');
+    check($body === ['signed_in' => true, 'workspace_matches' => true, 'guest' => false] && Auth::guard('web')->id() === $user->id, 'a remember-me cookie with no session signs back in, and it answers { signed_in: true } ('.json_encode($body).')');
     Auth::guard('web')->logout();
     Auth::forgetGuards();
     [, $page] = $send($user, 'GET', '/me/profile');
