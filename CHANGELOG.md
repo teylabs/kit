@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.186.1
 
 Features affected: core (`StalePage`), workspaces (`ResolveWorkspace`), session-ui (a new `web` middleware, `MatchPageUser`; `kitSession` gains `workspace`; `GET /kit/session` takes `in` and answers `workspace_matches`), and library components `Kit/Form/formFrame.ts`, `Kit/Form/formDefaults.ts`, `Kit/Form/submitForm.ts`, `Kit/Form/FormActions.vue`, `Kit/Form/directUpload.ts`, a new `Kit/Form/pageIdentity.ts` and `Kit/index.ts` (exports `kitPageHeaders` and `sendPageIdentity`). No resource pins change. Config: none. ViewModels: `ErrorViewModel` gains `code` (nullable; `types/kit.d.ts` regenerated). Routes: none.
 
