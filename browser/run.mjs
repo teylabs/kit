@@ -60,6 +60,8 @@
 // A FormCard over useForm with a @submit handler (formcard.html, on the real Inertia, light and dark at 1280 and 390px) must be the <form>: a dropped file
 // posts as multipart, a write-only secret is cleared after a refused save and stays cleared on a re-render, a refused field shows its error and takes focus,
 // a dirty leave is held, and axe passes with contrast.
+// On its failed-save page (formcard.html?failures) a double click, Enter pressed twice and two submits in one task send one save, through an app's own
+// #submit button too.
 // Page grounds (?tinted, light and dark, at 1280px): on the sample tinted ground a DataTable, FormCard, EmptyState and PageSection each sit on one card with a
 // --border edge and a background other than the ground, none nested, the chrome on the ground, and axe passes; on the white ground (?tinted=white) no card is added.
 // The settings forms (forms.html) and the MCP consent page's Approve, filled and submitted as a person would: the toast or landing page, the posted values, the
@@ -7124,6 +7126,82 @@ test('a FormCard over useForm with @submit clears a write-only secret after a re
             if (process.env.KIT_FORMCARD_USEFORM_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_FORMCARD_USEFORM_SCREENSHOT}-secret-${scheme.name}.png`, fullPage: true });
         });
     }
+});
+
+// ── Failed saves (formcard.html?failures, on the real Inertia): a FormCard inside <Form>, a FormCard over useForm with @submit, and a host's own form.
+// Every save is answered from `answers[path]` in turn (a page.route fulfilment, 'offline' for a network failure, or 'hold' until the test calls held.shift()()),
+// else a success. GET /kit/session answers `{ signed_in: false }` unless the test queues another answer. ─────────────────────────────────────────────────
+const failureNotSaved = 'Not saved';
+const serverErrorHtml = { status: 500, contentType: 'text/html', body: '<!doctype html><html><head><title>Server Error</title></head><body><h1>Server Error</h1></body></html>' };
+const inertiaErrorPage = (status, title, message) => ({ ...inertiaPage('Workspace/Error/Page', '/settings', { title, status, message }), status });
+const sessionAnswer = (signedIn, token) => ({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store', ...(token ? { 'Set-Cookie': `XSRF-TOKEN=${token}; Path=/` } : {}) }, body: JSON.stringify({ signed_in: signedIn }) });
+async function failurePage({ dark = false, width = 1280 } = {}, run) {
+    const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 800 } });
+    try {
+        await context.addCookies([{ name: 'XSRF-TOKEN', value: 'first', url: authUrl }]);
+        const tab = await context.newPage();
+        const errors = [];
+        tab.on('pageerror', error => errors.push(error.message));
+        const requests = [];
+        const answers = {};
+        const held = [];
+        await tab.route(/\/(notes|hours|profile|own|kit\/session|login)$/, (route) => {
+            const request = route.request();
+            const path = new URL(request.url()).pathname;
+            requests.push({ method: request.method(), path, body: request.postData() ?? '', xsrf: request.headers()['x-xsrf-token'] ?? null });
+            const answer = answers[path]?.shift() ?? (path === '/kit/session' ? sessionAnswer(false) : inertiaPage('FormCard/Failures', '/settings'));
+            if (answer === 'offline') return route.abort('internetdisconnected');
+            if (answer === 'hold') return new Promise(resolve => held.push(() => resolve(route.fulfill(inertiaPage('FormCard/Failures', '/settings')))));
+            return route.fulfill(answer);
+        });
+        await tab.goto(`${authUrl}formcard.html?failures${dark ? '&dark' : ''}`);
+        await tab.waitForSelector('[data-page="failures"]');
+        const saves = (path) => requests.filter(request => request.path === path);
+        const settled = async (card) => {
+            await tab.waitForFunction((selector) => document.querySelector(`${selector} [data-form-actions]`)?.dataset.state !== 'busy', card);
+            await tab.waitForTimeout(100);
+        };
+        const fits = () => tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+        await run({ context, tab, requests, saves, answers, held, settled, fits });
+        assert.deepEqual(errors, [], 'no page errors (an unhandled rejection is one)');
+    } finally {
+        await context.close();
+    }
+}
+
+// A kit Save is disabled before a second click can land, and Inertia cancels a first visit that has not gone out, so a double click or a repeated Enter already
+// sent one save before 0.186; an app's own button in the `#submit` slot stays enabled, so its second click sent a second save: two on 0.185.2.
+test('a FormCard sends one save for a double click on Save, for Enter pressed twice and for two submits in one task, inside <Form>, with the app\'s own #submit button and over useForm with @submit', async () => {
+    await failurePage({}, async ({ tab, saves, answers, held, settled }) => {
+        for (const [card, field, path, button] of [['[data-notes]', '#note', '/notes', '[data-form-submit]'], ['[data-hours]', '#hours', '/hours', '[data-own-save]'], ['[data-profile]', '#name', '/profile', '[data-form-submit]']]) {
+            answers[path] = ['hold', 'hold', 'hold'];
+            await tab.fill(field, 'Changed once');
+            await tab.dblclick(`${card} ${button}`);
+            await tab.waitForTimeout(300);
+            assert.equal(saves(path).length, 1, `a double click on Save sends one save (${path})`);
+            if (button === '[data-form-submit]') assert.equal(await tab.locator(`${card} [data-form-submit]`).isDisabled(), true, 'Save is disabled while the save is in flight');
+            held.shift()();
+            await settled(card);
+            await tab.fill(field, 'Changed twice');
+            await tab.press(field, 'Enter');
+            await tab.press(field, 'Enter');
+            await tab.waitForTimeout(300);
+            assert.equal(saves(path).length, 2, `Enter pressed twice sends one save (${path})`);
+            held.shift()();
+            await settled(card);
+            // Two submit events in one task, before Inertia's onStart has set `processing`: a key held down, or a double click faster than a render.
+            await tab.fill(field, 'Changed thrice');
+            await tab.evaluate((selector) => {
+                const form = document.querySelector(selector).closest('form');
+                form.requestSubmit();
+                form.requestSubmit();
+            }, card);
+            await tab.waitForTimeout(300);
+            assert.equal(saves(path).length, 3, `two submits in one task send one save (${path})`);
+            held.shift()();
+            await settled(card);
+        }
+    });
 });
 
 // A host that lays the Workbench out itself (`:fill="false"` in its own full-height flex column) puts the bar at the viewport's foot: it counts as pinned.

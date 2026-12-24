@@ -14,6 +14,14 @@ Checked by `composer test:catalog` and `php bin/catalog-pins.php --check` (the r
 
 1. Take the page: `php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Auth/Login/Page.vue`, or `--force` it if never edited. An app that edited its copy changes the one line by hand. Until then, its sign-in page keeps the old wording.
 
+Features affected: none (library components `Kit/Form/FormActions.vue` and `Kit/Form/formFrame.ts`; no resource pins change). Config: none. No ViewModel changes shape. Routes: none.
+
+### Fixed
+
+- **A FormCard sends one save, whatever button sent it.** FormActions now swallows a second submit from the first submit event until the save and its follow-up visit have finished (the leave guard's `saving`), and keeps Save disabled for that time. A kit Save button was already disabled before a second click could land, and Inertia cancels a first visit that hasn't gone out, so a double click or a repeated Enter on a stock FormCard already sent one save. An app's own button in the `#submit` slot was never disabled, so its double click sent two. A production build's FormActions with no form source (no `:form` and no `<Form>` around it) now logs one `console.warn` per page load, because its Save never shows processing; dev builds keep their `console.error`.
+
+Checked by the browser job (`formcard.html?failures`, on the real Inertia): a double click on Save, Enter pressed twice and two `requestSubmit()` calls in one task each send one save, for a FormCard inside `<Form>`, one whose `#submit` slot is the app's own button, and one over useForm with `@submit`. On v0.185.2 the app's own button sends two saves on a double click; the stock cards already send one. Not covered: a real app's pages, and a FormCard with no form source (it warns, but its Save still can't tell a save is in flight).
+
 ## v0.185.2
 
 Features affected: none (`InviteNotification` is kit code, not a published resource; no pins move). Config: none. No ViewModel changes shape. Routes: none.

@@ -10,7 +10,7 @@ A FormCard is always the frame. Never wrap one in a hand-written `<form @submit.
 | Needs the form's state in script: a value it reads or sets, a field it clears in `onFinish`, a `transform` | `<FormCard :form="form" @submit="form.post(url, options)">` over `useForm()` | the FormCard |
 | Saves to an allowed non-Inertia target ([docs/submit-form.md](submit-form.md)) | `<FormCard :form="form">` over `useSubmitForm()` | the FormCard |
 
-Each way, the FormCard handles Enter and Save, shows processing on Save, puts errors in FormActions and in each Field with a `name`, moves focus to the first invalid field after a refused save, and guards a dirty leave.
+Each way, the FormCard handles Enter and Save, sends one save for a double click or a repeated Enter (through your own `#submit` button too), shows processing on Save, puts errors in FormActions and in each Field with a `name`, moves focus to the first invalid field after a refused save, and guards a dirty leave.
 
 ### `<Form>`
 

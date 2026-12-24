@@ -21,6 +21,7 @@ import {
     useFormFrameStatus,
     useLeaveGuard,
     useSubmitGate,
+    warnOnce,
     type FormLike,
 } from './formFrame';
 
@@ -34,6 +35,8 @@ import {
  * navigate listener, no `beforeunload`), so a host that owns its own leave guard has it to itself. Every status line is
  * overridable: `dirtyLabel`, `errorsLabel`, `upToDateLabel` (empty by default) and `savedLabel`.
  * Cancel (no `cancel-url`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way (reset() below).
+ * Save is disabled, and a second submit is swallowed, from the submit event until the save and its follow-up visit have finished (formFrame.ts's `saving`),
+ * so a double click or a repeated Enter sends one save, even through an app's own button in the `submit` slot.
  * Save is disabled, and Enter does not submit, while it cannot succeed (formFrame.ts's useSubmitGate): pending work in flight (an upload), an open stale-write
  * conflict (a useSubmitForm's `conflict`), or `canSubmit` false (this prop, a boolean, Ref or getter, or a useSubmitForm's option). The button is described by the reason.
  * It is the form's last child; delete never goes here (a separate danger zone). `density` compact is the bar inside something small that has its own edge and
@@ -94,10 +97,12 @@ defineOptions({ inheritAttrs: false });
 
 const context = useOptionalFormContext() as FormLike | undefined;
 const source = computed<FormLike | undefined>(() => props.form ?? context);
-if (!props.form && !context && import.meta.env?.DEV) {
-    console.error(
-        "<FormActions> needs a form: put it inside Inertia's <Form>, or pass a useForm() or useSubmitForm() result as :form.",
-    );
+// With no form, Save never shows processing. A dev build logs an error for each such bar; a production build warns once per page load.
+if (!props.form && !context) {
+    const message =
+        "<FormActions> needs a form: put it inside Inertia's <Form>, or pass a useForm() or useSubmitForm() result as :form.";
+    if (import.meta.env?.DEV) console.error(message);
+    else warnOnce(message);
 }
 
 const locked = computed(() => Boolean(props.submit?.disabled));
@@ -124,8 +129,15 @@ const describedBy = computed(
             .filter(Boolean)
             .join(' ') || undefined,
 );
+// A submit while the last one is still saving is swallowed too, from its submit event on: before Inertia's onStart turns `processing` on, and whatever
+// button sent it (an app's own button in the `submit` slot is never disabled by the bar). `submitting` is set by the submit this lets through and cleared
+// when the leave guard's `saving` ends (formFrame.ts: processing off and no visit in flight).
+let submitting = false;
 function holdSubmit(event: Event) {
-    if (!gate.blocked.value) return;
+    if (!gate.blocked.value && !processing.value && !submitting) {
+        submitting = true;
+        return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
 }
@@ -232,12 +244,15 @@ function revealFocus() {
     );
 }
 // Leave warning (formFrame.ts): off with `warn-on-leave` false here, or `warnOnLeave: false` on a useSubmitForm.
-const { askLeave, leave } = useLeaveGuard(
+const { askLeave, leave, saving } = useLeaveGuard(
     () => dirty.value,
     () => props.warnOnLeave && source.value?.warnOnLeave !== false,
     () => bar.value?.closest('form'),
     () => processing.value,
 );
+watch(saving, (now) => {
+    if (!now) submitting = false;
+});
 let ownForm: HTMLFormElement | null | undefined;
 onMounted(() => {
     const form = bar.value?.closest('form');
@@ -350,7 +365,9 @@ onBeforeUnmount(() => {
             <Button
                 type="submit"
                 :variant="submit?.destructive ? 'destructive' : 'primary'"
-                :disabled="processing || locked || !!gate.blocked.value"
+                :disabled="
+                    processing || saving || locked || !!gate.blocked.value
+                "
                 :aria-busy="processing || undefined"
                 data-form-submit
                 :data-action="submit?.key ?? 'save'"

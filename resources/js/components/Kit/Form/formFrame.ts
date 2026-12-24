@@ -25,6 +25,14 @@ import {
  * Workbench with `:form`) registers none of its own.
  */
 
+const warned = new Set<string>();
+/** Logs a console warning once per page load (a production build's FormActions with no form). */
+export function warnOnce(message: string): void {
+    if (warned.has(message)) return;
+    warned.add(message);
+    console.warn(message);
+}
+
 /** A refusal code that names a conflict: `stale_write`, `stale_*` or `*conflict*` (the server answers a visit's 409 as errors[<code>]). The same rule as workbench.ts's isConflict, which stays standalone. */
 export function isConflictCode(code: unknown): boolean {
     return (
@@ -238,7 +246,7 @@ type NavigationApi = EventTarget & { traverseTo(key: string): unknown };
  * The save's own follow-up goes through: from the form's submit event (or `processing` turning on) until `processing` is off and every visit started meanwhile
  * (Inertia's redirect, a visit from onSuccess or after `await form.submit()`) has finished, the guard is saving and holds no Inertia visit.
  * `enabled` false (warnOnLeave false on the frame, or on a useSubmitForm) registers none of it. Inside a frame that is guarding it registers nothing: one guard,
- * one dialog.
+ * one dialog. `saving` is returned whatever `enabled` says: FormActions holds a second submit while it is on.
  */
 export function useLeaveGuard(
     dirty: () => boolean,
@@ -488,5 +496,5 @@ export function useLeaveGuard(
         window.removeEventListener('scroll', onScroll, true);
         navigation?.removeEventListener('navigate', navigate);
     });
-    return { askLeave, leave, guarding: computed(() => active()) };
+    return { askLeave, leave, saving, guarding: computed(() => active()) };
 }

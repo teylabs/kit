@@ -1,16 +1,24 @@
 import { createInertiaApp } from '@inertiajs/vue3';
 import { createApp, h } from 'vue';
 import './app.css';
+import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
+import ErrorPage from './formcard/ErrorPage.vue';
+import Failures from './formcard/Failures.vue';
 import UseForm from './formcard/UseForm.vue';
 
 // FormCard over Inertia's useForm (formcard.html, built with the auth pages by vite.auth.config.js) on the real @inertiajs/vue3, so the card's `@submit`
 // handler makes a real visit: a file upload and a write-only secret. The test answers POST /documents and PUT /secret with Playwright's page.route.
+// `?failures` is the failed-save page (formcard/Failures.vue). The entry calls applyFormDefaults() before createInertiaApp(), as every app's does.
 // `?dark` paints the dark tokens.
-if (new URLSearchParams(window.location.search).has('dark')) document.documentElement.classList.add('dark');
-(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'FormCard/UseForm', props: { errors: {} }, url: '/settings', version: null, flash: {}, clearHistory: false, encryptHistory: false };
+const query = new URLSearchParams(window.location.search);
+if (query.has('dark')) document.documentElement.classList.add('dark');
+applyFormDefaults();
+const pages: Record<string, object> = { 'FormCard/UseForm': UseForm, 'FormCard/Failures': Failures, 'Workspace/Error/Page': ErrorPage };
+const component = query.has('failures') ? 'FormCard/Failures' : 'FormCard/UseForm';
+(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component, props: { errors: {} }, url: '/settings', version: null, flash: {}, clearHistory: false, encryptHistory: false };
 createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
-    resolve: () => UseForm,
+    resolve: (name: string) => pages[name],
     setup: ({ el, App, props, plugin }) => createApp({ render: () => h(App, props) }).use(plugin).mount(el),
     progress: false,
 });
