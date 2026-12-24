@@ -74,7 +74,7 @@ async function passkeySignIn(): Promise<void> {
         <Form v-if="localLogin" v-slot="{ errors, processing }" :action="localLogin.url" method="post" class="grid gap-2" data-local-login>
             <Button type="submit" variant="secondary" class="w-full" :disabled="processing">Sign in as {{ localLogin.email }}</Button>
             <p v-if="errors.local_login" role="alert" class="text-sm text-destructive-text">{{ errors.local_login }}</p>
-            <p class="text-xs text-muted-foreground">One-click sign-in, offered only locally</p>
+            <p class="text-xs text-muted-foreground">Instant sign-in, offered only locally</p>
         </Form>
         <Form ref="form" novalidate v-slot="{ errors, processing }" action="/login" method="post" :reset-on-success="['password']" :reset-on-error="['password']" class="grid gap-4" @start="throttled = null" @error="refocus" :options="formOptions">
             <Alert v-if="throttled" variant="danger" live="alert" data-auth-throttled>{{ throttled }}</Alert>
