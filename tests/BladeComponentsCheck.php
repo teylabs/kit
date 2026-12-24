@@ -1,7 +1,7 @@
 <?php
 
 // The no-JavaScript Blade components (docs/blade.md): <x-kit::button>, <x-kit::input>, <x-kit::field>, <x-kit::form-card>, <x-kit::action-form>,
-// <x-kit::guest-header> and <x-kit::pager>, rendered by Blade on a
+// <x-kit::guest-header> and <x-kit::pager>, and <x-kit::brand> in an app's root view before its JavaScript has loaded (boot), rendered by Blade on a
 // synthetic app with a session (a fixed CSRF token) and a validation error bag, as two pages from an app's emails use them: a customer's sign-in link
 // and a menu owner's one-tap approval. It checks the markup a browser with JavaScript off depends on (a real <form> with the token and the spoofed method,
 // a <button type="submit">, a label for each input, the error read as an alert and described), then compares the render with the snapshots in
@@ -173,8 +173,18 @@ bladeCheck(str_contains($card, 'value="DELETE"') && str_contains($card, 'data-ki
 $get = Blade::render('<x-kit::form-card title="Search" action="/s" method="get"><x-kit::input name="q" /></x-kit::form-card>');
 bladeCheck(str_contains($get, 'method="get"') && ! str_contains($get, '_token'), 'a GET form carries no token');
 
+// An app's root view while its JavaScript loads (0.186): <x-kit::brand> in the head and Inertia's root as @inertia writes it, empty until Vue mounts. The
+// browser job serves it with the app's script held: the brand head's rule draws a spinner in the empty root, gone once the app renders into it.
+$app->register(Inertia\ServiceProvider::class);
+$boot = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Dashboard</title>\n"
+    .trim(Blade::render('<x-kit::brand :icons="false" />'))."\n<script type=\"module\" src=\"https://kit.test/build/app.js\"></script>\n</head>\n"
+    ."<body class=\"bg-background font-sans text-foreground antialiased\">\n".trim(Blade::render('@inertia', ['page' => ['component' => 'Dashboard', 'props' => ['errors' => []], 'url' => '/', 'version' => '']]))."\n</body>\n</html>\n";
+bladeCheck(str_contains($boot, '<style>'.Tey\Kit\BrandHead::LOADING_CSS.'</style>') && str_contains($boot, '#app:empty::after{'), 'boot: the brand head draws the spinner in the empty root');
+bladeCheck(str_contains($boot, '</script><div id="app"></div>'), 'boot: the root is empty until the app mounts, as @inertia writes it');
+bladeCheck(str_contains(Blade::render('<x-kit::brand />'), Tey\Kit\BrandHead::LOADING_CSS), 'the brand head with its icons draws the spinner too');
+
 $dir = dirname(__DIR__).'/browser/blade';
-foreach ($pages as $name => $html) {
+foreach ([...$pages, 'boot' => $boot] as $name => $html) {
     $file = $dir.'/'.$name.'.html';
     if ($write) {
         is_dir($dir) || mkdir($dir, 0777, true);

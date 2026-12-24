@@ -60,6 +60,8 @@
 // A FormCard over useForm with a @submit handler (formcard.html, on the real Inertia, light and dark at 1280 and 390px) must be the <form>: a dropped file
 // posts as multipart, a write-only secret is cleared after a refused save and stays cleared on a re-render, a refused field shows its error and takes focus,
 // a dirty leave is held, and axe passes with contrast.
+// A cold load (blade/boot.html, <x-kit::brand> in an app's root view, the app's script held) shows the brand head's spinner in Inertia's empty root, gone
+// once the app renders.
 // On its failed-save page (formcard.html?failures) a double click, Enter pressed twice and two submits in one task send one save, through an app's own
 // #submit button too.
 // Page grounds (?tinted, light and dark, at 1280px): on the sample tinted ground a DataTable, FormCard, EmptyState and PageSection each sit on one card with a
@@ -6196,6 +6198,51 @@ test('ModelSelect: fits 390px, light and dark, with no axe violations (contrast 
                 assert.deepEqual(await tab.evaluate(async () => (await window.axe.run(document, { rules: { 'color-contrast': { enabled: true }, region: { enabled: false } } })).violations.map((v) => v.id)), [], `${where}: axe with contrast, open`);
                 if (process.env.KIT_MODEL_SELECT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_MODEL_SELECT_SCREENSHOT}-${scheme}-${width}.png` });
             }, { width, height: 760 });
+        }
+    }
+});
+
+// The cold-load spinner (blade/boot.html, from tests/BladeComponentsCheck.php: <x-kit::brand> in an app's root view, and Inertia's root as @inertia writes
+// it), styled by this build's Tailwind. The app's script is held for 3s, as a slow network holds it: at 500ms the empty root shows a ring centred in the
+// viewport, in the primary colour, spinning (still under reduced motion), and it goes once the app renders into the root. On 0.185.2 the page is blank.
+// KIT_BOOT_SCREENSHOT=<path prefix> saves the page at 500ms in each motion setting.
+test('a cold load shows the brand head\'s spinner in Inertia\'s empty root until the app renders, a still ring under reduced motion', async () => {
+    const assets = path.join(here, 'dist/assets');
+    const css = readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => readFileSync(path.join(assets, f), 'utf8')).find((c) => c.includes('text-destructive-text') && c.includes('bg-muted\\/40'));
+    assert.ok(css, 'the build has the tokens');
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion });
+        try {
+            await context.route('https://kit.test/**', async (route) => {
+                if (new URL(route.request().url()).pathname === '/build/app.js') {
+                    await new Promise(resolve => setTimeout(resolve, 3000));
+                    return route.fulfill({ contentType: 'text/javascript', body: 'document.getElementById(\'app\').innerHTML = \'<main data-mounted>Dashboard</main>\';' });
+                }
+                return route.fulfill({ contentType: 'text/html', body: readFileSync(path.join(here, 'blade', 'boot.html'), 'utf8').replace('</head>', `<style>${css}</style></head>`) });
+            });
+            const tab = await context.newPage();
+            const started = Date.now();
+            await tab.goto('https://kit.test/', { waitUntil: 'commit' });
+            await tab.waitForSelector('#app', { state: 'attached' });
+            await tab.waitForTimeout(Math.max(0, 500 - (Date.now() - started)));
+            const ring = await tab.evaluate(() => {
+                const style = getComputedStyle(document.getElementById('app'), '::after');
+                const probe = document.body.appendChild(Object.assign(document.createElement('span'), { style: 'color: var(--primary)' }));
+                const primary = getComputedStyle(probe).color;
+                probe.remove();
+                return { mounted: document.querySelector('[data-mounted]') !== null, content: style.content, position: style.position, width: style.width, height: style.height, opacity: style.opacity, animation: style.animationName, top: style.borderTopColor, primary };
+            });
+            assert.equal(ring.mounted, false, 'the app has not rendered yet');
+            assert.equal(ring.content, '""', 'the empty root draws the ring');
+            assert.deepEqual([ring.position, ring.width, ring.height], ['fixed', '32px', '32px'], 'a 32px ring, fixed in the viewport');
+            assert.equal(ring.opacity, '1', 'faded in by 500ms');
+            assert.equal(ring.top, ring.primary, 'in the primary colour');
+            assert.equal(ring.animation, reducedMotion === 'reduce' ? 'kit-boot-show' : 'kit-boot-show, kit-boot-spin', reducedMotion === 'reduce' ? 'still under reduced motion' : 'spinning');
+            if (process.env.KIT_BOOT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_BOOT_SCREENSHOT}-${reducedMotion}.png` });
+            await tab.locator('[data-mounted]').waitFor({ timeout: 5000 });
+            assert.equal(await tab.evaluate(() => getComputedStyle(document.getElementById('app'), '::after').content), 'none', 'the ring goes once the app renders');
+        } finally {
+            await context.close();
         }
     }
 });

@@ -14,7 +14,13 @@ Checked by `composer test:catalog` and `php bin/catalog-pins.php --check` (the r
 
 1. Take the page: `php artisan kit:scaffold session-ui --diff --only=resources/js/pages/Auth/Login/Page.vue`, or `--force` it if never edited. An app that edited its copy changes the one line by hand. Until then, its sign-in page keeps the old wording.
 
-Features affected: none (library components `Kit/Form/FormActions.vue` and `Kit/Form/formFrame.ts`; no resource pins change). Config: none. No ViewModel changes shape. Routes: none.
+Features affected: none (library components `Kit/Form/FormActions.vue` and `Kit/Form/formFrame.ts`, and `<x-kit::brand>`'s `BrandHead`; no resource pins change). Config: none. No ViewModel changes shape. Routes: none.
+
+### Added
+
+- **A cold load shows a spinner instead of a blank page** ([README](README.md#use-your-own-components)). Inertia's `<div id="app">` is empty until the app's JavaScript has loaded and Vue has mounted. `<x-kit::brand />`, already in every kit app's root view, now writes one CSS rule (`BrandHead::LOADING_CSS`) that draws a 32px ring in the primary colour, centred in the viewport, inside the empty root. It fades in after 0.2s, spins (a still ring under `prefers-reduced-motion`), and goes the moment Vue renders into the root. No JavaScript and no app change. It doesn't make the page load faster, and a root with another id gets none.
+
+  Checked by test:blade, which renders `<x-kit::brand>` and `@inertia` into an app's root view (`browser/blade/boot.html`), and by the browser job, which serves that page with the app's script held for 3s: at 500ms the empty root shows the ring (32px, fixed, opaque, the primary colour, spinning, and still under reduced motion), and it goes once the app renders. With v0.185.2's brand head the root draws nothing (`content: none`). Not covered: a real app's root view, and SSR (an SSR page's root is never empty).
 
 ### Fixed
 
