@@ -66,15 +66,16 @@ final class PreflightCommand extends Command
         } catch (\Throwable $error) {
             $mail = ['the check could not run ('.get_class($error).')'];
         }
+        $fix = $this->laravel->bound('kit.mail-fix') ? rescue(fn (): string => ($this->laravel->make('kit.mail-fix'))(), 'Set it in config/brand.php.', false) : 'Set it in config/brand.php.';
         foreach ($mail as $problem) {
-            $this->error('Mail footer: '.$problem.'. Set it in config/brand.php.');
+            $this->error('Mail footer: '.$problem.'. '.$fix);
         }
         // What upgrading to the operator-agnostic mail footer can leave behind, as warnings in every environment: outside production, what production would refuse (so a
         // rehearsal says so before the deploy); a Platform mail row saved by an earlier release; and published vendor mail views that replace the kit's footer.
         $mailWarnings = [];
         if ($this->laravel->bound('kit.mail-problems') && ! $this->laravel->isProduction()) {
             foreach (rescue(fn (): array => ($this->laravel->make('kit.mail-problems'))(), [], false) as $problem) {
-                $mailWarnings[] = 'In production every kit mail but a reset or an address check would be refused: its footer has '.$problem.'. Set it in config/brand.php.';
+                $mailWarnings[] = 'In production every kit mail but a reset or an address check would be refused: its footer has '.$problem.'. '.$fix;
             }
         }
         if ($this->laravel->bound('kit.platform-mail-warnings')) {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Patch release: `kit:preflight` checks the mail footer whenever the kit's mail views are loaded, not only with `brand_mail` on. No default changes.
+
+### Fixed
+
+- **`kit:preflight` passed while production refused the kit's own mail.** A host can keep `brand_mail` off and still put the kit's mail views on `mail.markdown.paths` itself, with `FluentMailMessage::appendMailPath()`, to send mail per message with `as()`. The kit's platform mail, such as the security notices (password changed, two-factor on or off, a device signed out), then renders the kit's footer, and in production the footer refuses it without a legal name, postal address and support contact. The security log only reports the failure, so the alerts were never sent, while preflight checked the footer only with `brand_mail` on and passed. Preflight now judges the footer when it runs: with `brand_mail` on, or with the kit's mail views on `mail.markdown.paths`. It fails in production and warns elsewhere, as before. For a branded host the message still says to set the missing part in `config/brand.php`; for a host that loads the kit's views with `brand_mail` off, it says what fixes it there (below).
+  What apps do: a host that loads the kit's mail views itself must fill `config/brand.php`'s `legal_name`, `postal_address` and support contact (`support_email` or `support_url`), or set `'private' => true`. With `brand_mail` off the kit never copies them into `mail.brand`, which the footer reads, so also set `config(['mail.brand' => Brand::mail()])` in a provider's `boot()`, or turn `brand_mail` on. Then run `php artisan kit:preflight`.
+  Checked by `composer test:host-boot`, in production with `brand_mail` false and the legal name, postal address and support contact missing from the footer: without the kit's mail views loaded, preflight names no mail footer problem; with them appended through `appendMailPath()`, it fails, naming each missing part and saying to set `mail.brand` or turn `brand_mail` on, and warns the same outside production; a branded host's failure still says to set it in `config/brand.php`; with `mail.brand` set from a complete `config/brand.php`, it names none. Not covered: a real deploy.
+  Features affected: core
+
 ## v0.190.0
 
 Minor release, with a **behaviour change**: the kit no longer ships an operator. `credit_org` has no default (it was "Tey Labs Inc."), and every kit mail ends with an operator-agnostic footer that, in production, refuses to send without the app's own legal name, postal address and support contact, except mail the reader asked for, such as a password reset. Guest mail gets a signed "Stop these emails" link, scoped to its sender, that the mailer honours. It also gives the kit's layout a preview-text slot and cleans the security notice's text part.

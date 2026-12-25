@@ -360,8 +360,12 @@ final class FeaturesServiceProvider extends ServiceProvider
             Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => $health()->handle($event));
             $this->app->instance('kit.database-problems', fn (): array => $health()->databaseFailures());
         }
-        // For core's deploy preflight: what the platform mail's footer lacks, which refuses every kit mail in production (only with the kit's branded mail on).
-        $this->app->instance('kit.mail-problems', fn (): array => $branded ? Brand::mailProblems(Brand::mailBrand()) : []);
+        // For core's deploy preflight: what the platform mail's footer lacks, which refuses every kit mail in production. Judged when called: with the kit's branded
+        // mail on, or with the kit's mail views on mail.markdown.paths anyway (a host that appended them itself, brand_mail off), since its footer then refuses too.
+        $views = static fn (): bool => in_array(realpath(dirname(__DIR__, 2).'/resources/views/mail'), array_map(fn (mixed $path): string|false => realpath((string) $path), (array) config('mail.markdown.paths', [])), true);
+        $this->app->instance('kit.mail-problems', fn (): array => $branded || $views() ? Brand::mailProblems(Brand::mailBrand()) : []);
+        // And what fixes it. With brand_mail off nothing fills mail.brand (applyToMail() runs with branded mail only), so config/brand.php alone never reaches the footer.
+        $this->app->instance('kit.mail-fix', fn (): string => $branded || ! $views() ? 'Set it in config/brand.php.' : 'The kit\'s mail views are loaded with kit.brand_mail off, so the footer reads an empty mail.brand: fill config/brand.php and set config([\'mail.brand\' => Brand::mail()]) in a provider\'s boot(), or turn kit.brand_mail on.');
         $this->commands([PreflightCommand::class, QueryReportCommand::class, FirstRunDemoCommand::class, CacheCommand::class, ClearCommand::class]);
         $this->optimizes('structure-scouts:cache', 'structure-scouts:clear', 'kit-structure-scouts');
         // Nothing to cache since 0.18 (the features are config); kept so a deploy's `optimize` and `optimize:clear` still find them.

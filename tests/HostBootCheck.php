@@ -312,11 +312,33 @@ try {
     [$app, $status, $queries, $send] = $operatorApp(['brand' => $operator], '9 Saved Lane, Springfield');
     $html = $send();
     check($status === 200 && $queries === [] && $app['config']->get('mail.from.name') === 'Acme' && str_contains($html, '9 Saved Lane, Springfield'), 'brand_mail unset, postal_address null and the address saved in Settings: branded mail is on (the operator\'s keys never switch it off), /up 200 with no query, the saved address in the footer');
+    $preflight = function (Application $app): string {
+        $app->make(Kernel::class)->call('kit:preflight', ['--ci' => true, '--skip' => ['database']]);
+
+        return $app->make(Kernel::class)->output();
+    };
     [$app, $status, $queries, $send] = $operatorApp(['brand_mail' => true, 'brand' => [...$operator, 'postal_address' => '2 Real Road', 'legal_name' => null]]);
     $refused = $send();
     check($status === 200 && $queries === [] && ($app->make('kit.mail-problems'))() === ['no legal name (kit.brand.legal_name)'] && str_contains($refused, 'Mail refused') && str_contains($refused, 'no legal name'), 'a truly missing legal name: /up answers 200 with no query, kit:preflight\'s probe names it, and account mail is refused at send time');
+    check(str_contains($preflight($app), 'Mail footer: no legal name (kit.brand.legal_name). Set it in config/brand.php.'), 'with branded mail on, kit:preflight fails on it and says to set it in config/brand.php');
     [$app, $status, $queries, $send] = $operatorApp(['brand' => [...$operator, 'postal_address' => '2 Real Road', 'legal_name' => null]]);
     check($app['config']->get('mail.from.name') === 'Acme' && str_contains($send(), 'Mail refused'), 'brand_mail unset with a missing legal name: branded mail stays on and refuses, never falling back to the host\'s unbranded mail');
+    // brand_mail off, but the host puts the kit's mail views on mail.markdown.paths itself (to send per message with as()): the kit's own platform mail then
+    // renders the kit's footer, from a mail.brand that only brand_mail fills, and production refuses it, so kit:preflight fails on it. Without the append,
+    // the host's own mail is untouched and preflight names nothing.
+    $empty = ['no legal name (kit.brand.legal_name)', 'no postal address (kit.brand.postal_address)', 'no support contact (kit.brand.support_email or kit.brand.support_url)'];
+    [$app] = $operatorApp(['brand_mail' => false, 'brand' => [...$operator, 'postal_address' => '2 Real Road']]);
+    check(($app->make('kit.mail-problems'))() === [] && ! str_contains($preflight($app), 'Mail footer:'), 'production, brand_mail false and the kit\'s mail views not loaded: kit:preflight names no mail footer problem');
+    Tey\Kit\Mail\FluentMailMessage::appendMailPath(dirname(__DIR__).'/src/Features/../../resources/views/mail');
+    $output = $preflight($app);
+    $fix = 'The kit\'s mail views are loaded with kit.brand_mail off, so the footer reads an empty mail.brand: fill config/brand.php and set config([\'mail.brand\' => Brand::mail()]) in a provider\'s boot(), or turn kit.brand_mail on.';
+    check(($app->make('kit.mail-problems'))() === $empty && str_contains($output, 'Mail footer: no legal name (kit.brand.legal_name). '.$fix) && ! str_contains($output, 'Set it in config/brand.php.'), 'production, brand_mail false with the kit\'s mail views appended by the host (FluentMailMessage::appendMailPath) and an empty footer: kit:preflight fails on it, saying to set mail.brand or turn brand_mail on');
+    $app['env'] = 'local';
+    $output = $preflight($app);
+    $app['env'] = 'production';
+    check(str_contains($output, 'its footer has no legal name (kit.brand.legal_name). '.$fix), 'outside production, the same host gets the warning with the same fix');
+    $app['config']->set('mail.brand', Brand::mail());
+    check(($app->make('kit.mail-problems'))() === [], 'the same host with mail.brand set from its complete config/brand.php (Brand::mail()): kit:preflight names no mail footer problem');
 
     // Nothing the kit schedules runs by default, and each runs on the pace its config names (schedule:list, as an app's scheduler reads it).
     $listed = function (Application $app): array {
