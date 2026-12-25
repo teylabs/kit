@@ -10,7 +10,7 @@ import {
     Search,
     Users,
 } from '@lucide/vue';
-import { type Component, computed, useId } from 'vue';
+import { type Component, computed, inject, useId } from 'vue';
 import { actionIcons } from '@/components/Kit/Action/actionIcons';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
@@ -25,6 +25,8 @@ import { groundCard, useGroundSurface } from '@/components/Kit/Surface/surface';
  * border, for a place that has never had anything in it. `icon` also takes a name (a server descriptor's `icon`): one of the empty states' own or an action
  * icon; an unknown name draws no icon. `size` page is the whole page's message (DoneState: a finished step, a thank-you), with a display heading and
  * larger body; `tone` success draws the icon in the success colour, so a done state reads as done and not as empty.
+ * The title's heading `level` is one below the heading it sits under: a <Page>'s h1 (an h2), a PageSection's or CollectionSection's title (one below its
+ * level), or, with none of them around it, a page's h1 (an h2). Pass `level` to set it yourself.
  */
 const props = withDefaults(
     defineProps<{
@@ -44,7 +46,7 @@ const props = withDefaults(
         icon: null,
         actions: () => [],
         compact: false,
-        level: 3,
+        level: undefined,
         align: 'center',
         variant: 'default',
         size: 'default',
@@ -76,6 +78,9 @@ const original = (action: ActionDescriptor) =>
     (action.key
         ? props.actions.find((item) => item.key === action.key)
         : undefined) ?? action;
+// The heading this one sits under (`kit.heading-level`: Page, PageSection, CollectionSection), else a page's h1.
+const outer = inject<() => number>('kit.heading-level', () => 1);
+const level = computed(() => props.level ?? Math.min(outer() + 1, 6));
 const titleId = `empty-state-${useId()}`;
 const surface = useGroundSurface();
 </script>

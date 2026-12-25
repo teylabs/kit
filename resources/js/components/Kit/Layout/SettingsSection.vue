@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provide } from 'vue';
 import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 import ActionBar from '@/components/Kit/Action/ActionBar.vue';
@@ -9,7 +10,7 @@ import type { CardVariant } from '@/components/Kit/Card/cardTone';
 // One block of a settings page (docs/settings-section.md): a title and description, the body in the default slot, and footer `actions` (or a `#footer` slot).
 // It draws its own card on any ground, like the form Section, so a List or EmptyState inside draws none. Its rules and title follow the card variant tokens
 // (docs/cards.md, Variants) as a Card's parts do; `variant` picks one for this section over the theme's.
-withDefaults(
+const props = withDefaults(
     defineProps<{
         title: string;
         description?: string | null;
@@ -23,6 +24,8 @@ const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
 // Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
 const forward = forwardAction(emit);
 provideCard();
+// Its title is the heading an EmptyState inside sits under (`kit.heading-level`).
+provide('kit.heading-level', () => props.level);
 </script>
 <template>
     <section

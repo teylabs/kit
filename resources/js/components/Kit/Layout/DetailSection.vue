@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provide } from 'vue';
 import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import type { ActionDescriptor } from '@/components/Kit/Action/actionPlacement';
 import SectionHeader from '@/components/Kit/Layout/SectionHeader.vue';
@@ -6,7 +7,7 @@ import { provideCard } from '@/components/Kit/Surface/surface';
 
 // One part of a record's detail page (docs/detail-section.md): the heading (and its actions) on the page ground, the body on a card of its own. A
 // DescriptionList, List or EmptyState inside draws no second card.
-withDefaults(
+const props = withDefaults(
     defineProps<{
         title: string;
         description?: string | null;
@@ -19,6 +20,8 @@ const emit = defineEmits<{ action: [action: ActionDescriptor] }>();
 // Forwarded only when the host listens; otherwise the ActionBar runs the action itself (forwardAction).
 const forward = forwardAction(emit);
 provideCard();
+// Its title is the heading an EmptyState inside sits under (`kit.heading-level`).
+provide('kit.heading-level', () => props.level);
 </script>
 <template>
     <section

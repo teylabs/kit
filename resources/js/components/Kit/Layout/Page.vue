@@ -86,6 +86,8 @@ const shellTrail = inject<Ref<'page' | 'bar'> | null>(
 );
 const nested = inject('kit.page', false);
 provide('kit.page', true);
+// The page's heading is its h1: an EmptyState in it, outside any section, titles itself an h2 (`kit.heading-level`).
+provide('kit.heading-level', () => 1);
 // The page's tabs (`layout.navigation`): drawn here unless something inside draws them (a <PageTabs> claims them through the outermost <Page>). A claim lasts
 // while its PageTabs is mounted: the returned release gives the row back when it unmounts (a `v-if` turned off), so the page never ends up with no tabs.
 const claims = ref(0);

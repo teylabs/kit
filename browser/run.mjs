@@ -8157,6 +8157,26 @@ test('a stage FloatingToolbar wider than its stage fits inside the stage\'s inse
     }
 });
 
+// ── EmptyState's heading follows the page (?empty-heading): with no `level`, its title is one below the heading it sits under, so straight under a <Page>'s
+// h1 it is an h2, not the h3 that skipped a level (axe heading-order), and in a titled PageSection or a SettingsSection (h2) it is an h3. At 1280 and 390px. ──
+test('an EmptyState with no level titles itself one below the heading it sits under: h2 under the page\'s h1, h3 in a PageSection or SettingsSection; axe heading-order passes at 1280 and 390px', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?empty-heading`);
+            await tab.waitForSelector('[data-empty-state]');
+            const levels = await tab.evaluate(() => [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(h => `${h.tagName.toLowerCase()} ${h.textContent.trim()}`));
+            assert.deepEqual(levels, ['h1 Members', 'h2 No members yet', 'h2 Imports', 'h3 No imports yet', 'h2 Passkeys', 'h3 No passkeys yet'], `${width}px: the headings in order`);
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run(document, { rules: { 'heading-order': { enabled: true } } })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+            assert.deepEqual(violations, [], `${width}px: axe, heading-order included`);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── The breadcrumb trail in the shell: drawn once, by <Page> or by the shell's bar ─────────────────────────────────────────────────────────────────────
 
 test('a <Page> nested in another draws no second trail, and with the shell\'s bar no <Page> draws one: the bar has the whole trail, the current page marked', async () => {

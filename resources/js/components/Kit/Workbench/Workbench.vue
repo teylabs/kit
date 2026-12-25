@@ -7,6 +7,7 @@ import {
     nextTick,
     onBeforeUnmount,
     onMounted,
+    provide,
     ref,
     useId,
     watch,
@@ -172,6 +173,8 @@ const props = withDefaults(
 );
 // The template's root is the optional <form> (FormFrame), so the host's attributes (class, data-*) go on the grid by hand, where they always went.
 defineOptions({ inheritAttrs: false });
+// Its panes are h2 regions (their headings are h2 even when `headings` hides them), so an EmptyState in one, the inspector's, is an h3 (`kit.heading-level`).
+provide('kit.heading-level', () => 2);
 // `action` carries the item when it came from a navigator item's menu, and no item from the actions bar (or the empty state's `act`).
 const emit = defineEmits<{
     action: [action: ActionDescriptor, item?: WorkbenchItem];

@@ -38,6 +38,8 @@ const forward = forwardAction(emit);
 const card = useGroundSurface(() => props.surface !== 'none');
 // The landmark name this section gives its content, so a LineItems captioned the same doesn't add a second landmark with that name (axe landmark-unique).
 provide('kit.section-title', () => props.title);
+// A titled section's heading is the one an EmptyState inside it sits under; an untitled one leaves the page's.
+if (props.title) provide('kit.heading-level', () => props.level);
 </script>
 <template>
     <section

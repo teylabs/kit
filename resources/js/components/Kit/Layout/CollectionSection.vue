@@ -66,6 +66,8 @@ const id = useId();
 const headingId = `${id}-title`;
 const sortId = `${id}-sort`;
 const heading = computed(() => `h${props.level}`);
+// Its title is the heading an EmptyState in its `#empty` slot sits under, unless it draws no header.
+if (!props.headless) provide('kit.heading-level', () => props.level);
 const state = computed(() => props.section.state ?? 'ready');
 // An error or an empty section links to no list: an empty one would lead to nothing more.
 const seeAll = computed(() =>

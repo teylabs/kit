@@ -17,7 +17,7 @@ import { Button, EmptyState } from '@/components/Kit';
 </template>
 ```
 
-- `title` is the heading, at `level` (h3 by default). `body` is a line under it; the default slot replaces it.
+- `title` is the heading, one level below the heading it sits under: an h2 straight under a `<Page>`'s h1 (or with no kit heading around it), an h3 in a titled PageSection, SettingsSection or DetailSection (h2), one below a CollectionSection's title. `level` sets it yourself. `body` is a line under it; the default slot replaces it.
 - `icon` is a component, and the `icon` slot replaces it. It's decorative (`aria-hidden`).
 - The next step is the `action` slot (a kit Button) or `actions`, server action descriptors rendered by an ActionBar. Its `action` event hands back the descriptor you passed.
 - `compact` is the smaller form for a panel, a list or a table body. The default is centred for a whole page section.
