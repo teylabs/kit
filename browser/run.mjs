@@ -15382,9 +15382,20 @@ test('Account sections in the shell: Back and Forward restore the document title
         assert.deepEqual(await move('forward', 'Profile'), ['kept', 'Profile', 'Profile', 'Profile', 'Profile · Example Product'], 'Forward restores the title with the page');
         await tab.waitForTimeout(50);
         assert.equal(await tab.title(), 'Profile · Example Product', 'a moment later the title still names the page');
-        // documentTitle false: the shell's own <title> goes, so a page's <Head> title is not left behind it.
+        // documentTitle false: the shell's own <title> goes, so a page's <Head> title is not left behind it. A kit page has no <Head> of its own, so the
+        // layout's title still names it through Inertia's <Head> (an app with the shell's title off shows `{Page} · {Product}`, not its bare fallback).
         await tab.evaluate(() => window.kitShellTitle(false));
         await tab.waitForFunction(() => !document.head.querySelector('title[data-kit-title]'));
+        await tab.waitForFunction(() => document.title === 'Profile · Example Product', null, { timeout: 2000 }).catch(() => {});
+        assert.equal(await tab.title(), 'Profile · Example Product', 'with the shell\'s title off, the kit page is still titled by its layout');
+        assert.equal(await tab.evaluate(() => document.head.querySelector('title[data-inertia]')?.textContent), 'Profile · Example Product', 'through Inertia\'s <Head>');
+        // Back to Password with the shell's title still off: the <Head> title follows the page.
+        await tab.evaluate(() => history.back());
+        await tab.waitForFunction(() => document.querySelector('[data-slot=page-heading]')?.textContent.trim() === 'Password');
+        await tab.waitForFunction(() => document.title === 'Password · Example Product', null, { timeout: 2000 }).catch(() => {});
+        assert.equal(await tab.title(), 'Password · Example Product', 'and follows Back with the shell\'s title off');
+        await tab.evaluate(() => history.forward());
+        await tab.waitForFunction(() => document.querySelector('[data-slot=page-heading]')?.textContent.trim() === 'Profile');
         await tab.evaluate(() => window.kitShellTitle(true));
         await tab.waitForFunction(() => document.title === 'Profile · Example Product');
     });
@@ -16501,7 +16512,7 @@ function peopleServe(store, method, at, body, posts) {
         }
         if (at.pathname === '/@northwind/settings/fix/messaging.replies') return { component: 'Workspace/Settings/Email/ReplyTo/Page', props: { title: 'Set a reply-to address', action: '/@northwind/settings/email', return: peopleAt(), identity: store.identity } };
         if (at.pathname === '/@northwind/settings/delete') return { component: 'Workspace/Settings/Delete/Page', props: { title: 'Delete workspace', layout: { title: 'Delete workspace' }, workspace_name: peopleWorkspace, members: store.members.filter((m) => m.status === 'active').length, submit: { label: 'Delete workspace', url: '/@northwind/settings/delete', method: 'delete', destructive: true }, confirms_password: true, removes: ['settings', 'invitations'] } };
-        if (at.pathname === '/me/workspaces') return { component: 'Workspace/Index/Page', props: { shell: { switcher: { current: null, choices: [{ id: 2, name: 'Globex Labs', url: '/@globex', current: false }] } }, title: 'Your workspaces', layout: { title: 'Your workspaces' }, workspaces: [{ id: 2, name: 'Globex Labs', initials: 'GL', role: 'Member', members: 4, current: false, leave: null }, ...(store.deleted ? [] : [{ id: 1, name: peopleWorkspace, initials: 'NF', role: 'Owner', members: store.members.length, current: true, leave: null }])], invitations: [], create: null } };
+        if (at.pathname === '/me/workspaces') return { component: 'Workspace/Index/Page', props: { shell: { switcher: { current: null, choices: [{ id: 2, name: 'Globex Labs', url: '/@globex', current: false }] } }, title: 'Workspaces', layout: { title: 'Workspaces' }, workspaces: [{ id: 2, name: 'Globex Labs', initials: 'GL', role: 'Member', members: 4, current: false, leave: null }, ...(store.deleted ? [] : [{ id: 1, name: peopleWorkspace, initials: 'NF', role: 'Owner', members: store.members.length, current: true, leave: null }])], invitations: [], create: null } };
         throw new Error(`no page at ${at.pathname}`);
     }
     posts.push({ url: at.pathname, method, body });

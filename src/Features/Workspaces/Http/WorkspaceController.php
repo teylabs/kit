@@ -46,7 +46,8 @@ class WorkspaceController
         // Invitations only to an email the person has verified: never what was sent to an address they have not shown is theirs.
         $invitations = method_exists($user, 'conciergeHasVerifiedEmail') && $user->conciergeHasVerifiedEmail() ? WorkspaceChooser::invitations((string) $user->email) : [];
 
-        return Inertia::render('Workspace/Index/Page', new IndexWorkspaceViewModel('Your workspaces', $workspaces, $invitations, WorkspaceChooser::createAction('New workspace')));
+        // Headed by its menu label (the Account sidebar's "Workspaces", or an app's placed label), as its crumb and document title are.
+        return Inertia::render('Workspace/Index/Page', new IndexWorkspaceViewModel(app(Registry::class)->settingsSectionLabel('personal', 'workspaces') ?? 'Workspaces', $workspaces, $invitations, WorkspaceChooser::createAction('New workspace')));
     }
 
     /**

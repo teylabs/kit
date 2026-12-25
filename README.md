@@ -260,7 +260,7 @@ The `shell` feature needs only core. It generates the signed-in shell, `pages/Wo
 - **Tokens.** The shell's colours (`--shell-bar`, `--shell-subbar`, `--shell-band`, `--shell-mark-*`) come from the host's `resources/css/app.css`, as in the starter. A host without them sets them there. `--shell-ground` is the Layout's page ground: unset, it is the theme's background.
 - **Layout options.** Each is off by default unless noted.
   - `toaster` (on by default): `false` leaves the toasts to your own root shell's Toaster.
-  - `documentTitle` (on by default): `false` leaves the `<title>` to your pages' own `<Head>`.
+  - `documentTitle` (on by default): `false` leaves the `<title>` to your pages' own `<Head>`; a page without one (every kit page) still gets the layout's `{Page} · {Product}` through `<Head>`, so your `title` callback should keep a title that already ends in the product name.
   - `fill`: an editor page at the viewport's height, with no page scroll and an unpadded content area that fills what the header leaves.
   - `wordmarkLabel` names the wordmark link, for example with a tenant's name. Without it the product's name does.
   - `guestHeader` draws the header for a guest too, with no user menu and no drawer.

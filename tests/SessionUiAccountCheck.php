@@ -214,6 +214,12 @@ try {
     $listed = array_merge(...array_map(fn (array $group): array => array_column($group['sections'], 'label'), $page['props']['groups'] ?? [['sections' => []]]));
     check($listed === ['Profile', 'Password', 'Security'] && $crumbs($page) === ['Account'], 'it lists Profile, Password and Security, and Account is its own root ('.json_encode([$listed, $crumbs($page)]).')');
 
+    // Each account page names itself in the document title (WCAG 2.4.2), Account included: with no workspaces its crumb is the trail's root, at /me, not the home icon.
+    foreach (['/me' => 'Account · Northwind Farms', '/me/profile' => 'Profile · Account · Northwind Farms', '/me/password' => 'Password · Account · Northwind Farms', '/me/security' => 'Security · Account · Northwind Farms'] as $uri => $expected) {
+        [, $titled] = $send($user, 'GET', $uri);
+        check(($titled['props']['layout']['documentTitle'] ?? null) === $expected && str_starts_with($expected, ($titled['props']['layout']['title'] ?? '?').' · '), 'GET '.$uri.' is titled "'.$expected.'", its heading first ('.json_encode($titled['props']['layout']['documentTitle'] ?? null).')');
+    }
+
     [$status, $page] = $send($user, 'GET', '/me/profile');
     check($status === 200 && ($page['component'] ?? null) === 'Workspace/Account/Profile/Page' && $crumbs($page) === ['Account', 'Profile'] && $nav($page) === ['Profile*', 'Password', 'Security'], 'GET /me/profile is Profile, under Account, with its own section current in the sidebar ('.json_encode([$crumbs($page), $nav($page)]).')');
     check(($page['props']['workspace_clock'] ?? null) === false && ($page['props']['clock'] ?? null) === 'workspace', 'with no workspaces, its default time format is the language\'s own, not a workspace\'s (workspace_clock false)');

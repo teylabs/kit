@@ -43,8 +43,13 @@ final class PageTitle
             return [$named];
         }
         $crumbs = $request->route() !== null && $request->route()->getName() !== null && ! ErrorPage::is($request) ? $request->route()->breadcrumbs()->jsonSerialize() : [];
-        // The root crumb is the home icon, named by the workspace or the product: not a page label.
-        $pages = array_values(array_map(fn (array $crumb): string => (string) $crumb['title'], array_slice($crumbs, 1)));
+        $crumbs = array_values($crumbs);
+        // A root crumb at home (`/`, `/@slug`) is the home icon, named by the workspace or the product: not a page label. A root crumb elsewhere is a page
+        // (Account at /me on a host without workspaces) and names itself.
+        if ($crumbs !== [] && SessionUiPageLayouts::isHome((string) $crumbs[0]['url'])) {
+            array_shift($crumbs);
+        }
+        $pages = array_map(fn (array $crumb): string => (string) $crumb['title'], $crumbs);
         if ($pages === [] && $request->route()?->getName() === 'login') {
             return ['Sign in'];
         }

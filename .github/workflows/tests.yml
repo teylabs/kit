@@ -612,6 +612,9 @@ jobs:
       - name: People forms (role refusals and a missing photo inline)
         timeout-minutes: 4
         run: composer test:people-forms
+      - name: Page titles on every kit settings and account page
+        timeout-minutes: 4
+        run: composer test:page-titles
       - name: Passkeys sign-in, list, rename and remove
         timeout-minutes: 4
         run: composer test:passkeys

@@ -17,7 +17,7 @@ const invitations = [{ workspace: 'Initech Research', inviter: 'Ben Sample', mes
 // The shell lists the workspaces; the page loads each one's link from `landings` (the test answers /me/switcher: Globex has no page she may open).
 const shell = { switcher: { current: null, choices: [{ id: 1, name: 'Acme Travel', slug: 'acme', current: false }, { id: 2, name: 'Northwind Farms and Orchards Cooperative of the Lower Valley', slug: 'northwind', current: false }, { id: 3, name: 'Globex Labs', slug: 'globex', current: false }], landings: '/me/switcher' } };
 const create = query.has('create') ? { label: 'New workspace', url: '/me/workspaces/create', method: 'get' } : null;
-(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Workspace/Index/Page', props: { errors: {}, shell, title: 'Your workspaces', layout: { title: 'Your workspaces' }, workspaces, invitations, create }, url: '/me/workspaces', version: null, flash: {}, clearHistory: false, encryptHistory: false };
+(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Workspace/Index/Page', props: { errors: {}, shell, title: 'Workspaces', layout: { title: 'Workspaces' }, workspaces, invitations, create }, url: '/me/workspaces', version: null, flash: {}, clearHistory: false, encryptHistory: false };
 createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: () => Index,
