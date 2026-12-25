@@ -145,7 +145,22 @@ const peopleServer = await preview({ root: here, configFile: path.join(here, 'vi
 const peopleUrl = peopleServer.resolvedUrls.local[0].replace(/\/$/, '');
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+// A route callback still in flight when its test closes the page or context (most read window.kitInitialPage with tab.evaluate, for a visit the test did not
+// wait for) throws "Target page, context or browser has been closed" after the test ended, which fails the whole file. Every close, here and at the end,
+// first drops its routes and ignores the errors of callbacks still running; a callback that throws before the close still fails the run.
+const quiet = (target) => target.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
+const contextClose = Object.getPrototypeOf(page.context()).close;
+Object.getPrototypeOf(page.context()).close = async function (options) {
+    await Promise.all([this, ...this.pages()].map(quiet));
+    return contextClose.call(this, options);
+};
+const pageClose = Object.getPrototypeOf(page).close;
+Object.getPrototypeOf(page).close = async function (options) {
+    await quiet(this);
+    return pageClose.call(this, options);
+};
 test.after(async () => {
+    await Promise.all(browser.contexts().map((context) => context.close()));
     await browser.close();
     await new Promise((resolve) => server.httpServer.close(resolve));
     await new Promise((resolve) => authServer.httpServer.close(resolve));
@@ -10695,8 +10710,6 @@ async function commentsPage(query, run, { width = 1280 } = {}) {
         await run({ tab, writes, fetched, refuseWith: (fn) => { refuse = fn; } });
         assert.deepEqual(errors, []);
     } finally {
-        // A route still in flight (an Inertia visit the test did not wait for) would evaluate on a closed page after the test ends.
-        await Promise.all(context.pages().map((p) => p.unrouteAll({ behavior: 'ignoreErrors' })));
         await context.close();
     }
 }
@@ -15880,7 +15893,6 @@ async function accountPage({ start, pages, routes, seed = 0, query = '', init = 
         assert.equal(await tab.locator('dialog, iframe').count(), 0, 'no error page (Inertia\'s error modal) appeared');
         assert.deepEqual(pageErrors, []);
     } finally {
-        await Promise.all(context.pages().map((p) => p.unrouteAll({ behavior: 'ignoreErrors' })));
         await context.close();
     }
 }
