@@ -14,6 +14,7 @@ import {
 import { kitPageHeaders, pageId } from './pageIdentity';
 import { usePendingWork } from './pendingWork';
 import {
+    networkFailureMessage,
     readCanSubmit,
     SAVE_FAILURE_MESSAGES,
     SUBMIT_GENERIC_MESSAGE,
@@ -242,11 +243,16 @@ export function pageUnsaved(): boolean {
  * A save that got no answer the form can show as errors. `expired`: a 419 (the session or its CSRF token, or a save after the session ended), or a 409
  * `session_changed` (someone else signed in in another tab); `switched`: a 409 `workspace_changed` (another workspace opened in another tab), or a guest
  * page's 419 after someone signed in, fixed only by reloading, never retried; `unavailable`: any other Inertia error page (a 403, a 404), its message the page's own; `server`: a response that isn't
- * Inertia's (a 500's HTML); `offline`: no response at all.
+ * Inertia's (a 500's HTML); `offline`: no response at all (its message says whether the browser is offline). `signIn`: the session check said the page's
+ * person is signed out, so the line links to sign in; never on a guest page or an unknown answer.
  */
 export type SaveFailureKind =
     'expired' | 'switched' | 'unavailable' | 'server' | 'offline';
-export type SaveFailure = { kind: SaveFailureKind; message: string };
+export type SaveFailure = {
+    kind: SaveFailureKind;
+    message: string;
+    signIn?: boolean;
+};
 // A frame's claim on the next visit it sends: set when its form's submit goes through (FormActions), taken by the first visit other than a GET that starts
 // in that submit's task, dropped at the end of the task (and when the frame stops saving) with no visit taken.
 type FailingFrame = {
@@ -281,11 +287,15 @@ export function saveFailureOf(
         response.headers?.['x-inertia'] && page && typeof page === 'object'
             ? page.props?.code
             : undefined;
-    if (
-        response.status === 419 ||
-        (response.status === 409 && code === 'session_changed')
-    )
-        return { kind: 'expired', message: SAVE_FAILURE_MESSAGES.expired };
+    if (response.status === 419)
+        return { kind: 'expired', message: SAVE_FAILURE_MESSAGES.pageExpired };
+    // Someone else is signed in here: a sign-out the server already knows, so the line links to sign in whatever the session check answers.
+    if (response.status === 409 && code === 'session_changed')
+        return {
+            kind: 'expired',
+            message: SAVE_FAILURE_MESSAGES.expired,
+            signIn: true,
+        };
     if (response.status === 409 && code === 'workspace_changed')
         return { kind: 'switched', message: SAVE_FAILURE_MESSAGES.switched };
     if (response.headers?.['x-inertia'] && page && typeof page === 'object') {
@@ -331,10 +341,7 @@ export function keepFormsOnFailure(): void {
         };
         visit.onNetworkError = (error) => {
             if (onNetworkError?.(error) === false) return false;
-            frame.fail({
-                kind: 'offline',
-                message: SAVE_FAILURE_MESSAGES.offline,
-            });
+            frame.fail({ kind: 'offline', message: networkFailureMessage() });
             return false;
         };
         visit.onSuccess = (...args) => {
@@ -347,7 +354,8 @@ export function keepFormsOnFailure(): void {
 /** What the session check answered: `signedIn` (the page's person, in its workspace), and whether the workspace is why not. */
 export type SessionCheck = { signedIn: boolean; workspaceMatches: boolean };
 
-// GET `path` (the session check, from the `pageSession` share) with `query`: its JSON body, or null with no answer or no path (no session-ui).
+// GET `path` (the session check, from the `pageSession` share) with `query`: its JSON body, or null with no path (session-ui's routes off, or no session-ui),
+// no response, a status other than 2xx (a 404 where the route is missing) or a body that isn't a JSON object (a host page answering the path).
 async function askSession(
     path: string | null,
     query: URLSearchParams,
@@ -378,21 +386,21 @@ async function askSession(
  * rendered for, in the workspace it was rendered for (`in` is left out on a personal page). `workspaceMatches` is false only when that person is signed in
  * but the session is in another workspace (or none: a remember-me cookie that restarted the session): the save must not be retried there. Signed in as
  * someone else (they signed out and back in as another person in another tab) answers not signed in. Its answer carries a fresh XSRF-TOKEN cookie, which
- * Inertia sends on the next visit. No answer reads as signed out.
+ * Inertia sends on the next visit. Null when it is unknown: no page person to ask about (no `pageSession` share), no answer, or an answer without
+ * `signed_in`. Unknown is never read as signed out.
  */
 export async function stillSignedIn(
     path: string | null,
     as: string | null,
     inWorkspace: string | null = null,
-): Promise<SessionCheck> {
-    const signedOut = { signedIn: false, workspaceMatches: true };
-    if (as === null) return signedOut;
+): Promise<SessionCheck | null> {
+    if (as === null) return null;
     const query = new URLSearchParams({ as });
     if (inWorkspace !== null) query.set('in', inWorkspace);
     const body = await askSession(path, query);
-    if (body === null) return signedOut;
+    if (typeof body?.signed_in !== 'boolean') return null;
     return {
-        signedIn: body.signed_in === true,
+        signedIn: body.signed_in,
         workspaceMatches: body.workspace_matches !== false,
     };
 }
@@ -453,9 +461,12 @@ export function sendPageIdentity(): void {
  * signed in as someone else, the failure shows with a Sign in link (the shell's, opened in a new tab), and Try again asks again before it submits; signed
  * in as them but in another workspace (or none), it becomes `switched`, which is never retried. A page drawn for a guest (`pageSession.user` null: a
  * public form) asks the session check with no `as` instead: still a guest, the save is sent again once with the fresh token; someone signed in since, it
- * becomes `switched` (its own line) and is not retried; no answer, or a second 419, shows `expired` with the guest line and no Sign in link. While a check is out
- * `checking` is true (FormActions disables Save); a submit meanwhile cancels the retry it would have sent, and a person's own submit makes the next 419
- * retry once again. A retry the browser refuses to submit (failed validation), or the bar swallows (Save blocked meanwhile), shows the failure instead.
+ * becomes `switched` (its own line) and is not retried. An unknown answer (no check path: session-ui's routes off or no session-ui; a 404, a host page or
+ * no response) and a second 419 show `expired` with the page-expired line, Try again and no Sign in; Try again asks again, and sends the save unless the
+ * check now refuses it, or, on a guest page with a check path, unless it still can't answer (nothing on the server would stop a guest page's save
+ * going as someone who signed in since). While a check is out `checking` is true (FormActions disables Save); a submit meanwhile cancels the retry it would have sent, and a
+ * person's own submit makes the next 419 retry once again. A retry the browser refuses to submit (failed validation), or the bar swallows (Save blocked
+ * meanwhile), shows the failure instead.
  */
 export function useSaveFailure(
     saving: () => boolean,
@@ -473,9 +484,8 @@ export function useSaveFailure(
     const props = () => (page?.props ?? {}) as SessionProps;
     // Drawn for a guest: session-ui shared `pageSession` with no user (a public form). Without the share (no session-ui) it is not one.
     const guestPage = () => props().pageSession?.user === null;
-    // A guest page's 419 links nowhere: no one was signed in to begin with.
+    // Where a failure with `signIn` links: the shell's sign-in address.
     const signInUrl = computed(() => {
-        if (guestPage()) return null;
         const url = props().shell?.links?.sign_in;
         return typeof url === 'string' ? url : '/login';
     });
@@ -511,36 +521,38 @@ export function useSaveFailure(
         kind: 'switched',
         message: SAVE_FAILURE_MESSAGES.switched,
     };
-    const guestExpired: SaveFailure = {
+    const signedOut: SaveFailure = {
         kind: 'expired',
-        message: SAVE_FAILURE_MESSAGES.guestExpired,
+        message: SAVE_FAILURE_MESSAGES.expired,
+        signIn: true,
     };
     const signedInSince: SaveFailure = {
         kind: 'switched',
         message: SAVE_FAILURE_MESSAGES.signedInSince,
     };
-    // Whether the save may go again (null), else the failure to show. The page's person must still be signed in, in the page's workspace: signed in
-    // but elsewhere (a remember-me restart with no remembered workspace, another workspace opened meanwhile), the failure becomes `switched`, which is
-    // never retried. A guest page needs the browser still a guest: someone signed in since is `switched` too, not retried.
+    // `retry` when the save may go again on its own, `unknown` when the check can't say, else the failure to show. The page's person must still be signed
+    // in, in the page's workspace: signed in but elsewhere (a remember-me restart with no remembered workspace, another workspace opened meanwhile), the
+    // failure becomes `switched`, which is never retried. A guest page needs the browser still a guest: someone signed in since is `switched` too, not retried.
     // A guest page sends no X-Page-User, so nothing on the server refuses a retry sent just after a sign-in that came between the check and the retry.
-    async function recheck(expired: SaveFailure): Promise<SaveFailure | null> {
+    async function recheck(): Promise<SaveFailure | 'retry' | 'unknown'> {
         checking.value = true;
         try {
             if (guestPage()) {
                 const guest = await stillGuest(checkPath());
-                return guest === true
-                    ? null
-                    : guest === false
-                      ? signedInSince
-                      : expired;
+                return guest === null
+                    ? 'unknown'
+                    : guest
+                      ? 'retry'
+                      : signedInSince;
             }
             const check = await stillSignedIn(
                 checkPath(),
                 pageUser(),
                 pageWorkspace(),
             );
-            if (check.signedIn) return null;
-            return check.workspaceMatches ? expired : switched;
+            if (check === null) return 'unknown';
+            if (check.signedIn) return 'retry';
+            return check.workspaceMatches ? signedOut : switched;
         } finally {
             checking.value = false;
         }
@@ -549,20 +561,16 @@ export function useSaveFailure(
         claimed: false,
         fail: (failed) => {
             online.value = navigator.onLine;
-            const next =
-                failed.kind === 'expired' && guestPage()
-                    ? guestExpired
-                    : failed;
-            if (next.kind !== 'expired' || retried) {
-                failure.value = next;
+            if (failed.kind !== 'expired' || retried) {
+                failure.value = failed;
                 return;
             }
             retried = true;
             const mine = attempt;
-            void recheck(next).then(async (refused) => {
+            void recheck().then(async (answer) => {
                 if (mine !== attempt) return;
-                if (refused) {
-                    failure.value = refused;
+                if (answer !== 'retry') {
+                    failure.value = answer === 'unknown' ? failed : answer;
                     return;
                 }
                 await idle();
@@ -572,7 +580,7 @@ export function useSaveFailure(
                 // Not claimed: the browser refused it (failed validation), or the bar's gate swallowed it (Save blocked meanwhile). Nothing was sent, so say why.
                 if (automatic) {
                     automatic = false;
-                    failure.value = next;
+                    failure.value = failed;
                 }
             });
         },
@@ -622,10 +630,20 @@ export function useSaveFailure(
         retry: async () => {
             const mine = attempt;
             const shown = failure.value;
+            // An expired save asks again first; the person pressed Try again, so an unknown answer sends it (as the page-expired line says to) where
+            // there is no check to ask (session-ui's routes off, no session-ui). A guest page with a check sends no X-Page-User, so nothing on the server
+            // would refuse it under someone who signed in since: there an unknown answer keeps the line, and the next Try again asks again.
             if (shown?.kind === 'expired') {
-                const refused = await recheck(shown);
-                if (refused) {
-                    if (mine === attempt) failure.value = refused;
+                const answer = await recheck();
+                if (
+                    typeof answer === 'object' ||
+                    (answer === 'unknown' &&
+                        guestPage() &&
+                        checkPath() !== null)
+                ) {
+                    if (mine === attempt)
+                        failure.value =
+                            typeof answer === 'object' ? answer : shown;
                     return;
                 }
             }

@@ -54,8 +54,9 @@ import {
  * form's own save is kept: each submit the bar lets through claims the next visit (useSaveFailure's claim()). A 419 asks the session check first (session-ui's `pageSession.path`, `/session`), as the
  * page's own person, and sends the save again once on its own while they are still signed in (Save is disabled while it asks); signed out, or signed in as
  * someone else (a 409 `session_changed` too), the line links to sign in (a new tab). A guest page (a public form) asks whether the browser is still a
- * guest instead, retries once while it is, and never links to sign in; someone signed in since shows a `switched` line. A 409 `workspace_changed` (another workspace opened in another tab) shows
- * the `switched` line with Reload in place of Try again, and is never sent again.
+ * guest instead, retries once while it is, and never links to sign in; someone signed in since shows a `switched` line. A check that can't answer (no
+ * session-ui routes, a 404, a host page) and a second 419 show "This page expired" with Try again and no Sign in. A browser offline says so. A 409
+ * `workspace_changed` (another workspace opened in another tab) shows the `switched` line with Reload in place of Try again, and is never sent again.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press. `destructive` draws it as the destructive button (a Modal
@@ -369,7 +370,7 @@ onBeforeUnmount(() => {
                 failure.message
             }}</span>
             <a
-                v-if="failure.kind === 'expired' && signInUrl"
+                v-if="failure.signIn"
                 :href="signInUrl"
                 target="_blank"
                 rel="noopener"

@@ -14,11 +14,13 @@ import { errorJson, responseJson } from '../http';
  * `resetOnSuccess` fields go back to their defaults from before the submit, and `recentlySuccessful` is true for about 2 seconds. A failure is read in this order:
  *   1. a SubmitError: its field messages, and its summary as `_form`;
  *   2. a thrown fetch Response, or an error with a `response` (Inertia's useHttp / HttpResponseError), read through http.ts: a 422 whose `errors` is Laravel's shape
- *      maps to the fields; a 409 `{ error: 'stale_write' }` sets `conflict` (and a `_form` line); a 419, or a 409 `{ code: 'session_changed' }` (someone else
- *      signed in in another tab), is the expired message (SAVE_FAILURE_MESSAGES.expired); a 409 `{ code: 'workspace_changed' }` is the switched message;
+ *      maps to the fields; a 409 `{ error: 'stale_write' }` sets `conflict` (and a `_form` line); a 419 is the page-expired message
+ *      (SAVE_FAILURE_MESSAGES.pageExpired), a 409 `{ code: 'session_changed' }` (someone else signed in in another tab) the expired message
+ *      (SAVE_FAILURE_MESSAGES.expired) and a 409 `{ code: 'workspace_changed' }` the switched message;
  *      any other status is the generic `_form` message;
  *   3. a thrown plain object of Laravel's 422 shape (field => list of strings) maps to the fields;
- *   4. a network failure (fetch's TypeError, or useHttp's HttpNetworkError) is the offline message (SAVE_FAILURE_MESSAGES.offline);
+ *   4. a network failure (fetch's TypeError, or useHttp's HttpNetworkError) is the offline message while the browser is offline
+ *      (SAVE_FAILURE_MESSAGES.offline), else the dropped one (SAVE_FAILURE_MESSAGES.dropped);
  *   5. anything else, and any `errors` that is not exactly that shape, is the generic `_form` message.
  * Only the first message per field is kept, as plain text capped at SUBMIT_MESSAGE_MAX characters: the kit renders it as text, never as HTML.
  * `timeout` (ms, off by default) fails a handler that has not settled by then with `_form` "Timed out." (the handler itself is not cancelled).
@@ -43,19 +45,31 @@ export const SUBMIT_CONFLICT_MESSAGE =
  * failure). `unavailable` takes the error page's own message instead.
  */
 export const SAVE_FAILURE_MESSAGES = {
+    // Signed out: the session check said no one is signed in as the page's person (the line links to sign in), or a 409 `session_changed`.
     expired:
         'Your session ended. Sign in, then save again. Your changes are still here.',
+    // A 419 that isn't retried and isn't known to be a sign-out: a guest page, a second 419, or a session check that gave no answer (none, a 404, not JSON).
+    pageExpired: 'This page expired. Your changes are kept, so save again.',
+    /** @deprecated Use `pageExpired`; this alias holds its text for one release and goes in the next. */
+    guestExpired: 'This page expired. Your changes are kept, so save again.',
     server: 'Something went wrong on our side. Your changes are still here.',
+    // No response, with the browser offline: nothing left it.
     offline:
+        "You're offline. Your changes are kept, so save again when you're back.",
+    // No response with the browser online: the request may have been written before the connection dropped.
+    dropped:
         'The connection dropped. This may already be saved, so check before you try again.',
     switched:
         "You opened another workspace in another tab, so this wasn't saved. Reload the page, check the workspace, then save again.",
-    // A page drawn for a guest (a public form): its 419 when the retry couldn't go, and someone signed in in another tab since.
-    guestExpired:
-        "This page expired, so it wasn't saved. Try again. Your changes are still here.",
+    // A page drawn for a guest (a public form) after someone signed in in another tab.
     signedInSince:
         "You signed in in another tab, so this wasn't saved. Reload the page, then save again.",
 } as const;
+/** A save that got no response: `offline` while the browser says it is offline, else `dropped`. */
+export const networkFailureMessage = (): string =>
+    typeof navigator !== 'undefined' && navigator.onLine === false
+        ? SAVE_FAILURE_MESSAGES.offline
+        : SAVE_FAILURE_MESSAGES.dropped;
 const SUCCESS_MS = 2000;
 
 /** A client-side refusal from a handler: `throw new SubmitError({ title: 'Required' }, 'Fix the title.')`, with no request made. */
@@ -412,10 +426,9 @@ export async function readFailure(error: unknown): Promise<Failure> {
                 conflict: true,
             };
         // A stale page (StalePage's 409 `code`): someone else signed in here reads as an ended session; another workspace opened here says so.
-        if (
-            response.status === 419 ||
-            (response.status === 409 && body?.code === 'session_changed')
-        )
+        if (response.status === 419)
+            return generic(SAVE_FAILURE_MESSAGES.pageExpired);
+        if (response.status === 409 && body?.code === 'session_changed')
             return generic(SAVE_FAILURE_MESSAGES.expired);
         if (response.status === 409 && body?.code === 'workspace_changed')
             return generic(SAVE_FAILURE_MESSAGES.switched);
@@ -423,7 +436,7 @@ export async function readFailure(error: unknown): Promise<Failure> {
     }
     if (isLaravelErrors(error))
         return { errors: fieldErrors(error, first), conflict: false };
-    if (isNetworkFailure(error)) return generic(SAVE_FAILURE_MESSAGES.offline);
+    if (isNetworkFailure(error)) return generic(networkFailureMessage());
     return generic(SUBMIT_GENERIC_MESSAGE);
 }
 

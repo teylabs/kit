@@ -330,7 +330,7 @@ test('httpSubmit: a 500 and a network failure reject', async () => {
     await assert.rejects(network({}), TypeError);
     const offline = httpForm(fakeUseHttp(async () => { throw new TypeError('Failed to fetch'); }));
     assert.equal(await offline.submit(), false);
-    assert.deepEqual({ ...offline.errors }, { _form: SAVE_FAILURE_MESSAGES.offline });
+    assert.deepEqual({ ...offline.errors }, { _form: SAVE_FAILURE_MESSAGES.dropped });
 });
 
 // The bodies are tests/fixtures/stale-page-409.json, the same file the PHP side checks StalePage's JSON refusal against (AccountFormPayloadsCheck).
@@ -347,20 +347,30 @@ test('a stale page\'s 409 (a fetch Response or a useHttp error): session_changed
     }
 });
 
-test('a 419 (a fetch Response or a useHttp error) is the expired message, not the generic one', async () => {
+test('a 419 (a fetch Response or a useHttp error) is the page-expired message, not the generic one, and never says to sign in', async () => {
     for (const thrown of [json(419, { message: 'CSRF token mismatch.' }), httpError(419, { message: 'CSRF token mismatch.' })]) {
         const form = useSubmitForm({ title: '' }, reject(thrown));
         assert.equal(await form.submit(), false);
-        assert.deepEqual({ ...form.errors }, { _form: SAVE_FAILURE_MESSAGES.expired });
+        assert.deepEqual({ ...form.errors }, { _form: 'This page expired. Your changes are kept, so save again.' });
     }
 });
 
-test('a network failure is the offline message: fetch\'s TypeError in each browser\'s wording and useHttp\'s HttpNetworkError; any other TypeError stays generic', async () => {
+test('a network failure is the dropped message, or the offline one while the browser is offline: fetch\'s TypeError in each browser\'s wording and useHttp\'s HttpNetworkError; any other TypeError stays generic', async () => {
     const networkError = Object.assign(new Error('Network error'), { name: 'HttpNetworkError' });
     for (const thrown of [new TypeError('Failed to fetch'), new TypeError('NetworkError when attempting to fetch resource.'), new TypeError('Load failed'), networkError]) {
         const form = useSubmitForm({ title: '' }, reject(thrown));
         assert.equal(await form.submit(), false);
-        assert.deepEqual({ ...form.errors }, { _form: SAVE_FAILURE_MESSAGES.offline }, thrown.message);
+        assert.deepEqual({ ...form.errors }, { _form: 'The connection dropped. This may already be saved, so check before you try again.' }, thrown.message);
+    }
+    const onLine = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+    try {
+        const form = useSubmitForm({ title: '' }, reject(new TypeError('Failed to fetch')));
+        await form.submit();
+        assert.deepEqual({ ...form.errors }, { _form: "You're offline. Your changes are kept, so save again when you're back." }, 'the browser offline says so');
+    } finally {
+        if (onLine) Object.defineProperty(globalThis, 'navigator', onLine);
+        else delete globalThis.navigator;
     }
     const bug = useSubmitForm({ title: '' }, reject(new TypeError("Cannot read properties of undefined (reading 'id')")));
     await bug.submit();
