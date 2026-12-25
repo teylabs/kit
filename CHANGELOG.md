@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.190.0
 
 Minor release, with a **behaviour change**: the kit no longer ships an operator. `credit_org` has no default (it was "Tey Labs Inc."), and every kit mail ends with an operator-agnostic footer that, in production, refuses to send without the app's own legal name, postal address and support contact, except mail the reader asked for, such as a password reset. Guest mail gets a signed "Stop these emails" link, scoped to its sender, that the mailer honours. It also gives the kit's layout a preview-text slot and cleans the security notice's text part.
 
