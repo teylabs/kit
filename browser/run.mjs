@@ -3537,6 +3537,25 @@ test('BulkDrop has no axe violations in any state, colour contrast included and 
     }
 });
 
+// ── The dropzone's size in plain MB (?bulk-drop, light at 1280 and 390px): its fallback hint read "Up to 1 MiB each" and an oversized file "… is over 1 MiB".
+// Both now say "MB" (still 1024² bytes, rounded down), as people read file sizes, and nothing on the page says "MiB". ──
+test('a dropzone states its size limit in plain MB, in its hint and in an oversized file\'s refusal, at 1280 and 390px', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 1300 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?bulk-drop`);
+            await tab.waitForSelector('[data-state="idle"] [data-dropzone]');
+            assert.equal((await tab.textContent('[data-state="idle"] [data-dropzone-hint]')).trim(), 'Up to 1 MB each', `${width}px: the hint`);
+            await tab.setInputFiles('[data-state="idle"] [data-dropzone-input]', { name: 'scan.png', mimeType: 'image/png', buffer: Buffer.alloc(1024 * 1024 + 1) });
+            assert.equal((await tab.locator('[data-state="idle"] [role="alert"]').innerText()).trim(), 'scan.png is over 1 MB', `${width}px: the refusal`);
+            assert.equal(await tab.evaluate(() => document.body.innerText.includes('MiB')), false, `${width}px: nothing says MiB`);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── BulkDrop's limit hint (?bulk-drop): shown by default; `showLimit: false` leaves no hint element (and no aria-describedby) unless `hint` is given ─────────
 test('BulkDrop shows its size limit by default, none with showLimit false, and a given hint either way', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 1300 } });
@@ -3545,7 +3564,7 @@ test('BulkDrop shows its size limit by default, none with showLimit false, and a
         await tab.goto(`${url}?bulk-drop`);
         await tab.waitForSelector('[data-state="no-limit"] [data-dropzone]');
         if (process.env.KIT_BULKDROP_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_BULKDROP_SCREENSHOT}-show-limit.png`, fullPage: true });
-        assert.match((await tab.textContent('[data-state="idle"] [data-dropzone-hint]')).trim(), /^Up to .+ MiB each$/, 'the default hint is the size limit');
+        assert.match((await tab.textContent('[data-state="idle"] [data-dropzone-hint]')).trim(), /^Up to .+ MB each$/, 'the default hint is the size limit');
         assert.equal(await tab.locator('[data-state="no-limit"] [data-dropzone-hint]').count(), 0, 'no empty hint element');
         assert.equal(await tab.locator('[data-state="no-limit"] [aria-describedby]').count(), 0, 'no aria-describedby left behind');
         assert.equal((await tab.textContent('[data-state="own-hint"] [data-dropzone-hint]')).trim(), 'Square images work best');
@@ -21497,7 +21516,7 @@ test('ItemStack fanout add: a full BulkDrop in its own section below the list, n
         assert.deepEqual(shape, { drops: 1, isZone: true, inList: false, inRow: false, compactRow: 0, icon: true, gap: 16, afterInList: true, dashed: 'dashed' });
         const drop = dialog.locator('[data-item-stack-drop]');
         assert.equal((await drop.locator('[data-dropzone-prompt]').innerText()).trim(), 'Drop shots here, or browse');
-        assert.equal((await drop.locator('[data-dropzone-hint]').innerText()).trim(), 'JPEG · Up to 10 MiB each');
+        assert.equal((await drop.locator('[data-dropzone-hint]').innerText()).trim(), 'JPEG · Up to 10 MB each');
         await drop.evaluate(el => {
             const data = new DataTransfer();
             data.items.add(new File(['x'], 'kitchen.jpg', { type: 'image/jpeg' }));

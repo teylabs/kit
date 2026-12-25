@@ -72,8 +72,8 @@ final class UploadLimit
     }
 
     /**
-     * The size-limit sentence for a cap of `$kilobytes`, in binary units: "Files can be up to 10 MiB" (10240 KB), "… 1.5 MiB" (1536 KB). The size is
-     * MiB (1024² bytes) rounded down to one decimal place, whole numbers without one. The copy is `kit::ui.upload.limit` (`:size`), so an app words it in
+     * The size-limit sentence for a cap of `$kilobytes`: "Files can be up to 10 MB" (10240 KB), "… 1.5 MB" (1536 KB). The size is in megabytes of 1024²
+     * bytes, labelled plain "MB", rounded down to one decimal place, whole numbers without one. The copy is `kit::ui.upload.limit` (`:size`), so an app words it in
      * lang/vendor/kit/{locale}/ui.php; with no translator, or the key missing, the kit's own English.
      */
     public static function message(int $kilobytes): string
@@ -82,7 +82,7 @@ final class UploadLimit
         // A translator with no locale (a bare container) can't look anything up; the kit's English is the answer there.
         $copy = function_exists('app') && app()->bound('translator') && is_string(config('app.locale')) && config('app.locale') !== '' ? trans('kit::ui.upload.limit', ['size' => $size]) : null;
 
-        return is_string($copy) && $copy !== 'kit::ui.upload.limit' ? $copy : 'Files can be up to '.$size.' MiB';
+        return is_string($copy) && $copy !== 'kit::ui.upload.limit' ? $copy : 'Files can be up to '.$size.' MB';
     }
 
     /** Bytes as MiB (1024²), rounded down to one decimal place so it never promises more, without a trailing ".0": 10, 1.5. */

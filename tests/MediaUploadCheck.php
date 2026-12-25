@@ -127,7 +127,7 @@ try {
     } catch (ValidationException $exception) {
         $sizeError = $exception->errors()['bytes'][0] ?? null;
     }
-    check(($sizeError ?? null) === 'Files can be up to 1.5 MiB.', 'the size refusal states the limit in MiB');
+    check(($sizeError ?? null) === 'Files can be up to 1.5 MB.', 'the size refusal states the limit in MB');
     check(refusal(fn () => RequestUpload::run('ws:1', $rules, 'image/png', $bytes, 'abc')) === 'validation:sha256', 'a malformed checksum is refused');
     check(MediaUpload::query()->count() === 0, 'a refused declaration reserves nothing');
 

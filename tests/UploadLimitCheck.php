@@ -48,15 +48,15 @@ try {
     limitCheck(UploadLimit::bytes('0') === null && UploadLimit::bytes('') === null && UploadLimit::bytes('-1') === null, 'an ini size of 0, empty or -1 is no limit, never a zero cap');
     limitCheck(UploadLimit::media() === null, 'with no medialibrary config, medialibrary sets no limit');
 
-    // The size-limit sentence in binary units (MiB, 1024²), rounded down to one decimal place; worded by `kit::ui.upload.limit`, which an app overrides.
-    limitCheck(UploadLimit::message(10240) === 'Files can be up to 10 MiB', '10240 KB reads as 10 MiB, with no decimal');
-    limitCheck(UploadLimit::message(1536) === 'Files can be up to 1.5 MiB', '1536 KB reads as 1.5 MiB, to one decimal place');
-    limitCheck(UploadLimit::message(976) === 'Files can be up to 0.9 MiB' && UploadLimit::mebibytes(100_000_000) === '95.3', 'a size between tenths is rounded down, never promising more');
+    // The size-limit sentence in plain MB (of 1024² bytes), rounded down to one decimal place; worded by `kit::ui.upload.limit`, which an app overrides.
+    limitCheck(UploadLimit::message(10240) === 'Files can be up to 10 MB', '10240 KB reads as 10 MB, with no decimal');
+    limitCheck(UploadLimit::message(1536) === 'Files can be up to 1.5 MB', '1536 KB reads as 1.5 MB, to one decimal place');
+    limitCheck(UploadLimit::message(976) === 'Files can be up to 0.9 MB' && UploadLimit::mebibytes(100_000_000) === '95.3', 'a size between tenths is rounded down, never promising more');
     $container->instance('config', new Repository(['app' => ['locale' => 'en']]));
     $lines = new FileLoader(new Filesystem, dirname(__DIR__).'/lang');
     $lines->addNamespace('kit', dirname(__DIR__).'/lang');
     $container->instance('translator', new Translator($lines, 'en'));
-    limitCheck(UploadLimit::message(10240) === 'Files can be up to 10 MiB', 'the kit\'s own lang/en/ui.php carries the sentence (kit::ui.upload.limit)');
+    limitCheck(UploadLimit::message(10240) === 'Files can be up to 10 MB', 'the kit\'s own lang/en/ui.php carries the sentence (kit::ui.upload.limit)');
     $override = new ArrayLoader;
     $override->addMessages('en', 'ui', ['upload' => ['limit' => 'Max :size MiB per file']], 'kit');
     $container->instance('translator', new Translator($override, 'en'));

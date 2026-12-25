@@ -66,9 +66,9 @@ return [
             'host' => 'This can\'t be saved yet',
         ],
     ],
-    // An upload's size limit in binary units (UploadLimit::message()): `:size` is the limit in MiB (1024² bytes), to one decimal place where needed.
+    // An upload's size limit (UploadLimit::message()): `:size` is the limit in megabytes of 1024² bytes, shown as plain "MB", to one decimal place where needed.
     'upload' => [
-        'limit' => 'Files can be up to :size MiB',
+        'limit' => 'Files can be up to :size MB',
     ],
     // The answer to a reset-link request, the same whether or not the address has an account.
     'auth' => [
