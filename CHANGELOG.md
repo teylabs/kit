@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.188.1
 
 Patch release: one shared production filter for Telescope, so a guest's successful request writes nothing to `telescope_entries` and reads nothing from `telescope_monitoring`. No default changes, and laravel/telescope stays optional (suggested, never required).
 
