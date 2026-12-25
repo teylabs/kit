@@ -79,6 +79,7 @@ final class Registry
         'users',
         'globe',
         'store',
+        'trash-2',
     ];
 
     /** @var list<array{file: string, group: ?string, options: array{prefix: string, middleware: list<string>, name: string}}> */
@@ -474,7 +475,7 @@ final class Registry
      * ability to be listed; `personal` ones are at `/me/{key}` and belong to no workspace. The landing page lists them
      * grouped and in order (lower `order` first, then registration order). The feature registers the section's route itself,
      * with a breadcrumb under the landing page's. `icon` is a lucide icon name (kebab case, e.g. `sliders-horizontal`) shown on the landing
-     * card and in the sidebar, one of ICONS (a name outside them warns at boot in local and testing and draws a generic icon). Group names never repeat a lone item's label.
+     * card and in the sidebar, one of ICONS (a name outside them warns at boot in local and testing). Each section a page lists draws its own icon: one without an icon, with an unknown one or with one an earlier section took is given a free one its label suggests (SettingsSections::distinctIcons()). Group names never repeat a lone item's label.
      * A `link` (a path under the workspace, such as `billing`) lists a page that lives elsewhere, in its own layout, among the workspace's settings: the
      * landing, the sidebar and search open it there, and no settings route is registered for it. A `personal` section's `link` is a path under `/me` in the
  * same way (`notifications/preferences` for `/me/notifications/preferences`). `keywords` are extra words search finds the section by
@@ -1419,7 +1420,7 @@ final class Registry
         }
         foreach (array_map($this->placed(...), $this->sections) as $entry) {
             if ($entry['icon'] !== null && ! in_array($entry['icon'], self::ICONS, true) && $warn !== null) {
-                $warn("Registry::settingsSection() '{$entry['scope']}/{$entry['key']}': unknown icon '{$entry['icon']}', drawn as the generic gear. SectionIcon draws only Registry::ICONS (docs/settings-section.md).");
+                $warn("Registry::settingsSection() '{$entry['scope']}/{$entry['key']}': unknown icon '{$entry['icon']}', so the landing gives it one its label suggests. SectionIcon draws only Registry::ICONS (docs/settings-section.md).");
             }
         }
         foreach ($this->modulePages as $entry) {

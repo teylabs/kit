@@ -58,8 +58,8 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
         // Profile, Password and Security (AccountRoutes, which session-ui registers itself on a host without workspace-ui that turns them on).
         AccountRoutes::sections($registry)
             // The danger zone, last in each list. Delete workspace is listed to those who manage members; only the owner may open it (an admin gets 403).
-            ->settingsSection('workspace', 'delete', 'Delete workspace', 'Delete this workspace and everything in it, for everyone.', 'members.manage', 'Danger zone', 1000, keywords: ['remove', 'close', 'destroy', 'erase'])
-            ->settingsSection('personal', 'delete', 'Delete account', 'Delete your account and leave every workspace.', null, 'Danger zone', 1000, keywords: ['remove', 'close', 'erase', 'gdpr']);
+            ->settingsSection('workspace', 'delete', 'Delete workspace', 'Delete this workspace and everything in it, for everyone.', 'members.manage', 'Danger zone', 1000, 'trash-2', keywords: ['remove', 'close', 'destroy', 'erase'])
+            ->settingsSection('personal', 'delete', 'Delete account', 'Delete your account and leave every workspace.', null, 'Danger zone', 1000, 'trash-2', keywords: ['remove', 'close', 'erase', 'gdpr']);
         // The notification centre's preferences (`kit.notification_centre.preferences`, docs/notification-centre.md): what reaches you, and how, in your own settings.
         if (NotificationCentre::preferences()) {
             $registry->settingsSection('personal', 'notifications', 'Notification preferences', 'Which notifications reach you, where, and how often.', null, 'Account', -5, 'bell', link: 'notifications/preferences', keywords: ['alerts', 'email', 'digest', 'push', 'devices', 'preferences', 'inbox']);

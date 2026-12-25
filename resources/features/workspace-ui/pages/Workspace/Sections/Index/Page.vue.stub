@@ -32,6 +32,14 @@ onMounted(() => {
         .slice(0, 5);
 });
 const shortcuts = computed(() => props.shortcuts.map((key) => sections.value.find((section) => section.key === key)).filter((section): section is Section => section !== undefined));
+// No card sits alone on its row: two to a row from sm, three from xl (a 6-column grid), and where the last row would hold one card, the last cards widen to
+// share it. From sm an odd last card spans the row; from xl four cards are two and two, seven are three, two and two, and one card spans the row.
+function span(index: number, count: number): string {
+    const sm = count % 2 === 1 && index === count - 1 ? 'sm:col-span-2' : '';
+    const last = count % 3 === 1 ? 4 : count % 3 === 2 ? 2 : 0;
+    const xl = count === 1 ? 'xl:col-span-6' : index >= count - last ? 'xl:col-span-3' : 'xl:col-span-2';
+    return `${sm} ${xl}`;
+}
 </script>
 <template>
     <SettingsFrame v-if="home" collapse>
@@ -70,7 +78,7 @@ const shortcuts = computed(() => props.shortcuts.map((key) => sections.value.fin
                 <Stack v-if="shortcuts.length" as="section" class="gap-3" aria-labelledby="settings-shortcuts">
                     <h2 id="settings-shortcuts" class="text-sm font-medium text-muted-foreground">Shortcuts</h2>
                     <ul class="grid gap-3 sm:grid-cols-2" data-settings-shortcuts>
-                        <li v-for="section in shortcuts" :key="section.url" :data-section="section.key">
+                        <li v-for="(section, index) in shortcuts" :key="section.url" :class="index === shortcuts.length - 1 && shortcuts.length % 2 === 1 ? 'sm:col-span-2' : ''" :data-section="section.key">
                             <Link :href="section.url" class="flex h-full gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground transition-colors hover:border-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-settings-card>
                                 <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><SectionIcon :name="section.icon" /></span>
                                 <span class="flex min-w-0 flex-col">
@@ -89,8 +97,8 @@ const shortcuts = computed(() => props.shortcuts.map((key) => sections.value.fin
         <p v-if="!groups.length" class="text-sm text-muted-foreground">There is nothing to set up here yet.</p>
         <Stack v-for="group in groups" :key="group.label" as="section" class="gap-3" :aria-label="group.label">
             <h2 v-if="headed" class="text-sm font-medium text-muted-foreground" data-section-group-heading>{{ group.label }}</h2>
-            <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <li v-for="section in group.sections" :key="section.url" :data-section="section.key">
+            <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+                <li v-for="(section, index) in group.sections" :key="section.url" :class="span(index, group.sections.length)" :data-section="section.key">
                     <Link :href="section.url" class="flex h-full gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground transition-colors hover:border-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-settings-card>
                         <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><SectionIcon :name="section.icon" /></span>
                         <span class="flex min-w-0 flex-col">

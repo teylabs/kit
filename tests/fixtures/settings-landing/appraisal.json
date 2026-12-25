@@ -1,0 +1,119 @@
+[
+    {
+        "label": "Workspace",
+        "sections": [
+            {
+                "key": "general",
+                "label": "General",
+                "description": "The General page.",
+                "icon": "sliders-horizontal",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/general"
+            },
+            {
+                "key": "email",
+                "label": "Email sending",
+                "description": "The Email sending page.",
+                "icon": "mail",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/email"
+            },
+            {
+                "key": "people",
+                "label": "People",
+                "description": "The People page.",
+                "icon": "users",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/people"
+            },
+            {
+                "key": "connections",
+                "label": "Agent Integration",
+                "description": "The Agent Integration page.",
+                "icon": "plug",
+                "keywords": [
+                    "mcp",
+                    "integration"
+                ],
+                "badge": null,
+                "url": "/@bench/settings/connections"
+            },
+            {
+                "key": "setup",
+                "label": "Setup",
+                "description": "The Setup page.",
+                "icon": "gauge",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/setup"
+            }
+        ]
+    },
+    {
+        "label": "Bench",
+        "sections": [
+            {
+                "key": "types",
+                "label": "Appraisal types",
+                "description": "The Appraisal types page.",
+                "icon": "tags",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/types"
+            },
+            {
+                "key": "reviewers",
+                "label": "Reviewers",
+                "description": "The Reviewers page.",
+                "icon": "user-check",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/reviewers"
+            },
+            {
+                "key": "billing",
+                "label": "Billing",
+                "description": "The Billing page.",
+                "icon": "receipt",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/billing"
+            },
+            {
+                "key": "branding",
+                "label": "Branding",
+                "description": "The Branding page.",
+                "icon": "palette",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/branding"
+            },
+            {
+                "key": "scoring",
+                "label": "Scoring",
+                "description": "The Scoring page.",
+                "icon": "target",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/scoring"
+            }
+        ]
+    },
+    {
+        "label": "Danger zone",
+        "sections": [
+            {
+                "key": "delete",
+                "label": "Delete workspace",
+                "description": "The Delete workspace page.",
+                "icon": "trash-2",
+                "keywords": [],
+                "badge": null,
+                "url": "/@bench/settings/delete"
+            }
+        ]
+    }
+]

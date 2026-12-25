@@ -75,6 +75,8 @@ final class SectionsViewModel extends PageViewModel
      */
     public static function page(Request $request, string $title, array $sections): mixed
     {
+        // An app's own list too: every section draws its own icon.
+        $sections = SettingsSections::distinctIcons($sections);
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json(['sections' => array_map(fn (array $section): array => ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'], 'url' => $section['url']], $sections)]);
         }

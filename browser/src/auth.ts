@@ -4,6 +4,8 @@ import './app.css';
 import PasskeyOffer from '@/components/Kit/Feedback/PasskeyOffer.vue';
 import GuestShell from '@/pages/Workspace/Partials/GuestShell.vue';
 import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
+import kitLanding from '../../tests/fixtures/settings-landing/kit.json';
+import appraisalLanding from '../../tests/fixtures/settings-landing/appraisal.json';
 
 // session-ui's guest pages on the real @inertiajs/vue3 (auth.html?auth=Login and so on; vite.auth.config.js), so <Form>'s props, options and Inertia's own
 // error modal behave as in an app. The test answers each request with Playwright's page.route: an Inertia response (X-Inertia, with `errors`), or a plain
@@ -102,8 +104,18 @@ const homeGroups = ['Hub', 'Bookings', 'Front desk', 'Building', 'Members', 'Wor
 const home = name === 'Workspace/Sections/Index' && query.has('home')
     ? { groups: homeGroups, home: true, shortcuts: ['s00', 's10'], navigation: [{ label: null, items: [{ label: 'Admin', url: '/settings', current: true, icon: 'house' }] }, ...homeGroups.map((group) => ({ label: group.label, items: group.sections.map((section) => ({ label: section.label, url: section.url, current: false, icon: section.icon })) }))] }
     : null;
+// `&cards=N`: one group of N cards, each its own icon, for the grid's rows. `&landing=kit` or `=appraisal`: a landing as the server lists it, from the committed
+// fixtures composer test:mail-identity (the real route, an operator's kit sections) and test:library (SettingsSections::distinctIcons over an app's sections) check.
+const fixtures: Record<string, object[]> = { kit: kitLanding, appraisal: appraisalLanding };
+// Both draw the landing at an app's width, the shell's whole width that <Page md> caps, not in the guest card's.
+if (query.has('cards') || query.has('landing')) document.querySelector('main')?.classList.replace('max-w-sm', 'max-w-none');
+const cardIcons = ['users', 'receipt', 'palette', 'plug', 'bell', 'map-pin', 'tags'];
 const landing = home ?? (name === 'Workspace/Sections/Index'
-    ? { groups: [{ label: 'Admin', sections: [card('users', 'Users', 'users'), card('settings', 'Settings', 'settings')] }, ...(query.get('groups') === 'one' ? [] : [{ label: 'Billing', sections: [card('invoices', 'Invoices', 'receipt')] }])], home: false, shortcuts: [] }
+    ? query.has('cards')
+        ? { groups: [{ label: 'Admin', sections: cardIcons.slice(0, Number(query.get('cards'))).map((icon, index) => card(`c${index + 1}`, `Card ${index + 1}`, icon)) }], home: false, shortcuts: [] }
+        : query.has('landing')
+          ? { groups: fixtures[query.get('landing') ?? ''], home: false, shortcuts: [] }
+          : { groups: [{ label: 'Admin', sections: [card('users', 'Users', 'users'), card('settings', 'Settings', 'settings')] }, ...(query.get('groups') === 'one' ? [] : [{ label: 'Billing', sections: [card('invoices', 'Invoices', 'receipt')] }])], home: false, shortcuts: [] }
     : null);
 const props = {
     title: landing ? 'Admin' : name,

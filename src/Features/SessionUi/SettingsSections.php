@@ -30,10 +30,66 @@ final class SettingsSections
             if ($section['ability'] !== null && ! self::may($section['ability'], $principal)) {
                 continue;
             }
-            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'] ?? 'settings', 'keywords' => $section['keywords'] ?? [], 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.($section['link'] ?? $section['key']) : WorkspaceUrl::to($workspace, $section['link'] ?? 'settings/'.$section['key'], null, $request)];
+            $visible[] = ['key' => $section['key'], 'label' => $section['label'], 'description' => $section['description'], 'group' => $section['group'], 'icon' => $section['icon'], 'keywords' => $section['keywords'] ?? [], 'badge' => ($section['placeholder'] ?? false) ? 'Planned' : null, 'url' => $scope === 'personal' || $workspace === null ? '/me/'.($section['link'] ?? $section['key']) : WorkspaceUrl::to($workspace, $section['link'] ?? 'settings/'.$section['key'], null, $request)];
         }
 
-        return $visible;
+        return self::distinctIcons($visible);
+    }
+
+    /** Words in a section's label or search words that suggest an icon, for a section that has none of its own or one an earlier section already draws. */
+    private const SUGGESTED = [
+        'plug' => ['integration', 'integrations', 'api', 'connect', 'connections', 'webhook', 'webhooks', 'agent', 'agents', 'mcp'],
+        'receipt' => ['billing', 'invoice', 'invoices', 'tax', 'taxes', 'fees'],
+        'credit-card' => ['payment', 'payments', 'card', 'plan', 'plans', 'subscription', 'subscriptions'],
+        'palette' => ['brand', 'branding', 'appearance', 'theme', 'colours', 'colors', 'logo'],
+        'bell' => ['notification', 'notifications', 'alerts', 'reminders'],
+        'users' => ['people', 'members', 'team', 'staff', 'users'],
+        'calendar-clock' => ['hours', 'schedule', 'scheduling', 'calendar', 'availability', 'booking', 'bookings'],
+        'map-pin' => ['location', 'locations', 'address', 'addresses', 'region', 'regions'],
+        'globe' => ['domain', 'domains', 'website', 'site', 'language', 'languages', 'locale'],
+        'mailbox' => ['mail', 'email', 'emails', 'inbox'],
+        'shield-check' => ['security', 'privacy', 'permissions', 'roles', 'access', 'compliance'],
+        'tags' => ['tags', 'categories', 'labels', 'types'],
+        'files' => ['documents', 'files', 'templates', 'reports'],
+        'store' => ['store', 'shop', 'products', 'catalogue', 'catalog'],
+        'chart-column' => ['analytics', 'metrics', 'statistics', 'usage'],
+        'sparkles' => ['ai', 'models', 'assistant', 'automation'],
+        'target' => ['scoring', 'score', 'scores', 'goals', 'targets'],
+        'user-check' => ['reviewers', 'reviews', 'approvals', 'approvers', 'assignments'],
+        'trash-2' => ['delete', 'remove'],
+    ];
+
+    /**
+     * Gives every section in a list its own icon, so no two cards on a landing (or rows in the sidebar) look alike: each keeps its own icon unless an earlier
+     * section already draws it, and one with none, an unknown one or a taken one gets the first free icon its label or search words suggest (SUGGESTED), else
+     * the first free one in Registry::ICONS. The gear (`settings`) is never handed out, only kept when a section asks for it first.
+     *
+     * @template T of array{label: string, icon: ?string, keywords?: list<string>}
+     *
+     * @param  list<T>  $sections
+     * @return list<T>
+     */
+    public static function distinctIcons(array $sections): array
+    {
+        $taken = [];
+        $pending = [];
+        foreach ($sections as $index => $section) {
+            $icon = $section['icon'] ?? null;
+            if (is_string($icon) && in_array($icon, Registry::ICONS, true) && ! isset($taken[$icon])) {
+                $taken[$icon] = true;
+            } else {
+                $pending[] = $index;
+            }
+        }
+        foreach ($pending as $index) {
+            $words = preg_split('/[^a-z0-9]+/', mb_strtolower($sections[$index]['label'].' '.implode(' ', $sections[$index]['keywords'] ?? [])), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $suggested = array_keys(array_filter(self::SUGGESTED, fn (array $hints): bool => array_intersect($hints, $words) !== []));
+            $free = array_values(array_filter([...$suggested, ...Registry::ICONS], fn (string $icon): bool => $icon !== 'settings' && ! isset($taken[$icon])));
+            $sections[$index]['icon'] = $free[0] ?? 'settings';
+            $taken[$sections[$index]['icon']] = true;
+        }
+
+        return $sections;
     }
 
     /**

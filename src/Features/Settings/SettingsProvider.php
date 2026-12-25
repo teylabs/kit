@@ -75,7 +75,7 @@ final class SettingsProvider extends ServiceProvider implements Contributes
             ->settingsSection('workspace', 'general', 'General', 'The workspace display name and timezone.', 'settings.read', 'Workspace', -10, 'sliders-horizontal', keywords: ['name', 'rename', 'timezone', 'locale', 'details'])
             ->settingsSection('workspace', 'email', 'Email sending', 'The sender name, from address, reply-to and sign-off of mail from this workspace.', 'settings.read', 'Workspace', -5, 'mail', keywords: ['smtp', 'sender', 'from', 'reply-to', 'domain', 'notifications', 'signature', 'sign-off', 'mailing address', 'footer'])
             // Listed for the platform's operators only (SettingsSections).
-            ->settingsSection('workspace', 'platform-mail', 'Platform mail', 'The mailing address and credit line at the foot of the platform’s email.', PlatformMail::ABILITY, 'Platform', 950, 'mail', keywords: ['email', 'footer', 'credit', 'address', 'operator'])
+            ->settingsSection('workspace', 'platform-mail', 'Platform mail', 'The mailing address and credit line at the foot of the platform’s email.', PlatformMail::ABILITY, 'Platform', 950, 'mailbox', keywords: ['email', 'footer', 'credit', 'address', 'operator'])
             ->settingsSection('workspace', 'setup', 'Setup', 'What is set up, what is missing, and how to fix each: mail, media, security and the queue.', 'settings.write', 'Workspace', 900, 'gauge', keywords: ['status', 'health', 'configuration', 'queue', 'storage', 'checklist'])
             ->scopes(['settings.read' => 'Read workspace settings', 'settings.write' => 'Update workspace settings'])
             ->abilities(['settings.read' => 'workspace.settings', 'settings.write' => 'workspace.settings'])

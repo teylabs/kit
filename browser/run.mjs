@@ -13742,6 +13742,55 @@ test('a module sidebar draws an item\'s own icon and none without one, never the
     assert.deepEqual(await landing(null), { headings: ['Admin', 'Billing'], cards: 3 }, 'several groups keep their headings');
 });
 
+// ── The settings landing (auth.html?auth=Workspace/Sections/Index): no card sits alone on its row, whatever the count. `&cards=1` to `7`: every row's cards
+// reach from the grid's left edge to its right, so a row of one is a card spanning the row, at 1280 and 390px (three to a row from xl: four are two and two,
+// seven three, two and two). `&landing=kit` and `=appraisal`, as the server lists them (fixtures that test:mail-identity and test:library check): every card
+// draws the icon the server gave it, each its own, never the gear. KIT_SETTINGS_LANDING_SCREENSHOT=<path prefix> saves each case and width.
+test('the settings landing: no card sits alone on its row for 1 to 7 cards, and each section draws its own icon, at 1280 and 390px', async () => {
+    const read = (tab) => tab.evaluate(() => [...new Set([...document.querySelectorAll('li > [data-settings-card]')].map((card) => card.closest('ul')))].map((ul) => {
+        const grid = ul.getBoundingClientRect();
+        const cards = [...ul.children].map((li) => {
+            const box = li.getBoundingClientRect();
+            const icon = [...(li.querySelector('svg')?.classList ?? [])].filter((name) => /^lucide-/.test(name) && name !== 'lucide-icon');
+            return { key: li.dataset.section, top: Math.round(box.top), left: box.left - grid.left, right: grid.right - box.right, icon };
+        });
+        const rows = Object.values(Object.groupBy(cards, (card) => card.top));
+        return { rows: rows.map((row) => ({ keys: row.map((card) => card.key), left: Math.min(...row.map((card) => card.left)), right: Math.min(...row.map((card) => card.right)) })), cards };
+    }));
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 1000 } });
+        try {
+            const tab = await context.newPage();
+            for (const count of [1, 2, 3, 4, 5, 6, 7]) {
+                await tab.goto(`${authUrl}auth.html?auth=Workspace/Sections/Index&cards=${count}`);
+                await tab.waitForSelector('[data-settings-card]');
+                const [grid] = await read(tab);
+                assert.equal(grid.cards.length, count, `${width}, ${count} cards: all drawn`);
+                for (const row of grid.rows) assert.ok(row.left <= 1 && row.right <= 1, `${width}, ${count} cards: the row ${row.keys} fills the grid, so no card sits alone (${JSON.stringify(grid.rows)})`);
+                if (width === 1280) assert.deepEqual(grid.rows.map((row) => row.keys.length), { 1: [1], 2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3], 7: [3, 2, 2] }[count], `1280, ${count} cards: three to a row, the last row never one of several`);
+                if (process.env.KIT_SETTINGS_LANDING_SCREENSHOT && [1, 4, 7].includes(count)) await tab.screenshot({ path: `${process.env.KIT_SETTINGS_LANDING_SCREENSHOT}-cards-${count}-${width}.png`, fullPage: true });
+            }
+            for (const name of ['kit', 'appraisal']) {
+                const fixture = JSON.parse(readFileSync(path.join(here, `../tests/fixtures/settings-landing/${name}.json`), 'utf8'));
+                await tab.goto(`${authUrl}auth.html?auth=Workspace/Sections/Index&landing=${name}`);
+                await tab.waitForSelector('[data-settings-card]');
+                const grids = await read(tab);
+                const drawn = grids.flatMap((grid) => grid.cards.map((card) => [card.key, card.icon]));
+                const wanted = fixture.flatMap((group) => group.sections.map((section) => [section.key, section.icon]));
+                // Lucide names an aliased icon twice (Trash2 is `lucide-trash lucide-trash-2`), so each card must carry its server name's class.
+                assert.deepEqual(drawn.map(([key, icon], index) => [key, icon.includes(`lucide-${wanted[index]?.[1]}`)]), wanted.map(([key]) => [key, true]), `${width} ${name}: each card draws the server's icon (${JSON.stringify(drawn)})`);
+                const icons = drawn.map(([, icon]) => icon.join(' '));
+                assert.equal(new Set(icons).size, icons.length, `${width} ${name}: no two cards share an icon (${icons})`);
+                assert.ok(drawn.every(([, icon]) => !icon.includes('lucide-settings')), `${width} ${name}: none falls back to the gear`);
+                for (const grid of grids) for (const row of grid.rows) assert.ok(row.left <= 1 && row.right <= 1, `${width} ${name}: the row ${row.keys} fills the grid`);
+                if (process.env.KIT_SETTINGS_LANDING_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SETTINGS_LANDING_SCREENSHOT}-${name}-${width}.png`, fullPage: true });
+            }
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // The home is drawn without the shell, whose header holds the page's h1.
 const noShellHeading = { rules: { 'page-has-heading-one': { enabled: false } } };
 // The harness body has no ground of its own: in dark it takes the theme's, as an app's shell gives it.

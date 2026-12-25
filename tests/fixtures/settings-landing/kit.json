@@ -1,0 +1,62 @@
+[
+    {
+        "label": "Workspace",
+        "sections": [
+            {
+                "key": "general",
+                "label": "General",
+                "description": "The workspace display name and timezone.",
+                "icon": "sliders-horizontal",
+                "keywords": [
+                    "name",
+                    "rename",
+                    "timezone",
+                    "locale",
+                    "details"
+                ],
+                "badge": null,
+                "url": "/@acme/settings/general"
+            },
+            {
+                "key": "email",
+                "label": "Email sending",
+                "description": "The sender name, from address, reply-to and sign-off of mail from this workspace.",
+                "icon": "mail",
+                "keywords": [
+                    "smtp",
+                    "sender",
+                    "from",
+                    "reply-to",
+                    "domain",
+                    "notifications",
+                    "signature",
+                    "sign-off",
+                    "mailing address",
+                    "footer"
+                ],
+                "badge": null,
+                "url": "/@acme/settings/email"
+            }
+        ]
+    },
+    {
+        "label": "Platform",
+        "sections": [
+            {
+                "key": "platform-mail",
+                "label": "Platform mail",
+                "description": "The mailing address and credit line at the foot of the platform’s email.",
+                "icon": "mailbox",
+                "keywords": [
+                    "email",
+                    "footer",
+                    "credit",
+                    "address",
+                    "operator"
+                ],
+                "badge": null,
+                "url": "/@acme/settings/platform-mail"
+            }
+        ]
+    }
+]

@@ -53,6 +53,7 @@ import {
     Target,
     Ticket,
     Timer,
+    Trash2,
     TrendingUp,
     User,
     UserCheck,
@@ -122,6 +123,7 @@ const icons = {
     users: Users,
     globe: Globe,
     store: Store,
+    'trash-2': Trash2,
 } as const;
 const props = defineProps<{ name?: string; small?: boolean }>();
 const icon =

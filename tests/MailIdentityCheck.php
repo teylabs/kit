@@ -795,6 +795,17 @@ try {
     DB::table('operators')->insert(['actor_id' => $people['member']->getKey()]);
     [$status, $body] = $platform('member', 'GET');
     httpCheck($status === 200 && $body['mailing_address'] === null && $body['credit_text'] === null && $body['default_mailing_address'] === '1 Example Street, Example City' && $body['default_credit'] === 'Built by Example Company' && $body['contact'] === 'support@example.com' && in_array('platform-mail', $visible('member'), true), 'an operator (here a plain member of the workspace) reads it, with what each empty field keeps, and sees the section');
+    $landing = $workspace->execute(fn (): array => SettingsSections::grouped(SettingsSections::visible('workspace', $workspace, new Principal((int) $people['member']->getKey()), Request::create('https://kit.test/@acme/settings'))));
+    // The kit's own sections each draw their own icon: Email sending the envelope, Platform mail the mailbox. This landing, as the real route lists it to an
+    // operator, is the browser job's fixture (tests/fixtures/settings-landing/kit.json); KIT_SETTINGS_LANDING_WRITE=1 rewrites it.
+    $icons = array_column(array_merge(...array_column($landing, 'sections')), 'icon', 'key');
+    httpCheck(count(array_unique($icons)) === count($icons) && $icons['email'] === 'mail' && $icons['platform-mail'] === 'mailbox', 'an operator\'s settings landing draws each section with its own icon: Email sending the envelope, Platform mail the mailbox (got '.json_encode($icons).')');
+    $landingJson = json_encode($landing, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
+    $landingFixture = dirname(__DIR__).'/tests/fixtures/settings-landing/kit.json';
+    if (getenv('KIT_SETTINGS_LANDING_WRITE')) {
+        file_put_contents($landingFixture, $landingJson);
+    }
+    httpCheck(is_file($landingFixture) && file_get_contents($landingFixture) === $landingJson, 'the browser job\'s landing fixture is this landing (tests/fixtures/settings-landing/kit.json)');
     [$status, $body] = $platform('member', 'PUT', ['credit_url' => 'https://acme.example']);
     [$badStatus, $bad] = $platform('member', 'PUT', ['credit_text' => 'Built by Acme', 'credit_url' => 'javascript:alert(1)']);
     httpCheck($status === 422 && isset($body['errors']['credit_text']) && $badStatus === 422 && isset($bad['errors']['credit_url']) && $saved()->count() === 0, 'a credit link without its line, or one that is not http(s), is refused and nothing is saved');
