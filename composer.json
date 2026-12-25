@@ -27,6 +27,7 @@
         "laravel/passport": "^13.10",
         "laravel/pennant": "^1.0",
         "laravel/pint": "^1.32",
+        "laravel/telescope": "^5.29",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^12.0 || ^13.0",
         "spatie/laravel-multitenancy": "^4.2",
@@ -153,6 +154,7 @@
         "test:environment": "@php tests/EnvironmentIndicatorCheck.php",
         "test:input-select": "node --test tests/js/input-select.test.mjs",
         "test:iso-date": "@php tests/IsoDateCheck.php vendor/autoload.php",
+        "test:telescope-filter": "@php tests/TelescopeFilterCheck.php vendor/autoload.php",
         "test:resolved": "@php tests/ResolvedCheck.php vendor/autoload.php",
         "test:rui": "@php tests/RuiCheck.php",
         "test:explanation": [
@@ -223,6 +225,7 @@
     "suggest": {
         "ext-imagick": "The kit-imagick driver for Laravel's image API, the default image driver when loaded (docs/images.md).",
         "intervention/image": "Lets the kit-imagick driver hand other transformations and formats to the framework's Imagick driver (docs/images.md).",
+        "laravel/telescope": "Tey\\Kit\\Telescope\\ProductionFilter, a production filter that records nothing for a guest's successful request (docs/deploy.md).",
         "league/flysystem-aws-s3-v3": "S3 multipart for large direct uploads (kit.media.multipart, docs/media.md)."
     },
     "config": {

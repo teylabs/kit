@@ -34,3 +34,33 @@ On a local or iterating app (`APP_ENV=local`, or `APP_PROFILE=iterating`) the pr
 `/up` runs the kit's in-process checks only: `APP_KEY` set and, in production, debug off and no unresolved brand placeholders (with `kit.brand_mail` true). It runs no query, so a platform that probes it, or an app that sleeps between requests, doesn't wake the database. The database checks (the kit's tables present and readable on the connection requests use, and with RLS on the runtime role's grants) run in `kit:preflight`, which fails the deploy on them, so **run it after `migrate --force`**, against the migrated production database. `--ci`, `--skip=database` and a rehearsal (`--env-file=`) skip them. An app that wants them in `/up` too sets `kit.health.deep` (`KIT_HEALTH_DEEP=true`); a pass is then remembered in the cache for 30 seconds.
 
 Laravel Cloud's startup and readiness probes request `/up` with the pod's IP as the `Host`. An app that pins `trustHosts()` to `APP_URL`'s host answers that request 400, so Cloud restarts the app before it goes live. The kit doesn't set trusted hosts itself; the app's `bootstrap/app.php` does. Use TCP probes on the app's port (8080 on Cloud) for both, which check that the server is listening without sending a `Host`. An HTTP probe on `/up` works only while the host check is off.
+
+## Telescope in production
+
+laravel/telescope stays the app's own dependency; the kit doesn't require it. What the kit ships is one production filter, `Tey\Kit\Telescope\ProductionFilter`, so a guest's successful request writes nothing to `telescope_entries` and reads nothing from `telescope_monitoring`, and the database can sleep between signed-in visits. In the app's `TelescopeServiceProvider::register()`, replace its own `Telescope::filter(...)` call with:
+
+```php
+use Tey\Kit\Telescope\ProductionFilter;
+
+ProductionFilter::register();
+```
+
+Keep the rest of the provider as it is: `hideSensitiveRequestDetails()`, `Telescope::hideRequestParameters()`, the gate. Telescope keeps an entry only when every filter passes it, so a filter of the app's own left beside this one narrows it further. Add the switch to `config/telescope.php`:
+
+```php
+'log_everything' => (bool) env('TELESCOPE_LOG_EVERYTHING', false),
+```
+
+In production it keeps:
+
+- **for everyone:** reportable exceptions, failed requests (status 500 or above), slow queries (the query watcher's `slow` option) and logs at `warning` or above;
+- **for a signed-in request, and for background work** (console commands, queued jobs, scheduled tasks): also every entry whose type is in `ProductionFilter::SIGNED_IN_TYPES` (request, exception, log, job, batch, schedule, mail, notification, client request), and any entry with a monitored tag;
+- **for a guest's request:** nothing else. It never asks whether a tag is monitored, the one question that reads `telescope_monitoring`.
+
+`TELESCOPE_LOG_EVERYTHING=true` keeps everything in production, for a short investigation. Outside production everything is kept. Pass a list of `Laravel\Telescope\EntryType` values to replace the signed-in types, such as `ProductionFilter::register([EntryType::REQUEST, EntryType::QUERY])`; they never reach a guest.
+
+**Entries recorded before the auth middleware runs count as a guest's.** Telescope reads the user from the auth guard as it records each entry and never looks one up, so a query a signed-in person's request runs before its session is authenticated, or a whole request on a route without `auth` where nothing asks for the user, is kept only when it is one of the everyone entries above. The request entry itself is recorded at the end, so it knows a user the request resolved.
+
+Telescope also asks the cache whether recording is paused (`telescope:pause-recording`) at the start of each request. On the `database` cache store that is a query per request, filter or not; use another store to let the database sleep.
+
+`composer test:telescope-filter` drives synthetic entries through each branch and through Telescope's own record and store on SQLite, and checks that a guest's successful request calls `hasMonitoredTag()` never and runs no query. Not covered: an app's own provider and a real HTTP request through Telescope's watchers.

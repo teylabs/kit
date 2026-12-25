@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Patch release: one shared production filter for Telescope, so a guest's successful request writes nothing to `telescope_entries` and reads nothing from `telescope_monitoring`. No default changes, and laravel/telescope stays optional (suggested, never required).
+
+Features affected: none (a new class, `Tey\Kit\Telescope\ProductionFilter`, that an app calls itself).
+
+Config: none of the kit's own. The filter reads `telescope.log_everything`, which an app adds to its `config/telescope.php` (`TELESCOPE_LOG_EVERYTHING`, default false).
+
+Routes: none.
+
+### Added
+
+- **`ProductionFilter::register()`, one Telescope filter for production** ([docs/deploy.md](docs/deploy.md#telescope-in-production)). Each app wrote its own `Telescope::filter()`. One that ends in `hasMonitoredTag()` reads `telescope_monitoring` for any tagged entry, a guest's included, and one that keeps request entries writes on every visit, so the database never slept. In production the kit's filter keeps, for everyone, reportable exceptions, failed requests (500 and above), slow queries and logs at warning or above. A signed-in request and background work (console, queue, schedule) also keep the types in `ProductionFilter::SIGNED_IN_TYPES` (or the list passed to `register()`) and any entry with a monitored tag. A guest's request keeps nothing else and never asks about monitored tags. `telescope.log_everything` true keeps everything; outside production everything is kept. Known gap: an entry recorded before the auth middleware runs counts as a guest's, since Telescope reads the user from the guard as it records.
+  What apps do: in `TelescopeServiceProvider::register()`, replace the app's own `Telescope::filter(...)` with `ProductionFilter::register();`, keeping its redaction (`hideSensitiveRequestDetails()`, `hideRequestParameters()`) and gate. Add `'log_everything' => (bool) env('TELESCOPE_LOG_EVERYTHING', false),` to `config/telescope.php`. On the `database` cache store Telescope still reads the cache once per request (its pause flag); use another store to let the database sleep.
+  Checked by test:telescope-filter (synthetic entries on each branch: a guest's 200 and 499 requests, fast query, info and notice logs, validation exception, tagged request and mail are dropped with zero `hasMonitoredTag()` calls and zero queries, while 500 and 503, a slow query, a reportable exception and each loud log level are kept; signed-in default types are kept, a tagged fast query is kept after one `telescope_monitoring` read and an untagged one dropped, a custom type list replaces the defaults; console keeps jobs, scheduled tasks and tagged queries; `log_everything` and local, staging and testing keep everything; then through Telescope's own record and store on SQLite, a guest's successful request stores nothing and runs no query). Not covered: an app's own provider and a real HTTP request through Telescope's watchers.
+  Features affected: none
+
 ## v0.188.0
 
 Minor release: it changes three defaults and makes `kit:preflight` stricter. Nothing the kit schedules on its own runs more often than hourly, and by default it schedules nothing, so an app on serverless hosting that wakes for scheduled tasks can sleep. `/up` runs no query by default. A malformed `kit.media.prune_schedule` now refuses to boot.
