@@ -8177,6 +8177,42 @@ test('an EmptyState with no level titles itself one below the heading it sits un
     }
 });
 
+// ── WorkingTree is a valid definition list (?working-tree, at 1280 and 390px): each row was a <div> wrapping another <div> round its <dt> and <dd>, with its
+// notes as <p>s beside them, which a <dl> may not hold (axe definition-list). Each row is now a <div> of only a <dt>, its value's <dd> and, when it has
+// notes, a second <dd> under them; the value still sits on the label's line and the notes under both. ──
+test('WorkingTree\'s ledger is a valid definition list (axe definition-list and dlitem), its label and value on one line and the notes under them, at 1280 and 390px', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?working-tree`);
+            await tab.waitForSelector('[data-working-row]');
+            const rows = await tab.$$eval('[data-working-row]', (els) => els.map((row) => {
+                const [dt, value, notes] = [row.querySelector('dt'), row.querySelector('dd'), row.querySelectorAll('dd')[1] ?? null];
+                const [label, figure] = [dt.getBoundingClientRect(), value.getBoundingClientRect()];
+                return {
+                    children: [...row.children].map((child) => child.tagName.toLowerCase()).join(' '),
+                    text: `${dt.textContent.trim()}: ${value.textContent.trim()}`,
+                    oneLine: Math.abs(figure.top - label.top) < 1,
+                    notesUnder: notes ? notes.getBoundingClientRect().top >= Math.max(label.bottom, figure.bottom) - 0.5 : true,
+                };
+            }));
+            assert.deepEqual(rows.map((row) => row.text), ['Editing: CA$150.00', 'Preparation: CA$52.50', 'Subtotal: CA$202.50', 'Volume credit: −CA$10.13', 'Manual delivery: +CA$8.00', 'Invoice total: CA$200.37', 'Included line mean: CA$101.25'], `${width}px: every row, children before their parent`);
+            for (const row of rows) {
+                assert.match(row.children, /^dt dd( dd)?$/, `${width}px: ${row.text} holds only its dt and dd`);
+                assert.ok(row.notesUnder, `${width}px: ${row.text}'s notes sit under its label and value`);
+                if (width === 1280) assert.ok(row.oneLine, `${width}px: ${row.text} keeps its value on the label's line`);
+            }
+            assert.ok(rows.some((row) => row.children === 'dt dd dd'), `${width}px: the rows with notes carry them in a second dd`);
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run(document, { rules: { 'definition-list': { enabled: true }, dlitem: { enabled: true } } })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+            assert.deepEqual(violations, [], `${width}px: axe, definition-list included`);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── The breadcrumb trail in the shell: drawn once, by <Page> or by the shell's bar ─────────────────────────────────────────────────────────────────────
 
 test('a <Page> nested in another draws no second trail, and with the shell\'s bar no <Page> draws one: the bar has the whole trail, the current page marked', async () => {
