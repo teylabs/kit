@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.188.0
 
 Minor release: it changes three defaults and makes `kit:preflight` stricter. Nothing the kit schedules on its own runs more often than hourly, and by default it schedules nothing, so an app on serverless hosting that wakes for scheduled tasks can sleep. `/up` runs no query by default. A malformed `kit.media.prune_schedule` now refuses to boot.
 
 Features affected: core (`SchedulePace`; `HealthChecks` splits off `databaseFailures()`; `kit:preflight` fails on them, with `--skip=database`; `kit.media.prune_schedule` is validated at boot), settings (the mail-domain re-check's schedule, its Setup row and the Digests row; re-pinned `sha256:9e1fe9fc…de2610b2` → `sha256:bd1f7605…83699a8057`: `Workspace/Settings/Email/Page.vue` words the DNS wait line from the re-check's pace) and shell (the digests' schedule). `MailIdentityView` (Email sending's `identity`) gains `recheck`; no other ViewModel changes shape.
 
-Config: `kit.mail_identity.recheck` (`KIT_MAIL_RECHECK`) and `kit.notification_centre.digests` (`KIT_NOTIFICATION_DIGESTS`), each null (off, the default), `'hourly'` or `'daily'`; any other value, such as `everyTenMinutes` or a cron expression, stops the boot. `kit.health.deep` (`KIT_HEALTH_DEEP`), default false. `kit.media.prune_schedule` keeps its values (false, true or a cron expression) and its pace; a malformed one stops the boot.
+Config: `kit.mail_identity.recheck` (`KIT_MAIL_RECHECK`) and `kit.notification_centre.digests` (`KIT_NOTIFICATION_DIGESTS`), each null (off, the default), `'hourly'` or `'daily'`; any other value, such as `everyTenMinutes` or a cron expression, stops the boot. `kit.health.deep` (`KIT_HEALTH_DEEP`), default false. `kit.media.prune_schedule` keeps its values (false, true or a cron expression) and its pace; a malformed one stops the boot. The kit merges `config/kit.php` one level deep, so an app with a published `config/kit.php` that has its own `mail_identity`, `notification_centre` or `health` block reads these keys only once it adds them: `'recheck' => env('KIT_MAIL_RECHECK')` under `mail_identity`, `'digests' => env('KIT_NOTIFICATION_DIGESTS')` under `notification_centre`, and `'health' => ['deep' => (bool) env('KIT_HEALTH_DEEP', false)]`. Without them each stays off, the default, and Setup keeps warning.
 
 Routes: none.
 
