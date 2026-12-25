@@ -34,8 +34,8 @@ import SettingsFrame from './SettingsFrame.vue';
  * live region (role="status"), never a button.
  * the width is a boolean prop (`<Page sm>`: `xs`, `sm`, `md`, `lg`, `xl`, or `full`); `full` or no prop is the whole shell, for lists, tables and grids. A page whose content does not
  * grow with data (a form, a settings section, a detail or confirmation page, an empty state, an account or guest page) declares a focused width.
- * The title is the page's `layout.title` (the same decision as the breadcrumb and the document title) unless `title` is passed; guest pages outside the shell
- * show none. The `meta` slot is one line in the head right under the heading (a record's customer, phone, address), part of the header, not the content.
+ * The title is `title` when passed, else the page's `layout.title` (the same decision as the breadcrumb and the document title), else its `title` prop
+ * (a public page's view model); it is the page's h1 in the app shell and in the PublicShell, and a guest page elsewhere (a GuestShell's card) shows none. The `meta` slot is one line in the head right under the heading (a record's customer, phone, address), part of the header, not the content.
  * `eyebrow` is a small label right above the heading (the dashboard's "Dashboard" over its greeting): a muted overline <p>, not a heading, drawn only with one.
  * `state` swaps the content for the `loading`, `empty` or `error` slot (each has a plain default).
  * Rhythm: the page owns the vertical spacing between its visible direct children (the head, then each block of content) with one gap (`gap-6`), so no child
@@ -78,6 +78,8 @@ const listeners = computed(() =>
         : {},
 );
 const inShell = inject('kit.shell', false);
+// In the PublicShell (which provides `kit.public.top`) a public page's heading is its h1 too, as in the app shell; the trail and tabs stay the app shell's.
+const inPublic = inject('kit.public.top', null) !== null;
 // The trail is drawn once: not when the shell draws it as a bar (the Layout's `breadcrumbs="bar"`), and not by a <Page> inside another (a tabbed frame round each
 // tab), which the outer one already drew. A page with a "Back to <parent>" strip (`layout.navigationHeader`: a breakout page, or an account page) has no trail: the strip replaces it, unless the breakout keeps it (`kit.breakout` 'with-trail', the header's `trail`).
 const shellTrail = inject<Ref<'page' | 'bar'> | null>(
@@ -217,7 +219,7 @@ const actionsOnTabs = computed(
     () => tabs.value.length > 0 && !headingText.value,
 );
 const headingText = computed(() =>
-    inShell && props.heading
+    (inShell || inPublic) && props.heading
         ? (props.title ?? page.props.layout?.title ?? page.props.title ?? '')
         : '',
 );

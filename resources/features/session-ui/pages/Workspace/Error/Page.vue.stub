@@ -5,7 +5,8 @@ import { ActionGroup, Button, EmptyState, Page } from '@kit/ui';
 import { computed, inject, type Ref } from 'vue';
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.ErrorViewModel>();
 // The title is the page's one h1. In the app shell <Page> draws it (the layout's title); in a GuestShell given the title it is the shell's. Anywhere else
-// (a guest's error outside the app shell: the PublicShell, a bare GuestShell, a host's own layout) nothing draws it, so the page does.
+// (a guest's error outside the app shell: the PublicShell, a bare GuestShell, a host's own layout) the page draws it, and tells <Page> not to (in the PublicShell
+// <Page> would draw one too).
 const inShell = inject('kit.shell', false);
 const shellTitled = inject<Ref<boolean> | null>('kit.shell.titled', null);
 const ownHeading = computed(() => !inShell && !shellTitled?.value);
@@ -23,7 +24,7 @@ const primary = computed(() => (guest.value && props.status !== 419 ? { href: sh
 const heading = computed(() => (props.status === 404 ? 'We can’t find this page' : props.status === 419 ? 'This page expired' : 'This is unavailable'));
 </script>
 <template>
-    <Page xs :class="top">
+    <Page xs :class="top" :heading="!ownHeading">
         <h1 v-if="ownHeading" class="font-display text-3xl font-(weight:--font-display-weight) tracking-tight" data-error-heading>{{ title }}</h1>
         <EmptyState :title="heading" :level="2" :icon="SearchX" data-error-state :data-error-guest="guest || undefined">
             <p role="alert">{{ message }}</p>

@@ -9425,6 +9425,31 @@ test('PublicShell and the Markdown page: labelled landmarks, a skip link to main
     }
 });
 
+// ── A guest's public page has one h1 (?public&page, light at 1280 and 390px): a host's own page in the PublicShell, a kit <Page> titled by its view model's
+// `title` ("Pricing"), drew no heading, since <Page> drew its h1 only in the app shell. In the PublicShell it now draws it, once, inside main; the kit's
+// Markdown page (its own h1) and the error page (its own, with <Page> told not to) still have one each. axe passes, page-has-heading-one included.
+// `KIT_PUBLIC_H1_SCREENSHOT=<path prefix>` saves the page at each width. ──
+test('a guest\'s public page in the PublicShell has exactly one h1, the page\'s title, inside main, at 1280 and 390px; the Markdown page keeps its one', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: process.env.KIT_PUBLIC_H1_SCREENSHOT ? 2 : 1 });
+        try {
+            const tab = await context.newPage();
+            for (const [query, title] of [['public&page', 'Pricing'], ['public', 'Terms of service']]) {
+                await tab.goto(`${url}?${query}`);
+                await tab.waitForSelector('main#content');
+                const headings = await tab.locator('h1').evaluateAll((els) => els.map((el) => ({ text: el.textContent.trim(), inMain: Boolean(el.closest('main#content')), shown: el.getClientRects().length > 0 })));
+                assert.deepEqual(headings, [{ text: title, inMain: true, shown: true }], `${query} at ${width}px: one h1, the page's title, shown inside main`);
+                await tab.addScriptTag({ path: axeSource });
+                const violations = await tab.evaluate(async () => (await window.axe.run(document, { rules: { 'page-has-heading-one': { enabled: true } } })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+                assert.deepEqual(violations, [], `${query} at ${width}px: axe`);
+                if (process.env.KIT_PUBLIC_H1_SCREENSHOT && query === 'public&page') await tab.screenshot({ path: `${process.env.KIT_PUBLIC_H1_SCREENSHOT}-${width}.png`, fullPage: true });
+            }
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── DataTable selection (?datatable, ?datatable=bulk): selectable only with bulk actions; the BulkBar asks for its typed confirmation and sends the ids ─────
 
 test('DataTable: no row checkboxes without bulk actions; with them each row\'s checkbox is named for the row, and a typed bulk action sends the ids with confirmation', async () => {

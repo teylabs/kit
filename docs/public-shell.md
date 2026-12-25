@@ -36,6 +36,7 @@ The shell feature's `mention` host step names this: `resources/js/app.ts` (or an
   - `full`.
 - **The footer:** the shared `shell.footer` (identity, links and credit, from the brand config through `Registry::webFooter()`; the identity reads `© {year} {identity}` unless `kit.brand.copyright` is false, and the credit defaults to "Built by Tey Labs Inc."). It's the same source as the app's footer, so they never disagree. The `footer` slot adds to it.
 - **`tone="brand"`** puts the header and footer on the primary colour. It follows dark mode, and `appearance` shows the switch.
+- **The page's h1:** a kit `<Page>` in this shell draws its title as the page's one h1, as in the app shell: `title` when passed, else the view model's `title` prop. A page that draws its own h1 (the Markdown page doesn't use `<Page>`; the error page passes `:heading="false"` here) gets no second. A page with neither has none, so give it a `title`.
 - **Toasts:** it mounts the kit Toaster, as the app shell does, so a public form's flashed toast shows after its redirect (a contact form's `Toast::success("Thanks, we'll be in touch")`). Pass `:toaster="false"` when the page mounts its own.
 - **Nothing personal, and no tracking:** no user, workspace or permission is read, so the page can be cached.
 
