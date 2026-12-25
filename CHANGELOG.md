@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.187.0
 
 Minor release: the kit's session check, page-identity headers and page prop lose "kit" from their public names. A tab opened before the upgrade keeps working for this release. It also fixes thirteen findings from a UI audit: the table toolbar's Filters height, the settings landing's icons and lone cards, the Repeater's row controls, General settings' heading, the document title of the settings and account pages, the checkboxes' hit area, the contrast of global search's ⌘K hint, EmptyState's heading level, the environment edge's landmark, the working ledger's definition list, the breadcrumb trail on a phone, the h1 of a guest's public page, and the dropzone's size unit. The leave guard is public, for an editor whose unsaved state no form frame sees, and the Workbench's form frame gets Cancel. The settings sidebar is headed by its area's name at every width, and Page's eyebrow takes a slot.
 
