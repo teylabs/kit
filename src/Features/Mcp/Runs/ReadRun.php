@@ -82,6 +82,14 @@ final class ReadRun extends Tool implements ServedBeside
         }
     }
 
+    /** @return array{message?: string} the host's reason a failed run keeps (a WriteGuard refusal), or nothing */
+    private static function message(object $run): array
+    {
+        $kept = $run->result === null ? null : json_decode((string) $run->result, true);
+
+        return is_string($kept['message'] ?? null) ? ['message' => $kept['message']] : [];
+    }
+
     /** @return array<string, mixed> */
     private static function view(object $run): array
     {
@@ -91,7 +99,7 @@ final class ReadRun extends Tool implements ServedBeside
 
         return match ($run->status) {
             Runs::DONE => ['run' => $run->id, 'status' => Runs::DONE, 'result' => json_decode((string) $run->result, true, 512, JSON_THROW_ON_ERROR)],
-            Runs::FAILED => ['run' => $run->id, 'status' => Runs::FAILED, 'error' => (string) $run->error],
+            Runs::FAILED => ['run' => $run->id, 'status' => Runs::FAILED, 'error' => (string) $run->error, ...self::message($run)],
             Runs::RUNNING => ['run' => $run->id, 'status' => Runs::RUNNING, 'step' => $run->step, 'done' => $run->done === null ? null : (int) $run->done,
                 'total' => $run->total === null ? null : (int) $run->total, 'poll_after_seconds' => Runs::pollAfter()],
             default => ['run' => $run->id, 'status' => Runs::QUEUED, 'poll_after_seconds' => Runs::pollAfter()],

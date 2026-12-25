@@ -164,6 +164,8 @@ final class McpProvider extends ServiceProvider implements Contributes
         if (self::consent() === 'kit') {
             $this->app->bind(AuthorizationController::class, KitAuthorizationController::class);
         }
+        // Every workspace may write through its assistants until the host binds its own WriteGuard (a workspace locked read only).
+        $this->app->bindIf(WriteGuard::class, AllowWrites::class);
         // One listener instance per request, so the access tokens a refresh revokes are seen by the token it issues next, and never by a later request.
         $this->app->scoped(RebindConnection::class);
         $this->app->when(KitAuthorizationController::class)->needs(StatefulGuard::class)->give(fn () => Auth::guard(config('passport.guard', null)));

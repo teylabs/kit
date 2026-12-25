@@ -61,8 +61,10 @@ final class RunQueuedTool implements NotTenantAware, ShouldQueue
             DB::table('mcp_runs')->where('id', $this->run)->update(['status' => Runs::DONE, 'result' => json_encode($result, JSON_THROW_ON_ERROR), 'finished_at' => now()]);
             event(new ToolRunFinished($this->run, (string) $run->tool, $principal, (int) $run->workspace_id, Runs::DONE, null));
         } catch (Throwable $e) {
-            $code = $gate->refusal($e)['error'];
-            DB::table('mcp_runs')->where('id', $this->run)->update(['status' => Runs::FAILED, 'error' => $code, 'finished_at' => now()]);
+            $refusal = $gate->refusal($e);
+            $code = $refusal['error'];
+            // A WriteGuard refusal keeps the host's reason, in `result` (empty for a failed run otherwise), for runs_read.
+            DB::table('mcp_runs')->where('id', $this->run)->update(['status' => Runs::FAILED, 'error' => $code, 'result' => isset($refusal['message']) ? json_encode(['message' => $refusal['message']], JSON_THROW_ON_ERROR) : null, 'finished_at' => now()]);
             event(new ToolRunFinished($this->run, (string) $run->tool, $principal, (int) $run->workspace_id, Runs::FAILED, $code));
         }
     }

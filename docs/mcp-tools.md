@@ -149,6 +149,37 @@ Which clients get elicitation: only clients speaking MCP 2026-07-28 (the revisio
 
 A tool that accepts `confirm_token` should keep it in `rules()` for clients on the token path; `inputResponses` and `requestState` are request parameters, not arguments, so `rules()` never sees them.
 
+## Holding a workspace read only: `WriteGuard`
+
+A host that locks a workspace read only (after an unpaid trial, say) usually does it in route middleware. MCP calls and a chat agent's `operate()` don't pass through those routes, and a read is a POST there too, so middleware can't tell it from a write. Bind a `WriteGuard` instead, and the kit asks it before any write runs: a call of a tool that is not read only (`ConsentGate::readOnly()`), and a read-only tool's call whose `destructive()` says yes:
+
+```php
+use Tey\Kit\Features\Mcp\WriteGuard;
+
+// In a service provider's register().
+$this->app->bind(WriteGuard::class, LockedWorkspaceGuard::class);
+
+final class LockedWorkspaceGuard implements WriteGuard
+{
+    public function refuse(Model $workspace, Principal $principal, Tool $tool): ?string
+    {
+        return $workspace->locked_at === null ? null : 'This workspace is read only until its billing is updated.';
+    }
+}
+```
+
+`refuse()` gets the workspace the call runs in, the person (`$principal->connectionId` is set over MCP and null in chat) and the tool. Null lets the call go ahead. A string refuses it as `write_blocked`, with the string as the message, so write it for the person. The kit binds `AllowWrites`, which allows everything. A read-only tool's other calls are never put to the guard.
+
+The refusal comes back the way `confirmation_required` does on each path. Over MCP it is a tool error whose text is `write_blocked`, with `{"error": "write_blocked", "message": "…"}` as structured content. From `operate()` it is `['error' => 'write_blocked', 'message' => '…']`. `confirmation()`, called with the principal and workspace, throws `WriteBlocked`: its message is `write_blocked` and its `reason` is the host's string. A failed queued run keeps the reason, and `runs_read` returns it: `{"status": "failed", "error": "write_blocked", "message": "…"}`.
+
+The guard is asked on every call and never runs the tool when it refuses:
+
+- **Over MCP**, a `CapabilityTool` asks it after admission and validation and before `ConsentGate::confirm()`, on any server. A refused destructive call gets no `confirmation_required` or `input_required`, so no token or elicitation state is made. A confirm token or elicitation answer given before the lock is refused on its retry, because the retry asks again. An intent replay still answers, since it repeats a write that already ran. On `WorkspaceServer`, a hand-written tool that is not read only is asked about before its `handle()` runs.
+- **In chat**, `operate()` asks it whether or not the call was approved, so an Approve the person clicked before the lock runs nothing. `confirmation()` asks it too, so the host makes no Approve card for a blocked write.
+- **A queued run** asks it again when the job starts. A workspace locked after the call was queued fails the run with `write_blocked`. A read-only tool's run counts as a write when it was confirmed, or when its stored arguments need approval as the job starts, so a confirmation lost from the cache still counts.
+
+It fails closed: a write with no principal or no current workspace is `connection_denied`. A guard that throws is `operation_failed` over MCP, from `operate()` and in a queued run, and is reported. `confirmation()` doesn't wrap it: the guard's own exception reaches the host as it is, as an exception from `summary()` does, so the host's Approve flow must treat any exception as a refusal. A hand-written tool served by another server class is not covered. Call `ConsentGate::guardWrite($this, $principal)` from its `handle()`, as the kit's tools call `admit()`.
+
 ## Registration
 
 ```php
@@ -208,6 +239,7 @@ A refused call returns a tool error whose text is one of these codes:
 | `unknown_arguments` | An argument `rules()` does not name. |
 | `validation_failed` | An argument failed `rules()`. The response also carries the field errors as structured content: `{"error": "validation_failed", "errors": {"title": ["…"]}}`. |
 | `not_found` | The operation found no such record (`ModelNotFoundException`); a tool can override the code with `notFoundCode()`. Also a `workspace` argument the connection cannot run in ([MCP workspaces](mcp-workspaces.md)). |
+| `write_blocked` | The host's `WriteGuard` holds the workspace read only ([Holding a workspace read only](#holding-a-workspace-read-only-writeguard)). The structured content carries its reason as `message`. |
 | `operation_failed` | Anything else. Details are never passed to the assistant; the exception is `report()`ed, so the host's exception handler logs it. Coded refusals, validation and not-found are not reported. |
 
 Codes the operation throws as a `RuntimeException` message pass through as they are when they are in `ConsentGate::CODES`: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `stale_settings`, `intent_conflict`, `entitlement_required` and `limit_reached`. The confirmation codes (`confirmation_invalid`, `confirmation_declined`) are the consent gate's ([Confirmation](#confirmation)). A coded `RuntimeException` always wins, whatever its subclass: a `ModelNotFoundException('workspace_not_found')` is `workspace_not_found`, not `not_found`.
@@ -220,7 +252,7 @@ app(Registry::class)->mcpRefusalCodes(['stale_write', 'report_blocked']);
 
 The operation then throws `new RuntimeException('stale_write')` and the assistant sees `stale_write`. An unregistered code is still `operation_failed`.
 
-The error text is always the bare code. Structured content is added only when a refusal has detail (today, `validation_failed`), so clients reading the text keep working.
+The error text is always the bare code. Structured content is added only when a refusal has detail (today, `validation_failed` and `write_blocked`), so clients reading the text keep working.
 
 ## After a call: `ToolCalled`
 
@@ -307,7 +339,7 @@ $result = $tool->operate(new Principal($user->id), $workspaceId, $arguments, app
 
 Pass `confirmation()` the principal and workspace `operate()` will get. An agent framework asks for approval outside any workspace, so a `summary()` that reads its record ("Move <job> to <day> with <crew>") needs them: with them, `destructive()` and `summary()` run in that workspace, for that person, after the same admission and `unavailable()` check as `operate()`. A refusal throws its code (`workspace_not_found`, `permission_denied`, `connection_denied`, ...) rather than return null, so the card never treats a refused call as a read. Called without them, it runs where you call it, and a record read outside any workspace throws `workspace_required`.
 
-`operate()` runs the call the way an MCP call runs: unknown arguments are refused, `rules()` validates, `unavailable()` decides (capability, plan and role), and `call()` runs through the same path, so `ToolCalled` fires, with confirmation `'approval'` for an approved call. The host does the consent, and it asks before every write: any tool that is not read only (`ConsentGate::readOnly()`), destructive or not and annotated or not, has a `confirmation()` and is refused as `confirmation_required` without `approved`, running nothing. A per-call `destructive()` saying no doesn't skip it. Only a read-only tool runs unasked. Write a `summary()` a person can read on the card for each write tool; it defaults to the description, which is written for agents. A refusal is `ConsentGate::refusal()`'s array (`['error' => code]`, plus `errors` for validation), with the codes above.
+`operate()` runs the call the way an MCP call runs: unknown arguments are refused, `rules()` validates, `unavailable()` decides (capability, plan and role), and `call()` runs through the same path, so `ToolCalled` fires, with confirmation `'approval'` for an approved call. The host does the consent, and it asks before every write: any tool that is not read only (`ConsentGate::readOnly()`), destructive or not and annotated or not, has a `confirmation()` and is refused as `confirmation_required` without `approved`, running nothing. A per-call `destructive()` saying no doesn't skip it. Only a read-only tool runs unasked. Write a `summary()` a person can read on the card for each write tool; it defaults to the description, which is written for agents. A write the host's `WriteGuard` refuses is `write_blocked`, approved or not ([Holding a workspace read only](#holding-a-workspace-read-only-writeguard)). A refusal is `ConsentGate::refusal()`'s array (`['error' => code]`, plus `errors` for validation and `message` for `write_blocked`), with the codes above.
 
 It fails closed, with the same admission as an MCP call. The principal carries no connection (one with a connection belongs on the MCP server: `connection_denied`); the tool must be registered, on in `kit.mcp.tools`, and name an ability or scope (`connection_denied`); Access admits the person as it does a connection (an active member, an active and verified account, an admitted workspace not being deleted: `workspace_not_found`, `account_inactive`, `verification_required`, `admission_required`, `workspace_deleting`); an explicit-scope tool needs its grant named, which only a connection carries (`scope_required`); and a queued tool needs a connection for its run (`connection_denied`). `availableTo()` leaves those out, so it lists what `operate()` would run. `intent_key` still reaches `intentKey()`, but a retry is not replayed: replay is stored per connection.
 

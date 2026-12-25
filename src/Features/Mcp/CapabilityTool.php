@@ -53,7 +53,7 @@ abstract class CapabilityTool extends Tool
     }
 
     /** Whether a host must have the person approve this call before operate() runs it: every call of a tool that is not read only, and any destructive call. */
-    private function needsApproval(array $operation): bool
+    final protected function needsApproval(array $operation): bool
     {
         return ! ConsentGate::readOnly(static::class) || $this->destructive($operation);
     }
@@ -151,7 +151,8 @@ abstract class CapabilityTool extends Tool
      * Pass the principal and workspace `operate()` will get, and `destructive()` and `summary()` run inside that workspace, for that person, after the same
      * admission and `unavailable()` as `operate()`: a summary that reads its record ("Move <job> to <day>") works wherever the host asks, as an agent framework
      * asks outside any workspace. It fails closed: a refusal throws its code (`workspace_not_found`, `permission_denied`, `connection_denied`, ...) and never returns
-     * null, and passing one of the two without the other throws. Without them both run where the host calls it, and a record read outside any workspace
+     * null, and passing one of the two without the other throws. A write the host's WriteGuard refuses throws WriteBlocked (`write_blocked`, its `reason`), so no Approve
+     * card is made for it; an exception the guard itself throws reaches the host as it is. Without them both run where the host calls it, and a record read outside any workspace
      * throws `workspace_required`.
      *
      * @param  array<string, mixed>  $arguments
@@ -168,7 +169,7 @@ abstract class CapabilityTool extends Tool
         }
         $user = self::operator($principal, $workspace);
 
-        return Workspaces::run($workspace, function () use ($principal, $user, $ask): ?string {
+        return Workspaces::run($workspace, function () use ($principal, $user, $ask, $operation): ?string {
             $this->operatingUser = $user;
             try {
                 $this->admitOutside($principal);
@@ -176,6 +177,7 @@ abstract class CapabilityTool extends Tool
                 if ($unavailable !== null) {
                     throw new RuntimeException($unavailable);
                 }
+                ConsentGate::guardWrite($this, $principal, $this->needsApproval($operation));
 
                 return $ask();
             } finally {
@@ -187,10 +189,11 @@ abstract class CapabilityTool extends Tool
     /**
      * Runs the tool outside MCP for a person the host has signed in, in a workspace: the same arguments, rules, unavailable() and call() as an MCP call, and ToolCalled
      * with confirmation 'approval' when the host approved the call. The host does the consent: any call that is not read only (`confirmation()` not null) runs only with
-     * `$approved`, else `confirmation_required`. Fails closed: a principal with a connection (use MCP), a tool that is not registered and on or names no ability,
-     * the person Access would not admit (as BindMcpConnection: membership, account, verification, admission, deletion), an explicit-scope tool
-     * (`scope_required`) and a queued tool (`connection_denied`) are refused. intent_key reaches `intentKey()` but is not replayed (that needs a connection).
-     * A refusal is ConsentGate::refusal()'s array (`error`, and `errors` for validation); anything else is the tool's result.
+     * `$approved`, else `confirmation_required`; a write the host's WriteGuard refuses is `write_blocked`, approved or not. Fails closed: a principal with a
+     * connection (use MCP), a tool that is not registered and on or names no ability, the person Access would not admit (as BindMcpConnection: membership,
+     * account, verification, admission, deletion), an explicit-scope tool (`scope_required`) and a queued tool (`connection_denied`) are refused. intent_key
+     * reaches `intentKey()` but is not replayed (that needs a connection). A refusal is ConsentGate::refusal()'s array (`error`, and `errors` for validation or
+     * `message` for `write_blocked`); anything else is the tool's result.
      *
      * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
@@ -216,6 +219,8 @@ abstract class CapabilityTool extends Tool
                     }
                     $validated = Validator::make($arguments, $rules)->validate();
                     $operation = array_diff_key($validated, ['intent_key' => true, 'confirm_token' => true]);
+                    // Asked whether or not the call was approved, so an approval given before the host's WriteGuard refused never runs it.
+                    ConsentGate::guardWrite($this, $principal, $this->needsApproval($operation));
                     if ($this->needsApproval($operation)) {
                         if (! $approved) {
                             throw new RuntimeException('confirmation_required');
@@ -331,8 +336,10 @@ abstract class CapabilityTool extends Tool
             if ($replayed !== null) {
                 return Response::structured($replayed);
             }
+            // A write the host's WriteGuard refuses stops here, on the first call and on its confirmed retry alike: no token or elicitation is asked, and none is spent.
             // The control arguments stay with the gate; the operation never sees them.
             $operation = array_diff_key($validated, ['intent_key' => true, 'confirm_token' => true]);
+            ConsentGate::guardWrite($this, $principal, $this->needsApproval($operation));
             $confirmation = $gate->confirm($this->name(), $principal, $request, $this->summary($operation), $this->destructive($operation));
             if ($confirmation !== null) {
                 return $confirmation;
