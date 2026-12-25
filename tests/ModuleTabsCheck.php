@@ -326,6 +326,16 @@ try {
     $sidebar = $peoplePage['layout']['navigation'] ?? [];
     check(($sidebar[0]['label'] ?? null) === 'Hub' && ($sidebar[0]['items'][0]['label'] ?? null) === 'Staff and roles' && ($sidebar[0]['items'][0]['current'] ?? null) === true, 'a placed kit section leads the sidebar in its new group, under its new label, current on its page');
     check(($peoplePage['title'] ?? null) === 'Staff and roles' && end($peoplePage['breadcrumbs'])['title'] === 'Staff and roles', 'and its page is titled and crumbed with the placed label');
+    // A working page takes its menu label as its heading: General is headed "General", the sidebar's label for it, not "Workspace settings", and a placed label moves both.
+    $generalHead = function () use ($page): array {
+        $props = json_decode($page('owner', 'settings/general')[1], true)['props'];
+        $current = array_values(array_filter(array_merge(...array_column($props['layout']['navigation'] ?? [], 'items')), fn (array $item): bool => $item['current'] ?? false));
+
+        return [$props['title'] ?? null, $props['layout']['title'] ?? null, array_column($current, 'label'), end($props['breadcrumbs'])['title'] ?? null];
+    };
+    check($generalHead() === ['General', 'General', ['General'], 'General'], 'General settings is headed "General", its settings menu label, as its crumb is (got '.json_encode($generalHead()).')');
+    $app->make(Registry::class)->placeSettingsSection('workspace', 'general', 'Workspace details');
+    check($generalHead() === ['Workspace details', 'Workspace details', ['Workspace details'], 'Workspace details'], 'and an app\'s placed label heads it, the menu and the crumb alike (got '.json_encode($generalHead()).')');
 
     // The settings home (kit.settings.home): the landing draws the sidebar led by itself, a link section opens its own page, and the palette's settings
     // source finds sections by the home's own rule, only those the viewer may open.

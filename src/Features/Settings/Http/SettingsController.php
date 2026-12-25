@@ -9,6 +9,7 @@ use Inertia\Inertia;
 use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\Core\Http\OperationForm;
 use Tey\Kit\Features\Core\Principal;
+use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Routing\AuthorizedBy;
 use Tey\Kit\Features\Core\Toast;
 use Tey\Kit\Features\Core\Users;
@@ -42,7 +43,10 @@ class SettingsController
         // Save is absent for a viewer whose role can never change the settings (the page is read-only); it is only ever disabled while a usable save is temporarily blocked.
         $save = $canWrite ? new Action('Save', WorkspaceUrl::to($workspace, 'settings/general', 'settings'), 'put') : null;
 
-        return Inertia::render('Workspace/Settings/General/Page', EditSettingsViewModel::make('Workspace settings', SettingsView::from($settings), $save, (string) Str::uuid()));
+        // The page is headed by its menu label, the settings sidebar's (an app's placed label, else "General"), as its crumb and document title are.
+        $title = app(Registry::class)->settingsSectionLabel('workspace', 'general') ?? 'General';
+
+        return Inertia::render('Workspace/Settings/General/Page', EditSettingsViewModel::make($title, SettingsView::from($settings), $save, (string) Str::uuid()));
     }
 
     public function update(Request $request, int $workspace): mixed

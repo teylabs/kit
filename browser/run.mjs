@@ -14393,7 +14393,7 @@ async function formsPage({ form, component, save, page: render, accept, check },
 }
 const saved = (message) => ({ errors: {}, flash: { toast: { id: `t-${Math.random()}`, type: 'success', message, from: 'save', style: 'pulse', duration: 4000 } } });
 
-// General: the display name, then Date & time: the timezone (TimezoneSelect, searchable) and, when the app wires Registry::workspaceClockUsing (`clock`
+// General: headed "General", its settings menu label, as SettingsController titles it (`composer test:module-tabs` checks the real route). The display name, then Date & time: the timezone (TimezoneSelect, searchable) and, when the app wires Registry::workspaceClockUsing (`clock`
 // given here), the time format, as SettingsController renders and saves them. Without the wiring `settings.clock` is null and no time format is sent.
 function generalForm({ clock = null } = {}) {
     const store = { display_name: 'Acme Workshop', timezone: 'UTC', version: 1, clock };
@@ -14402,7 +14402,7 @@ function generalForm({ clock = null } = {}) {
         form: 'General',
         component: 'Workspace/Settings/General/Page',
         save: '/@acme/settings/general',
-        page: () => ({ title: 'Workspace settings', layout: { title: 'Workspace settings' }, settings: { workspace_id: 1, ...store, navigation: [] }, save: { label: 'Save', url: '/@acme/settings/general', method: 'put', key: 'save' }, intent_key: 'intent-1' }),
+        page: () => ({ title: 'General', layout: { title: 'General' }, settings: { workspace_id: 1, ...store, navigation: [] }, save: { label: 'Save', url: '/@acme/settings/general', method: 'put', key: 'save' }, intent_key: 'intent-1' }),
         accept: (body) => {
             const name = String(body.display_name ?? '').trim();
             if (name === '' || name.length > 120) return { errors: { display_name: 'The display name field is required.' }, flash: {} };
@@ -14422,6 +14422,20 @@ async function pickTimezone(tab, zone) {
     await tab.keyboard.type(zone.split('/').pop());
     await tab.getByRole('option', { name: zone }).first().click();
 }
+
+// ── A working page takes its menu label as its heading (forms.html?form=General): the page's one h1 is "General", the settings menu's label for it, with no
+// eyebrow above it, at 1280 and 390px. KIT_GENERAL_HEADING_SCREENSHOT=<path prefix> saves each width.
+test('General settings is headed "General", its menu label, with no eyebrow, at 1280 and 390px', async () => {
+    await formsPage(generalForm(), async ({ tab }) => {
+        for (const width of [1280, 390]) {
+            await tab.setViewportSize({ width, height: 900 });
+            const head = await tab.evaluate(() => ({ h1s: [...document.querySelectorAll('h1')].filter((h) => h.getClientRects().length).map((h) => h.textContent.trim()), eyebrow: document.querySelectorAll('[data-slot="page-eyebrow"]').length, title: document.title }));
+            assert.deepEqual(head.h1s, ['General'], `${width}: the page's one h1 is its menu label`);
+            assert.equal(head.eyebrow, 0, `${width}: no eyebrow above it`);
+            if (process.env.KIT_GENERAL_HEADING_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_GENERAL_HEADING_SCREENSHOT}-${width}.png`, clip: { x: 0, y: 0, width, height: 500 } });
+        }
+    });
+});
 
 test('General settings: a person changes the name and timezone and presses Save; the toast shows, and the saved values come back after the redirect and a reload', async () => {
     const general = generalForm();
