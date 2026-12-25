@@ -42,4 +42,4 @@ All three get `{ open }`.
 
 `CollapsibleProps` is in the contract.
 
-**Tests.** `composer test:js` (`tests/js/workbench-editor-gaps.test.mjs`) checks the source: the button, `aria-expanded`, the `aria-controls`/`id` link, `v-model:open` with `defaultOpen`, and the `motion-reduce:` utilities. **Not covered:** there's no browser test. The kit has no DOM test runner, so opening, keyboard use and the transition aren't exercised in a real browser.
+**Tests.** `composer test:js` (`tests/js/workbench-editor-gaps.test.mjs`) checks the source: the button, `aria-expanded`, the `aria-controls`/`id` link, `v-model:open` with `defaultOpen`, and the `motion-reduce:` utilities. The browser job (`browser/run.mjs`, `?collapsible`) checks that `default-open` with no v-model starts open, that `v-model:open` follows a click and the parent both ways, and that neither starts closed. **Not covered:** keyboard use and the transition.

@@ -20,7 +20,11 @@ const props = withDefaults(
     { title: '', defaultOpen: false, level: 3, id: undefined },
 );
 // Bound (`v-model:open`), the host's value wins; unbound, it starts from `defaultOpen` and keeps its own state. Nothing is emitted until the user toggles.
-const model = defineModel<boolean | undefined>('open');
+// `default: undefined` keeps an unbound model undefined: without it Vue's boolean casting reads the absent prop as false, which hides `defaultOpen`.
+const model = defineModel<boolean | undefined>('open', {
+    type: Boolean,
+    default: undefined,
+});
 const local = ref(props.defaultOpen);
 const open = computed<boolean>({
     get: () => model.value ?? local.value,

@@ -27,6 +27,7 @@
 // A FormCard showing 'Saved' and the pale Alerts (?form-saved, light and dark) must pass axe with contrast, checked on the status text and the alerts' text.
 // BulkDrop in each state (?bulk-drop, light and dark) must pass axe with contrast; disabled keeps its text at full contrast and carries aria-disabled.
 // A ScriptForm (?script-form) must submit by Enter and its button without a browser post, keep required checks, and ignore a submit while busy.
+// A Collapsible (?collapsible) must start open from default-open when open is unbound, follow v-model:open both ways, and start closed with neither.
 // An InputSwitch (?switch, light and dark) must toggle by click, label and Space with aria-checked, submit like a checkbox only when named, ignore input while
 // disabled with its text at full contrast, link its description and a Field's error, and pass axe with contrast.
 // TextMarkdown (?markdown, light and dark) must style GFM as prose (table, task list, strikethrough), start headings at h3, give links rel, run none of
@@ -24015,5 +24016,37 @@ test('Settings pieces: read-only switches state On or Off in words with no contr
                 await context.close();
             }
         }
+    }
+});
+
+// ── Collapsible (?collapsible): `default-open` with no v-model starts open, `v-model:open` follows both ways, neither starts closed ─────────────────────────
+test('a Collapsible starts open from default-open when open is unbound, follows v-model:open both ways, and starts closed with neither', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 640 } });
+    const tab = await context.newPage();
+    try {
+        await tab.goto(`${url}?collapsible`);
+        await tab.waitForSelector('[data-case="closed"] [data-collapsible]');
+        const trigger = (name) => tab.locator(`[data-case="${name}"] [data-collapsible-trigger]`);
+        const content = (name) => tab.locator(`[data-case="${name}"] [data-collapsible-content]`);
+        const state = async (name) => [await trigger(name).getAttribute('aria-expanded'), await content(name).isVisible()];
+        assert.deepEqual(await state('default-open'), ['true', true], 'default-open with no v-model starts open');
+        assert.deepEqual(await state('closed'), ['false', false], 'no default-open starts closed');
+        assert.deepEqual(await state('bound'), ['false', false], 'bound to false starts closed');
+        await trigger('default-open').click();
+        await tab.waitForFunction(() => getComputedStyle(document.querySelector('[data-case="default-open"] [data-collapsible-content]')).display === 'none');
+        assert.equal(await trigger('default-open').getAttribute('aria-expanded'), 'false', 'unbound, it keeps its own state');
+        await trigger('bound').click();
+        assert.equal(await tab.textContent('[data-bound-value]'), 'true', 'a click writes the parent');
+        await content('bound').waitFor({ state: 'visible' });
+        assert.equal(await trigger('bound').getAttribute('aria-expanded'), 'true');
+        await tab.click('[data-parent-toggle]');
+        assert.equal(await tab.textContent('[data-bound-value]'), 'false');
+        await tab.waitForFunction(() => getComputedStyle(document.querySelector('[data-case="bound"] [data-collapsible-content]')).display === 'none');
+        assert.equal(await trigger('bound').getAttribute('aria-expanded'), 'false', 'the parent closes it');
+        await tab.click('[data-parent-toggle]');
+        await content('bound').waitFor({ state: 'visible' });
+        assert.equal(await trigger('bound').getAttribute('aria-expanded'), 'true', 'the parent opens it');
+    } finally {
+        await context.close();
     }
 });
