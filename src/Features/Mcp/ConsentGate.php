@@ -42,7 +42,7 @@ final class ConsentGate
 
     /** Codes passed through to the assistant as they are, with the host's `Registry::mcpRefusalCodes()`; anything else becomes `operation_failed`. */
     public const CODES = ['unknown_arguments', 'validation_failed', 'not_found', 'operation_failed', 'connection_denied', 'confirmation_invalid', 'confirmation_declined', 'stale_settings', 'intent_conflict', 'permission_denied',
-        'workspace_not_found', 'account_inactive', 'verification_required', 'admission_required', 'workspace_deleting', 'capability_unavailable', 'entitlement_unavailable', 'entitlement_required', 'limit_reached', 'scope_required', 'confirmation_required'];
+        'workspace_not_found', 'account_inactive', 'verification_required', 'admission_required', 'workspace_deleting', 'capability_unavailable', 'entitlement_unavailable', 'entitlement_required', 'limit_reached', 'scope_required', 'confirmation_required', 'write_blocked'];
 
     /** @return array{0: Principal, 1: int} */
     public function admit(string $ability): array
@@ -84,6 +84,26 @@ final class ConsentGate
         $tool = self::resolve($tool);
 
         return (app($tool)->annotations()['readOnlyHint'] ?? null) === true && ! self::destructive($tool);
+    }
+
+    /**
+     * Refuses a write when the host's WriteGuard gives a reason: WriteBlocked, `write_blocked` with that reason. A write is a call of a tool that is not read only, or
+     * any call the caller says writes (`$write`: a CapabilityTool's call that needs approval, as a read-only tool's destructive() call does); nothing else is asked about. Called on every call before a confirmation is asked or spent, and again when an approved call runs or a queued run starts, so no confirm token,
+     * elicitation answer, approval or run gets past it. Fails closed: a write with no principal or no current workspace is `connection_denied`.
+     */
+    public static function guardWrite(Tool $tool, ?Principal $principal, bool $write = false): void
+    {
+        if (! $write && self::readOnly($tool::class)) {
+            return;
+        }
+        $workspace = Workspaces::current();
+        if ($principal === null || $workspace === null) {
+            throw new RuntimeException('connection_denied');
+        }
+        $reason = app(WriteGuard::class)->refuse($workspace, $principal, $tool);
+        if ($reason !== null) {
+            throw new WriteBlocked($reason);
+        }
     }
 
     /** A tool's class from its class name or its MCP name; an unknown tool fails closed. */
@@ -274,14 +294,17 @@ final class ConsentGate
 
     /**
      * A failure as the code the assistant sees. A RuntimeException whose message is a kit or registered host code passes through first, whatever its subclass; a
-     * validation failure also carries its field errors (`errors`: field => messages). Additive: `error` is always there.
+     * validation failure also carries its field errors (`errors`: field => messages), and a WriteGuard refusal its reason (`message`). Additive: `error` is always there.
      *
      * An uncoded failure that is not validation or not-found is `operation_failed` and is `report()`ed, so the host's exception handler logs it.
      *
-     * @return array{error: string, errors?: array<string, list<string>>}
+     * @return array{error: string, errors?: array<string, list<string>>, message?: string}
      */
     public function refusal(Throwable $error, string $notFound = 'not_found'): array
     {
+        if ($error instanceof WriteBlocked) {
+            return ['error' => 'write_blocked', 'message' => $error->reason];
+        }
         if ($error instanceof RuntimeException && in_array($error->getMessage(), [...self::CODES, ...app(Registry::class)->registeredMcpRefusalCodes()], true)) {
             return ['error' => $error->getMessage()];
         }

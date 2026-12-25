@@ -118,8 +118,13 @@ class WriteNote extends CapabilityTool
         return (new StoreNoteRequest)->rules();
     }
 
+    /** @var list<string> the titles call() wrote */
+    public static array $written = [];
+
     protected function call(Principal $principal, int $workspace, array $validated): array
     {
+        self::$written[] = $validated['title'];
+
         return ['title' => $validated['title'], 'actor' => $principal->actorId];
     }
 }
@@ -147,8 +152,13 @@ class DeleteNote extends CapabilityTool
         return 'Delete note '.$validated['id'];
     }
 
+    /** @var list<int> the notes call() deleted, its subclass's too */
+    public static array $deleted = [];
+
     protected function call(Principal $principal, int $workspace, array $validated): array
     {
+        self::$deleted[] = $validated['id'];
+
         return ['deleted' => $validated['id']];
     }
 }
@@ -164,6 +174,92 @@ class ConfirmNote extends DeleteNote
     protected function summary(array $validated): string
     {
         return self::$label.' '.$validated['id'];
+    }
+}
+
+// Read only by its annotations, but its archive mode is destructive: destructive() asks first for that call, which is a write the host's WriteGuard is asked about.
+#[Capability('workspace.settings')]
+#[IsReadOnly]
+class ArchiveNote extends CapabilityTool
+{
+    public const ABILITY = 'settings.write';
+
+    /** @var list<int> the notes call() archived */
+    public static array $archived = [];
+
+    protected string $name = 'notes_archive';
+
+    public function schema(Illuminate\Contracts\JsonSchema\JsonSchema $schema): array
+    {
+        return ['id' => $schema->integer()->required(), 'mode' => $schema->string(), 'confirm_token' => $schema->string()];
+    }
+
+    protected function rules(): array
+    {
+        return ['id' => ['required', 'integer'], 'mode' => ['sometimes', 'string'], 'confirm_token' => ['sometimes', 'string']];
+    }
+
+    protected function destructive(array $validated): bool
+    {
+        return ($validated['mode'] ?? null) === 'archive';
+    }
+
+    protected function summary(array $validated): string
+    {
+        return 'Archive note '.$validated['id'];
+    }
+
+    protected function call(Principal $principal, int $workspace, array $validated): array
+    {
+        if (($validated['mode'] ?? null) === 'archive') {
+            self::$archived[] = $validated['id'];
+        }
+
+        return ['note' => $validated['id']];
+    }
+}
+
+// A host's WriteGuard: while $locked it holds the workspace read only, as a host does after an unpaid trial. It records what it is asked.
+class LockedWorkspace implements Tey\Kit\Features\Mcp\WriteGuard
+{
+    public static bool $locked = true;
+
+    /** @var list<array{0: int, 1: int, 2: ?int, 3: string}> workspace, actor, connection and tool name, per question */
+    public static array $asked = [];
+
+    public function refuse(Illuminate\Database\Eloquent\Model $workspace, Principal $principal, Laravel\Mcp\Server\Tool $tool): ?string
+    {
+        self::$asked[] = [(int) $workspace->getKey(), $principal->actorId, $principal->connectionId, $tool->name()];
+
+        return self::$locked ? 'This workspace is read only until its billing is updated.' : null;
+    }
+}
+
+// Hand-written tools, not CapabilityTools: one write and one read, served by WorkspaceServer. Each counts the times its handle() ran.
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+class HandWrite extends Laravel\Mcp\Server\Tool
+{
+    public static int $runs = 0;
+
+    protected string $name = 'hand_write';
+
+    public function handle(Laravel\Mcp\Request $request): Laravel\Mcp\ResponseFactory
+    {
+        self::$runs++;
+
+        return Laravel\Mcp\Response::structured(['written' => true]);
+    }
+}
+
+#[IsReadOnly]
+class HandRead extends Laravel\Mcp\Server\Tool
+{
+    protected string $name = 'hand_read';
+
+    public function handle(Laravel\Mcp\Request $request): Laravel\Mcp\ResponseFactory
+    {
+        return Laravel\Mcp\Response::structured(['read' => true]);
     }
 }
 
@@ -462,7 +558,7 @@ try {
     ] as $provider) {
         $app->register($provider);
     }
-    $app->make(Registry::class)->capabilityTools([ReadNote::class, WriteNote::class, DeleteNote::class, CopyNote::class, PurgeNote::class, ProbeNote::class, MoveNote::class, ScheduleMove::class])->mcpRefusalCodes(['stale_write']);
+    $app->make(Registry::class)->capabilityTools([ReadNote::class, WriteNote::class, DeleteNote::class, CopyNote::class, PurgeNote::class, ProbeNote::class, MoveNote::class, ScheduleMove::class, ArchiveNote::class])->mcpRefusalCodes(['stale_write']);
     $app->boot();
     $app['router']->aliasMiddleware('auth', Illuminate\Auth\Middleware\Authenticate::class);
 
@@ -657,15 +753,15 @@ try {
     // laravel/mcp's provider hands a call's arguments and _meta to the tool's Request, as in an app.
     $app->register(Laravel\Mcp\Server\McpServiceProvider::class);
     $rpc = 0;
-    $serve = function (array $params, ?array $capabilities) use ($as, &$rpc): array {
-        return $as('owner', ConfirmNote::class, function () use ($params, $capabilities, &$rpc): array {
+    $serve = function (array $params, ?array $capabilities, string $name = 'notes_confirm') use ($as, &$rpc): array {
+        return $as('owner', ConfirmNote::class, function () use ($params, $capabilities, $name, &$rpc): array {
             $transport = new RecordingTransport;
             $server = new Tey\Kit\Features\Mcp\WorkspaceServer($transport);
             $server->start();
             if ($capabilities !== null) {
                 $params['_meta'] = ['io.modelcontextprotocol/protocolVersion' => '2026-07-28', 'io.modelcontextprotocol/clientCapabilities' => $capabilities];
             }
-            $server->handle(json_encode(['jsonrpc' => '2.0', 'id' => ++$rpc, 'method' => 'tools/call', 'params' => ['name' => 'notes_confirm', ...$params]]));
+            $server->handle(json_encode(['jsonrpc' => '2.0', 'id' => ++$rpc, 'method' => 'tools/call', 'params' => ['name' => $name, ...$params]]));
 
             return $transport->sent[0]['result'] ?? $transport->sent[0];
         });
@@ -876,6 +972,76 @@ try {
     httpCheck(in_array(WriteNote::class, $names('owner'), true) && in_array(ReadNote::class, $names('owner'), true), 'availableTo() lists the tools the owner may run');
     httpCheck(! in_array(WriteNote::class, $names('member'), true) && in_array(ReadNote::class, $names('member'), true), 'availableTo() leaves out a tool the member\'s role lacks');
     httpCheck($names('outsider') === [] && CapabilityTool::availableTo(new Principal((int) $owner->id, $connection), (int) $workspace->id) === [], 'availableTo() is empty for a non-member and for a connection principal');
+
+    // A host's WriteGuard holds a workspace read only on both paths. Every check above ran under the kit's default, which lets every write through.
+    httpCheck($app->make(Tey\Kit\Features\Mcp\WriteGuard::class) instanceof Tey\Kit\Features\Mcp\AllowWrites, 'the kit binds AllowWrites as the WriteGuard, the binding every check above ran under');
+    $registry->tools([HandWrite::class, HandRead::class]);
+    // A confirm token and an elicitation state, both asked for before the lock, as a person may have left them pending.
+    $fired = [];
+    WriteNote::$written = [];
+    DeleteNote::$deleted = [];
+    $pending = $call(['id' => 41], null, 'owner', DeleteNote::class)[1];
+    $archiving = $call(['id' => 46, 'mode' => 'archive'], null, 'owner', ArchiveNote::class)[1];
+    $elicited = $serve(['arguments' => ['id' => 42]], ['elicitation' => (object) []]);
+    httpCheck(($pending['status'] ?? null) === 'confirmation_required' && is_string($elicited['requestState'] ?? null) && $fired === [], 'unlocked, a destructive call leaves a confirm token, and another an elicitation state, pending');
+    $app->instance(Tey\Kit\Features\Mcp\WriteGuard::class, new LockedWorkspace);
+    $blocked = ['error' => 'write_blocked', 'message' => 'This workspace is read only until its billing is updated.'];
+    httpCheck($call(['title' => 'Plan'], null, 'owner', WriteNote::class) === ['error', 'write_blocked'] && $detail === $blocked && WriteNote::$written === [] && $fired === [],
+        "over MCP a locked workspace's write is write_blocked, with the host's reason as the message, and call() never runs");
+    httpCheck(LockedWorkspace::$asked === [[(int) $workspace->id, (int) $owner->id, $connection, 'notes_write']], 'the guard is asked once, with the workspace, the person and their connection, and the tool');
+    httpCheck($call(['id' => 43], null, 'owner', DeleteNote::class) === ['error', 'write_blocked'] && $detail === $blocked, 'a destructive call is refused before it asks: no confirmation_required, so no confirm token to spend later');
+    httpCheck($call(['id' => 41, 'confirm_token' => $pending['confirm_token']], null, 'owner', DeleteNote::class) === ['error', 'write_blocked'] && DeleteNote::$deleted === [] && $fired === [],
+        'the confirm token given before the lock does not run the call');
+    $accepted = $serve(['arguments' => ['id' => 42], 'inputResponses' => $answer('accept', true), 'requestState' => $elicited['requestState']], ['elicitation' => (object) []]);
+    httpCheck(($accepted['isError'] ?? null) === true && $text($accepted) === 'write_blocked' && ($accepted['structuredContent'] ?? null) === $blocked && DeleteNote::$deleted === [] && $fired === [],
+        'through WorkspaceServer, a yes to the elicitation asked before the lock does not run the call either');
+    $hand = $serve(['arguments' => []], [], 'hand_write');
+    httpCheck(($hand['isError'] ?? null) === true && $text($hand) === 'write_blocked' && ($hand['structuredContent'] ?? null) === $blocked && HandWrite::$runs === 0,
+        'a hand-written write served by WorkspaceServer is refused the same way before its handle() runs');
+    httpCheck(($archiving['status'] ?? null) === 'confirmation_required' && $call(['id' => 46, 'mode' => 'archive'], null, 'owner', ArchiveNote::class) === ['error', 'write_blocked'] && $detail === $blocked
+        && $call(['id' => 46, 'mode' => 'archive', 'confirm_token' => $archiving['confirm_token']], null, 'owner', ArchiveNote::class) === ['error', 'write_blocked'] && ArchiveNote::$archived === [] && $fired === [],
+        "over MCP a read-only tool's destructive call is a write: write_blocked, with or without the token asked for before the lock, and call() never runs");
+    LockedWorkspace::$asked = [];
+    httpCheck($call(['id' => 46], null, 'owner', ArchiveNote::class) === ['ok', ['note' => 46]] && LockedWorkspace::$asked === [], "the same tool's read call runs, and is never put to the guard");
+    LockedWorkspace::$asked = [];
+    httpCheck($call(['id' => 7])[0] === 'ok' && ($serve(['arguments' => []], [], 'hand_read')['structuredContent'] ?? null) === ['read' => true] && LockedWorkspace::$asked === [],
+        'reads still run over MCP, a CapabilityTool and a hand-written one, and are never put to the guard');
+    // In chat (operate()): approved or not, the write is refused and runs nothing, and the Approve card is never made.
+    $fired = [];
+    httpCheck($app->make(WriteNote::class)->operate($chat('owner'), (int) $workspace->id, ['title' => 'Plan'], approved: true) === $blocked && WriteNote::$written === [] && $fired === [],
+        "in chat an approved write in a locked workspace is write_blocked, with the host's reason, and call() never runs");
+    httpCheck($app->make(DeleteNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 44], approved: true) === $blocked && DeleteNote::$deleted === [] && $fired === [],
+        'an approved destructive call is refused too: approval is checked against the guard when it runs');
+    httpCheck($app->make(WriteNote::class)->operate($chat('owner'), (int) $workspace->id, ['title' => 'Plan']) === $blocked, 'unapproved, it is write_blocked rather than confirmation_required, so the host asks nothing');
+    $archiveCard = null;
+    try {
+        $app->make(ArchiveNote::class)->confirmation(['id' => 46, 'mode' => 'archive'], $chat('owner'), (int) $workspace->id);
+    } catch (Tey\Kit\Features\Mcp\WriteBlocked $e) {
+        $archiveCard = $e->getMessage();
+    }
+    httpCheck($app->make(ArchiveNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 46, 'mode' => 'archive'], approved: true) === $blocked && $archiveCard === 'write_blocked' && ArchiveNote::$archived === [] && $fired === [],
+        "in chat a read-only tool's approved destructive call is write_blocked and runs nothing, and its Approve card is refused");
+    httpCheck($app->make(ArchiveNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 46]) === ['note' => 46], "and the same tool's read call still runs in chat");
+    $fired = [];
+    $refused = null;
+    try {
+        $app->make(MoveNote::class)->confirmation(['id' => 4], $chat('owner'), (int) $workspace->id);
+    } catch (Tey\Kit\Features\Mcp\WriteBlocked $e) {
+        $refused = [$e->getMessage(), $e->reason];
+    }
+    httpCheck($refused === ['write_blocked', $blocked['message']], 'confirmation() for the Approve card throws WriteBlocked (write_blocked, with the reason), so no pending confirmation is made');
+    httpCheck(LockedWorkspace::$asked !== [] && end(LockedWorkspace::$asked)[2] === null, 'in chat the guard is asked with the principal operate() got, which has no connection');
+    LockedWorkspace::$asked = [];
+    httpCheck($app->make(ReadNote::class)->operate($chat('owner'), (int) $workspace->id, ['id' => 7])['id'] === 7 && $app->make(ReadNote::class)->confirmation(['id' => 7], $chat('owner'), (int) $workspace->id) === null
+        && LockedWorkspace::$asked === [], 'a read still runs in chat, asks for no approval, and is never put to the guard');
+    // A guard that answers null lets the write through, and the kit's binding back in place changes nothing.
+    LockedWorkspace::$locked = false;
+    httpCheck($app->make(WriteNote::class)->operate($chat('owner'), (int) $workspace->id, ['title' => 'Open'], approved: true) === ['title' => 'Open', 'actor' => (int) $owner->id] && WriteNote::$written === ['Open'],
+        'a guard that answers null lets the approved write run');
+    $app->instance(Tey\Kit\Features\Mcp\WriteGuard::class, new Tey\Kit\Features\Mcp\AllowWrites);
+    $pending = $call(['id' => 45], null, 'owner', DeleteNote::class)[1];
+    httpCheck($call(['id' => 45, 'confirm_token' => $pending['confirm_token']], null, 'owner', DeleteNote::class) === ['ok', ['deleted' => 45]] && ($serve(['arguments' => []], [], 'hand_write')['structuredContent'] ?? null) === ['written' => true],
+        'under AllowWrites the confirmed destructive call and the hand-written write run as before');
 
     // 0.171.6: every MCP tool the kit ships says whether it is read only, and every write also says whether it is destructive, as the gate reads it. Found by class in
     // src/, so a tool a feature registers later is covered without a list to keep. The writes are pinned by name: a write turning read only is a deliberate change here.

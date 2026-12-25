@@ -124,6 +124,55 @@ class WhereTool extends CapabilityTool
     }
 }
 
+// A plain write every role may make; it records the workspace each run wrote in.
+#[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly(false)]
+#[Laravel\Mcp\Server\Tools\Annotations\IsDestructive(false)]
+class StampTool extends CapabilityTool
+{
+    public const ABILITY = 'settings.read';
+
+    /** @var list<int> */
+    public static array $wrote = [];
+
+    protected string $name = 'stamp_write';
+
+    protected string $description = 'Stamp the workspace.';
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [];
+    }
+
+    protected function rules(): array
+    {
+        return [];
+    }
+
+    protected function call(Principal $principal, int $workspace, array $validated): array
+    {
+        self::$wrote[] = $workspace;
+
+        return ['stamped' => $workspace];
+    }
+}
+
+// A host's WriteGuard holding one workspace read only; it records the workspace it is asked about.
+class LockOneWorkspace implements Tey\Kit\Features\Mcp\WriteGuard
+{
+    /** @var list<int> */
+    public array $asked = [];
+
+    public function __construct(private readonly int $locked) {}
+
+    public function refuse(Illuminate\Database\Eloquent\Model $workspace, Principal $principal, Laravel\Mcp\Server\Tool $tool): ?string
+    {
+        $this->asked[] = (int) $workspace->getKey();
+
+        return (int) $workspace->getKey() === $this->locked ? 'Read only.' : null;
+    }
+}
+
 // A destructive write only owners and admins may make (settings.write).
 #[Capability('workspace.settings', scope: 'settings.write', destructive: true)]
 class WipeTool extends CapabilityTool
@@ -230,7 +279,7 @@ try {
         $app->register($provider);
     }
     $app->make(Registry::class)->capabilities(['workspace.publish'])->abilities(['presentations:publish' => 'workspace.publish'])->scopes(['presentations:publish' => 'Publish presentations'])
-        ->permission('workspace.publish', ['owner'], null, ['presentations:publish'])->capabilityTools([WhereTool::class, WipeTool::class, PublishTool::class]);
+        ->permission('workspace.publish', ['owner'], null, ['presentations:publish'])->capabilityTools([WhereTool::class, WipeTool::class, PublishTool::class, StampTool::class]);
     $app->boot();
     $app['router']->aliasMiddleware('auth', Authenticate::class);
 
@@ -396,6 +445,12 @@ try {
     httpCheck($call('presentations_publish', ['workspace' => 'beta']) === ['error', 'scope_required'], 'the explicit tool is refused in Beta, where no consent named its scope');
     httpCheck($call('where_am_i', ['workspace' => 'beta'])[1]['current'] === (int) $b->id, 'a call naming Beta runs in Beta\'s tenant context');
     httpCheck($call('where_am_i')[1]['workspace'] === (int) $a->id, 'a call naming nothing still runs in Acme');
+    // A host's WriteGuard locking Beta only: it is asked about the workspace the call names, not the connection's default.
+    $guard = new LockOneWorkspace((int) $b->id);
+    $app->instance(Tey\Kit\Features\Mcp\WriteGuard::class, $guard);
+    httpCheck($call('stamp_write', ['workspace' => 'beta']) === ['error', 'write_blocked'] && $guard->asked === [(int) $b->id] && StampTool::$wrote === [], 'with only Beta locked, a write naming Beta is write_blocked, the guard is asked about Beta, and nothing is written');
+    httpCheck($call('stamp_write') === ['ok', ['stamped' => (int) $a->id]] && $guard->asked === [(int) $b->id, (int) $a->id] && StampTool::$wrote === [(int) $a->id], 'the same write in Acme runs, the guard asked about Acme');
+    $app->instance(Tey\Kit\Features\Mcp\WriteGuard::class, new Tey\Kit\Features\Mcp\AllowWrites);
 
     // Viewer in Acme, owner in Beta: calls and list notes.
     httpCheck($call('settings_wipe') === ['error', 'permission_denied'], 'in Acme, where pat is a member, the owner-only tool is permission_denied');

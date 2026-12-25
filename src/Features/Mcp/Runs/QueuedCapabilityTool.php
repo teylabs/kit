@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Mcp\Capability;
 use Tey\Kit\Features\Mcp\CapabilityTool;
+use Tey\Kit\Features\Mcp\ConsentGate;
 
 /**
  * A capability tool for an operation too slow to answer in the call (a report, an import). Admission is CapabilityTool's, unchanged: consent, arguments, confirmation,
@@ -68,6 +69,9 @@ abstract class QueuedCapabilityTool extends CapabilityTool
     {
         $this->runningRun = $run;
         $this->confirmation = Cache::pull('kit.mcp.run_confirmation.'.$run);
+        // The host's WriteGuard is asked again as the run starts: a workspace locked since the call was queued runs nothing. The run is a write when it was confirmed,
+        // or when its arguments need approval now, so a confirmation evicted from the cache still counts the run as a write.
+        ConsentGate::guardWrite($this, $principal, $this->confirmation !== null || $this->needsApproval($operation));
         try {
             return $this->perform($principal, $workspace, $operation, $intent);
         } finally {

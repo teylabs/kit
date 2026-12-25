@@ -153,6 +153,29 @@ class SlowPurge extends SlowReport
     }
 }
 
+// Read only by its annotations, but an id from 100 up archives: destructive() asks first for those, and they are writes the host's WriteGuard is asked about.
+#[Capability('workspace.settings')]
+#[Laravel\Mcp\Server\Tools\Annotations\IsReadOnly]
+class SlowArchive extends SlowReport
+{
+    protected string $name = 'slow_archive';
+
+    public function schema(JsonSchema $schema): array
+    {
+        return ['id' => $schema->integer()->required(), 'confirm_token' => $schema->string()];
+    }
+
+    protected function rules(): array
+    {
+        return ['id' => ['required', 'integer', 'min:1'], 'confirm_token' => ['sometimes', 'string']];
+    }
+
+    protected function destructive(array $validated): bool
+    {
+        return $validated['id'] >= 100;
+    }
+}
+
 try {
     $base = sys_get_temp_dir().'/kit-mcp-queued-'.bin2hex(random_bytes(4));
     register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($base)));
@@ -189,7 +212,7 @@ try {
     ] as $provider) {
         $app->register($provider);
     }
-    $app->make(Registry::class)->capabilityTools([SlowReport::class, SlowPurge::class])->mcpRefusalCodes(['stale_write']);
+    $app->make(Registry::class)->capabilityTools([SlowReport::class, SlowPurge::class, SlowArchive::class])->mcpRefusalCodes(['stale_write']);
     $app->boot();
     $app['router']->aliasMiddleware('auth', Authenticate::class);
 
@@ -302,7 +325,7 @@ try {
     $work = fn (string $run) => $app->call([new RunQueuedTool($run), 'handle']);
 
     httpCheck($as('owner', ReadRun::class, fn (ReadRun $tool): bool => $tool->shouldRegister()) && in_array(ReadRun::class, app(Registry::class)->mcpTools(), true), 'runs_read is listed while a queued tool is registered, in Registry::mcpTools() too');
-    $config->set('kit.mcp.tools', ['workspace_settings' => false, 'slow_purge' => false]);
+    $config->set('kit.mcp.tools', ['workspace_settings' => false, 'slow_purge' => false, 'slow_archive' => false]);
     httpCheck(! $as('owner', ReadRun::class, fn (ReadRun $tool): bool => $tool->shouldRegister()) && $read(['run' => 'run_'.str_repeat('0', 26)]) === ['error', 'capability_unavailable'], 'with no queued tool served, runs_read is neither listed nor callable');
     httpCheck(! in_array(ReadRun::class, app(Registry::class)->mcpTools(), true), "and Registry::mcpTools() (the server's list, calls, consent and an app's /llms.txt) leaves it out too");
     $config->set('kit.mcp.tools', []);
@@ -392,6 +415,41 @@ try {
     $work($closedRun['run']);
     $config->set('kit.mcp.allowed', null);
     httpCheck(DB::table('mcp_runs')->where('id', $closedRun['run'])->value('error') === 'connection_denied', 'a workspace agents are kept out of after queueing fails the run with connection_denied');
+
+    // A host's WriteGuard locking the workspace after a write was confirmed and queued: the run starts nothing. A read-only run is never put to it.
+    $prompt = $call(['id' => 16], null, 'owner', SlowPurge::class)[1];
+    [, $lockedRun] = $call(['id' => 16, 'confirm_token' => $prompt['confirm_token'] ?? ''], null, 'owner', SlowPurge::class);
+    [, $readRun] = $call(['id' => 17]);
+    // The read-only tool's destructive call: one confirmed archive, and one whose confirmation the cache lost before the job ran.
+    $archives = [];
+    foreach ([100, 101] as $id) {
+        $prompt = $call(['id' => $id], null, 'owner', SlowArchive::class)[1];
+        $archives[$id] = $call(['id' => $id, 'confirm_token' => $prompt['confirm_token'] ?? ''], null, 'owner', SlowArchive::class)[1]['run'] ?? '';
+    }
+    [, $archiveRead] = $call(['id' => 18], null, 'owner', SlowArchive::class);
+    Illuminate\Support\Facades\Cache::forget('kit.mcp.run_confirmation.'.$archives[101]);
+    $app->instance(Tey\Kit\Features\Mcp\WriteGuard::class, new class implements Tey\Kit\Features\Mcp\WriteGuard
+    {
+        public function refuse(Illuminate\Database\Eloquent\Model $workspace, Principal $principal, Laravel\Mcp\Server\Tool $tool): ?string
+        {
+            return 'Read only.';
+        }
+    });
+    SlowReport::$ranIn = null;
+    $work($lockedRun['run'] ?? '');
+    httpCheck(DB::table('mcp_runs')->where('id', $lockedRun['run'] ?? '')->value('error') === 'write_blocked' && SlowReport::$ranIn === null, 'a write queued before the host locked the workspace fails with write_blocked and its call() never runs');
+    $work($readRun['run']);
+    httpCheck(DB::table('mcp_runs')->where('id', $readRun['run'])->value('status') === 'done', 'a read-only run still runs in the locked workspace');
+    httpCheck($read(['run' => $lockedRun['run'] ?? '']) === ['ok', ['run' => $lockedRun['run'] ?? '', 'status' => 'failed', 'error' => 'write_blocked', 'message' => 'Read only.']], "runs_read gives the blocked run's write_blocked with the host's reason as message");
+    httpCheck($read(['run' => $failing['run']]) === ['ok', ['run' => $failing['run'], 'status' => 'failed', 'error' => 'operation_failed']], 'any other failed run reads as before, with no message');
+    SlowReport::$ranIn = null;
+    $work($archives[100]);
+    $work($archives[101]);
+    httpCheck(DB::table('mcp_runs')->whereIn('id', $archives)->pluck('error')->all() === ['write_blocked', 'write_blocked'] && SlowReport::$ranIn === null,
+        "a read-only tool's confirmed destructive run is write_blocked and never runs, its confirmation in the cache or lost from it");
+    $work($archiveRead['run']);
+    httpCheck(DB::table('mcp_runs')->where('id', $archiveRead['run'])->value('status') === 'done', "the same tool's read call still runs");
+    $app->instance(Tey\Kit\Features\Mcp\WriteGuard::class, new Tey\Kit\Features\Mcp\AllowWrites);
 
     // Expiry: past the TTL a run reads as expired and its job does nothing; the next queue on the connection deletes it.
     [, $stale] = $call(['id' => 13]);
