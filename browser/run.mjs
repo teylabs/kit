@@ -10434,6 +10434,37 @@ test('the dashboard draws its header actions: New booking filled, Log mail and N
     }
 });
 
+// ── The dashboard's eyebrow (dashboard.html?setup&actions&shell): the menu's word for the page, "Dashboard", in a small <p> right above the greeting, which
+// stays the page's one h1. `composer test:workspace-chooser` ties the word to the menu's label. KIT_DASHBOARD_EYEBROW_SCREENSHOT=<path prefix> saves 1280 and 390px.
+test('the dashboard shows "Dashboard" as a small eyebrow above its greeting, a paragraph, not a heading, and the greeting stays the h1', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${authUrl}dashboard.html?setup&actions&shell`);
+            await tab.waitForSelector('[data-widget-grid]');
+            const head = await tab.evaluate(() => {
+                const eyebrow = document.querySelector('[data-slot="page-eyebrow"]');
+                const h1s = [...document.querySelectorAll('h1')];
+                const box = (el) => el?.getBoundingClientRect();
+                return {
+                    eyebrow: eyebrow ? { tag: eyebrow.tagName, text: eyebrow.textContent.trim(), role: eyebrow.getAttribute('role'), size: getComputedStyle(eyebrow).fontSize, bottom: box(eyebrow).bottom, left: box(eyebrow).left, before: Boolean(h1s[0] && eyebrow.compareDocumentPosition(h1s[0]) & Node.DOCUMENT_POSITION_FOLLOWING), next: eyebrow.nextElementSibling === h1s[0] } : null,
+                    h1s: h1s.map((h) => h.textContent.trim()),
+                    h1: h1s[0] ? { top: box(h1s[0]).top, left: box(h1s[0]).left } : null,
+                };
+            });
+            assert.deepEqual(head.h1s, ['Good morning, Ada'], `${width}: the greeting is the page's one h1`);
+            assert.ok(head.eyebrow, `${width}: the dashboard draws an eyebrow`);
+            assert.deepEqual({ tag: head.eyebrow.tag, text: head.eyebrow.text, role: head.eyebrow.role, size: head.eyebrow.size }, { tag: 'P', text: 'Dashboard', role: null, size: '12px' }, `${width}: the eyebrow is a small paragraph reading the menu's word`);
+            assert.ok(head.eyebrow.before && head.eyebrow.next, `${width}: the eyebrow comes right before the h1`);
+            assert.ok(head.eyebrow.bottom <= head.h1.top + 1 && Math.abs(head.eyebrow.left - head.h1.left) <= 1, `${width}: and sits above it, aligned with it (${JSON.stringify([head.eyebrow, head.h1])})`);
+            if (process.env.KIT_DASHBOARD_EYEBROW_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DASHBOARD_EYEBROW_SCREENSHOT}-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── WidgetGrid on a phone (dashboard.html, HC #2100): below md the aside (You, then the status cards) comes before the main feed; from md main is left ──
 test('WidgetGrid below md stacks the aside first, then the main column; from md main is on the left as before', async () => {
     for (const width of [390, 1280]) {

@@ -36,6 +36,7 @@ import SettingsFrame from './SettingsFrame.vue';
  * grow with data (a form, a settings section, a detail or confirmation page, an empty state, an account or guest page) declares a focused width.
  * The title is the page's `layout.title` (the same decision as the breadcrumb and the document title) unless `title` is passed; guest pages outside the shell
  * show none. The `meta` slot is one line in the head right under the heading (a record's customer, phone, address), part of the header, not the content.
+ * `eyebrow` is a small label right above the heading (the dashboard's "Dashboard" over its greeting): a muted overline <p>, not a heading, drawn only with one.
  * `state` swaps the content for the `loading`, `empty` or `error` slot (each has a plain default).
  * Rhythm: the page owns the vertical spacing between its visible direct children (the head, then each block of content) with one gap (`gap-6`), so no child
  * carries an outer margin (`mt-*`, `mb-*`, `space-y-*`). Out-of-flow children (absolute, fixed, a dialog or a portal, hidden) take no gap. `flush` turns the
@@ -53,6 +54,7 @@ const props = withDefaults(
         full?: boolean;
         flush?: boolean;
         title?: string;
+        eyebrow?: string;
         heading?: boolean;
         state?: PageState;
         actions?: ActionDescriptor[];
@@ -60,6 +62,7 @@ const props = withDefaults(
     }>(),
     {
         title: undefined,
+        eyebrow: undefined,
         heading: true,
         state: 'ready',
         actions: () => [],
@@ -332,6 +335,16 @@ const size = computed(() =>
                         ]"
                         data-slot="page-title-block"
                     >
+                        <p
+                            v-if="eyebrow && headingText"
+                            :class="[
+                                'text-muted-foreground text-xs font-medium tracking-wide uppercase',
+                                headingHidden && 'max-md:sr-only',
+                            ]"
+                            data-slot="page-eyebrow"
+                        >
+                            {{ eyebrow }}
+                        </p>
                         <h1
                             v-if="headingText"
                             data-slot="page-heading"

@@ -1,5 +1,5 @@
 import { createInertiaApp, usePage } from '@inertiajs/vue3';
-import { createApp, h } from 'vue';
+import { createApp, h, provide } from 'vue';
 import './app.css';
 import DashboardPage from '@/pages/Workspace/Dashboard/Page.vue';
 import WidgetGrid from '@/pages/Workspace/Dashboard/Partials/WidgetGrid.vue';
@@ -13,8 +13,10 @@ import WidgetGrid from '@/pages/Workspace/Dashboard/Partials/WidgetGrid.vue';
 // "Open cases" list card first in main, 30 linked rows in a ScrollList with its see-all ("All cases") in the footer and its title linking there too (and, as
 // the server sends it, also a header action the card must not draw twice), and a "Cases this week" stat card last in the aside with its see-all in the header,
 // a count of 42 and `linkTitle: false` (a plain title). `?seamless` adds an app's "Post an update" widget first in main: a `headless` frame whose body is
-// the kit Composer alone (resources/js/widgets/Post.vue), so the card has no title bar or heading. Invented people only.
+// the kit Composer alone (resources/js/widgets/Post.vue), so the card has no title bar or heading. `&shell` (with `?setup` or `?actions`) draws the Page as in the
+// shell (`kit.shell`), so its head shows the eyebrow and the greeting as the h1, in place of this harness's own heading. Invented people only.
 const query = new URLSearchParams(window.location.search);
+if (query.has('shell')) document.querySelector('main > h1')?.remove();
 if (query.has('dark')) document.documentElement.classList.add('dark');
 const frame = (key: string, title: string, component: string, region: 'main' | 'aside') => ({ key, title, component, kind: region === 'main' ? 'feed' : 'status', region, span: { md: 6, lg: 6 }, state: 'ready', empty: null, error: null, actions: [] as object[] });
 const person = (id: string, title: string, description: string) => ({ id, title, url: null, description, meta: [], badges: [], variant: null, group: null, actions: [] });
@@ -55,7 +57,7 @@ const welcome = { title: 'Welcome to Acme, Ada.', body: 'Your workspace is ready
 const act = (key: string, label: string, priority: string | null = null) => ({ key, label, url: `/@acme/${key}`, method: 'get', priority, disabled: false, reason: null, confirm: null, destructive: false });
 const headerActions = [act('booking', 'New booking', 'primary'), act('mail', 'Log mail'), act('sale', 'New sale'), act('guest', 'Add guest'), act('export', 'Export day')];
 const Page = query.has('actions') || query.has('setup')
-    ? { props: ['widgets'], setup() { (window as unknown as { kitPage: unknown }).kitPage = usePage(); }, render(this: { widgets: object[] }) { return h(DashboardPage as never, { title: 'Dashboard', workspace: 'Acme', next_label: 'Open settings', next_url: '/settings', greeting: 'Good morning, Ada', widgets: this.widgets, aside: query.has('wide') ? 'wide' : 'narrow', actions: query.has('actions') ? headerActions : [] }); } }
+    ? { props: ['widgets'], setup() { if (query.has('shell')) provide('kit.shell', true); (window as unknown as { kitPage: unknown }).kitPage = usePage(); }, render(this: { widgets: object[] }) { return h(DashboardPage as never, { title: 'Dashboard', workspace: 'Acme', next_label: 'Open settings', next_url: '/settings', greeting: 'Good morning, Ada', widgets: this.widgets, aside: query.has('wide') ? 'wide' : 'narrow', actions: query.has('actions') ? headerActions : [] }); } }
     : query.has('legacy')
     ? { props: ['widgets'], render(this: { widgets: object[] }) { return h(DashboardPage as never, { title: 'Dashboard', workspace: 'Acme', next_label: 'Open settings', next_url: '/settings', greeting: 'Good morning, Ada', welcome, widgets: this.widgets, aside: 'narrow' }); } }
     : { props: ['widgets'], setup() { (window as unknown as { kitPage: unknown }).kitPage = usePage(); }, render(this: { widgets: object[] }) { return h(WidgetGrid, { widgets: this.widgets, aside: query.has('wide') ? 'wide' : 'narrow' }); } };

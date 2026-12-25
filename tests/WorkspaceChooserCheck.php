@@ -361,6 +361,11 @@ try {
     };
     [$status, $one, $shell] = $shellPage();
     httpCheck($status === 200 && array_column($shell['navigation'] ?? [], 'label') === ['People', 'Dashboard', 'Settings'], 'one workspace: her direct grant shows People, then Dashboard and Settings ('.json_encode(array_column($shell['navigation'] ?? [], 'label')).')');
+    // The dashboard's eyebrow, the small label above its greeting, is the word the menu names the page by: the shell's current link on the dashboard.
+    [, $dashboard] = $send($sam, '/@switch-home');
+    preg_match('/<Page\b[^>]*\seyebrow="([^"]*)"/', (string) file_get_contents(dirname(__DIR__).'/resources/features/workspace-ui/pages/Workspace/Dashboard/Page.vue.stub'), $eyebrow);
+    $menu = array_column(array_filter($dashboard['props']['shell']['navigation'] ?? [], fn (array $link): bool => $link['current']), 'label');
+    httpCheck(($dashboard['component'] ?? null) === 'Workspace/Dashboard/Page' && $menu === ['Dashboard'] && ($eyebrow[1] ?? null) === $menu[0], 'the dashboard\'s eyebrow above its greeting is the menu\'s label for it ('.json_encode([$eyebrow[1] ?? null, $menu]).')');
     httpCheck(($shell['switcher']['choices'] ?? null) === [['id' => (int) $home->id, 'name' => 'Switch Home', 'slug' => 'switch-home', 'current' => true]] && ($shell['switcher']['landings'] ?? null) === '/me/switcher' && ($shell['workspace']['url'] ?? null) === '/people', 'one workspace: the switcher lists it by id, name and slug, with no link; the bar names it with its first page ('.json_encode([$shell['switcher'] ?? null, $shell['workspace']['url'] ?? null]).')');
     // An admin, on the plan: People first. A member, on the plan: no People (Home's grant is Home's alone). A member off the plan: no Dashboard, so Settings.
     // An admin on the plan, with the workspace's settings capability off and the dashboard off for her alone: nothing to open, so unavailable.
