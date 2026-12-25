@@ -10,6 +10,7 @@ export { default as ScriptForm } from '@/components/Kit/Form/ScriptForm.vue';
 export { default as InputSelect } from '@/components/Kit/Form/InputSelect.vue';
 export { default as InputCheckbox } from '@/components/Kit/Form/InputCheckbox.vue';
 export { default as InputSwitch } from '@/components/Kit/Form/InputSwitch.vue';
+export { default as Collapsible } from '@/components/Kit/Layout/Collapsible.vue';
 export { default as Page } from '@/components/Kit/Layout/Page.vue';
 export { default as SectionIcon } from '@/components/Kit/Layout/SectionIcon.vue';
 export { recentSettings, rememberSetting } from '@/components/Kit/Layout/settingsRecent';

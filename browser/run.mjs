@@ -14687,7 +14687,7 @@ test('Email sending, Mail will show as: the From and Replies-to lines follow the
         await tab.getByRole('textbox', { name: 'Address name', exact: true }).fill('News');
         assert.equal(await fromLineText(tab), 'Northwind Support <news@northwind.example>', 'the domain itself, lowercased, with no send.');
         assert.match(await tab.textContent('#from-mode'), /news@northwind\.example/, 'the recommended choice names the address');
-        await tab.locator('[data-from-advanced] summary').click();
+        await tab.getByRole('button', { name: 'Advanced', exact: true }).click();
         await tab.getByRole('radiogroup', { name: 'A send. subdomain of your domain' }).getByText('A send. subdomain of your domain').click();
         assert.equal(await fromLineText(tab), 'Northwind Support <news@send.northwind.example>', 'the send. subdomain once chosen');
         assert.equal(await tab.inputValue('#domain'), 'Northwind.Example', 'the typed domain moves with the choice');
@@ -14703,18 +14703,41 @@ test('Email sending, Mail will show as: the From and Replies-to lines follow the
     });
 });
 
-test('Email sending, Advanced: the send. subdomain is under a closed Advanced disclosure; an existing send. setup opens on it, keeps its choice and posts domain', async () => {
+// Advanced is the kit's Collapsible (a chevron row whose heading holds a real button with aria-expanded), not a native <details>: the page has no <details>
+// left. KIT_EMAIL_ADVANCED_SCREENSHOT=<path prefix> saves the From address closed and open, light and dark.
+const advancedState = (tab) => tab.evaluate(() => {
+    const section = document.querySelector('[data-from-advanced]');
+    const toggle = section?.querySelector('h3 > button[data-collapsible-trigger]');
+    return { collapsible: section?.matches('[data-collapsible]') ?? false, expanded: toggle?.getAttribute('aria-expanded') ?? null, chevron: Boolean(toggle?.querySelector('[data-collapsible-chevron]')), details: document.querySelectorAll('details').length };
+});
+test('Email sending, Advanced: the send. subdomain is under a closed Advanced Collapsible; an existing send. setup opens on it, keeps its choice and posts domain', async () => {
+    const shots = process.env.KIT_EMAIL_ADVANCED_SCREENSHOT;
     const fresh = emailForm();
     await formsPage(fresh, async ({ tab }) => {
-        assert.equal(await tab.locator('[data-from-advanced]').evaluate((el) => el.open), false, 'Advanced starts closed');
+        assert.deepEqual(await advancedState(tab), { collapsible: true, expanded: 'false', chevron: true, details: 0 }, 'Advanced is a closed Collapsible, and the page has no <details>');
         assert.equal(await tab.getByText('A send. subdomain of your domain', { exact: true }).first().isVisible(), false, 'the subdomain choice is hidden under it');
-        await tab.locator('[data-from-advanced] summary').click();
+        if (shots) {
+            await tab.setViewportSize({ width: 1280, height: 1600 });
+            await tab.locator('[data-from-advanced]').locator('xpath=..').screenshot({ path: `${shots}-closed-light.png` });
+        }
+        await tab.getByRole('button', { name: 'Advanced', exact: true }).click();
         assert.equal(await tab.getByRole('radiogroup', { name: 'A send. subdomain of your domain' }).isVisible(), true, 'and shows once opened');
+        assert.equal((await advancedState(tab)).expanded, 'true');
+        assert.equal(await tab.getByRole('region', { name: 'Advanced' }).isVisible(), true, 'the content is the region the button names');
+        if (shots) {
+            await tab.waitForTimeout(300);
+            await tab.locator('[data-from-advanced]').locator('xpath=..').screenshot({ path: `${shots}-open-light.png` });
+            await tab.evaluate(() => document.documentElement.classList.add('dark'));
+            await tab.waitForTimeout(500);
+            await tab.locator('[data-from-advanced]').locator('xpath=..').screenshot({ path: `${shots}-open-dark.png` });
+            await tab.evaluate(() => document.documentElement.classList.remove('dark'));
+        }
     });
     const existing = emailForm({ domain: 'send.northwind.example', status: 'pending' });
     await formsPage(existing, async ({ tab, posts, toast }) => {
         assert.equal(await checkedRadio(tab, 'from_mode'), 'domain', 'a send. row stays on the subdomain choice');
-        assert.equal(await tab.locator('[data-from-advanced]').evaluate((el) => el.open), true, 'Advanced is open on it');
+        assert.equal((await advancedState(tab)).expanded, 'true', 'Advanced starts open on it');
+        assert.equal(await tab.getByRole('radiogroup', { name: 'A send. subdomain of your domain' }).isVisible(), true, 'with the subdomain choice showing');
         assert.equal(await tab.inputValue('#domain'), 'northwind.example');
         assert.equal(await currentText(tab), 'Until send.northwind.example is verified, mail goes from Acme Workshop <acme@mail.example.com>');
         await tab.getByRole('textbox', { name: 'Address name', exact: true }).fill('news');
@@ -14729,7 +14752,7 @@ test('Email sending: Advanced, the send. subdomain choice posts domain, as recor
     const email = emailForm();
     await formsPage(email, async ({ tab, posts, toast }) => {
         await tab.getByRole('textbox', { name: 'Sender name', exact: true }).fill('Northwind Support');
-        await tab.locator('[data-from-advanced] summary').click();
+        await tab.getByRole('button', { name: 'Advanced', exact: true }).click();
         await tab.getByRole('radiogroup', { name: 'A send. subdomain of your domain' }).getByText('A send. subdomain of your domain').click();
         assert.equal(await tab.locator('[data-from-advanced] [data-domain-fields] #domain').count(), 1, 'the domain field shows inline under the subdomain choice');
         await tab.getByRole('textbox', { name: 'Domain', exact: true }).fill('northwind.example');

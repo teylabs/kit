@@ -142212,7 +142212,7 @@
                 "database/migrations/kit/settings/0001_01_02_000406_add_shared_local_to_workspace_mail_identities.php": "03af54241d6a6c0326f3080225716391c8e98d164f8e73936393139dc7870bc3",
                 "database/migrations/kit/settings/0001_01_02_000407_reserve_shared_mail_locals.php": "9dae7f266835c70276248d05d651da8df20d1d8df1ac042ebe8748a50fb8948b",
                 "database/migrations/kit/settings/0001_01_02_000408_add_sign_off_to_workspace_mail_identities.php": "9fe8d26f0041b6fc4e4577b9f8ff0856067397aacb88a1f91c3c7c00115b4352",
-                "resources/js/pages/Workspace/Settings/Email/Page.vue": "73a10f30a763417042936db832bc0707fd8d3c5d222d715ab40b7f2edadc4cc9",
+                "resources/js/pages/Workspace/Settings/Email/Page.vue": "306adef21f11be9a7b5c571ddf14324003f3174a76c8c515a69a34fdf29fedb2",
                 "resources/js/pages/Workspace/Settings/Email/ReplyTo/Page.vue": "55325df8804fdb3af5ae7cb9f31e8e4457f882a55d2628e742c95b69b2f51322",
                 "resources/js/pages/Workspace/Settings/General/Page.vue": "5147d53ab640653c8736f1d112dbbbda57a39c25c2aabeec08334ab3daf3e156",
                 "resources/js/pages/Workspace/Settings/PlatformMail/Page.vue": "bdf10a91d11d058752d5ce81c10b197e874fa363c4462262bb22994cb9e1b45f",
