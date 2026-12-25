@@ -255,6 +255,9 @@ export type {
 // Work the form doesn't see yet (an upload, an autosave) that the leave-page guard counts as unsaved (pendingWork.ts); BulkDrop's uploads join it.
 export { createPendingWork, usePendingWork } from './Form/pendingWork';
 export type { PendingWork } from './Form/pendingWork';
+// The leave-page guard on its own (formFrame.ts), for a page whose unsaved state no FormActions or Workbench `:form` sees: its dirty check, the Dialog's
+// `askLeave` and `leave`, and `confirmLeave` for its own Cancel (docs/submit-form.md › Leaving the page).
+export { useLeaveGuard } from './Form/formFrame';
 // A form someone may read but not change (LockedForm.md): the wrapper, the renderless EditOnly for caller-owned edit actions, and the context every kit control reads.
 export { default as LockedForm } from './Form/LockedForm.vue';
 export { default as EditOnly } from './Form/EditOnly.vue';

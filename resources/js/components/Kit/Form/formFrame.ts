@@ -671,11 +671,15 @@ type NavigationApi = EventTarget & { traverseTo(key: string): unknown };
  * (Inertia's redirect, a visit from onSuccess or after `await form.submit()`) has finished, the guard is saving and holds no Inertia visit.
  * `enabled` false (warnOnLeave false on the frame, or on a useSubmitForm) registers none of it. Inside a frame that is guarding it registers nothing: one guard,
  * one dialog. `saving` is returned whatever `enabled` says: FormActions holds a second submit while it is on.
+ * `confirmLeave(go)` is a Cancel of the caller's own (a button, not a link): it runs `go` at once while there is nothing to lose, else asks in the same Dialog and
+ * runs `go` on Leave. A `go` that stays on the page (a reset) puts the guard back once it has run.
+ * Public from `@kit/ui` for a page whose unsaved state no form frame sees (docs/submit-form.md › Leaving the page): `useLeaveGuard(dirty)` with the page's own
+ * dirty check, `enabled` (on) and `ownForm` (the <form> whose submit starts a save; none) optional, and the kit's Dialog bound to `askLeave` and `leave`.
  */
 export function useLeaveGuard(
     dirty: () => boolean,
-    enabled: () => boolean,
-    ownForm: () => Element | null | undefined,
+    enabled: () => boolean = () => true,
+    ownForm: () => Element | null | undefined = () => null,
     processing: () => boolean = () => false,
 ) {
     const outer = inject(GUARDED, null);
@@ -838,6 +842,19 @@ export function useLeaveGuard(
             event.returnValue = '';
         }
     };
+    function confirmLeave(go: () => void) {
+        if (!active() || !unsaved() || leaving.value) return go();
+        proceed = {
+            go: () => {
+                go();
+                // No visit started: the page stays, and so does the guard.
+                setTimeout(() => {
+                    if (visits === 0) leaving.value = false;
+                }, 0);
+            },
+        };
+        askLeave.value = true;
+    }
     function leave() {
         leaving.value = true;
         askLeave.value = false;
@@ -920,5 +937,11 @@ export function useLeaveGuard(
         window.removeEventListener('scroll', onScroll, true);
         navigation?.removeEventListener('navigate', navigate);
     });
-    return { askLeave, leave, saving, guarding: computed(() => active()) };
+    return {
+        askLeave,
+        leave,
+        confirmLeave,
+        saving,
+        guarding: computed(() => active()),
+    };
 }

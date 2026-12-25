@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { router } from '@inertiajs/vue3';
 import { forwardAction } from '@/components/Kit/Action/actionRunner';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import {
@@ -96,6 +97,7 @@ import WorkbenchStage from './WorkbenchStage.vue';
  * Save is disabled, and ⌘S and Enter are ignored, while the save cannot succeed (formFrame.ts's useSubmitGate): pending work in flight (an upload), an open
  * conflict, or `can-submit` false (a boolean, Ref or getter; or a useSubmitForm's `canSubmit` option); Save is described by the reason. After a failed save the
  * bar says "Not saved" until the next edit, then "Unsaved changes" again (editedSaveState).
+ * `cancel-url` adds Cancel before Save: it visits that page, asking first through the leave guard while the form is unsaved (confirmLeave), as FormActions' does.
  */
 // The form the Workbench saves: a useForm() (submit(method, url, options)) or a useSubmitForm() (submit()). Methods, so a typed form of either kind is accepted.
 interface WorkbenchForm extends FormLike {
@@ -136,6 +138,7 @@ const props = withDefaults(
         saveLabel?: string;
         errorsLabel?: string;
         warnOnLeave?: boolean;
+        cancelUrl?: string | null;
         onSubmit?: (() => unknown) | null;
         canSubmit?: MaybeRefOrGetter<boolean>;
     }>(),
@@ -146,6 +149,7 @@ const props = withDefaults(
         saveLabel: 'Save',
         errorsLabel: 'There are errors in your submission.',
         warnOnLeave: true,
+        cancelUrl: null,
         onSubmit: null,
         saveStatus: 'kit',
         conflictAlert: true,
@@ -550,13 +554,17 @@ const showSummary = computed(
         !!props.form?.hasErrors &&
         wb.saveState !== 'conflict',
 );
-const { askLeave, leave } = useLeaveGuard(
+const { askLeave, leave, confirmLeave } = useLeaveGuard(
     () => hasForm.value && frame.dirty.value,
     () =>
         hasForm.value && props.warnOnLeave && props.form?.warnOnLeave !== false,
     formEl,
     () => hasForm.value && frame.processing.value,
 );
+const cancel = () =>
+    confirmLeave(() => {
+        if (props.cancelUrl) router.visit(props.cancelUrl);
+    });
 // The bar's save state follows the form: Saving… while processing, Unsaved changes while dirty (wb.dirty), and the outcome of each submit.
 watch(
     () => hasForm.value && frame.processing.value,
@@ -1264,6 +1272,15 @@ const surface = useGroundSurface();
                     </button>
                 </template>
                 <template v-if="hasForm" #save>
+                    <Button
+                        v-if="cancelUrl"
+                        type="button"
+                        variant="secondary"
+                        :disabled="frame.processing.value"
+                        data-workbench-cancel
+                        @click="cancel"
+                        >Cancel</Button
+                    >
                     <Button
                         type="submit"
                         :form="formId"

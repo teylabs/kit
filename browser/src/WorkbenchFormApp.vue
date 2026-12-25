@@ -17,6 +17,8 @@ import type { WorkbenchItem } from '@/components/Kit/Workbench/workbench';
 // window.kitGate holds the Workbench's `can-submit` (a Ref the test flips) and the page's pending-work registry (begin() stands in for an upload in flight).
 // &own-alert: the page renders its own conflict alert with a Keep my edits button (`conflict-alert` false), which calls useWorkbench(key).keepMine(form).
 // The stage holds a contenteditable that binds Mod+S itself (preventDefault, counted in window.kitSave.editorSaves), as an editor with its own save would.
+// &cancel: `cancel-url` is /decks, so the bar has Cancel before Save (the stand-in router logs its visit in window.kitVisits).
+const withCancel = new URLSearchParams(window.location.search).has('cancel');
 const transport = new URLSearchParams(window.location.search).get('workbench-form') === 'inertia' ? 'inertia' : 'submit';
 type Answer = 'ok' | '422' | '409';
 const save = ((window as unknown as { kitSave: { calls: { method?: string; url?: string; data: unknown }[]; answers: ((answer: Answer) => void)[]; editorSaves: number; respond: (answer: Answer) => void } }).kitSave = {
@@ -87,7 +89,7 @@ function editorKeydown(event: KeyboardEvent) {
 <template>
     <main class="p-4">
         <h1 class="text-xl font-semibold">Deck</h1>
-        <Workbench :workbench-key="`form-${transport}`" label="Deck" :items="items" current="s1" :actions="actions" :form="form" :save="transport === 'inertia' ? saveAction : null" :default-collapsed="{ inspector: true }" :can-submit="canSubmit" :conflict-alert="!ownAlert">
+        <Workbench :workbench-key="`form-${transport}`" label="Deck" :items="items" current="s1" :actions="actions" :form="form" :save="transport === 'inertia' ? saveAction : null" :default-collapsed="{ inspector: true }" :can-submit="canSubmit" :conflict-alert="!ownAlert" :cancel-url="withCancel ? '/decks' : null">
             <template v-if="ownAlert" #status>
                 <p v-if="wb.saveState === 'conflict'" role="alert" class="text-sm" data-test-own-conflict>
                     Changed by someone else. <button type="button" class="underline" data-test-keep-mine @click="keepMine">Keep my edits</button>

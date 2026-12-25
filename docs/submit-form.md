@@ -138,6 +138,36 @@ The button carries `data-blocked` (the reason) and `aria-describedby` pointing a
 
 `warnOnLeave: false` (here, or `warn-on-leave="false"` on the frame) registers none of it, for a host that owns its own guard.
 
+**Cancel.** `FormActions`' Cancel with `cancel-url` is an Inertia link, so the guard asks before it leaves; without one it resets the form in place. A Workbench with `:form` takes `cancel-url` too: Cancel sits before Save and asks first while the form is unsaved.
+
+### A page no form frame sees: useLeaveGuard
+
+An editor whose unsaved state lives outside the form (line items in a reactive array, Save in the page header) guards itself with `useLeaveGuard` from `@kit/ui`: the same guard, Back, Forward, Inertia visits and `beforeunload` included, with the page's own dirty check. Bind the kit's Dialog to `askLeave` and `leave`; `confirmLeave(go)` is a Cancel of your own, which runs `go` at once while nothing is unsaved and asks first otherwise. A `go` that stays on the page (a reset) puts the guard back once it has run.
+
+```vue
+<script setup lang="ts">
+import { router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Button, Dialog, Page, useLeaveGuard } from '@kit/ui';
+
+const form = useForm({ client: props.invoice.client });
+const lines = ref(structuredClone(props.invoice.lines));
+const savedLines = ref(JSON.stringify(props.invoice.lines));
+const unsaved = computed(() => form.isDirty || JSON.stringify(lines.value) !== savedLines.value);
+const { askLeave, leave, confirmLeave } = useLeaveGuard(() => unsaved.value);
+const cancel = () => confirmLeave(() => router.visit('/invoices'));
+</script>
+<template>
+    <Page :title="invoice.number">
+        <template #actions><Button variant="secondary" @click="cancel">Cancel</Button><Button @click="save">Save</Button></template>
+        …
+    </Page>
+    <Dialog v-model:open="askLeave" title="Leave this page?" description="You have unsaved changes. If you leave, they are lost." confirm-label="Leave" cancel-label="Stay" @confirm="leave" />
+</template>
+```
+
+Its arguments are `dirty`, then `enabled` (on by default), `ownForm` (the `<form>` whose submit starts a save, so the save's own redirect goes through; none by default) and `processing` (the save is in flight). One guard per page region: a `FormActions` or Workbench `:form` inside the page's guard registers none of its own, so fold its form's dirty state into `dirty`. Pass `ownForm` and `processing`, or stop counting the page as unsaved before the save's redirect, or the guard asks on its way out.
+
 ### Pending work
 
 `usePendingWork()` is the page's registry of work the form doesn't see yet: an upload in flight, a draft being written, an autosave. While any is registered, the guard treats the page as unsaved, even with a clean form.
@@ -161,6 +191,7 @@ try { await saveDraft(); } finally { end(); } // end() is idempotent
 - **`bin/typecheck-components.sh`** (`typecheck/fixtures/SubmitForm.vue`): a typed `useSubmitForm<T>()` keeps its field keys, the handler must return a Promise, and `FormCard`, `FormActions` and `Workbench` take the result, and `httpSubmit`'s hooks are valid `useHttp` options.
 - **`node --test tests/js/pending-work.test.mjs`** covers the pending-work registry: `begin()` and an idempotent `end()`, `track()` on a resolve and a reject, and one page registry.
 - **The browser job, leave guard** (`leave.html`, on the real `@inertiajs/vue3`): Back with a dirty form asks, Stay keeps the page, Leave goes back; once clean again Back doesn't ask; both with the Navigation API and with `window.navigation` deleted (the history fallback, which leaves no entry behind). A BulkDrop upload in flight counts as unsaved on a clean form, and a save whose `onSuccess` visits another page isn't held.
+- **The browser job, an editor's own guard** (`leave.html`'s invoice editor, on the real `@inertiajs/vue3`): a page with lines outside its form, guarded by `useLeaveGuard` from `@kit/ui`. A line edit makes Cancel, a link away and Back ask; Stay keeps the edit, Leave goes; `beforeunload` is cancelled while unsaved; a clean page's Cancel goes at once; a Cancel that resets in place leaves the guard on. Axe at 1280 and 390px, the dialog open.
 - **The browser job, Back and Forward after a save** (`leave.html?saved`, on the real `@inertiajs/vue3`): a save that redirects to the show page, then Back onto the form shows the saved value, read again from the server, and isn't dirty; Forward and Back over entries from after the save make no request; Back with an unsaved draft asks first, then the show page from before the save is read again with its scroll position put back. Both with the Navigation API and without it. It fails on v0.171.7, where Back shows the value from before the save.
 - **The browser job** (`?form-submit`): a `FormCard` over a fake socket handler. Enter submits with no navigation, Save is disabled while pending, a 422 shows the field error and summary, then Saved; axe passes, colour contrast included.
 

@@ -8,5 +8,6 @@ defineProps<{ saved?: string; tall?: boolean }>();
     <h1 data-page="other">Other</h1>
     <p v-if="saved" data-saved>{{ saved }}</p>
     <Link href="/edit" data-to-edit>Edit</Link>
+    <Link href="/editor" data-to-editor>Invoice editor</Link>
     <div v-if="tall" style="height: 3000px" />
 </template>

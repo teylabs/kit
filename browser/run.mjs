@@ -6616,6 +6616,36 @@ const workbenchFormConflict = (transport) => async () => {
         assert.equal(await tab.locator('[data-workbench-form-summary]').count(), 0, 'the conflict alert, not the errors summary');
     });
 };
+// `cancel-url`: Cancel before Save visits it at once while the form is clean, and asks first through the leave guard while it is unsaved.
+const workbenchFormCancel = (transport) => async () => {
+    await onPage(`workbench-form=${transport}&cancel`, async (tab) => {
+        const visits = () => tab.evaluate(() => (window.kitVisits ?? []).map((visit) => visit.url));
+        const cancel = tab.locator('[data-workbench-cancel]');
+        assert.equal(await cancel.getAttribute('type'), 'button', 'Cancel never submits');
+        assert.ok(await tab.evaluate(() => { const c = document.querySelector('[data-workbench-cancel]'); return Boolean(c.compareDocumentPosition(document.querySelector('[data-workbench-save]')) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'Cancel sits before Save');
+        await cancel.click();
+        await tab.waitForTimeout(100);
+        assert.deepEqual(await visits(), ['/decks'], 'a clean form\'s Cancel goes at once');
+        assert.equal(await tab.locator('text=Leave this page?').count(), 0);
+        await tab.evaluate(() => { window.kitVisits = []; });
+        await tab.click('[data-workbench-collapsed] button');
+        await tab.fill('input[name="title"]', 'My edit');
+        await tab.waitForSelector('[data-save-state="unsaved"]');
+        await cancel.click();
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.waitForTimeout(100);
+        assert.deepEqual(await visits(), [], 'Stay goes nowhere');
+        assert.equal(await tab.inputValue('input[name="title"]'), 'My edit', 'and keeps the edit');
+        await cancel.click();
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('button:has-text("Leave")');
+        await tab.waitForFunction(() => (window.kitVisits ?? []).length === 1);
+        assert.deepEqual(await visits(), ['/decks'], 'Leave goes where Cancel goes');
+    });
+};
+test('Workbench :form (useSubmitForm) with cancel-url: Cancel before Save goes at once while clean, and asks first while unsaved', workbenchFormCancel('submit'));
+test('Workbench :form (useForm with save) with cancel-url: Cancel before Save goes at once while clean, and asks first while unsaved', workbenchFormCancel('inertia'));
 const workbenchFormAxe = (transport) => async () => {
     await onPage(`workbench-form=${transport}`, async (tab) => {
         assert.deepEqual(await axeWithContrast(tab), []);
@@ -6894,8 +6924,8 @@ const inertiaPage = (component, url, props = {}) => ({ status: 200, contentType:
 // A fresh context on leave.html, which starts on Leave/Other (/other); `run` gets the tab on Leave/Edit (/edit), reached by an Inertia visit, so Back has a
 // same-document entry to go to. `navigation: false` deletes window.navigation before any script runs (a browser without the Navigation API). `then` is where
 // the save's onSuccess visits. `upload.release()` answers a held BulkDrop confirm.
-async function leavePage(run, { navigation = true, then = null } = {}) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+async function leavePage(run, { navigation = true, then = null, editor = false, viewport = { width: 1280, height: 800 } } = {}) {
+    const context = await browser.newContext({ viewport });
     if (!navigation) await context.addInitScript(() => { delete window.navigation; });
     try {
         const tab = await context.newPage();
@@ -6903,10 +6933,11 @@ async function leavePage(run, { navigation = true, then = null } = {}) {
         tab.on('pageerror', error => errors.push(error.message));
         const upload = { held: [], release() { this.held.splice(0).forEach(answer => answer()); } };
         let saves = 0;
-        await tab.route(/\/(edit|other)$/, (route) => {
+        await tab.route(/\/(edit|editor|other)$/, (route) => {
             const request = route.request();
             if (!request.headers()['x-inertia']) return route.continue();
             if (request.url().endsWith('/other')) return route.fulfill(inertiaPage('Leave/Other', '/other'));
+            if (request.url().endsWith('/editor')) return route.fulfill(inertiaPage('Leave/Editor', '/editor', { client: 'Acme Bakery', lines: [{ item: 'Sourdough', amount: '120.00' }, { item: 'Delivery', amount: '15.00' }] }));
             if (request.method() === 'PUT') {
                 saves++;
                 // Laravel's redirect back to the saved page, as Inertia receives it.
@@ -6919,8 +6950,8 @@ async function leavePage(run, { navigation = true, then = null } = {}) {
         await tab.goto(`${authUrl}leave.html`);
         await tab.waitForSelector('[data-page="other"]');
         assert.equal(await tab.evaluate(() => 'navigation' in window), navigation, navigation ? 'the Navigation API is there' : 'window.navigation is deleted');
-        await tab.click('[data-to-edit]');
-        await tab.waitForSelector('[data-page="edit"]');
+        await tab.click(editor ? '[data-to-editor]' : '[data-to-edit]');
+        await tab.waitForSelector(editor ? '[data-page="editor"]' : '[data-page="edit"]');
         const at = () => tab.evaluate(() => document.querySelector('[data-page]')?.getAttribute('data-page'));
         const asking = () => tab.locator('text=Leave this page?').count();
         // Back as the browser's button does it, without waiting for a load that a held traverse never has.
@@ -7016,6 +7047,88 @@ test('leave guard: a successful save\'s follow-up visit (from onSuccess, the for
         assert.equal(new URL(tab.url()).pathname, '/other');
     }, { then: '/other' });
 });
+
+// ── An editor's own guard (leave.html's Leave/Editor): useLeaveGuard from @kit/ui, with the page's own dirty check over lines outside its useForm ─────────
+// Cancel is the page's own button through confirmLeave; Discard is a Cancel that stays (it resets the lines in place), after which the guard must still hold.
+
+const unloadHeld = (tab) => tab.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; });
+const editorGuard = (navigation) => async () => {
+    await leavePage(async ({ tab, at, asking, back }) => {
+        const length = await tab.evaluate(() => history.length);
+        assert.equal(await unloadHeld(tab), false, 'a clean editor lets the tab close');
+        await tab.fill('#amount-1', '18.00');
+        await tab.waitForSelector('[data-editor-state]:has-text("Unsaved changes")');
+        assert.equal(await unloadHeld(tab), true, 'a line edit, outside the form, holds closing the tab');
+        await tab.click('[data-editor-cancel]');
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.waitForTimeout(300);
+        assert.equal(await at(), 'editor', 'Stay keeps the editor');
+        assert.equal(await tab.inputValue('#amount-1'), '18.00', 'and the line edit');
+        await tab.click('[data-to-other]');
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.waitForTimeout(300);
+        assert.equal(await at(), 'editor', 'a link away asks too');
+        await back();
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.waitForTimeout(300);
+        assert.equal(await at(), 'editor', 'and Back');
+        assert.equal(new URL(tab.url()).pathname, '/editor');
+        await tab.click('[data-editor-cancel]');
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('button:has-text("Leave")');
+        await tab.waitForSelector('[data-page="other"]');
+        assert.equal(new URL(tab.url()).pathname, '/other', 'Leave on Cancel goes where Cancel goes');
+        assert.equal(await asking(), 0);
+        if (!navigation) assert.equal(await tab.evaluate(() => history.length), length + 1, 'Cancel took the guard entry off: only its own visit was added');
+        await back();
+        await tab.waitForSelector('[data-page="editor"]');
+        assert.equal(await asking(), 0, 'Back from the page Cancel opened is not held');
+    }, { navigation, editor: true });
+};
+test('useLeaveGuard from @kit/ui (Navigation API): an editor\'s line edit outside its form makes its Cancel, a link and Back ask and holds beforeunload; Stay keeps the edit, Leave goes', editorGuard(true));
+test('useLeaveGuard from @kit/ui (no Navigation API, history fallback): the editor\'s Cancel, link and Back ask; Leave on Cancel leaves no guard entry behind', editorGuard(false));
+test('useLeaveGuard from @kit/ui: a clean editor\'s Cancel goes at once; a Cancel that stays (Discard, after Leave) resets the lines and the guard holds the next edit', async () => {
+    await leavePage(async ({ tab, at, asking, back }) => {
+        await tab.fill('#item-0', 'Rye');
+        await tab.click('[data-editor-discard]');
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('button:has-text("Leave")');
+        await tab.waitForSelector('[data-editor-state]:has-text("Saved")');
+        assert.equal(await tab.inputValue('#item-0'), 'Sourdough', 'Discard put the saved line back');
+        assert.equal(await at(), 'editor');
+        await tab.waitForTimeout(100);
+        await tab.fill('#client', 'Acme Bakery Ltd');
+        await tab.waitForSelector('[data-editor-state]:has-text("Unsaved changes")');
+        assert.equal(await unloadHeld(tab), true, 'the guard is back on after a Cancel that stayed');
+        await back();
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.fill('#client', 'Acme Bakery');
+        await tab.waitForSelector('[data-editor-state]:has-text("Saved")');
+        await tab.click('[data-editor-cancel]');
+        await tab.waitForSelector('[data-page="other"]');
+        assert.equal(await asking(), 0, 'a clean editor\'s Cancel does not ask');
+    }, { editor: true });
+});
+const editorAxe = (width) => async () => {
+    await leavePage(async ({ tab }) => {
+        await tab.fill('#amount-1', '18.00');
+        assert.deepEqual(await axeWithContrast(tab), [], 'the dirty editor');
+        await tab.click('[data-editor-cancel]');
+        await tab.waitForSelector('[role="alertdialog"], [role="dialog"]');
+        await tab.waitForTimeout(300);
+        const shots = process.env.KIT_LEAVE_EDITOR_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-${width}.png` });
+        await tab.addScriptTag({ path: axeSource });
+        const violations = await tab.evaluate(async () => (await window.axe.run(document.querySelector('[role="alertdialog"], [role="dialog"]'))).violations.map(v => v.id));
+        assert.deepEqual(violations, [], 'the Leave dialog');
+    }, { editor: true, viewport: { width, height: 800 } });
+};
+test('useLeaveGuard from @kit/ui at 1280px: the editor and its open Leave dialog pass axe with contrast', editorAxe(1280));
+test('useLeaveGuard from @kit/ui at 390px: the editor and its open Leave dialog pass axe with contrast', editorAxe(390));
 
 // ── Back and Forward after a save (Form/freshHistory.ts on leave.html, whose entry calls applyFormDefaults() as every app's does) ───────────────────────────
 // Inertia restores a page from its history entry, props and all, without asking the server. An entry made before a save held the old record: Back showed the

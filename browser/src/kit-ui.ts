@@ -41,6 +41,7 @@ export { default as Breadcrumbs } from '@/components/Kit/Layout/Breadcrumbs.vue'
 export { default as ShellNotices } from '@/components/Kit/Layout/ShellNotices.vue';
 export { default as PasskeyOffer } from '@/components/Kit/Feedback/PasskeyOffer.vue';
 export { default as Dialog } from '@/components/Kit/Overlay/Dialog.vue';
+export { useLeaveGuard } from '@/components/Kit/Form/formFrame';
 export { default as SearchBox } from '@/components/Kit/Search/SearchBox.vue';
 export { opensSearch } from '@/components/Kit/Search/search';
 export { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
