@@ -16210,27 +16210,52 @@ const securityEvents = [
     { type: 'passkey_added', label: 'Passkey added', ip: '203.0.113.5', agent: 'Chrome on macOS', at: '2026-11-08T18:30:00+00:00' },
     { type: 'sign_in', label: 'Signed in', ip: '198.51.100.7', agent: 'Safari on iOS', at: '2026-11-07T07:15:00+00:00' },
 ];
-test('Settings phone title: at 390px the page title shows once (SettingsFrame draws it; the h1 is read but hidden), at 1280px the h1 shows and the phone title is hidden', async () => {
+// SettingsFrame's title: the settings area's name ("Account" here, from the trail's first crumb below home) heads the sidebar at every width, above the section
+// select on a phone and the list from md, and the page's h1 names the section beside it at both widths. On the landing itself (the area's crumb is the page) the
+// frame draws none. KIT_SETTINGS_TITLE_SCREENSHOT=<path prefix> saves each width.
+test('Settings title: the area\'s name heads the sidebar at 390 and 1280px, above the select and the list, the page\'s h1 shows at both, and the landing draws none; axe passes', async () => {
     const security = securityAccount({ events: securityEvents });
+    let landing = false;
     const page = () => {
         const shown = security.pages.Security();
         const navigation = [{ label: null, items: ['Profile', 'Security'].map((label) => ({ label, url: `/forms.html?form=${label}`, current: label === 'Security', icon: null, badge: null })) }];
-        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, breadcrumbs: [], navigation, navigationHeader: null } } };
+        const breadcrumbs = [{ label: 'Home', url: '/', current: false, home: true }, { label: 'Account', url: '/me', current: landing }, ...(landing ? [] : [{ label: 'Security', url: null, current: true }])];
+        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, breadcrumbs, navigation, navigationHeader: null } } };
     };
     await accountPage({ ...security, query: '&shell', pages: { Security: page } }, async ({ tab }) => {
-        const visible = () => tab.evaluate(() => {
-            const shown = (el) => el && el.getBoundingClientRect().width > 1 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+        const read = () => tab.evaluate(() => {
+            const shown = (el) => !!el && el.getBoundingClientRect().width > 1 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+            const title = document.querySelector('[data-settings-title]');
             const h1 = document.querySelector('[data-slot=page-heading]');
-            const phone = document.querySelector('[data-settings-phone-title]');
-            return { h1: shown(h1), phone: shown(phone), same: phone?.textContent.trim() === h1?.textContent.trim() };
+            const select = document.querySelector('[data-sidebar-select]');
+            const list = [...document.querySelectorAll('[data-settings-sidebar] a')].find(shown);
+            const below = shown(select) ? select : list;
+            return {
+                title: shown(title) ? title.textContent.trim() : null,
+                tag: title?.tagName ?? null,
+                h1: shown(h1) ? h1.textContent.trim() : null,
+                above: Boolean(title && below && title.getBoundingClientRect().bottom <= below.getBoundingClientRect().top),
+                control: shown(select) ? 'select' : list ? 'list' : null,
+                inNav: Boolean(title?.closest('[data-settings-sidebar]')),
+            };
         });
-        await tab.setViewportSize({ width: 390, height: 900 });
-        await tab.locator('[data-slot=page-heading]').waitFor({ state: 'attached' });
-        { const v = await visible(); assert.deepEqual(v, { h1: false, phone: true, same: true }, 'one visible title at 390: ' + JSON.stringify(v)); }
-        assert.equal(await tab.getByRole('heading', { level: 1 }).count(), 1, 'the h1 is still the page heading');
-        if (formsShots) await tab.screenshot({ path: `${formsShots}/settings-title-390.png` });
-        await tab.setViewportSize({ width: 1280, height: 900 });
-        assert.deepEqual(await visible(), { h1: true, phone: false, same: true }, 'one visible title at 1280');
+        for (const width of [390, 1280]) {
+            await tab.setViewportSize({ width, height: 900 });
+            await tab.locator('[data-settings-title]').waitFor();
+            await tab.waitForTimeout(200);
+            const head = await read();
+            assert.deepEqual(head, { title: 'Account', tag: 'P', h1: 'Security', above: true, control: width < 640 ? 'select' : 'list', inNav: true }, `${width}px: ${JSON.stringify(head)}`);
+            assert.equal(await tab.getByRole('heading', { level: 1 }).count(), 1, `${width}px: the page's h1 is its one heading`);
+            // Scoped to the frame: the harness's shell nests its own <main>.
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run(document.querySelector('[data-settings-frame]'), { rules: { 'color-contrast': { enabled: true } } })).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })));
+            assert.deepEqual(violations, [], `${width}px: axe`);
+            if (process.env.KIT_SETTINGS_TITLE_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_SETTINGS_TITLE_SCREENSHOT}-${width}.png` });
+        }
+        landing = true;
+        await tab.evaluate(() => document.querySelector('[data-settings-sidebar] a[href$="form=Security"]').click());
+        await tab.waitForTimeout(500);
+        assert.equal(await tab.locator('[data-settings-title]').count(), 0, 'the landing, whose own crumb is the area, draws no frame title');
     });
 });
 
@@ -21841,47 +21866,62 @@ test('Page header (?page-title&four): four slot actions wrap onto more lines at 
     }
 });
 
-// Below md the settings frame shows the title, so Page's heading is sr-only (absolute). From v0.111 to v0.119.1 its block still took a row of the wrapping
-// header below sm, so the actions sat a row gap (8px) under the header's top on a phone.
-test('Page header (?page-title&people): when the shell shows the title, at 390px the actions start at the header\'s top with no empty row above them and the heading is still read; a visible title is unchanged at 390 and 1280px', async () => {
-    const cases = [
-        ['shell-title', 390],
-        ['visible', 390],
-        ['visible', 1280],
-        ['shell-title', 1280],
-    ];
-    for (const [variant, width] of cases) {
+// From v0.111 to v0.119.1 a hidden heading's block still took a row of the wrapping header below sm. The heading is now always shown: at 390px the actions sit a
+// row gap under it, at 1280px beside it.
+test('Page header (?page-title&people): the title shows at 390 and 1280px; the actions sit a row gap under it at 390px and beside it at 1280px', async () => {
+    for (const width of [390, 1280]) {
         const context = await browser.newContext({ viewport: { width, height: 800 } });
         try {
             const tab = await context.newPage();
-            await tab.goto(`${url}?page-title&people${variant === 'shell-title' ? '&shell-title' : ''}`);
+            await tab.goto(`${url}?page-title&people`);
             await tab.waitForSelector('[data-slot="page-header-actions"] button');
             const box = await tab.evaluate(() => {
                 const rect = (slot) => document.querySelector(`[data-slot="${slot}"]`).getBoundingClientRect();
                 const [header, actions, heading] = [rect('page-header'), rect('page-header-actions'), rect('page-heading')];
                 return {
-                    actionsTop: actions.top - header.top,
-                    headerHeight: Math.round(header.height),
-                    actionsHeight: Math.round(actions.height),
                     actionsBelowHeading: actions.top - heading.bottom,
                     besideTitle: actions.left >= heading.right && Math.round(actions.top) === Math.round(header.top),
                     headingShown: heading.width > 1 && heading.height > 1,
                 };
             });
-            const name = `${variant} at ${width}px`;
+            const name = `at ${width}px`;
             assert.equal(await tab.getByRole('heading', { level: 1, name: 'People' }).count(), 1, `${name}: the page's h1 is in the accessibility tree`);
-            if (variant === 'shell-title' && width < 640) {
-                assert.equal(box.headingShown, false, `${name}: the heading is not shown`);
-                assert.equal(box.actionsTop, 0, `${name}: the actions' top is the header's top: ${JSON.stringify(box)}`);
-                assert.equal(box.headerHeight, box.actionsHeight, `${name}: the header is only the actions' row: ${JSON.stringify(box)}`);
-            } else if (width < 640) {
-                assert.equal(box.headingShown, true, `${name}: the heading is shown`);
-                assert.equal(box.actionsBelowHeading, 8, `${name}: the actions sit a row gap under the heading: ${JSON.stringify(box)}`);
-            } else {
-                assert.equal(box.headingShown, true, `${name}: the heading is shown`);
-                assert.ok(box.besideTitle, `${name}: the actions sit beside the title on its row: ${JSON.stringify(box)}`);
-            }
-            if (width === 390 && process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT}-${variant}-${width}.png` });
+            assert.equal(box.headingShown, true, `${name}: the heading is shown`);
+            if (width < 640) assert.equal(box.actionsBelowHeading, 8, `${name}: the actions sit a row gap under the heading: ${JSON.stringify(box)}`);
+            else assert.ok(box.besideTitle, `${name}: the actions sit beside the title on its row: ${JSON.stringify(box)}`);
+            if (width === 390 && process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PAGE_TITLE_ROW_SCREENSHOT}-visible-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+// Page's `eyebrow` slot (?page-title&people&eyebrow): markup of the page's own in the small <p> right above the h1, in place of the `eyebrow` prop, which it
+// beats; with the slot and no heading, nothing. KIT_PAGE_EYEBROW_SCREENSHOT=<path prefix> saves each width.
+test('Page eyebrow slot (?page-title&people&eyebrow): the slot\'s markup is the small <p> right above the h1, beating the prop, at 390 and 1280px; none without a heading; axe passes', async () => {
+    for (const width of [390, 1280]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?page-title&people&eyebrow`);
+            await tab.waitForSelector('[data-slot="page-eyebrow"]');
+            const head = await tab.evaluate(() => {
+                const eyebrow = document.querySelector('[data-page-main] [data-slot="page-eyebrow"]');
+                const h1 = document.querySelector('[data-page-main] [data-slot="page-heading"]');
+                const [e, h] = [eyebrow.getBoundingClientRect(), h1.getBoundingClientRect()];
+                return {
+                    tag: eyebrow.tagName,
+                    text: eyebrow.textContent.trim(),
+                    slot: eyebrow.querySelector('[data-eyebrow-slot]') !== null,
+                    size: getComputedStyle(eyebrow).fontSize,
+                    next: eyebrow.nextElementSibling === h1,
+                    above: e.bottom <= h.top + 1 && Math.abs(e.left - h.left) <= 1,
+                    headless: document.querySelectorAll('[data-page-headless] [data-slot="page-eyebrow"]').length,
+                };
+            });
+            assert.deepEqual(head, { tag: 'P', text: 'Team · 4 people', slot: true, size: '12px', next: true, above: true, headless: 0 }, `${width}px: ${JSON.stringify(head)}`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${width}px: axe`);
+            if (process.env.KIT_PAGE_EYEBROW_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_PAGE_EYEBROW_SCREENSHOT}-${width}.png` });
         } finally {
             await context.close();
         }

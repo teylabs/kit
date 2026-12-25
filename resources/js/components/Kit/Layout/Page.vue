@@ -36,7 +36,8 @@ import SettingsFrame from './SettingsFrame.vue';
  * grow with data (a form, a settings section, a detail or confirmation page, an empty state, an account or guest page) declares a focused width.
  * The title is `title` when passed, else the page's `layout.title` (the same decision as the breadcrumb and the document title), else its `title` prop
  * (a public page's view model); it is the page's h1 in the app shell and in the PublicShell, and a guest page elsewhere (a GuestShell's card) shows none. The `meta` slot is one line in the head right under the heading (a record's customer, phone, address), part of the header, not the content.
- * `eyebrow` is a small label right above the heading (the dashboard's "Dashboard" over its greeting): a muted overline <p>, not a heading, drawn only with one.
+ * `eyebrow` (or the `eyebrow` slot, which wins) is a small label right above the heading (the dashboard's "Dashboard" over its greeting): a muted overline <p>,
+ * not a heading, drawn only with one.
  * `state` swaps the content for the `loading`, `empty` or `error` slot (each has a plain default).
  * Rhythm: the page owns the vertical spacing between its visible direct children (the head, then each block of content) with one gap (`gap-6`), so no child
  * carries an outer margin (`mt-*`, `mb-*`, `space-y-*`). Out-of-flow children (absolute, fixed, a dialog or a portal, hidden) take no gap. `flush` turns the
@@ -116,11 +117,6 @@ const OwnTabs = defineComponent({
     },
 });
 const framed = inject('kit.navigation.framed', false);
-// SettingsFrame shows the title above its section list on a phone; an h1 with that same text, at any depth, is then read but not shown twice.
-const phoneTitle = inject<Ref<string | null> | null>(
-    'kit.settings.phone-title',
-    null,
-);
 const subNav = inject<Ref<'tabs' | 'strip'> | null>('kit.shell.subnav', null);
 const page = usePage<{
     layout?: {
@@ -171,7 +167,7 @@ const PassThrough = (
 ) => slots.default?.();
 const frame = computed(() => (sidebar.value ? SettingsFrame : PassThrough));
 const frameProps = computed(() =>
-    sidebar.value ? { label: 'Sections', select: true } : {},
+    sidebar.value ? { label: 'Sections', select: true, title: false } : {},
 );
 const rows = (nestedRow: boolean) =>
     inShell &&
@@ -222,11 +218,6 @@ const headingText = computed(() =>
     (inShell || inPublic) && props.heading
         ? (props.title ?? page.props.layout?.title ?? page.props.title ?? '')
         : '',
-);
-// The shell already shows this title below md (SettingsFrame's phone title): the heading is read but not shown, and below sm, with no meta line, its block
-// drops out of the wrapping header (display: contents), so it takes no empty row and no row gap above the actions.
-const headingHidden = computed(
-    () => phoneTitle?.value != null && phoneTitle.value === headingText.value,
 );
 // One width at most: more than one is a mistake, warned about in development. The first focused width given wins; `full`, or none, is the whole shell.
 if (
@@ -333,30 +324,21 @@ const size = computed(() =>
                 >
                     <div
                         v-if="headingText || $slots.meta"
-                        :class="[
-                            'flex min-w-0 flex-col gap-1 sm:flex-1',
-                            headingHidden && !$slots.meta && 'max-sm:contents',
-                        ]"
+                        class="flex min-w-0 flex-col gap-1 sm:flex-1"
                         data-slot="page-title-block"
                     >
                         <p
-                            v-if="eyebrow && headingText"
-                            :class="[
-                                'text-muted-foreground text-xs font-medium tracking-wide uppercase',
-                                headingHidden && 'max-md:sr-only',
-                            ]"
+                            v-if="($slots.eyebrow || eyebrow) && headingText"
+                            class="text-muted-foreground text-xs font-medium tracking-wide uppercase"
                             data-slot="page-eyebrow"
                         >
-                            {{ eyebrow }}
+                            <slot name="eyebrow">{{ eyebrow }}</slot>
                         </p>
                         <h1
                             v-if="headingText"
                             data-slot="page-heading"
                             :title="headingText"
-                            :class="[
-                                'font-display line-clamp-1 min-w-0 text-2xl font-(weight:--font-display-weight) tracking-tight break-words sm:text-3xl',
-                                headingHidden && 'max-md:sr-only',
-                            ]"
+                            class="font-display line-clamp-1 min-w-0 text-2xl font-(weight:--font-display-weight) tracking-tight break-words sm:text-3xl"
                         >
                             {{ headingText }}
                         </h1>

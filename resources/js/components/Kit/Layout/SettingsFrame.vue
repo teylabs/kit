@@ -11,6 +11,9 @@ import { rememberSetting } from './settingsRecent';
  * The frame of the settings pages (the nearest folder Layout.vue puts it around a page): a sidebar listing every section the user may open, by group, with the
  * one being shown marked aria-current, and the page in the default slot on the right. On a phone the sidebar is a list at the top. It reads the page's
  * `layout.navigation` (decided on the server, current state included); with none there is no sidebar and the content stands alone.
+ * Its title names the settings area ("Settings", "Account") at the top of the sidebar, at every width, so the frame repeats the menu item that opened it; the
+ * page's own h1 names the section beside it. `title` sets it; by default it is the trail's first crumb below home (`layout.breadcrumbs`), unless that crumb is
+ * the page itself (the landing, whose h1 already says it). `false` draws none.
  */
 type Item = {
     label: string;
@@ -20,14 +23,27 @@ type Item = {
     badge?: string | null;
 };
 type Group = { label: string | null; items: Item[] };
-const page = usePage<{ layout?: { navigation: Group[]; title?: string } }>();
+type Crumb = { label: string; current: boolean; home?: boolean };
+const page = usePage<{
+    layout?: { navigation: Group[]; title?: string; breadcrumbs?: Crumb[] };
+}>();
 // `label` names the sidebar (a module's, when <Page> frames a sidebar module). On phones the sidebar is one select with the groups as option groups, per the
 // nested-navigation rule (settings pages too: their wrapping list pushed the page down); `select` set by a module sidebar also drops the gear for an item with
 // no icon. `collapse` puts the list behind an "All sections" button on phones instead, closed at first, so the page's own content comes first (the settings
 // home: its search and shortcuts are the page's job); `select` false keeps the list at the top.
 const props = withDefaults(
-    defineProps<{ label?: string; select?: boolean; collapse?: boolean }>(),
-    { label: 'Settings sections', select: undefined, collapse: false },
+    defineProps<{
+        label?: string;
+        select?: boolean;
+        collapse?: boolean;
+        title?: string | false;
+    }>(),
+    {
+        label: 'Settings sections',
+        select: undefined,
+        collapse: false,
+        title: undefined,
+    },
 );
 const phoneSelect = computed(() => props.select ?? !props.collapse);
 const open = ref(false);
@@ -60,19 +76,18 @@ const go = (url: unknown) => {
 };
 // The sidebar is this page's navigation: the <Page> inside draws no tabs of it.
 provide('kit.navigation.framed', true);
-// On a phone the page's title comes first, above the section list: drawn here (hidden from assistive tech), while the page's own h1 stays its one heading, read
-// but not shown below md.
-const phoneTitle = computed(() =>
-    page.props.layout?.navigation.length
-        ? (page.props.layout?.title ?? null)
-        : null,
-);
-provide('kit.settings.phone-title', phoneTitle);
+const title = computed(() => {
+    if (!page.props.layout?.navigation.length || props.title === false)
+        return null;
+    if (props.title) return props.title;
+    const area = page.props.layout?.breadcrumbs?.find((crumb) => !crumb.home);
+    return area && !area.current ? area.label : null;
+});
 </script>
 <template>
     <div
         :class="[
-            'grid gap-6 md:gap-10',
+            'grid gap-6 md:gap-x-10',
             // Two columns only beside a sidebar: with no navigation the content would fall into the 13rem sidebar column.
             page.props.layout?.navigation.length
                 ? 'md:grid-cols-[13rem_minmax(0,1fr)]'
@@ -80,20 +95,19 @@ provide('kit.settings.phone-title', phoneTitle);
         ]"
         data-settings-frame
     >
-        <p
-            v-if="phoneTitle"
-            aria-hidden="true"
-            class="font-display text-2xl font-(weight:--font-display-weight) tracking-tight md:hidden"
-            data-settings-phone-title
-        >
-            {{ phoneTitle }}
-        </p>
         <nav
             v-if="page.props.layout?.navigation.length"
             :aria-label="props.label"
             class="md:pt-1"
             data-settings-sidebar
         >
+            <p
+                v-if="title"
+                class="font-display mb-4 line-clamp-2 text-2xl font-(weight:--font-display-weight) tracking-tight break-words md:px-2"
+                data-settings-title
+            >
+                {{ title }}
+            </p>
             <div v-if="phoneSelect" class="sm:hidden" data-sidebar-select>
                 <InputSelect
                     :aria-label="props.label"

@@ -24,6 +24,8 @@ A section placed twice refuses; a placement nothing registers is ignored, with a
 
 On a phone (below `sm`) the settings sidebar, in workspace settings and on the Account pages alike, is one select over the page, with the groups as option groups, so the page's title and content come first (the nested-navigation rule, [shell.md](shell.md)). `<SettingsFrame :select="false">` keeps the list at the top instead.
 
+At every width the sidebar is headed by the settings area's name ("Settings", "Account"), the word on the menu item that opened it, and the page's h1 names the section. By default the name is the trail's first crumb below home, so `kit.settings.title` and `placeSettingsSection` reach it too; the landing, whose own h1 is that name, draws none. `<SettingsFrame title="Business settings">` names it for an app's own settings layout, and `:title="false"` draws none. A module sidebar that `<Page>` frames draws none.
+
 `kit.settings.home` (off by default) makes the workspace settings landing a home in the settings sidebar instead of a grid of cards:
 
 - the sidebar is led by a home item (`house`, named `kit.settings.title`), current only on the landing;
