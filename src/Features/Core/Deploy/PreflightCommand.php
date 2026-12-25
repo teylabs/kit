@@ -59,6 +59,33 @@ final class PreflightCommand extends Command
         foreach ($database as $problem) {
             $this->error('Database: '.$problem.'.');
         }
+        // The platform mail's footer without the legal name, postal address or support contact (or with a credit that leaves out the legal name): in production
+        // every kit mail is refused at send time, so the deploy fails here first (CASL, CAN-SPAM). Set them in config/brand.php, or 'private' => true for an internal-only app.
+        try {
+            $mail = $this->laravel->bound('kit.mail-problems') && $this->laravel->isProduction() ? ($this->laravel->make('kit.mail-problems'))() : [];
+        } catch (\Throwable $error) {
+            $mail = ['the check could not run ('.get_class($error).')'];
+        }
+        foreach ($mail as $problem) {
+            $this->error('Mail footer: '.$problem.'. Set it in config/brand.php.');
+        }
+        // What upgrading to the operator-agnostic mail footer can leave behind, as warnings in every environment: outside production, what production would refuse (so a
+        // rehearsal says so before the deploy); a Platform mail row saved by an earlier release; and published vendor mail views that replace the kit's footer.
+        $mailWarnings = [];
+        if ($this->laravel->bound('kit.mail-problems') && ! $this->laravel->isProduction()) {
+            foreach (rescue(fn (): array => ($this->laravel->make('kit.mail-problems'))(), [], false) as $problem) {
+                $mailWarnings[] = 'In production every kit mail but a reset or an address check would be refused: its footer has '.$problem.'. Set it in config/brand.php.';
+            }
+        }
+        if ($this->laravel->bound('kit.platform-mail-warnings')) {
+            array_push($mailWarnings, ...rescue(fn (): array => ($this->laravel->make('kit.platform-mail-warnings'))(), [], false));
+        }
+        foreach ($this->laravel->bound('kit.mail-view-overrides') ? rescue(fn (): array => ($this->laravel->make('kit.mail-view-overrides'))(), [], false) : [] as $file) {
+            $mailWarnings[] = 'A published mail view replaces the kit\'s: '.$file.'. It drops the kit\'s footer (the operator\'s lines and the stop link); delete it, or copy the kit\'s footer into it (docs/mail.md).';
+        }
+        foreach ($mailWarnings as $warning) {
+            $this->warn('Mail footer: '.$warning);
+        }
         if (! array_key_exists('standards:preflight', $this->getApplication()?->all() ?? [])) {
             $this->error('tey/standards is not installed, so there is no preflight to run.');
 
@@ -114,8 +141,8 @@ final class PreflightCommand extends Command
             $this->line('Passport keys: '.implode(', ', array_map(fn (string $env, string $form): string => $env.' as '.$form, array_keys($forms), $forms)));
         }
 
-        // Fail closed: any problem (RLS or the database here, or a failed check in standards) is a non-zero exit, whatever standards returned.
-        return $rls === [] && $database === [] && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
+        // Fail closed: any problem (RLS, the database or the mail footer here, or a failed check in standards) is a non-zero exit, whatever standards returned.
+        return $rls === [] && $database === [] && $mail === [] && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
     }
 
     /**

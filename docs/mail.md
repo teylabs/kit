@@ -16,7 +16,55 @@ public function toMail(object $notifiable): FluentMailMessage
 
 Text is escaped exactly once: user text such as "Ada's talk" or `<b>` shows as typed, in the HTML part and the text part, and never as an entity like `&#039;`. `markdown()` is the raw escape hatch for author-written strings only, and `html()` the one for markup the app already rendered (below). The composer registers its own view namespace and component path, so no provider is needed. It uses the kit's branded layout when `mail.brand` is applied, Laravel's otherwise. Its paths are appended after the host's `mail.markdown.paths`, also on a renderer that was resolved first (a queue worker, an earlier mail), so a host's published `resources/views/vendor/mail` always wins.
 
-The branded views read `mail.brand`: `identity` (the header), `footer_identity` (the footer's first line, `© {year} {identity}` unless `kit.brand.copyright` is false, as the web footer's), `sender`, `credit`, `legal_name`, `address`, `contact`, `manage_url`, `mark`, `lockup` and the colour tokens `accent`, `accent_foreground`, `accent_strong` and `ink` (from `kit.brand`). A host's own published mail views can read further keys it merges into `mail.brand` after the kit has applied it (for example in a service provider's `boot`).
+The branded views read `mail.brand`: `name` and `identity` (the header), the footer's parts (`support`, `manage_url`, `mail_credit`, `legal_name`, `address`, `private`; `contact` is the support contact's text), `mark`, `lockup` and the colour tokens `accent`, `accent_foreground`, `accent_strong` and `ink` (from `kit.brand`). A host's own published mail views can read further keys it merges into `mail.brand` after the kit has applied it (for example in a service provider's `boot`).
+
+## The footer
+
+Every kit mail ends with two lines that carry what Canada's anti-spam law (CASL) and CAN-SPAM ask of the sender: its legal name, postal address and a contact. The kit names no operator; each app sets its own in `config/brand.php`.
+
+```php
+// config/brand.php
+return [
+    'legal_name' => 'Acme Ltd.',
+    'postal_address' => '1 Main St, Springfield',
+    'support_email' => 'support@acme.test', // or 'support_url' => 'https://acme.test/help'
+    // 'mail_credit' => 'Acme, made by Acme Ltd.', // optional; must contain the legal name
+];
+```
+
+1. **The links:** `{support address} · Manage your account`, such as `support@acme.test · Manage your account`. The support address is its own link text (a `mailto:` link, or `support_url` shown as itself), so the contact still reads where a client strips links. "Manage your account" goes to `manage_url` (default `/me`, on `app.url`). All links are one colour.
+2. **The legal line**, plain text: `{credit} · {postal address}`. The credit is `mail_credit` when set, else `{name}, by {legal name}` (`Acme, by Acme Ltd. · 1 Main St`). Mail sent for a customer starts it with `Sent for {customer}` (`sentFor()`): in the text part as `Sent for {customer} · {credit} · {postal address}`, and in the HTML on a line of its own above the rest, since with it the line would wrap on any width and leave a separator at a line's end. On a phone each part takes its own line and the separators go, so none dangles; no part breaks inside.
+
+There is no product line above them: the sender name, the header and the subject already say who sent it. The footer is the system sans stack (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`), 12px, muted and centred; the brand's `font` and the app's web fonts are for the web only. The web footer (`credit_verb`, `credit_org`, `credit_for`) is separate and unchanged; `credit_org` has no default.
+
+**Who reads it** picks line 1 (`recipient()`):
+
+- `FluentMailMessage::ACCOUNT` (the default): an account holder, `{support} · Manage your account`.
+- `GUEST` (`external()`, which used to drop only the account link and now also lets the reader stop the mail): someone with no account here, such as an invoice's client, a guest or an invitee. `{support} · Stop these emails`, a link that needs no sign-in and stops that sender's mail to that address (below). The kit's invitation to someone with no account and the early-access thanks are guest mail.
+- `REQUESTED` (`security()`): mail the reader just asked for, such as a sign-in code, a password reset or an address check. Only the support address, never an opt-out. The kit's reset and email check are requested mail, and so is the security notice of an email change, which goes to the old address.
+
+`commercial($url = null)` marks a commercial message (an offer, a newsletter): line 1 adds `Unsubscribe`, linking `$url`, else the signed stop link. A guest's "Stop these emails" already is one, so it adds nothing there.
+
+**Stop these emails.** The footer links a placeholder; as the message is sent, `Tey\Kit\Mail\MailSuppressions` swaps in a link signed for the message's From and its recipient's address and adds `List-Unsubscribe` (a `mailto:` to the support address when it is one, then the signed link) and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, so a client's own unsubscribe button does the same: its one-click POST to the signed link records the stop with no confirm step. Account mail and mail the reader asked for get neither header; mail marked `commercial()` gets both even for an account holder, as mailbox providers require of marketing mail. The link opens a page that asks first, so a scanner that follows every link stops nothing; its button, or a client's one-click POST, records the pair in `mail_suppressions` (core's migration). After that, guest and commercial mail from that sender skips that address, in To, Cc or Bcc, and is not sent only when no recipient is left. A skip is never silent: the mailer logs a notice and fires `Tey\Kit\Mail\MailStopped` (`sender`, the skipped `addresses`, and `cancelled` when nothing was sent), so an app can tell the person who sent it, such as "client@example.test asked to stop these emails; copy the link instead". A sender that can check first calls `MailSuppressions::suppressed($from, $to, $workspace)` and says so before sending. Account mail and mail the reader asks for always go, and another sender's mail to the address still goes. The link is signed only when the message goes to exactly one address; a message to several links "Stop these emails" to the support contact (a `mailto:` with that subject) and has no `List-Unsubscribe`, so no recipient can stop another's mail. 
+
+**Whose mail a stop stops.** A sender is the From address and the workspace the mail was sent for. A stop matches both, so on the platform's shared From address (Email sending's platform mode, where every workspace sends from the same address under its own name) stopping one workspace's mail never stops another workspace's, nor the kit's own mail such as an invitation. The workspace is the one the workspace mail identity resolved as the mail was built, or `forWorkspace($key)` for mail built outside its request (a queued job without the tenant); the platform's own mail has none. A workspace with its own sending domain is its own sender by its address alone. The From name is never part of it: renaming a workspace or the product changes the name, and a stop must hold (CASL, CAN-SPAM), so mail under a new name to a reader who stopped it is still skipped. The signed link carries the `sender`, the `workspace` and the reader's `address`, so a link changed to another workspace is refused 403; the page names the From address.
+
+**A stop that arrives another way.** The `List-Unsubscribe` `mailto:` and plain replies reach the support address. Record those with `MailSuppressions::suppress($from, $address, $workspace)`, or from the shell:
+
+```sh
+php artisan kit:mail:suppress client@example.test                     # the platform's own mail (mail.from, no workspace)
+php artisan kit:mail:suppress client@example.test --sender=updates@acme.test --workspace=7
+```
+
+Without options it stops the platform's own guest and commercial mail (`mail.from`'s address, no workspace); give a workspace's From address and key to stop that workspace's, as its stop link would.
+
+**It refuses to send without the operator.** In production, outside private mode, a kit mail (other than mail the reader asked for, below) whose footer has no legal name, no postal address or no support contact, or a credit (`mail_credit`, or the credit line saved in Settings › Platform mail) that leaves out the legal name, throws as it renders, so it is never sent without them. `kit:preflight` exits non-zero naming the same, with branded mail on, reading Settings › Platform mail too. `/up` doesn't judge the footer: it runs no query, and an address saved in Settings needs the database. `'private' => true` (an internal app with no public legal entity) needs none of them and works as before. Tenant mail (`as()` with `powered_by`) carries the tenant's own values and is not checked. Outside production nothing throws, and an empty part is left out. The refusal covers every mail rendered with the kit's mail views, which replace Laravel's: an app's own Markdown mailables and `MailMessage` notifications too, not only the kit's.
+
+Mail the reader asked for (`REQUESTED`: the kit's password reset and address check, and your own `security()` mail) is never refused: account recovery must keep working on a misconfigured app, so it goes with whatever the footer has. Setting `legal_name`, `postal_address` or `support_email` to null in config/brand.php no longer hides them on purpose: outside private mode each is a placeholder that `Brand::placeholders()` (what `kit:brand` lists) reports, and `kit:preflight` and the refusal name. `/up` and the `brand_mail` switch leave the three out (`Brand::placeholders(false)`): a missing one never turns branded mail off, and an address saved in Settings counts. Outside production, `kit:preflight` warns what production would refuse, a Platform mail row saved by an earlier release (a credit link, or a credit line without the legal name), and each published vendor mail view (`resources/views/vendor/mail/html/footer.blade.php` and the like) that replaces the kit's footer and so drops the operator's lines and the stop link.
+
+`composer test:mail-footer` checks all of it on a synthetic app with an invented operator: each recipient type, Sent for and commercial mail in both parts, the stop link through the HTTP kernel (the page, a changed link refused 403, the POST recording the pair), the mailer skipping a stopped send and nothing else, the table's rollback, each missing field refused in production while a password reset and an address check still go, the stop's scope (another workspace and the platform's own mail still reach a reader who stopped one workspace, and a new From name stays stopped), `kit:mail:suppress`, the migration adopting only a table with exactly its columns and rolling back only its own, a published vendor footer named by `kit:preflight`, and no operator text from the kit anywhere. `composer test:brand` checks the credit rules without rendering; `composer test:mail-render` and the browser suite check the rendered footer at 320 to 640px. Real mail clients aren't part of any check.
+
+**Not covered:** tenant mail (`as()` with `powered_by`) is never checked or refused, so a tenant identity without a postal address or contact sends with those parts left out; the app that builds the tenant's brand is responsible for it. Real mail clients' handling of `List-Unsubscribe-Post`, and a stop that reaches the support address until someone records it.
 
 ## Trusted HTML and the fallback line
 
@@ -30,9 +78,11 @@ The branded views read `mail.brand`: `identity` (the header), `footer_identity` 
 
 Under the mail's action (`action()`, else the first filled `button()`), both parts carry Laravel's "If you're having trouble clicking…" line with the link. `withoutActionFallback()` leaves it out, for a mail whose buttons are each their own one-tap action. `actionText` and `actionUrl` stay set.
 
-## The header: the brand lockup
+## The header: the mark and the name
 
-The branded layout is Laravel's base markdown layout with the brand's lockup (the mark with the wordmark) centred above the message, linked to `app.url`. The button and links keep the brand accent. Set the image with `mail_lockup` in the app's `config/brand.php` (`kit.brand.mail_lockup`; the env `KIT_BRAND_MAIL_LOCKUP` is ignored since 0.17):
+By default the header is the brand's mark (`mail-mark.png`, which `kit:brand` makes, sent inline at 32px) with the product's name beside it as live text, centred and linked to `app.url`. The name shows when a client blocks images, so the mail says who sent it before the footer does. With no mark yet, the header is the name alone.
+
+The header can be the brand's lockup instead (the mark with the wordmark, one image), centred above the message, linked to `app.url`. The button and links keep the brand accent. Set the image with `mail_lockup` in the app's `config/brand.php` (`kit.brand.mail_lockup`; the env `KIT_BRAND_MAIL_LOCKUP` is ignored since 0.17):
 
 ```php
 // config/brand.php
@@ -47,8 +97,12 @@ return [
 - **Alt text** is the product's name (`APP_NAME`).
 - **Every transport.** The lockup part carries a fixed Content-ID, `kit-lockup@{app.url's host}`, and the html names it as written (`src="cid:kit-lockup@acme.test"`). Symfony rewrites a `cid:` only when it builds the MIME itself (SMTP); an API transport such as Resend or Postmark sends the html as written with the part's own Content-ID, so the two must already agree, or the client lists the image as an attachment. An app no longer needs a `MessageSending` listener that rewrites the reference.
 - **Its filename.** A client that lists the inline part (Gmail on iPhone does, sometimes) shows its filename, so the lockup is named `{brand name} logo.png` and the mark `{brand name} mark.png`, with the extension of the file's actual type. The name is `mail.brand`'s (a tenant's under `as()`), else `app.name`; quotes, slashes, colons and control characters are dropped. The Content-ID and the html's `cid:` are unchanged.
-- **With no lockup** (unset, a missing file, or a file that isn't a PNG), the header is the product's name, centred, as in Laravel's default. It's never a broken image.
-- **A name that links nowhere.** Tenant mail with no `url` (see `as()`) prints the name unlinked, and Laravel's theme styles only a linked one, so it reads as body text. Set `mail.header_name` to `'heading'` (`kit.brand.mail.header_name`, or `'mail' => ['header_name' => 'heading']` in `as()`, which keeps the configured button colours) to print it as large and bold as a linked name, light and dark, with no published `header.blade.php`. Unset, the header is unchanged. Any other value refuses at boot in local and testing, as a bad colour does.
+- **With no lockup** (unset, a missing file, or a file that isn't a PNG), the header is the default above: the mark and the name. It's never a broken image.
+- **A name that links nowhere.** Tenant mail with no `url` (see `as()`) prints the name unlinked, and Laravel's theme styles only a linked one. `mail.header_name` is `'heading'` by default (`kit.brand.mail.header_name`, or `'mail' => ['header_name' => …]` in `as()`, which keeps the configured button colours), which prints it as large and bold as a linked name, light and dark. Set it to `null` for body text. Any other value refuses at boot in local and testing, as a bad colour does.
+
+## The preview text
+
+`preheader($text)` sets the line an inbox shows after the subject. The kit's layout prints it first in the body, hidden and padded with invisible characters, so the preview never falls through to the header's alt text or the button's label; Laravel's layout has no such slot, and a preheader placed in the message comes after the header, too late. The text part leaves it out. Under a host's published layout, or without the kit's branded views, the fluent message keeps it in the message instead. The kit's password reset, address check and security notice each set one.
 
 ## The plain-text part
 
@@ -83,9 +137,9 @@ The label wraps only between words, never inside one, and the button fits a 320p
 
 ## Account mail
 
-With session-ui, Fortify's password reset and email address check are the kit's (`Tey\Kit\Features\SessionUi\Notifications\AccountMail`), not Laravel's stock "Hello!" mail. They use the kit's copy and sentence-case buttons ("Reset password", "Verify email address"). They're security mail, which a person can't opt out of, so they have no "Manage notifications" link. The reset link is built on `app.url`, so it's https on an https app even when the request or worker sees http. A host's own `ResetPassword::toMailUsing()`, `VerifyEmail::toMailUsing()` or `ResetPassword::createUrlUsing()` still wins. The email check's link is Laravel's signed URL, unchanged, because rewriting it would break its signature.
+With session-ui, Fortify's password reset and email address check are the kit's (`Tey\Kit\Features\SessionUi\Notifications\AccountMail`), not Laravel's stock "Hello!" mail. They use the kit's copy and sentence-case buttons ("Reset password", "Verify email address"). The reader just asked for them, so their footer keeps only the support address (`security()`, recipient `REQUESTED`). The reset link is built on `app.url`, so it's https on an https app even when the request or worker sees http. A host's own `ResetPassword::toMailUsing()`, `VerifyEmail::toMailUsing()` or `ResetPassword::createUrlUsing()` still wins. The email check's link is Laravel's signed URL, unchanged, because rewriting it would break its signature.
 
-Your own security mail can leave out the link too: call `security()` on the `FluentMailMessage`. Mail to someone with no account here (an on-demand recipient such as `Notification::route('mail', …)`, a client sent a report) calls `external()`, the same switch: the link would point at an account page they can't open. A host's published `message` and `footer` views get the same switch as the `manage` prop. The manage link on other mail is also built on `app.url`.
+Your own mail picks its reader the same way (The footer, above): `security()` for a code or link the reader asked for, `external()` for someone with no account here (an on-demand recipient such as `Notification::route('mail', …)`, a client sent a report), whose footer offers "Stop these emails" instead of a link to an account they can't open. A host's published `message` and `footer` views get the `recipient`, `commercial`, `unsubscribe` and `sentFor` props. "Manage your account" is built on `app.url`.
 
 ## Security mail
 
@@ -97,7 +151,7 @@ With session-ui, the account owner is mailed when something security-relevant ch
 - recovery codes regenerated;
 - a passkey added or removed.
 
-Each one is `Tey\Kit\Features\SessionUi\Notifications\SecurityNotice`. It's security mail: it has no manage link and can't be turned off per person. It says what changed, when, and from which IP address and browser, and offers **Reset password** for "this wasn't me". An app turns all of it off with `kit.security_mail` (`KIT_SECURITY_MAIL=false`). A mail that can't be sent is reported (the class names only) and never stops the change it describes.
+Each one is `Tey\Kit\Features\SessionUi\Notifications\SecurityNotice`. It can't be turned off per person. Its footer is an account holder's (the support address and **Manage your account**), except on the email change: that goes to the old address, which no longer reaches the account, so it keeps only the support address. It says what changed, when, and from which IP address and browser, in a preview line too ("This happened … If it wasn't you, reset your password now."), and offers **Reset password** for "this wasn't me". Its text part is plain text (`When: …`, `IP address: …`), with no Markdown. An app turns all of it off with `kit.security_mail` (`KIT_SECURITY_MAIL=false`). A mail that can't be sent is reported (the class names only) and never stops the change it describes.
 
 **A first password is set, not changed.** An account's first password is logged as "Password set" and mails nobody, so a brand-new owner or an invitee choosing a password doesn't hear "your password was changed". The kit counts it as a first password in two cases:
 
@@ -158,10 +212,10 @@ Before the migration runs, mail resolves the defaults rather than failing.
 
 ## Platform mail
 
-The platform's operators (the `operators` table, `concierge.manage-tenants`) set the foot of the platform's email at **Settings › Platform mail** (`/@{workspace}/settings/platform-mail`, the `Platform` group): a mailing address, a credit line and a link for it. Anyone else gets a 404, and the section is listed only for operators. Like every kit settings page it sits inside a workspace, so an operator opens it from any workspace they are a member of; the values are the platform's, the same from every workspace. An operator who is a member of no workspace can't reach it.
+The platform's operators (the `operators` table, `concierge.manage-tenants`) set the foot of the platform's email at **Settings › Platform mail** (`/@{workspace}/settings/platform-mail`, the `Platform` group): a mailing address and a credit line. Anyone else gets a 404, and the section is listed only for operators. Like every kit settings page it sits inside a workspace, so an operator opens it from any workspace they are a member of; the values are the platform's, the same from every workspace. An operator who is a member of no workspace can't reach it.
 
-- Each field is optional and shows what it keeps as its placeholder: `kit.brand.postal_address`, and the credit `{credit_verb} by {legal_name}`. Nothing saved, mail reads exactly as configured.
-- A saved address takes the place of `postal_address` in the footer's sender line (its lines joined with commas); a saved credit line takes the place of the credit, linked in the html part when a link is saved with it (the text part gives the link in brackets after it). A link needs its line, and must be http or https. A saved value shows in private mode too, since an operator typed it.
+- Each field is optional and shows what it keeps as its placeholder: `kit.brand.postal_address`, and the credit (`mail_credit`, else `{name}, by {legal_name}`). Nothing saved, mail reads exactly as configured.
+- A saved address takes the place of `postal_address` in the footer's legal line (its lines joined with commas); a saved credit line takes the place of the credit. Both are plain text. Outside private mode a credit line must contain the legal name, or the save is refused on that field. A saved value shows in private mode too, since an operator typed it. The credit link is gone since 0.190: the legal line has no links.
 - It reaches every mail drawn on the kit's layout: platform mail and workspace mail alike, not a tenant's own mail (`as()` with `powered_by`). It is read each time a mail renders (`Brand::mailBrand()`), so a long-running worker's next mail has it.
 - It is one row in the settings table (group `kit`, name `mail.platform`); `PlatformMail::saved()` reads it. A save is audited as `platform.mail.updated` in the workspace it was made from. No migration: the settings table exists already.
 - A host's own `resources/views/vendor/mail` footer that reads `config('mail.brand')` keeps config's values; read `Tey\Kit\Brand::mailBrand()` instead to show the saved ones.

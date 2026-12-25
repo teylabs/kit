@@ -1205,11 +1205,10 @@ recheck: 'hourly' | 'daily' | null,
 export type PlatformMailView = {
 mailing_address: string | null,
 credit_text: string | null,
-credit_url: string | null,
-default_identity: string,
 default_credit: string,
 default_mailing_address: string,
 contact: string,
+legal_name: string,
 };
 export type SettingsView = {
 workspace_id: number,

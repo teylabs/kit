@@ -9,8 +9,9 @@ use Tey\Kit\Mail\MailUrl;
 
 /**
  * "This changed on your account" mail: a password changed, an email address changed (sent to the old address), two-factor turned on or off,
- * recovery codes regenerated, a passkey added or removed, a signed-in device signed out. Security mail: no manage-notifications link, and it can't be turned off per person
- * (an app turns all of it off with `kit.security_mail`). It says when and from where, and what to do if it wasn't them.
+ * recovery codes regenerated, a passkey added or removed, a signed-in device signed out. It can't be turned off per person (an app turns all of it off with
+ * `kit.security_mail`). It says when and from where, and what to do if it wasn't them. The footer is an account holder's ("Manage your account"), except on the
+ * email change: that goes to the old address, which no longer reaches the account, so it keeps only the support address (recipient REQUESTED), never an opt-out.
  */
 final class SecurityNotice extends Notification
 {
@@ -40,8 +41,9 @@ final class SecurityNotice extends Notification
         $product = (string) config('app.name');
         [$subject, $sentence] = self::MESSAGES[$this->type];
         $mail = (new FluentMailMessage)
-            ->security()
+            ->recipient($this->type === 'email_changed' ? FluentMailMessage::REQUESTED : FluentMailMessage::ACCOUNT)
             ->subject(__($subject, ['product' => $product]))
+            ->preheader(__('This happened :when. If it wasn\'t you, reset your password now.', ['when' => $this->when]))
             ->paragraph(__($sentence, ['product' => $product, 'new' => (string) $this->newEmail]))
             ->facts([__('When') => $this->when, __('IP address') => (string) $this->ip, __('Browser') => (string) $this->agent]);
         $mail->paragraph(__('If this was you, there is nothing to do. If it wasn\'t, reset your password now and check your account\'s security settings.'));

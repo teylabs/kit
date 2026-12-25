@@ -47,6 +47,8 @@ final class SettingsProvider extends ServiceProvider implements Contributes
         FluentMailMessage::resolveIdentityUsing(fn (?object $sender): ?array => WorkspaceMailIdentity::resolve($sender));
         // The platform's mail footer: an operator's saved mailing address and credit line over kit.brand's (Settings › Platform mail).
         FluentMailMessage::platformFooterUsing(fn (): array => PlatformMail::saved());
+        // For core's deploy preflight: a saved credit link (no longer shown) or a saved credit line without the legal name.
+        $this->app->instance('kit.platform-mail-warnings', fn (): array => PlatformMail::upgradeWarnings());
         // A workspace's first mail from the shared sending domain keeps its address, whatever its later slug. The mail has already gone, so a failed
         // write is reported and never fails the send (a retry would send it twice); the next mail tries again.
         // Just before a mail goes, a From on the shared domain that another workspace kept goes from the platform address instead (a mail resolved

@@ -318,7 +318,7 @@ try {
     DB::table('operators')->insert(['actor_id' => $people['admin']->id]);
     $result = $save($platformMail, 'settings/platform-mail', $fixture('platform-mail'));
     httpCheck($saved($result, 'https://kit.test/@platformmail/settings/platform-mail'), 'Platform mail: the recorded payload saves for an operator, redirecting to the page with no errors'.$describe($result));
-    httpCheck(PlatformMail::saved() === ['mailing_address' => "PO Box 42\nHalifax NS", 'credit_text' => 'Run by Harbour Ops', 'credit_url' => 'https://harbour.example/about'], 'Platform mail: every value is stored');
+    httpCheck(PlatformMail::saved() === ['mailing_address' => "PO Box 42\nHalifax NS", 'credit_text' => 'Harbour Ops, run by Acme Ltd.'], 'Platform mail: every value is stored');
     DB::table('operators')->where('actor_id', $people['admin']->id)->delete();
 
     httpCheck(Workspace::current() === null, 'no tenant context leaks out of the checks');

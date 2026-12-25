@@ -10,7 +10,7 @@ use Tey\Kit\Mail\FluentMailMessage;
 /**
  * The invitation email: "{Inviter} invited you to {Workspace}", the inviter's personal message quoted at the top when there is one, the facts, and one button. A specific
  * subject and a preheader, From the product's updates address and Reply-To its support address (the brand sets both for every mail), with a plain-text part too. An
- * invitee who isn't a registered user (an on-demand, email-only recipient) gets it as external(): no manage-notifications link to an account they don't have.
+ * invitee who isn't a registered user (an on-demand, email-only recipient) gets it as external(): "Stop these emails", never a link to an account they don't have.
  */
 final class InviteNotification extends Notification
 {

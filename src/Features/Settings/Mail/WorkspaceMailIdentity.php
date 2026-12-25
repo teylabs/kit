@@ -196,7 +196,7 @@ final class WorkspaceMailIdentity
      * The identity mail from the current workspace uses, or null outside a workspace (account mail keeps the platform's identity).
      *
      * @param  object|null  $sender  the member the mail is sent on behalf of, for a `member` reply-to
-     * @return array{mode: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off: ?string, legal: ?string}|null
+     * @return array{mode: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off: ?string, legal: ?string, workspace: int|string}|null
      */
     public static function resolve(?object $sender = null): ?array
     {
@@ -216,7 +216,7 @@ final class WorkspaceMailIdentity
 
         [$mode, $address] = self::from($row, (string) $workspace->slug);
 
-        return ['mode' => $mode, 'from' => ['address' => $address, 'name' => $name], 'reply_to' => $replyTo, 'sign_off' => self::text($row->sign_off ?? null), 'legal' => self::legal((string) $workspace->name, $row->mailing_address ?? null)];
+        return ['mode' => $mode, 'from' => ['address' => $address, 'name' => $name], 'reply_to' => $replyTo, 'sign_off' => self::text($row->sign_off ?? null), 'legal' => self::legal((string) $workspace->name, $row->mailing_address ?? null), 'workspace' => $workspace->getKey()];
     }
 
     /**

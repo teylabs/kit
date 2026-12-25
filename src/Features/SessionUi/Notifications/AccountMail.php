@@ -8,8 +8,8 @@ use Tey\Kit\Mail\FluentMailMessage;
 use Tey\Kit\Mail\MailUrl;
 
 /**
- * The account mail Fortify sends, in the kit's words instead of Laravel's stock "Hello!": the password reset link and the email address check. Both are security mail, so
- * neither has a manage-notifications link, and their buttons are in sentence case. The reset link is built on `app.url` (MailUrl), so it is https on an https app
+ * The account mail Fortify sends, in the kit's words instead of Laravel's stock "Hello!": the password reset link and the email address check. The reader just asked
+ * for both (security(), recipient REQUESTED), so the footer keeps only the support address, and their buttons are in sentence case. The reset link is built on `app.url` (MailUrl), so it is https on an https app
  * whatever the request or worker saw; a host's own ResetPassword::createUrlUsing() still decides it. A host's own toMailUsing() callbacks are kept.
  */
 final class AccountMail

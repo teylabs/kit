@@ -31,6 +31,9 @@ use Illuminate\Session\SessionServiceProvider;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Tey\Kit\Mail\MailSuppressions;
+use Symfony\Component\Mime\Email;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -742,7 +745,8 @@ try {
     httpCheck(SendingDomainLookup::read('dom_1')['id'] === 'dom_1' && $fake->calls === [['find', 'dom_1']], 'with an implementation that also finds, the lookup uses find() and no check');
 
     // Sign-off and mailing address (v0.171.12): empty by default, so mail reads as before until a workspace fills them in.
-    // The kit's branded mail views and brand, as a branded app boots them, so the footer is the kit's.
+    // The kit's branded mail views and brand, as a branded app boots them, so the footer is the kit's. An invented operator: the kit ships none.
+    config(['kit.brand.legal_name' => 'Acme Ltd.', 'kit.brand.postal_address' => '1 Main St', 'kit.brand.support_email' => 'support@acme.test']);
     Brand::applyToMail();
     FluentMailMessage::appendMailPath(dirname(__DIR__).'/resources/views/mail');
     $last = function () use ($app): array {
@@ -800,7 +804,7 @@ try {
     httpCheck($status === 404 && $putStatus === 404 && $saved()->count() === 0 && ! in_array('platform-mail', $visible('owner'), true) && in_array('email', $visible('owner'), true), 'a workspace owner who is not an operator gets a 404, saves nothing, and never sees the section');
     DB::table('operators')->insert(['actor_id' => $people['member']->getKey()]);
     [$status, $body] = $platform('member', 'GET');
-    httpCheck($status === 200 && $body['mailing_address'] === null && $body['credit_text'] === null && $body['default_mailing_address'] === '1 Example Street, Example City' && $body['default_credit'] === 'Built by Example Company' && $body['contact'] === 'support@example.com' && in_array('platform-mail', $visible('member'), true), 'an operator (here a plain member of the workspace) reads it, with what each empty field keeps, and sees the section');
+    httpCheck($status === 200 && $body['mailing_address'] === null && $body['credit_text'] === null && ! array_key_exists('credit_url', $body) && $body['default_mailing_address'] === '1 Main St' && $body['default_credit'] === 'Kit, by Acme Ltd.' && $body['contact'] === 'support@acme.test' && $body['legal_name'] === 'Acme Ltd.' && in_array('platform-mail', $visible('member'), true), 'an operator (here a plain member of the workspace) reads it, with what each empty field keeps, and sees the section');
     $landing = $workspace->execute(fn (): array => SettingsSections::grouped(SettingsSections::visible('workspace', $workspace, new Principal((int) $people['member']->getKey()), Request::create('https://kit.test/@acme/settings'))));
     // The kit's own sections each draw their own icon: Email sending the envelope, Platform mail the mailbox. This landing, as the real route lists it to an
     // operator, is the browser job's fixture (tests/fixtures/settings-landing/kit.json); KIT_SETTINGS_LANDING_WRITE=1 rewrites it.
@@ -812,24 +816,71 @@ try {
         file_put_contents($landingFixture, $landingJson);
     }
     httpCheck(is_file($landingFixture) && file_get_contents($landingFixture) === $landingJson, 'the browser job\'s landing fixture is this landing (tests/fixtures/settings-landing/kit.json)');
-    [$status, $body] = $platform('member', 'PUT', ['credit_url' => 'https://acme.example']);
-    [$badStatus, $bad] = $platform('member', 'PUT', ['credit_text' => 'Built by Acme', 'credit_url' => 'javascript:alert(1)']);
-    httpCheck($status === 422 && isset($body['errors']['credit_text']) && $badStatus === 422 && isset($bad['errors']['credit_url']) && $saved()->count() === 0, 'a credit link without its line, or one that is not http(s), is refused and nothing is saved');
-    [$status, $body] = $platform('member', 'PUT', ['mailing_address' => "PO Box 42\nHalifax NS", 'credit_text' => 'Run by Harbour Ops', 'credit_url' => 'https://harbour.example/about']);
+    [$status, $body] = $platform('member', 'PUT', ['credit_text' => 'Run by Harbour Ops']);
+    httpCheck($status === 422 && str_contains((string) ($body['errors']['credit_text'][0] ?? ''), 'Acme Ltd.') && $saved()->count() === 0, 'a credit line that leaves out the legal name is refused, naming it, and nothing is saved');
+    [$status, $body] = $platform('member', 'PUT', ['credit_text' => 'Harbour Ops, run by Acme Ltd.', 'credit_url' => 'https://harbour.example/about']);
+    httpCheck($status === 422 && ($body['error'] ?? null) === 'unknown_arguments' && $saved()->count() === 0, 'the credit link is gone: a JSON save that still sends credit_url is refused as an unknown argument');
+    [$status, $body] = $platform('member', 'PUT', ['mailing_address' => "PO Box 42\nHalifax NS", 'credit_text' => 'Harbour Ops, run by Acme Ltd.']);
     $html = $platformMail();
-    httpCheck($status === 200 && $body['credit_text'] === 'Run by Harbour Ops' && preg_match('#<a [^>]*href="https://harbour.example/about"[^>]*>Run by Harbour Ops</a> · PO Box 42, Halifax NS · support@example.com#', $html) === 1 && ! str_contains($html, 'Example Company') && ! str_contains($html, '1 Example Street'), 'a saved address and linked credit line take the place of kit.brand\'s in platform mail, read at render time with no reboot');
+    $sender = (string) preg_replace('~^.*<p [^>]*data-mail-sender[^>]*>(.*?)</p>.*$~s', '$1', $html);
+    httpCheck($status === 200 && $body['credit_text'] === 'Harbour Ops, run by Acme Ltd.' && ! array_key_exists('credit_url', $body) && trim((string) preg_replace('/\s+/', ' ', strip_tags($sender))) === 'Harbour Ops, run by Acme Ltd. · PO Box 42, Halifax NS' && ! str_contains($sender, '<a') && ! str_contains($html, 'harbour.example') && ! str_contains($html, '1 Main St'), 'a saved address and credit line take the place of kit.brand\'s in platform mail as plain text, read at render time with no reboot');
     $send($workspace);
     [$html, $text] = $last();
-    httpCheck(str_contains($html, 'PO Box 42, Halifax NS') && str_contains($text, 'Run by Harbour Ops · PO Box 42, Halifax NS · support@example.com (https://harbour.example/about)'), 'workspace mail carries the platform footer too, and the text part gives the link after the line');
+    httpCheck(str_contains($html, 'PO Box 42, Halifax NS') && str_contains($text, 'Harbour Ops, run by Acme Ltd. · PO Box 42, Halifax NS') && str_contains($text, 'support@acme.test · Manage your account: '), 'workspace mail carries the platform footer too, in both parts');
     $tenant = (string) (new FluentMailMessage)->as(['name' => 'Alder Studio', 'postal_address' => '9 Alder Lane', 'powered_by' => ['name' => 'Kit', 'url' => null]])->paragraph('Hi.')->render();
     httpCheck(str_contains($tenant, '9 Alder Lane') && ! str_contains($tenant, 'Harbour Ops') && ! str_contains($tenant, 'PO Box 42'), 'a tenant\'s own mail (as()) keeps the tenant\'s footer, not the platform\'s');
-    [$status, $body] = $platform('member', 'PUT', ['mailing_address' => '', 'credit_text' => '', 'credit_url' => '']);
+    [$status, $body] = $platform('member', 'PUT', ['mailing_address' => '', 'credit_text' => '']);
     $send($workspace);
     [$html] = $last();
     httpCheck($status === 200 && $body['mailing_address'] === null && $body['credit_text'] === null && $platformMail() === $beforePlatform && $html === $beforeWorkspaceHtml, 'saved empty, platform and workspace mail are byte for byte what they were before');
     DB::table('operators')->where('actor_id', $people['member']->getKey())->delete();
     [$status] = $platform('member', 'GET');
     httpCheck($status === 404 && ! in_array('platform-mail', $visible('member'), true), 'once no longer an operator, a 404 again and no section');
+
+    // A mail built inside a workspace takes its key from the workspace mail identity, which scopes its "Stop these emails" (MailSuppressions); the platform's own has none.
+    httpCheck($workspace->execute(fn (): ?string => (new FluentMailMessage)->workspaceKey) === (string) $workspace->getKey() && (new FluentMailMessage)->workspaceKey === null, 'a workspace\'s mail carries its workspace key for the stop link\'s scope; the platform\'s own carries none');
+    // A stop holds when the workspace is renamed: the From name follows the rename, and a stop matches the From address and the workspace, never the name.
+    Event::listen(MessageSending::class, [MailSuppressions::class, 'handle']);
+    MailSuppressions::forget();
+    $guest = function (string $to) use ($app, $workspace): ?Email {
+        $before = count($app['mailer']->getSymfonyTransport()->messages());
+        $workspace->execute(fn () => Notification::route('mail', $to)->notifyNow(new class extends BaseNotification
+        {
+            public function via(object $notifiable): array
+            {
+                return ['mail'];
+            }
+
+            public function toMail(object $notifiable): FluentMailMessage
+            {
+                return (new FluentMailMessage)->external()->subject('Your invoice')->paragraph('Attached.');
+            }
+        }));
+        $messages = iterator_to_array($app['mailer']->getSymfonyTransport()->messages());
+
+        return count($messages) > $before ? end($messages)->getOriginalMessage() : null;
+    };
+    // The stop the reader's link records (MailSuppressions' POST): the From address and the workspace the mail carried.
+    $before = $guest('payer@example.test')?->getFrom()[0];
+    MailSuppressions::suppress((string) $before?->getAddress(), 'payer@example.test', $workspace->getKey());
+    httpCheck($guest('payer@example.test') === null, 'the workspace\'s guest mail to the reader who stopped it is skipped');
+    $renamedFrom = 'Acme Renamed Dental Group';
+    $workspace->update(['name' => $renamedFrom]);
+    DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey())->update(['sender_name' => null]);
+    $after = $guest('other@example.test')?->getFrom()[0];
+    httpCheck($before !== null && $after !== null && $after->getAddress() === $before->getAddress() && $after->getName() === $renamedFrom && $after->getName() !== $before->getName(), 'renaming the workspace changes its mail\'s From name, not its From address');
+    httpCheck($guest('payer@example.test') === null, 'after the rename, the reader who stopped the workspace\'s mail still gets none of it');
+    $workspace->update(['name' => 'Acme']);
+    DB::table('mail_suppressions')->delete();
+
+    // A row saved by an earlier release: its credit link (dropped) and a credit line without the legal name each get a kit:preflight warning, until the page is saved again.
+    $saved()->delete();
+    DB::table(AdoptableTables::settingsTable())->insert(['group' => 'kit', 'name' => 'mail.platform', 'locked' => false, 'payload' => json_encode(['mailing_address' => null, 'credit_text' => 'Run by Harbour Ops', 'credit_url' => 'https://harbour.example/about'])]);
+    $warnings = ($app->make('kit.platform-mail-warnings'))();
+    httpCheck(count($warnings) === 2 && str_contains($warnings[0], 'saved credit link (https://harbour.example/about)') && str_contains($warnings[1], '"Run by Harbour Ops" leaves out the legal name "Acme Ltd."'), 'a Platform mail row saved by an earlier release warns of its credit link and of a credit line without the legal name');
+    $saved()->update(['payload' => json_encode(['mailing_address' => null, 'credit_text' => 'Harbour Ops, run by Acme Ltd.'])]);
+    httpCheck(($app->make('kit.platform-mail-warnings'))() === [], 'saved again with the legal name and no link, no warning');
+    $saved()->delete();
 
     httpCheck(Workspace::current() === null, 'no tenant context leaks out of the checks');
     echo "Workspace mail identity checks on SQLite memory: router dispatch, a fake provider, mail only to the array transport.\n";

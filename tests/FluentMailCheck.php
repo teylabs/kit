@@ -81,6 +81,10 @@ try {
 
     $text = (string) $app->make(Markdown::class)->renderText($mail->markdown, $mail->data());
     mailCheck(str_contains($text, 'Open: https://example.test/a') && ! str_contains($text, 'Quick look inside'), 'the text part lists button URLs and omits the preheader');
+    mailCheck(str_contains($text, "Client: Jane_Doe") && str_contains($text, "Heads up\nExpires soon") && ! str_contains($text, '**Client') && ! str_contains($text, '**Heads up'), 'facts and callouts are plain text in the text part: no Markdown asterisks');
+    $noted = (new FluentMailMessage)->subject('Hi')->note('Sent by the scheduler');
+    $plain = (string) $app->make(Markdown::class)->renderText($noted->markdown, $noted->data());
+    mailCheck(str_contains($plain, 'Sent by the scheduler') && ! str_contains($plain, '*Sent by'), 'a note is plain text in the text part, not *italic* Markdown');
 
     FluentMailMessage::macro('signoff', fn () => $this->note('The team'));
     mailCheck(str_contains(tidy((new FluentMailMessage)->signoff()), '<em>The team</em>'), 'the composer is macroable');
@@ -187,18 +191,21 @@ try {
     mailCheck(preg_match('~<pre[^>]*>first\n(<!---->)?\nthird</pre>~', $pre) === 1 && str_contains($pre, '<p>two</p>'), 'html() keeps a blank line inside a <pre> as a blank line, and the block after it is still markup');
     mailCheck(preg_match('~<td class="panel-item">\s*<div>\s*<p>In a <em>panel</em></p>~', $html) === 1 && str_contains($text, 'In a panel'), 'html() with $panel sets it in a panel');
 
-    // The header's name, when it links nowhere: body text by default, as before; `mail.header_name` 'heading' sets it as large and bold as a linked one.
-    $header = static fn (array $brand): string => (string) preg_replace('~^.*?<td class="header"[^>]*>(.*?)</td>.*$~s', '$1', (string) (new FluentMailMessage)->as(['name' => 'Ada & <Co>', 'url' => null, 'mail_lockup' => null, ...$brand])->subject('x')->paragraph('x')->render());
-    mailCheck(trim($header([])) === 'Ada &amp; &lt;Co&gt;', 'an unlinked header name is unchanged by default (bare, escaped text)');
-    mailCheck(preg_match('~^<span class="header-name" style="[^"]*font-size: 19px; font-weight: bold;[^"]*">Ada &amp; &lt;Co&gt;</span>$~', trim($header(['mail' => ['header_name' => 'heading']]))) === 1, 'mail.header_name heading sets the unlinked name in a heading-sized span, still escaped');
-    mailCheck(! str_contains($header(['url' => 'https://ada.example', 'mail' => ['header_name' => 'heading']]), 'header-name') && str_contains($header(['url' => 'https://ada.example', 'mail' => ['header_name' => 'heading']]), '<a href="https://ada.example"'), 'a linked name keeps the theme\'s link style, with or without the option');
-    mailCheck(! str_contains($header(['mail' => ['header_name' => 'large']]), 'header-name'), 'any other header_name value keeps the default');
+    // The header's name, when it links nowhere: heading-sized live text by default (the brand rule: the header always names the product); `mail.header_name` null keeps it body text.
+    $header = static fn (array $brand): string => (string) preg_replace('~^.*?<td class="header"[^>]*>.*?<td style="(?:(?!padding-right)[^"])*vertical-align: middle;[^"]*">(.*?)</td>.*$~s', '$1', (string) (new FluentMailMessage)->as(['name' => 'Ada & <Co>', 'url' => null, 'mail_lockup' => null, ...$brand])->subject('x')->paragraph('x')->render());
+    // This harness resolves no brand config: the kit default (BrandConfig::DEFAULTS, checked by test:brand-config) is set as it would resolve.
+    config(['kit.brand.mail' => ['header_name' => \Tey\Kit\BrandConfig::DEFAULTS['mail.header_name']]]);
+    mailCheck(preg_match('~^<span class="header-name" style="[^"]*font-size: 19px; font-weight: bold;[^"]*">Ada &amp; &lt;Co&gt;</span>$~', trim($header([]))) === 1, 'an unlinked header name is a heading-sized span by default, still escaped');
+    mailCheck(trim($header(['mail' => ['header_name' => null]])) === 'Ada &amp; &lt;Co&gt;', 'mail.header_name null keeps the unlinked name as body text (bare, escaped)');
+    mailCheck(! str_contains($header(['url' => 'https://ada.example']), 'header-name') && str_contains($header(['url' => 'https://ada.example']), '<a href="https://ada.example"'), 'a linked name keeps the theme\'s link style');
+    mailCheck(! str_contains($header(['mail' => ['header_name' => 'large']]), 'header-name'), 'any other header_name value is not a heading');
+    config(['kit.brand.mail' => null]);
     config(['kit.brand.mail' => ['button' => '#123456', 'button_dark' => '#fb923c']]);
     $merged = \Tey\Kit\Brand::mailFor(['mail' => ['header_name' => 'heading']]);
     $buttons = \Tey\Kit\Brand::mailFor(['mail' => ['button' => '#28231f']]);
     config(['kit.brand.mail' => null]);
     mailCheck($merged['header_name'] === 'heading' && $merged['button'] === '#123456' && $merged['button_dark'] === '#fb923c' && $buttons['button'] === '#28231f' && $buttons['button_dark'] === null, 'a per-message mail.header_name keeps the configured button colours; a per-message button still sets both colours, as before');
-    mailCheck(\Tey\Kit\Brand::mailFor([])['header_name'] === null && \Tey\Kit\Brand::mailFor(['mail' => ['header_name' => 'heading']])['header_name'] === 'heading', 'mail.brand carries header_name, null unless set');
+    mailCheck(\Tey\Kit\Brand::mailFor(['mail' => ['header_name' => null]])['header_name'] === null && \Tey\Kit\Brand::mailFor(['mail' => ['header_name' => 'heading']])['header_name'] === 'heading', 'mail.brand carries header_name');
 
     // Success and error buttons are green and red, not the brand's fill; primary keeps the brand's.
     config(['mail.brand' => ['identity' => 'Synthetic', 'sender' => '', 'manage_url' => 'https://example.test/n', 'accent' => '#52525b', 'button' => '#123456']]);
@@ -216,10 +223,12 @@ try {
     mailCheck($mail instanceof FluentMailMessage && $mail->preheaderText === 'Come & see' && str_contains($html, 'Ada invited you to Acme') && str_contains($html, 'Come &amp; see') && str_contains($html, 'href="https://example.test/i/1"'), 'the kit\'s invitation is composed with FluentMailMessage');
     mailCheck(MailConformance::offenders(dirname(__DIR__).'/src') === [], 'the kit\'s own src conforms to the mail rules');
 
-    // An invitee often has no account yet: on-demand (email-only) mail leaves out the manage-notifications link; a registered user keeps it.
-    $manage = static fn (object $to): array => [$invite->toMail($to)->securityMail, str_contains(tidy($invite->toMail($to)), 'Manage notifications')];
-    mailCheck($manage((new AnonymousNotifiable)->route('mail', 'new@example.test')) === [true, false], 'an invitation to an on-demand recipient is external: no manage-notifications link');
-    mailCheck($manage(new GenericUser(['id' => 1, 'email' => 'ada@example.test'])) === [false, true], 'an invitation to a registered user keeps the manage-notifications link');
+    // An invitee often has no account yet: on-demand (email-only) mail is a guest's, with no link to an account; a registered user gets "Manage your account".
+    config(['mail.brand' => ['manage_url' => 'https://example.test/me']]);
+    $manage = static fn (object $to): array => [$invite->toMail($to)->recipient, str_contains(tidy($invite->toMail($to)), 'Manage your account')];
+    mailCheck($manage((new AnonymousNotifiable)->route('mail', 'new@example.test')) === ['guest', false], 'an invitation to an on-demand recipient is a guest\'s: no "Manage your account"');
+    mailCheck($manage(new GenericUser(['id' => 1, 'email' => 'ada@example.test'])) === ['account', true], 'an invitation to a registered user has "Manage your account"');
+    config(['mail.brand' => []]);
 
     // Laravel's fallback only (#1179, #1192): its "having trouble clicking" line once in each part, the link once in that line, and no hand-rolled
     // fallback paragraph ("If the button does not work…") in any kit mail.
@@ -249,12 +258,13 @@ try {
     $label = (string) preg_replace('/\s+/', ' ', trim(strip_tags((string) preg_replace('/^.*?<a[^>]*href="https:\/\/example\.test\/i\/2"[^>]*>(.*?)<\/a>.*$/s', '$1', $html))));
     mailCheck($label === 'Accept invitation' && substr_count(html_entity_decode(strip_tags($html)), $long) >= 2, "a long workspace name stays out of the invitation's button and in its body (button: {$label})");
 
-    // Tenant mail: powered_by leads with the tenant (no ©, no credit), its address and contact, then Powered by; the header has no product link.
+    // Tenant mail: powered_by leads with the tenant's own contact, name and address (never the platform's), then Powered by; the header has no product link.
     $tenant = (new FluentMailMessage)->as(['name' => 'Ronnie Renos', 'identity' => 'Ronnie Renos', 'postal_address' => '12 Main St, Guelph', 'support_email' => 'ronnie@example.test', 'powered_by' => ['name' => 'Bluecone', 'url' => 'https://bluecone.example']])->subject('Job update')->paragraph('x');
     $th = (string) $tenant->render();
     $tt = (string) app(Markdown::class)->renderText($tenant->markdown, $tenant->data());
-    mailCheck(str_contains($th, 'Ronnie Renos') && str_contains($th, '12 Main St, Guelph · ronnie@example.test') && str_contains($th, 'href="https://bluecone.example"') && str_contains($th, 'Powered by Bluecone') && ! str_contains($th, '©') && ! str_contains($th, ' by Tey') && ! str_contains($th, 'href="'.config('app.url').'"'), 'tenant mail: tenant name, address and contact, Powered by linked, no ©, credit or product header link');
-    mailCheck(str_contains($tt, '12 Main St, Guelph · ronnie@example.test') && str_contains($tt, 'Powered by Bluecone: https://bluecone.example') && ! str_contains($tt, '©'), 'tenant mail text part matches');
+    $words = (string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($th)));
+    mailCheck(str_contains($th, 'href="mailto:ronnie@example.test">ronnie@example.test</a>') && str_contains($words, 'Ronnie Renos · 12 Main St, Guelph') && str_contains($th, 'href="https://bluecone.example"') && str_contains($th, 'Powered by Bluecone') && ! str_contains($th, '©') && ! str_contains($th, ' by Tey') && ! str_contains($th, 'href="'.config('app.url').'"'), 'tenant mail: the tenant\'s contact, name and address, Powered by linked, no ©, credit or product header link');
+    mailCheck(preg_match('/^ronnie@example\.test( · |$)/m', $tt) === 1 && str_contains($tt, 'Ronnie Renos · 12 Main St, Guelph') && str_contains($tt, 'Powered by Bluecone: https://bluecone.example') && ! str_contains($tt, '©'), 'tenant mail text part matches');
     $linked = (string) (new FluentMailMessage)->as(['name' => 'Ronnie Renos', 'url' => 'https://ronnie.example', 'powered_by' => ['name' => 'Bluecone']])->subject('x')->paragraph('x')->render();
     mailCheck(str_contains($linked, 'href="https://ronnie.example"'), 'a brand url links the tenant header');
     $platform = (string) (new FluentMailMessage)->subject('x')->paragraph('x')->render();

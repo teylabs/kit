@@ -1,5 +1,4 @@
 {
     "mailing_address": "PO Box 42\nHalifax NS",
-    "credit_text": "Run by Harbour Ops",
-    "credit_url": "https://harbour.example/about"
+    "credit_text": "Harbour Ops, run by Acme Ltd."
 }

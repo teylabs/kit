@@ -86,7 +86,8 @@ try {
     // Neither set: the default, source default.
     $roots[] = $root = host("APP_ENV=testing\n");
     boot($root);
-    check(config('kit.brand.accent') === '#52525b' && config('kit.brand.legal_name') === 'Example Company' && config('kit.brand.mail.button') === null, 'neither config nor env: the kit default');
+    check(config('kit.brand.accent') === '#52525b' && config('kit.brand.mail.button') === null && config('kit.brand.mail.header_name') === 'heading', 'neither config nor env: the kit default');
+    check(array_filter(['legal_name', 'postal_address', 'support_email', 'support_url', 'mail_credit', 'credit_org'], fn (string $key): bool => config('kit.brand.'.$key) !== null) === [], 'the kit names no operator: legal_name, postal_address, the support contact, mail_credit and credit_org all default to null');
     check(BrandConfig::sources()['accent'] === 'default' && BrandConfig::sources()['mail.button'] === 'default', 'the source is default');
     $defaults = [];
     foreach (BrandConfig::DEFAULTS as $key => $default) {
@@ -108,7 +109,7 @@ try {
     boot($root);
     check(config('kit.brand.accent') === '#aabbcc' && BrandConfig::sources()['accent'] === 'config', 'config/brand.php sets the accent (and a #rgb widens to #rrggbb)');
     check(config('kit.brand.link') === null && BrandConfig::sources()['link'] === 'config', 'an explicit null in config/brand.php stays null');
-    check(config('kit.brand.legal_name') === 'Example Company' && BrandConfig::sources()['legal_name'] === 'default', 'a key config/brand.php leaves out takes the kit default, not its KIT_BRAND_* value');
+    check(config('kit.brand.legal_name') === null && BrandConfig::sources()['legal_name'] === 'default', 'a key config/brand.php leaves out takes the kit default, not its KIT_BRAND_* value');
     check(config('kit.brand.mail.button') === null && BrandConfig::sources()['mail.button'] === 'default', 'a nested key is not read from env either');
     check(array_values(array_unique(BrandConfig::sources())) === ['config', 'default'] || array_diff(BrandConfig::sources(), ['config', 'default']) === [], 'no key has an env source');
     check(array_diff(['accent', 'link', 'legal_name', 'mail.button'], (array) config('kit.brand_env')) === [], 'the set KIT_BRAND_* variables are recorded by name');
@@ -194,7 +195,7 @@ KIT_BRAND_IDENTITY=
     check($kernel->call('config:cache') === 0 && is_file($root.'/bootstrap/cache/config.php'), 'config:cache succeeds with config/brand.php and an ignored KIT_BRAND_* set');
     file_put_contents($root.'/.env', "APP_ENV=testing\n");
     boot($root);
-    check(config('kit.brand.accent') === '#123456' && config('kit.brand.legal_name') === 'Example Company' && config('kit.brand_env') === ['legal_name'], 'from the cached config: the same values, and the ignored variable still named');
+    check(config('kit.brand.accent') === '#123456' && config('kit.brand.legal_name') === null && config('kit.brand_env') === ['legal_name'], 'from the cached config: the same values, and the ignored variable still named');
 
     // kit:brand:migrate: writes the env keys at their loaded values, flags the empty ones as null, prints the lines to delete, never edits .env.
     $env = "APP_ENV=local\nAPP_NAME=Example\nKIT_BRAND_ACCENT=#c2410c\nKIT_BRAND_INK=\"#111111\"\nKIT_BRAND_LEGAL_NAME=\"Example Studio Ltd\"\nKIT_BRAND_MAIL_BUTTON='#0e7490'\nKIT_BRAND_LOCKUP=true\nKIT_BRAND_PRESETS='{\"dusk\":{\"accent\":\"#7c3aed\"}}'\n";

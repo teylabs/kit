@@ -159,6 +159,10 @@ try {
     $notice = Notification::sent($ada, SecurityNotice::class)->first();
     $html = (string) preg_replace('/ style="[^"]*"/', '', (string) $notice->toMail($ada)->render());
     securityCheck($notice->type === 'device_signed_out' && $notice->ip === '203.0.113.9' && $notice->agent === 'Synthetic/1.0' && str_contains($html, 'A device signed in to your Northwind account was signed out') && ! str_contains($html, 'Safari') && ! str_contains($html, '198.51.100'), 'its mail says a device was signed out, from this request\'s address and browser, and never names the device');
+    $message = $notice->toMail($ada);
+    $text = (string) app(Illuminate\Mail\Markdown::class)->renderText($message->markdown, $message->data());
+    securityCheck(! str_contains($text, '**') && ! str_contains($text, '*') && preg_match('/^When: \S/m', $text) === 1 && preg_match('/^IP address: 203\.0\.113\.9$/m', $text) === 1 && preg_match('/^Browser: Synthetic\/1\.0$/m', $text) === 1, 'its text part is clean plain text: "When: …", "IP address: …" and "Browser: …" each on a line, no Markdown asterisks');
+    securityCheck(str_starts_with((string) $message->preheaderText, 'This happened ') && str_contains((string) $message->preheaderText, 'reset your password'), 'it has preview text: when it happened, and what to do if it wasn\'t them');
     securityCheck(SecurityLog::describeAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1') === 'Safari on iOS' && SecurityLog::describeAgent('Safari on iOS (spoofed)') === 'Browser', 'a raw user agent is still read; only the kit\'s own exact readings pass through');
 
     Notification::fake();

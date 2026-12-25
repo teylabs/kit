@@ -9,8 +9,8 @@ use RuntimeException;
 use Throwable;
 
 /**
- * What `/up` checks, on Laravel's DiagnosingHealth: the in-process things that make a deploy unusable when wrong, with no query: the key and, in production, debug off and no
- * unresolved brand placeholders. A failure throws, which makes `/up` a 500. It is monitoring: nothing here blocks a deploy (that is `kit:preflight`).
+ * What `/up` checks, on Laravel's DiagnosingHealth: the in-process things that make a deploy unusable when wrong, with no query: the key and, in production, debug off, no
+ * unresolved brand placeholders other than the operator's (the mail footer is kit:preflight's and send time's: an address saved in Settings › Platform mail needs the database). A failure throws, which makes `/up` a 500. It is monitoring: nothing here blocks a deploy (that is `kit:preflight`).
  *
  * The database checks (databaseFailures(): the tables the kit needs, and `sessions` with the database session driver, present and readable on the connection requests use, with
  * RLS on as the runtime role, whose grants on the schema are checked too) run in `kit:preflight`, and in `/up` only when the app opts in with `kit.health.deep`: a platform that

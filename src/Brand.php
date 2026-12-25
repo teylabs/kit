@@ -2,6 +2,7 @@
 
 namespace Tey\Kit;
 
+use RuntimeException;
 use Tey\Kit\Mail\FluentMailMessage;
 use Tey\Kit\Mail\MailUrl;
 
@@ -33,7 +34,10 @@ final class Brand
     ];
 
     /** The placeholder keys the footers and mail leave out when empty, so an app may set them to null on purpose (placeholders() then does not ask for them). */
-    private const OPTIONAL = ['hello_email', 'support_email', 'privacy_email', 'legal_name', 'postal_address', 'terms_url', 'privacy_url'];
+    private const OPTIONAL = ['hello_email', 'support_email', 'privacy_email', 'terms_url', 'privacy_url'];
+
+    /** The keys kit mail is refused without in production (mailProblems()), so null is a placeholder outside private mode: only a private app may leave them out. */
+    private const OPERATOR = ['legal_name', 'postal_address', 'support_email'];
 
     /** @var array<string, mixed>|null the brand mailFor() is building, read before config while it runs (never config itself) */
     private static ?array $scope = null;
@@ -122,7 +126,7 @@ final class Brand
     }
 
     /**
-     * The web footer: the identity, the credit line (`{verb} by {org}`, then `, for …` when set). The identity carries `© {year}` unless `kit.brand.copyright` is off, so by default it reads `© {year} {Product} · Built by Tey Labs Inc.` and the legal links.
+     * The web footer: the identity, the credit line (`{verb} by {org}`, then `, for …` when set). The identity carries `© {year}` unless `kit.brand.copyright` is off, so it reads `© {year} {Product} · Built by {credit_org}` and the legal links (no credit while `credit_org` is unset).
      *
      * @return array{identity: string, credit: string, links: list<array{label: string, url: string}>}
      */
@@ -136,18 +140,40 @@ final class Brand
     }
 
     /**
-     * The mail footer's three lines: the identity (with `© {year}`, as the web footer's); `{verb} by {legal name}[, for …] · {postal address} · {support email}`; and
-     * the manage-notifications link.
+     * The mail footer's parts, as `mail.brand` carries them: the support contact (`support`, its address as its own link text), the manage link, the credit
+     * (`mail_credit`, else `{name}, by {legal name}`, else the name alone) and the postal address. Private mode leaves out the legal name and address. Tenant mail
+     * (as() with `powered_by`) reads only the tenant's own values, never the platform's.
      *
-     * @return array{identity: string, sender: string, manage: array{label: string, url: string}}
+     * @return array{private: bool, legal_name: string, support: ?array{label: string, url: string}, mail_credit: string, address: string, manage_url: string}
      */
-    public static function mailFooter(): array
+    private static function mailFooter(): array
     {
         $manage = (string) self::get('manage_url');
-
+        $scope = self::$scope ?? [];
+        $own = is_array($scope['powered_by'] ?? null) && filled($scope['powered_by']['name'] ?? null);
+        $value = fn (string $key): string => trim((string) ($own ? ($scope[$key] ?? '') : self::get($key)));
         $private = self::isPrivate();
+        $legal = $private ? '' : $value('legal_name');
+        $credit = $value('mail_credit');
 
-        return ['identity' => self::footerIdentity(), 'sender' => implode(' · ', array_filter([$private ? '' : self::credit((string) self::get('legal_name')), $private ? '' : trim((string) self::get('postal_address')), trim((string) self::get('support_email'))], fn (string $part) => $part !== '')), 'manage' => ['label' => 'Manage notifications', 'url' => str_starts_with($manage, '/') ? MailUrl::to($manage) : $manage]];
+        return [
+            'private' => $private,
+            'legal_name' => $legal,
+            'support' => self::supportContact($value('support_email'), $value('support_url')),
+            'mail_credit' => $credit !== '' ? $credit : self::name().($legal === '' ? '' : ', by '.$legal),
+            'address' => $private ? '' : $value('postal_address'),
+            'manage_url' => str_starts_with($manage, '/') ? MailUrl::to($manage) : $manage,
+        ];
+    }
+
+    /** The support contact as the mail footer links it: the email address (a mailto link), else the support URL, each its own visible text. Null for neither. */
+    private static function supportContact(string $email, string $url): ?array
+    {
+        return match (true) {
+            $email !== '' => ['label' => $email, 'url' => 'mailto:'.$email],
+            $url !== '' => ['label' => $url, 'url' => str_starts_with($url, '/') ? MailUrl::to($url) : $url],
+            default => null,
+        };
     }
 
     /** The configuration `mail.brand` carries for the mail views, and the sender and reply-to the mailers use. */
@@ -156,24 +182,19 @@ final class Brand
         $footer = self::mailFooter();
         $tokens = self::tokens();
 
-        // Tenant mail (as() with `powered_by`): the tenant leads. Its name alone (no © or credit), its address and contact, then "Powered by {product}".
+        // Tenant mail (as() with `powered_by`): the tenant leads, with its own contact, credit and address, then "Powered by {product}".
         // The header links to the brand's `url`, else nowhere; platform mail keeps app.url.
         $scope = self::$scope ?? [];
         $powered = is_array($scope['powered_by'] ?? null) && filled($scope['powered_by']['name'] ?? null) ? ['name' => (string) $scope['powered_by']['name'], 'url' => filled($scope['powered_by']['url'] ?? null) ? (string) $scope['powered_by']['url'] : null] : null;
         $headerUrl = array_key_exists('url', $scope) ? (filled($scope['url']) ? (string) $scope['url'] : null) : ($powered !== null ? null : config('app.url'));
-        if ($powered !== null) {
-            $footer['identity'] = self::name();
-            $footer['sender'] = implode(' · ', array_filter([trim((string) ($scope['postal_address'] ?? '')), trim((string) ($scope['support_email'] ?? ''))], fn (string $part) => $part !== ''));
-        }
 
-        return ['header_url' => $headerUrl, 'powered_by' => $powered, 'name' => self::name(), 'identity' => self::identity(), 'footer_identity' => $footer['identity'], 'sender' => $footer['sender'], 'credit' => (string) self::get('credit_verb').' by', 'legal_name' => self::isPrivate() ? '' : (string) self::get('legal_name'), 'address' => self::isPrivate() ? '' : (string) self::get('postal_address'), 'contact' => (string) self::get('support_email'), 'accent' => self::accent(), 'accent_foreground' => $tokens['accent_foreground'], 'accent_strong' => $tokens['accent_strong'], 'ink' => $tokens['ink'], 'button' => self::mailButtonColour($tokens), 'button_dark' => self::mailButtonDarkColour(), 'header_name' => self::mailHeaderName(), 'mark' => self::markFile(), 'lockup' => self::mailLockup(), 'manage_url' => $footer['manage']['url']];
+        return ['header_url' => $headerUrl, 'powered_by' => $powered, 'name' => self::name(), 'identity' => self::identity(), ...$footer, 'contact' => $footer['support']['label'] ?? '', 'accent' => self::accent(), 'accent_foreground' => $tokens['accent_foreground'], 'accent_strong' => $tokens['accent_strong'], 'ink' => $tokens['ink'], 'button' => self::mailButtonColour($tokens), 'button_dark' => self::mailButtonDarkColour(), 'header_name' => self::mailHeaderName(), 'mark' => self::markFile(), 'lockup' => self::mailLockup()];
     }
 
     /**
      * `mail.brand` as the mail views read it for platform mail: config, with an operator's saved mailing address and credit line over it
-     * (FluentMailMessage::platformFooterUsing(), which the settings feature's Platform mail page registers). A filled saved
-     * value takes the place of `postal_address` (its lines joined with commas) or of the credit (`{verb} by {legal name}`) in the footer's sender line,
-     * private mode or not, since an operator typed it; the credit is linked when `credit_url` is saved with it. Nothing saved returns config unchanged.
+     * (FluentMailMessage::platformFooterUsing(), which the settings feature's Platform mail page registers). A filled saved value takes the place of
+     * `postal_address` (its lines joined with commas) or of the credit, private mode or not, since an operator typed it. Nothing saved returns config unchanged.
      *
      * @return array<string, mixed>
      */
@@ -183,20 +204,76 @@ final class Brand
         $saved = FluentMailMessage::platformFooter();
         $address = implode(', ', array_values(array_filter(array_map('trim', explode("\n", str_replace("\r", '', (string) ($saved['mailing_address'] ?? '')))), fn (string $line): bool => $line !== '')));
         $credit = trim((string) ($saved['credit_text'] ?? ''));
-        if ($address === '' && $credit === '') {
-            return $brand;
+        if ($address !== '') {
+            $brand['address'] = $address;
         }
-        $private = self::isPrivate();
-        $address = $address !== '' ? $address : ($private ? '' : trim((string) self::get('postal_address')));
-        $brand['sender'] = implode(' · ', array_filter([$credit !== '' ? $credit : ($private ? '' : self::credit((string) self::get('legal_name'))), $address, trim((string) self::get('support_email'))], fn (string $part): bool => $part !== ''));
-        $brand['address'] = $address;
-        $url = trim((string) ($saved['credit_url'] ?? ''));
-        if ($credit !== '' && $url !== '') {
-            $brand['credit_text'] = $credit;
-            $brand['credit_url'] = $url;
+        if ($credit !== '') {
+            $brand['mail_credit'] = $credit;
         }
 
         return $brand;
+    }
+
+    /**
+     * What a platform mail's footer lacks that CASL and CAN-SPAM ask for: the legal name, the postal address, a support contact, and a credit that names the
+     * legal name. None in private mode, and none for tenant mail (as() with `powered_by`), whose identity is the tenant's.
+     *
+     * @param  array<string, mixed>  $brand  `mail.brand`, as Brand::mailBrand() or as() gives it
+     * @return list<string>
+     */
+    public static function mailProblems(array $brand): array
+    {
+        if (($brand['private'] ?? false) === true || is_array($brand['powered_by'] ?? null)) {
+            return [];
+        }
+        $legal = trim((string) ($brand['legal_name'] ?? ''));
+        $credit = trim((string) ($brand['mail_credit'] ?? ''));
+
+        return array_values(array_filter([
+            $legal === '' ? 'no legal name (kit.brand.legal_name)' : null,
+            trim((string) ($brand['address'] ?? '')) === '' ? 'no postal address (kit.brand.postal_address)' : null,
+            ! is_array($brand['support'] ?? null) ? 'no support contact (kit.brand.support_email or kit.brand.support_url)' : null,
+            $legal !== '' && ! str_contains($credit, $legal) ? 'the mail credit "'.$credit.'" does not contain the legal name "'.$legal.'" (kit.brand.mail_credit, or the credit line saved in Settings › Platform mail)' : null,
+        ]));
+    }
+
+    /** The placeholder the footer links "Stop these emails" (and commercial mail's "Unsubscribe") to; MailSuppressions swaps in the signed link as the mail is sent. */
+    public const MAIL_STOP = 'kit-stop:';
+
+    /**
+     * The mail footer as the views print it. Line 1, links in one colour: the support contact, then by recipient (FluentMailMessage::recipient()) "Manage your
+     * account" for an account holder, "Stop these emails" for a guest, nothing more for mail the reader asked for; commercial mail adds "Unsubscribe" (a guest's
+     * "Stop these emails" already is one). Line 2, plain text: "Sent for {customer}" when set, the credit and the postal address. Empty parts are left out.
+     * In production a platform mail that misses what mailProblems() names is refused: it throws, so the mail is never sent without them. Requested mail (a
+     * reset, an address check) is the exception: it goes with what the footer has, so a misconfigured app still lets people back into their accounts.
+     *
+     * @param  array<string, mixed>  $brand  `mail.brand`
+     * @return array{links: list<array{label: string, url: string}>, parts: list<string>}
+     */
+    public static function mailFooterLines(array $brand, string $recipient = 'account', bool $commercial = false, ?string $unsubscribe = null, ?string $sentFor = null): array
+    {
+        // Mail the reader just asked for (a password reset, an address check) is never refused: account recovery must keep working on a misconfigured app.
+        if ($recipient !== 'requested' && app()->bound('env') && app()->isProduction() && ($problems = self::mailProblems($brand)) !== []) {
+            throw new RuntimeException('Mail refused: its footer has '.implode('; ', $problems).'. Set them in config/brand.php, or set \'private\' => true for an internal-only app (docs/mail.md).');
+        }
+        // The signed stop link needs its route (registered with the kit's branded mail); without it a guest's footer keeps only the support address.
+        $stop = app()->bound('router') && app('router')->has('kit.mail.stop') ? self::MAIL_STOP : null;
+        $manage = filled($brand['manage_url'] ?? null) ? (string) $brand['manage_url'] : null;
+        $unsubscribe = filled($unsubscribe) ? (string) $unsubscribe : ($stop ?? $manage);
+
+        return [
+            'links' => array_values(array_filter([
+                is_array($brand['support'] ?? null) ? ['label' => (string) $brand['support']['label'], 'url' => (string) $brand['support']['url']] : null,
+                $recipient === 'account' && $manage !== null ? ['label' => __('Manage your account'), 'url' => $manage] : null,
+                $recipient === 'guest' && $stop !== null ? ['label' => __('Stop these emails'), 'url' => $stop] : null,
+                $commercial && ! ($recipient === 'guest' && $stop !== null) && $unsubscribe !== null ? ['label' => __('Unsubscribe'), 'url' => $unsubscribe] : null,
+            ])),
+            'parts' => array_values(array_filter([
+                filled($sentFor) ? __('Sent for :customer', ['customer' => trim((string) $sentFor)]) : '',
+                trim((string) ($brand['mail_credit'] ?? '')),
+                trim((string) ($brand['address'] ?? '')),
+            ], fn (string $part): bool => $part !== '')),
+        ];
     }
 
     /** Applies the brand to the mailers: the sender is the product's name, replies go to the support address, and the mail views read `mail.brand`. */
@@ -649,19 +726,30 @@ final class Brand
     /**
      * The brand keys still at their placeholder, by name only: a deploy check can warn on them, or block in production.
      *
+     * @param  bool  $operator  false leaves out the operator's keys (legal name, postal address, support address), which mailProblems() judges instead: an operator's
+     *                          saved Platform mail row can supply the address, and reading it needs the database, so `/up` and the branded-mail switch don't ask
      * @return list<string>
      */
-    public static function placeholders(): array
+    public static function placeholders(bool $operator = true): array
     {
         $left = [];
         foreach (self::PLACEHOLDERS as $key => $values) {
+            if (! $operator && in_array($key, self::OPERATOR, true)) {
+                continue;
+            }
             // A private app has no legal entity, address, Terms or Privacy to fill in.
             if (self::isPrivate() && in_array($key, ['legal_name', 'postal_address', 'terms_url', 'privacy_url', 'privacy_email'], true)) {
                 continue;
             }
+            // A support URL is the support contact when there is no support address.
+            if ($key === 'support_email' && filled(self::get('support_url'))) {
+                continue;
+            }
             $value = $key === 'name' ? self::name() : self::get($key);
             // An optional part set to null (or blank) in config/brand.php is hidden on purpose, a choice rather than a placeholder; left out, it keeps the kit's placeholder.
-            if (($value === null || $value === '') && in_array($key, self::OPTIONAL, true) && (BrandConfig::sources()[$key] ?? null) === BrandConfig::SOURCE_CONFIG) {
+            // The operator's keys are optional only in a private app; elsewhere mail is refused without them, so null is no choice (mailProblems() agrees).
+            $optional = in_array($key, self::OPTIONAL, true) && ! (in_array($key, self::OPERATOR, true) && ! self::isPrivate());
+            if (($value === null || $value === '') && $optional && (BrandConfig::sources()[$key] ?? null) === BrandConfig::SOURCE_CONFIG) {
                 continue;
             }
             if ($value === null || $value === '' || in_array($value, $values, true)) {

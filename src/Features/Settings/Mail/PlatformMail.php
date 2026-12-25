@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features\Settings\Mail;
 
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
@@ -15,13 +16,13 @@ use Tey\Kit\Features\Workspaces\Workspaces;
 
 /**
  * The platform's mail footer, set by its operators (Settings › Platform mail): the mailing address and the credit line at the foot of platform mail, over
- * `kit.brand`'s `postal_address` and credit. One row in the settings table (group `kit`); an empty field keeps config's. Nothing saved, mail reads as
+ * `kit.brand`'s `postal_address` and `mail_credit`. Both print as plain text; outside private mode a saved credit line must contain the legal name. One row in the settings table (group `kit`); an empty field keeps config's. Nothing saved, mail reads as
  * configured. Brand::mailBrand() reads it (through FluentMailMessage::platformFooterUsing()) for every mail it renders, so a save reaches a long-running worker's next mail.
  */
 final class PlatformMail
 {
     /** What save() takes. */
-    public const FIELDS = ['mailing_address', 'credit_text', 'credit_url'];
+    public const FIELDS = ['mailing_address', 'credit_text'];
 
     /** Who may read and save it: the platform's operators (WorkspacesProvider's Gate, Operators::allows()). */
     public const ABILITY = 'concierge.manage-tenants';
@@ -30,19 +31,41 @@ final class PlatformMail
 
     private static ?bool $migrated = null;
 
-    /** @return array{mailing_address: ?string, credit_text: ?string, credit_url: ?string} the saved values, null where nothing is saved */
+    /** @return array{mailing_address: ?string, credit_text: ?string} the saved values, null where nothing is saved */
     public static function saved(): array
     {
         $empty = array_fill_keys(self::FIELDS, null);
+
+        return array_map(fn (mixed $value): ?string => is_string($value) && trim($value) !== '' ? $value : null, array_intersect_key(self::stored(), $empty) + $empty);
+    }
+
+    /**
+     * What kit:preflight warns about in the saved row, saved by an earlier release: a credit link (`credit_url`), which mail no longer shows, and a credit line that leaves
+     * out the legal name, which refuses every platform mail in production. Both are fixed by saving the page again.
+     *
+     * @return list<string>
+     */
+    public static function upgradeWarnings(): array
+    {
+        $stored = self::stored();
+        $legal = self::defaults()['legal_name'];
+        $credit = is_string($stored['credit_text'] ?? null) ? trim($stored['credit_text']) : '';
+
+        return array_values(array_filter([
+            is_string($stored['credit_url'] ?? null) && trim($stored['credit_url']) !== '' ? 'Settings › Platform mail has a saved credit link ('.trim($stored['credit_url']).'), which mail no longer shows: the credit is plain text. Save the page again to clear it.' : null,
+            $credit !== '' && $legal !== '' && ! str_contains($credit, $legal) ? 'Settings › Platform mail\'s saved credit line "'.$credit.'" leaves out the legal name "'.$legal.'", so platform mail is refused in production. Name it in the line, or clear the line to use the default credit.' : null,
+        ]));
+    }
+
+    /** @return array<string, mixed> the saved row as stored, every key it holds; empty when nothing is saved */
+    private static function stored(): array
+    {
         // Before the settings table exists, nothing is saved: mail reads as configured rather than failing.
         self::$migrated ??= Schema::hasTable(AdoptableTables::settingsTable());
         $payload = self::$migrated ? DB::table(AdoptableTables::settingsTable())->where('group', self::ROW['group'])->where('name', self::ROW['name'])->value('payload') : null;
         $values = is_string($payload) ? json_decode($payload, true) : null;
-        if (! is_array($values)) {
-            return $empty;
-        }
 
-        return array_map(fn (mixed $value): ?string => is_string($value) && trim($value) !== '' ? $value : null, array_intersect_key($values, $empty) + $empty);
+        return is_array($values) ? $values : [];
     }
 
     /** Whether the person may read and save the platform's mail footer. */
@@ -57,7 +80,7 @@ final class PlatformMail
      * Saves the operator's values; an empty one goes back to config's. Refuses anyone but an operator (`permission_denied`).
      *
      * @param  array<string, mixed>  $input
-     * @return array{mailing_address: ?string, credit_text: ?string, credit_url: ?string}
+     * @return array{mailing_address: ?string, credit_text: ?string}
      */
     public function save(Principal $principal, array $input): array
     {
@@ -67,12 +90,15 @@ final class PlatformMail
         if (! self::allows($principal)) {
             throw new RuntimeException('permission_denied');
         }
+        $legal = self::defaults()['legal_name'];
         $data = Validator::make($input, [
             'mailing_address' => ['nullable', 'string', 'max:500'],
-            'credit_text' => ['nullable', 'required_with:credit_url', 'string', 'max:100', 'not_regex:/[\r\n]/'],
-            'credit_url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
+            'credit_text' => ['nullable', 'string', 'max:100', 'not_regex:/[\r\n]/', function (string $attribute, mixed $value, Closure $fail) use ($legal): void {
+                if ($legal !== '' && is_string($value) && ! str_contains($value, $legal)) {
+                    $fail('Name '.$legal.' in the credit line: it is who sends the mail.');
+                }
+            }],
         ], [
-            'credit_text.required_with' => 'Add the credit line to link it.',
             'credit_text.not_regex' => 'Keep the credit line to one line.',
         ])->validate();
         $values = array_map(fn (mixed $value): ?string => filled($value) ? trim(str_replace("\r\n", "\n", (string) $value)) : null, array_intersect_key($data + array_fill_keys(self::FIELDS, null), array_flip(self::FIELDS)));
@@ -83,22 +109,20 @@ final class PlatformMail
     }
 
     /**
-     * What an empty field falls back to, for the page's placeholders and preview: the footer's first line, and `kit.brand`'s credit, postal address and
-     * support address as they print (empty when private mode leaves them out).
+     * What an empty field falls back to, for the page's placeholders and preview: `kit.brand`'s credit, postal address and support contact as the footer
+     * prints them (empty when private mode leaves them out), and the legal name a saved credit line must contain (empty when it need not).
      *
-     * @return array{identity: string, credit: string, mailing_address: string, contact: string}
+     * @return array{credit: string, mailing_address: string, contact: string, legal_name: string}
      */
     public static function defaults(): array
     {
         $brand = (array) config('mail.brand', []);
-        $legal = trim((string) ($brand['legal_name'] ?? ''));
-        $for = trim((string) config('kit.brand.credit_for'));
 
         return [
-            'identity' => (string) ($brand['footer_identity'] ?? config('app.name')),
-            'credit' => $legal === '' ? '' : trim(($brand['credit'] ?? 'Built by').' '.$legal).($for === '' ? '' : ', for '.$for),
+            'credit' => trim((string) ($brand['mail_credit'] ?? '')),
             'mailing_address' => trim((string) ($brand['address'] ?? '')),
             'contact' => trim((string) ($brand['contact'] ?? '')),
+            'legal_name' => trim((string) ($brand['legal_name'] ?? '')),
         ];
     }
 }

@@ -1,0 +1,261 @@
+<?php
+
+// The mail footer on a synthetic app booted as a host boots it (core, branded mail on, SQLite file), with an invented operator (Acme Ltd., 1 Main St): the kit
+// names none. Real notifications go to the array transport; the "Stop these emails" link is followed through the HTTP kernel. Covered: the footer's two lines
+// for each recipient type, commercial mail and Sent for; the stop link's signature, its confirm page and the suppression it records; the mailer skipping a stopped
+// send and nothing else; the suppression table's migration and rollback; and, in production, mail refused for each missing operator field and for a credit
+// without the legal name, with /up and kit:preflight's probe naming the same, while private mode still sends. No mail client, provider or network.
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Auth\User;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Http\Request;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification as Notify;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\Mime\Email;
+use Tey\Kit\Brand;
+use Tey\Kit\Features\Core\Deploy\HealthChecks;
+use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\SessionUi\Notifications\AccountMail;
+use Tey\Kit\Mail\FluentMailMessage;
+use Tey\Kit\Mail\MailStopped;
+use Tey\Kit\Mail\MailSuppressions;
+
+$loader = require $argv[1];
+$loader->addPsr4('Tey\\Kit\\', dirname(__DIR__).'/src', true);
+
+function footerCheck(bool $ok, string $message): void
+{
+    if (! $ok) {
+        throw new RuntimeException($message);
+    }
+    echo 'PASS '.$message."\n";
+}
+
+/** One message, built by the test: `$compose` sets the recipient type, Sent for, commercial and the sender. */
+final class FooterNote extends Notification
+{
+    public function __construct(private readonly Closure $compose) {}
+
+    public function via(object $notifiable): array
+    {
+        return ['mail'];
+    }
+
+    public function toMail(object $notifiable): FluentMailMessage
+    {
+        return ($this->compose)((new FluentMailMessage)->subject('Invoice INV-12')->paragraph('Brooks Paving sent you invoice INV-12.')->button('View the invoice', 'https://acme.test/i/12'));
+    }
+}
+
+$root = sys_get_temp_dir().'/kit-mail-footer-'.bin2hex(random_bytes(8));
+register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($root)));
+foreach (['bootstrap/cache', 'storage/framework/views', 'storage/framework/cache', 'storage/logs', 'config', 'database/migrations', 'public'] as $dir) {
+    mkdir($root.'/'.$dir, 0700, true);
+}
+touch($root.'/database/database.sqlite');
+file_put_contents($root.'/composer.json', '{"autoload":{"psr-4":{"App\\\\":"app/"}}}');
+file_put_contents($root.'/database/migrations/0001_01_01_000000_create_users_table.php', "<?php\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration\n{\n    public function up(): void\n    {\n        Illuminate\\Support\\Facades\\Schema::create('users', fn (\$t) => \$t->id());\n    }\n\n    public function down(): void\n    {\n        Illuminate\\Support\\Facades\\Schema::drop('users');\n    }\n};\n");
+$operator = ['legal_name' => 'Acme Ltd.', 'postal_address' => '1 Main St', 'support_email' => 'support@acme.test', 'mail_from_address' => 'updates@acme.test', 'manage_url' => '/me'];
+file_put_contents($root.'/config/brand.php', '<?php return '.var_export($operator, true).';');
+file_put_contents($root.'/config/kit.php', '<?php return '.var_export(['features' => ['core'], 'brand_mail' => true, 'models' => ['user' => User::class]], true).';');
+file_put_contents($root.'/config/database.php', '<?php return '.var_export(['default' => 'kit', 'migrations' => ['table' => 'migrations'], 'connections' => ['kit' => ['driver' => 'sqlite', 'database' => $root.'/database/database.sqlite', 'prefix' => '', 'foreign_key_constraints' => false]]], true).';');
+file_put_contents($root.'/config/cache.php', "<?php return ['default' => 'array', 'stores' => ['array' => ['driver' => 'array']]];");
+file_put_contents($root.'/config/mail.php', "<?php return ['default' => 'array', 'mailers' => ['array' => ['transport' => 'array']], 'from' => ['address' => 'updates@acme.test', 'name' => 'Acme'], 'markdown' => ['theme' => 'default', 'paths' => []]];");
+file_put_contents($root.'/config/app.php', '<?php return '.var_export(['name' => 'Acme', 'env' => 'testing', 'url' => 'https://acme.test', 'key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC', 'locale' => 'en', 'fallback_locale' => 'en'], true).';');
+
+try {
+    $app = Application::configure($root)->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([FeaturesServiceProvider::class])->create();
+    $console = $app->make(Kernel::class);
+    $console->bootstrap();
+    // What an app's routing provider does after every provider has loaded its routes (the kit's included).
+    $app['router']->getRoutes()->refreshNameLookups();
+    footerCheck($console->call('migrate', ['--force' => true]) === 0 && Schema::hasTable('mail_suppressions'), 'core\'s migration creates mail_suppressions');
+    footerCheck(array_column(Schema::getColumns('mail_suppressions'), 'name') === ['id', 'sender', 'workspace', 'address', 'created_at'] && ! Schema::hasColumn('mail_suppressions', 'workspace_id'), 'a suppression names a sender (From address and workspace, never the From name) and an address, and no tenant row');
+    $console->call('migrate:rollback', ['--force' => true]);
+    footerCheck(! Schema::hasTable('mail_suppressions'), 'rolled back, the table is gone');
+    // An app's own table of that name (a bounce list) is never taken over: migrate refuses, naming it, and leaves the app's table and rows alone.
+    Schema::create('mail_suppressions', fn ($t) => [$t->id(), $t->string('email')]);
+    DB::table('mail_suppressions')->insert(['email' => 'bounced@example.test']);
+    try {
+        $refusal = $console->call('migrate', ['--force' => true]) === 0 ? '' : 'nonzero';
+    } catch (Throwable $error) {
+        $refusal = $error->getMessage();
+    }
+    footerCheck(str_contains($refusal, 'mail_suppressions table already exists without exactly the kit\'s columns') && DB::table('mail_suppressions')->pluck('email')->all() === ['bounced@example.test'], 'an app\'s own mail_suppressions table is refused by name and kept with its rows');
+    $migration = require dirname(__DIR__).'/database/migrations/core/2026_12_25_000103_create_mail_suppressions_table.php';
+    $migration->down();
+    footerCheck(DB::table('mail_suppressions')->pluck('email')->all() === ['bounced@example.test'], 'the rollback drops only the kit\'s own table: the app\'s stays, with its rows');
+    Schema::drop('mail_suppressions');
+    // A table with the kit's columns plus one more is not the kit's either.
+    $migration->up();
+    Schema::table('mail_suppressions', fn ($t) => $t->string('reason')->nullable());
+    try {
+        $migration->up();
+        $extra = '';
+    } catch (Throwable $error) {
+        $extra = $error->getMessage();
+    }
+    footerCheck(str_contains($extra, 'without exactly the kit\'s columns'), 'a table with one column more than the kit\'s is refused too, never adopted');
+    Schema::drop('mail_suppressions');
+    // Exactly the kit's columns (its migration's row lost, say) is the kit's own: adopted with its rows.
+    $migration->up();
+    DB::table('mail_suppressions')->insert(['sender' => 'kept@acme.test', 'address' => 'kept@example.test']);
+    $console->call('migrate', ['--force' => true]);
+    footerCheck(DB::table('mail_suppressions')->where('sender', 'kept@acme.test')->exists(), 'a table with exactly the kit\'s columns is adopted, with its rows');
+    DB::table('mail_suppressions')->delete();
+    MailSuppressions::forget();
+    footerCheck(Schema::hasTable('mail_suppressions') && $app['router']->has(MailSuppressions::ROUTE), 'migrated again, and the stop route is registered with branded mail');
+
+    $transport = fn () => $app['mailer']->getSymfonyTransport();
+    $send = function (Closure $compose, string|array $to = 'client@example.test') use ($transport): ?Email {
+        $before = count($transport()->messages());
+        Notify::route('mail', $to)->notifyNow(new FooterNote($compose));
+        $messages = iterator_to_array($transport()->messages());
+
+        return count($messages) > $before ? end($messages)->getOriginalMessage() : null;
+    };
+    $line = fn (Email $mail, string $attr): string => trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) preg_replace('~^.*<p [^>]*'.$attr.'[^>]*>(.*?)</p>.*$~s', '$1', (string) $mail->getHtmlBody())))));
+    $all = '';
+
+    // An account holder: "{support} · Manage your account", then the credit and the address; the default credit is "{name}, by {legal name}".
+    $mail = $send(fn (FluentMailMessage $m) => $m);
+    $all .= $mail->getHtmlBody().$mail->getTextBody();
+    footerCheck($line($mail, 'data-mail-links') === 'support@acme.test · Manage your account' && str_contains((string) $mail->getHtmlBody(), 'href="mailto:support@acme.test">support@acme.test</a>') && str_contains((string) $mail->getHtmlBody(), 'href="https://acme.test/me"'), 'account mail: line 1 is the support address as its own link text and "Manage your account" on app.url');
+    footerCheck($line($mail, 'data-mail-sender') === 'Acme, by Acme Ltd. · 1 Main St' && str_contains((string) $mail->getTextBody(), "support@acme.test · Manage your account: https://acme.test/me\nAcme, by Acme Ltd. · 1 Main St"), 'account mail: line 2 is "Acme, by Acme Ltd. · 1 Main St", in the html and the text part');
+    footerCheck(! str_contains((string) $mail->getHtmlBody(), '©') && ! $mail->getHeaders()->has('List-Unsubscribe') && ! $mail->getHeaders()->has('List-Unsubscribe-Post'), 'no product line above it, and account mail has neither List-Unsubscribe header');
+
+    // A guest: "Stop these emails", a signed link swapped in as the message is sent, with List-Unsubscribe; Sent for leads line 2.
+    $mail = $send(fn (FluentMailMessage $m) => $m->external()->sentFor('Brooks Paving'));
+    $all .= $mail->getHtmlBody().$mail->getTextBody();
+    preg_match('~href="(https://acme\.test/mail/stop\?[^"]+)">Stop these emails</a>~', html_entity_decode((string) $mail->getHtmlBody()), $stop);
+    $url = $stop[1] ?? '';
+    footerCheck($line($mail, 'data-mail-links') === 'support@acme.test · Stop these emails' && $url !== '' && ! str_contains((string) $mail->getHtmlBody().$mail->getTextBody(), Brand::MAIL_STOP) && ! str_contains((string) $mail->getHtmlBody(), 'Manage your account'), 'guest mail: line 1 is the support address and "Stop these emails", its link signed at send time, never "Manage your account"');
+    footerCheck(str_contains((string) $mail->getTextBody(), 'Stop these emails: '.$url) && $mail->getHeaders()->getHeaderBody('List-Unsubscribe') === '<mailto:support@acme.test?subject=Stop%20these%20emails>, <'.$url.'>' && $mail->getHeaders()->getHeaderBody('List-Unsubscribe-Post') === 'List-Unsubscribe=One-Click', 'the text part carries the same link, and List-Unsubscribe is a mailto to the support address and the signed link, with one-click POST');
+    footerCheck($line($mail, 'data-mail-sender') === 'Sent for Brooks Paving Acme, by Acme Ltd. · 1 Main St' && preg_match('~<span class="footer-part footer-lead" style="[^"]*\bdisplay: block;[^"]*">Sent for Brooks Paving</span>~', (string) $mail->getHtmlBody()) === 1 && str_contains((string) $mail->getTextBody(), 'Sent for Brooks Paving · Acme, by Acme Ltd. · 1 Main St'), 'Sent for leads line 2: on a line of its own above "Acme, by Acme Ltd. · 1 Main St" in the html, "Sent for Brooks Paving · Acme, by Acme Ltd. · 1 Main St" in the text part');
+
+    // Mail the reader asked for: only the support address.
+    $mail = $send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::REQUESTED));
+    footerCheck($line($mail, 'data-mail-links') === 'support@acme.test' && ! $mail->getHeaders()->has('List-Unsubscribe') && ! $mail->getHeaders()->has('List-Unsubscribe-Post'), 'requested mail (a sign-in code): line 1 is only the support address, and neither List-Unsubscribe header');
+
+    // Commercial account mail: "Unsubscribe", the signed stop link.
+    $mail = $send(fn (FluentMailMessage $m) => $m->commercial());
+    footerCheck($line($mail, 'data-mail-links') === 'support@acme.test · Manage your account · Unsubscribe' && preg_match('~href="https://acme\.test/mail/stop\?[^"]+">Unsubscribe</a>~', (string) $mail->getHtmlBody()) === 1 && $mail->getHeaders()->has('List-Unsubscribe'), 'commercial mail adds "Unsubscribe", the signed stop link');
+    $mail = $send(fn (FluentMailMessage $m) => $m->commercial('https://acme.test/preferences'));
+    footerCheck(str_contains((string) $mail->getHtmlBody(), 'href="https://acme.test/preferences">Unsubscribe</a>'), 'commercial mail with its own unsubscribe URL links there');
+
+    // The stop link: a page that asks first (a link scanner's GET stops nothing), its button records, a changed link is refused.
+    $http = $app->make(HttpKernel::class);
+    $response = $http->handle(Request::create($url));
+    footerCheck($response->getStatusCode() === 200 && str_contains((string) $response->getContent(), 'Stop these emails?') && str_contains((string) $response->getContent(), 'updates@acme.test will stop emailing client@example.test') && DB::table('mail_suppressions')->count() === 0, 'GET on the stop link asks first, naming the sender and the address, and records nothing');
+    footerCheck(substr_count((string) $response->getContent(), '<button') === 1 && $response->headers->get('Referrer-Policy') === 'no-referrer' && str_contains((string) $response->headers->get('Cache-Control'), 'no-store'), 'the page has one confirm button, and is never cached or sent on as a referrer');
+    $tampered = str_replace('client%40example.test', 'other%40example.test', $url);
+    footerCheck($http->handle(Request::create($tampered))->getStatusCode() === 403 && $http->handle(Request::create($tampered, 'POST'))->getStatusCode() === 403 && DB::table('mail_suppressions')->count() === 0, 'a link changed to another address is refused 403, GET or POST, and records nothing');
+    $response = $http->handle(Request::create($url, 'POST', ['List-Unsubscribe' => 'One-Click']));
+    footerCheck($response->getStatusCode() === 200 && str_contains((string) $response->getContent(), 'Emails stopped') && DB::table('mail_suppressions')->where(['sender' => 'updates@acme.test', 'workspace' => ''])->where('address', 'client@example.test')->count() === 1, 'POST (the page\'s button, or a client\'s one-click) records the sender and the address, with no sign-in');
+    $http->handle(Request::create($url, 'POST'));
+    footerCheck(DB::table('mail_suppressions')->count() === 1, 'a second POST records nothing new');
+
+    // The mailer honours it: that sender's guest and commercial mail to that address is skipped; asked-for and account mail still go; other senders still go.
+    $stops = [];
+    Event::listen(MailStopped::class, function (MailStopped $event) use (&$stops): void {
+        $stops[] = [$event->sender, $event->addresses, $event->cancelled];
+    });
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()) === null, 'a stopped guest send is skipped');
+    footerCheck($stops === [['updates@acme.test', ['client@example.test'], true]], 'the skip is reported, not silent: MailStopped names the sender and the stopped address, and that nothing was sent');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->commercial(), 'CLIENT@example.test') === null, 'a stopped commercial send is skipped, the address matched case-insensitively');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::REQUESTED)) !== null && $send(fn (FluentMailMessage $m) => $m) !== null, 'a sign-in code the reader asks for, and account mail, still go');
+    footerCheck(count($stops) === 2, 'neither of those reports a stop (only the commercial skip above did)');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->from('billing@acme.test', 'Acme Billing')) !== null && $send(fn (FluentMailMessage $m) => $m->external(), 'someone@example.test') !== null, 'another sender to that address, and that sender to another address, still go');
+    // Several recipients: a stopped one is dropped from To and Cc, and no one gets a link that stops someone else's mail.
+    $mail = $send(fn (FluentMailMessage $m) => $m->external(), ['client@example.test', 'other@example.test']);
+    $signedFor = fn (Email $mail): string => (string) preg_replace('~^.*[?&]address=([^&"]+).*$~s', '$1', (string) $mail->getHeaders()->getHeaderBody('List-Unsubscribe'));
+    footerCheck($mail !== null && array_map(fn ($a) => $a->getAddress(), $mail->getTo()) === ['other@example.test'] && urldecode($signedFor($mail)) === 'other@example.test', 'a stopped address among several is dropped, and the one left gets the link signed for itself');
+    footerCheck(end($stops) === ['updates@acme.test', ['client@example.test'], false], 'that partial skip is reported too, as sent to the rest');
+    $mail = $send(fn (FluentMailMessage $m) => $m->external()->cc('client@example.test'), 'third@example.test');
+    footerCheck($mail !== null && $mail->getCc() === [] && urldecode($signedFor($mail)) === 'third@example.test', 'a stopped address in Cc is dropped too');
+    $mail = $send(fn (FluentMailMessage $m) => $m->external(), ['a@example.test', 'b@example.test']);
+    footerCheck($mail !== null && str_contains((string) $mail->getHtmlBody(), 'href="mailto:support@acme.test?subject=Stop%20these%20emails">Stop these emails</a>') && ! str_contains((string) $mail->getHtmlBody().$mail->getTextBody(), '/mail/stop') && ! $mail->getHeaders()->has('List-Unsubscribe'), 'mail to two addresses links "Stop these emails" to the support address, with no signed link or List-Unsubscribe either could use for the other');
+
+    // The scope: on the platform's shared From address, a stop names the workspace too, so it never stops another workspace's mail or the kit's own. It never
+    // names the From name, which a rename changes: a stop must hold. client@ stopped the platform's own mail (no workspace) above.
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)) !== null, 'the same From address for workspace 7 still goes: a stop is scoped to the workspace');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->from('updates@acme.test', 'Acme, renamed')) === null && $send(fn (FluentMailMessage $m) => $m->external()->from('updates@acme.test', str_repeat('A very long product name ', 40))) === null, 'the same From address under another From name stays stopped, however long the name: a product rename never undoes a stop');
+    $mail = $send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('updates@acme.test', 'Brooks Paving'), 'payer@example.test');
+    preg_match('~<(https://acme\.test/mail/stop\?[^>]+)>$~', (string) $mail->getHeaders()->getHeaderBody('List-Unsubscribe'), $scoped);
+    parse_str((string) parse_url($scoped[1] ?? '', PHP_URL_QUERY), $query);
+    footerCheck(($query['sender'] ?? null) === 'updates@acme.test' && ! array_key_exists('name', $query) && ($query['workspace'] ?? null) === '7' && ($query['address'] ?? null) === 'payer@example.test', 'a workspace\'s stop link is signed for its From address, workspace and the reader, and carries no From name');
+    $response = $http->handle(Request::create($scoped[1] ?? '', 'POST'));
+    footerCheck($response->getStatusCode() === 200 && str_contains((string) $response->getContent(), 'updates@acme.test won\'t email payer@example.test again') && DB::table('mail_suppressions')->where(['sender' => 'updates@acme.test', 'workspace' => '7', 'address' => 'payer@example.test'])->exists(), 'its page names the From address, and its POST records that scope');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('updates@acme.test', 'Brooks Paving'), 'payer@example.test') === null, 'workspace 7\'s next guest mail to that reader is skipped');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('updates@acme.test', 'Brooks Paving & Sealing'), 'payer@example.test') === null, 'renamed, workspace 7 under its new From name is still skipped');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(8)->from('updates@acme.test', 'Brooks Paving'), 'payer@example.test') !== null && $send(fn (FluentMailMessage $m) => $m->external(), 'payer@example.test') !== null, 'workspace 8 under the same From, and the platform\'s own mail (an invitation), still reach that reader');
+    $tampered = str_replace('workspace=7', 'workspace=8', $scoped[1] ?? '');
+    footerCheck($http->handle(Request::create($tampered, 'POST'))->getStatusCode() === 403, 'a stop link changed to another workspace is refused 403');
+
+    // A request that reached the support address: kit:mail:suppress, the platform's sender by default, or a workspace's with its From and key.
+    footerCheck($console->call('kit:mail:suppress', ['address' => 'Replied@Example.test']) === 0 && MailSuppressions::suppressed('updates@acme.test', 'replied@example.test'), 'kit:mail:suppress stops the platform\'s own guest mail (mail.from, no workspace) to the address, lowercased');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external(), 'replied@example.test') === null && $send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7), 'replied@example.test') !== null, 'the mailer then skips the platform\'s guest mail to it, and a workspace\'s still goes');
+    footerCheck($console->call('kit:mail:suppress', ['address' => 'replied@example.test', '--workspace' => '7']) === 0 && $send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('updates@acme.test', 'Brooks Paving'), 'replied@example.test') === null, 'with --workspace it stops that workspace\'s mail');
+    footerCheck($console->call('kit:mail:suppress', ['address' => 'not an address']) === 1, 'kit:mail:suppress refuses something that is not an address');
+
+    // Nothing of the kit's own operator anywhere: every mail above and the kit's defaults.
+    $defaults = implode('', array_map('file_get_contents', [dirname(__DIR__).'/config/kit.php', dirname(__DIR__).'/resources/stubs/brand.php', dirname(__DIR__).'/src/Brand.php', dirname(__DIR__).'/src/BrandConfig.php', ...glob(dirname(__DIR__).'/resources/views/mail/*/*.blade.php')]));
+    footerCheck(! str_contains($all.$defaults, 'Tey Labs') && ! str_contains($all.$defaults, 'Carden') && ! str_contains($all.$defaults, 'Guelph'), 'no Tey Labs text in the mail or the kit\'s brand defaults');
+
+    // In production: mail missing what CASL and CAN-SPAM ask for is refused at send time, and /up and kit:preflight's probe name it. Private mode still sends.
+    $app['env'] = 'production';
+    $refused = function (array $brand) use ($send, $operator): string {
+        config(['kit.brand' => [...config('kit.brand'), 'private' => false, 'mail_credit' => null, 'support_url' => null, ...$operator, ...$brand]]);
+        Brand::applyToMail();
+        try {
+            $send(fn (FluentMailMessage $m) => $m, 'prod@example.test');
+        } catch (Throwable $error) {
+            return $error->getMessage();
+        }
+
+        return '';
+    };
+    footerCheck($refused([]) === '', 'production: a complete operator sends');
+    foreach (['legal_name' => 'no legal name', 'postal_address' => 'no postal address', 'support_email' => 'no support contact'] as $key => $problem) {
+        $message = $refused([$key => null]);
+        footerCheck(str_contains($message, 'Mail refused') && str_contains($message, $problem), "production: mail with no {$key} is refused, naming it ({$problem})");
+    }
+    footerCheck($refused(['support_email' => null, 'support_url' => 'https://acme.test/help']) === '', 'production: a support URL is a contact');
+    footerCheck($refused(['mail_credit' => 'Acme, baked by Acme Ltd.']) === '', 'production: a custom credit that contains the legal name sends');
+    $message = $refused(['mail_credit' => 'Acme, baked with care']);
+    footerCheck(str_contains($message, 'does not contain the legal name "Acme Ltd."'), 'production: a custom credit without the legal name is refused');
+    footerCheck($refused(['private' => true, 'legal_name' => null, 'postal_address' => null, 'support_email' => null, 'mail_credit' => null]) === '', 'production, private mode: an internal app with none of them still sends');
+    // Account recovery never stops: a password reset and an address check go from a misconfigured production app; everything else is still refused.
+    $refused(['legal_name' => null, 'postal_address' => null, 'support_email' => null]);
+    ResetPassword::createUrlUsing(fn (object $notifiable, string $token): string => 'https://acme.test/reset-password/'.$token);
+    $reset = $send(fn (FluentMailMessage $m) => AccountMail::resetPassword(new User, 'reset-token'), 'locked-out@example.test');
+    $verify = $send(fn (FluentMailMessage $m) => AccountMail::verifyEmail('https://acme.test/verify/1'), 'locked-out@example.test');
+    ResetPassword::createUrlUsing(null);
+    footerCheck($reset !== null && str_contains((string) $reset->getHtmlBody(), 'https://acme.test/reset-password/reset-token') && $verify !== null, 'production, no legal name, address or contact: a password reset and an address check still go');
+    footerCheck(str_contains($refused(['legal_name' => null, 'postal_address' => null, 'support_email' => null]), 'Mail refused') && str_contains((string) rescue(fn (): string => (string) $send(fn (FluentMailMessage $m) => $m->external(), 'guest@example.test')?->getSubject(), fn (Throwable $e): string => $e->getMessage(), false), 'Mail refused'), 'the same app\'s account and guest mail are still refused');
+    $refused(['legal_name' => null]);
+    $failures = (new HealthChecks(fn (): array => Brand::placeholders(false), ['core']))->failures();
+    footerCheck(! str_contains(implode('; ', $failures), 'legal_name') && ! str_contains(implode('; ', $failures), 'refused') && in_array('brand.legal_name', Brand::placeholders(), true) && ! in_array('brand.legal_name', Brand::placeholders(false), true) && ($app->make('kit.mail-problems'))() === ['no legal name (kit.brand.legal_name)'], 'kit:preflight\'s probe names the missing legal name, and /up (placeholders without the operator\'s) stays up');
+    // A host's published vendor mail views replace the kit's footer: kit:preflight names each one.
+    mkdir($root.'/resources/views/vendor/mail/html', 0700, true);
+    file_put_contents($root.'/resources/views/vendor/mail/html/footer.blade.php', '<tr><td>{{ $slot }}</td></tr>');
+    $paths = config('mail.markdown.paths');
+    config(['mail.markdown.paths' => [$root.'/resources/views/vendor/mail', ...$paths]]);
+    footerCheck(($app->make('kit.mail-view-overrides'))() === [$root.'/resources/views/vendor/mail/html/footer.blade.php'], 'a published vendor mail footer is found ahead of the kit\'s');
+    $console->call('kit:preflight');
+    footerCheck(str_contains($console->output(), 'A published mail view replaces the kit\'s: '.$root.'/resources/views/vendor/mail/html/footer.blade.php'), 'kit:preflight warns, naming the file');
+    config(['mail.markdown.paths' => $paths]);
+    footerCheck(($app->make('kit.mail-view-overrides'))() === [], 'without it, no warning');
+    $refused([]);
+    footerCheck(($app->make('kit.mail-problems'))() === [], 'with the operator complete, kit:preflight\'s probe names no mail problem');
+
+    echo "Mail footer checks on a synthetic SQLite app: real notifications to the array transport, the stop link through the HTTP kernel. No mail client, provider or network.\n";
+} catch (Throwable $error) {
+    fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");
+    exit(1);
+}

@@ -47,6 +47,8 @@ try {
     Container::setInstance($app);
     $kit = require dirname(__DIR__).'/config/kit.php';
     $kit['brand']['copyright'] = false;
+    // An invented operator: the kit ships none.
+    $kit['brand'] = [...$kit['brand'], 'legal_name' => 'Acme Ltd.', 'postal_address' => '1 Main St, Springfield, ON A1A 1A1, Canada', 'support_email' => 'support@acme.test'];
     $app->instance('config', new Repository(['app' => ['name' => 'Northwind Farms', 'url' => 'https://acme.test', 'locale' => 'en', 'fallback_locale' => 'en'], 'kit' => $kit, 'view' => ['paths' => [], 'compiled' => $root.'/storage/framework/views'], 'mail' => ['markdown' => ['theme' => 'default', 'paths' => []]], 'auth' => ['defaults' => ['passwords' => 'users'], 'passwords' => ['users' => ['expire' => 60]]]]));
     Facade::setFacadeApplication($app);
     $app->register(new FilesystemServiceProvider($app));
@@ -56,6 +58,8 @@ try {
     $app->instance('request', Request::create('https://acme.test/'));
     $app['url']->setRequest($app['request']);
     $app['router']->get('reset-password/{token}', fn () => '')->name('password.reset');
+    // The stop link's route, as the kit's branded mail registers it (MailSuppressions), so a guest's footer offers "Stop these emails".
+    $app['router']->match(['GET', 'POST'], 'mail/stop', fn () => '')->name('kit.mail.stop');
     $app['router']->getRoutes()->refreshNameLookups();
     FluentMailMessage::appendMailPath(dirname(__DIR__).'/resources/views/mail');
 
@@ -148,6 +152,8 @@ try {
         renderCheck(str_contains($html, '<meta name="color-scheme" content="light dark">') && str_contains($html, '@media (prefers-color-scheme: dark)') && str_contains($html, '[data-ogsc]') && str_contains($html, '[data-ogsb]'), $name.': the layout declares light and dark, with prefers-color-scheme and Outlook\'s dark-mode rules');
         renderCheck(preg_match_all('~<a [^>]*class="button button-primary"[^>]*style="([^"]*)"~', $html, $buttons) === 1 && str_contains($buttons[1][0], 'word-break: keep-all') && ! str_contains($buttons[1][0], 'break-all'), $name.': the button label wraps only between words (keep-all, not the theme\'s break-all)');
         if ($name === 'reset-password') {
+            $body = (string) preg_replace('~^.*?<body[^>]*>\s*~s', '', $html);
+            renderCheck(preg_match('~^<div class="preheader" style="[^"]*display: none;[^"]*" data-mail-preheader>The link works for 60 minutes\\.(?:\x{034F}\x{200C}\x{00A0}|&#847;&zwnj;&nbsp;){60}</div>~u', $body) === 1 && substr_count($html, 'The link works for 60 minutes.') === 2, 'reset-password: the preview text is first in the body, hidden and padded, before the header\'s image and its alt text, and appears once more in the message');
             renderCheck(str_contains($html, ' color: #ffffff; background-color: #52525b; border-top: 10px solid #52525b;'), 'reset-password: an app that sets nothing keeps the neutral button inline (white on #52525b), as before');
         }
         renderCheck(str_contains($html, 'src="kit-lockup:"') && preg_match('~<img src="kit-lockup:" width="220" height="55"~', $html) === 1, $name.': the header is the plated lockup at 220x55');
@@ -182,6 +188,33 @@ try {
         file_put_contents($file, $html);
     }
     renderCheck(is_file($file) && file_get_contents($file) === $html, 'status-buttons: browser/mail/status-buttons.html is the current render (run with --write after changing the mail views)');
+
+    // The default header and a guest's footer: kit:brand's mark beside the product's name as live text, then "{support} · Stop these emails" and the legal line,
+    // "Sent for {customer} · {credit} · {postal address}". The browser suite checks the legal line's parts stay whole and on a phone take a line each.
+    $mark = imagecreatetruecolor(128, 128);
+    imagefill($mark, 0, 0, imagecolorallocate($mark, 249, 115, 22));
+    imagefilledellipse($mark, 64, 64, 64, 64, imagecolorallocate($mark, 255, 255, 255));
+    imagepng($mark, $root.'/public/mail-mark.png');
+    config(['kit.brand.mail_lockup' => null]);
+    Brand::applyToMail();
+    $guest = (new FluentMailMessage)->external()->sentFor('Brooks Paving')->subject('Invoice INV-12 from Brooks Paving')->headline('Invoice INV-12 from Brooks Paving')
+        ->paragraph('Brooks Paving sent you invoice INV-12 for $2,480.00, due 15 January 2027.')->button('View the invoice', 'https://acme.test/i/12')->withoutActionFallback();
+    $html = (string) $guest->render();
+    $bare = (string) preg_replace('/ style="[^"]*"/', '', $html);
+    renderCheck(str_contains($bare, '<img src="kit-mark:" width="32" height="32" alt="">') && str_contains($bare, '<a href="https://acme.test">Northwind Farms</a>'), 'guest-footer: the header is the mark beside the product\'s name as live text');
+    renderCheck(str_contains($bare, '<p data-mail-links><a href="mailto:support@acme.test">support@acme.test</a> · <a href="kit-stop:">Stop these emails</a></p>') && ! str_contains($html, 'Manage your account'), 'guest-footer: line 1 is the support address as its own link text and "Stop these emails", never "Manage your account"');
+    renderCheck(str_contains($bare, '<p data-mail-sender><span class="footer-part footer-lead">Sent for Brooks Paving</span> <span class="footer-part">Northwind Farms, by Acme Ltd.</span> <span class="footer-separator">·</span> <span class="footer-part">1 Main St, Springfield, ON A1A 1A1, Canada</span></p>') && preg_match('~class="footer-part footer-lead" style="[^"]*\bdisplay: block;~', $html) === 1, 'guest-footer: line 2 is "Northwind Farms, by Acme Ltd. · 1 Main St, …", plain text in whole parts, led by "Sent for Brooks Paving" on a line of its own');
+    preg_match_all('~<a [^>]*style="[^"]*\bcolor: (#[0-9a-f]{6})[^"]*"[^>]*>(?:support@acme\.test|Stop these emails)</a>~', $html, $colours);
+    renderCheck(count($colours[1]) === 2 && count(array_unique($colours[1])) === 1, 'guest-footer: both links are one colour ('.implode(', ', array_unique($colours[1])).')');
+    preg_match('~<td class="content-cell" align="center"[^>]*>\s*<p [^>]*style="([^"]*)"[^>]*data-mail-links~', $html, $type);
+    renderCheck(str_contains($type[1] ?? '', "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif") && str_contains($type[1] ?? '', 'font-size: 12px;') && str_contains($type[1] ?? '', 'text-align: center;') && str_contains($type[1] ?? '', 'color: #71717a;') && ! str_contains($html, 'Instrument') && ! str_contains($html, 'Tey Labs'), 'guest-footer: the footer is the system sans stack (the mail theme\'s, on every element), 12px, centred and muted; no web font and no Tey Labs text');
+    $html = str_replace(['src="kit-mark:"', 'overflow-wrap: break-word; word-wrap: break-word;'], ['src="mark.png"', 'word-break: break-all;'], $html);
+    $file = $snapshots.'/guest-footer.html';
+    if ($write) {
+        file_put_contents($file, $html);
+        copy($root.'/public/mail-mark.png', $snapshots.'/mark.png');
+    }
+    renderCheck(is_file($file) && file_get_contents($file) === $html && is_file($snapshots.'/mark.png'), 'guest-footer: browser/mail/guest-footer.html is the current render (run with --write after changing the mail views)');
     if ($write) {
         copy($plated, $snapshots.'/lockup.png');
     }

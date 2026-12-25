@@ -14940,7 +14940,7 @@ test('kitImports: in dev the dashboard grid requests only the kit files it uses,
 
 // The kit's mail (tests/MailRenderCheck.php writes the snapshots in mail/, and fails when they fall behind the views), opened in Chromium in light and dark
 // (prefers-color-scheme, as Apple Mail applies it). Served from disk on a stand-in origin, so the lockup can be read back from a canvas; nothing leaves the machine.
-const mailNames = ['reset-password', 'sign-in-again', 'long-label', 'status-buttons'];
+const mailNames = ['reset-password', 'sign-in-again', 'long-label', 'status-buttons', 'guest-footer'];
 const mailTab = async (scheme, width) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
     await context.route('http://mail.test/**', (route) => route.fulfill({ path: path.join(here, 'mail', path.basename(new URL(route.request().url()).pathname)) }));
@@ -15001,6 +15001,40 @@ test('no mail button label breaks inside a word, and the button fits, from 320px
                 assert.ok(result.left >= 0 && result.right <= width, `${name} at ${width}px: the button fits (${Math.round(result.left)} to ${Math.round(result.right)})`);
                 assert.ok(result.scroll <= width, `${name} at ${width}px: no sideways scroll (${result.scroll}px wide)`);
             }
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+test('the mail footer\'s legal line keeps each part whole, Sent for on its own line, and on a phone puts each part on its own line with no dangling separator', async () => {
+    for (const width of [320, 375, 390, 640]) {
+        const { context, tab } = await mailTab('light', width);
+        try {
+            await tab.goto('http://mail.test/guest-footer.html');
+            const read = await tab.evaluate(() => {
+                const lines = (el) => { const tops = new Set(); for (const r of el.getClientRects()) tops.add(Math.round(r.top)); return tops.size; };
+                const parts = [...document.querySelectorAll('[data-mail-sender] .footer-part')].map((el) => ({ text: el.textContent, lines: lines(el), top: Math.round(el.getBoundingClientRect().top) }));
+                const separators = [...document.querySelectorAll('[data-mail-sender] .footer-separator')].map((el) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
+                const links = [...document.querySelectorAll('[data-mail-links] a')].map((a) => [a.textContent, getComputedStyle(a).color]);
+                const font = getComputedStyle(document.querySelector('[data-mail-sender]')).fontFamily;
+                return { parts, separators, links, font, scroll: document.documentElement.scrollWidth, header: document.querySelector('.header').innerText.trim() };
+            });
+            const phone = width <= 600;
+            assert.deepEqual(read.parts.map((p) => p.text), ['Sent for Brooks Paving', 'Northwind Farms, by Acme Ltd.', '1 Main St, Springfield, ON A1A 1A1, Canada'], `${width}px: line 2 is Sent for, the credit, the address`);
+            assert.ok(read.parts.every((p) => p.lines === 1), `${width}px: no part of line 2 breaks inside (${read.parts.map((p) => p.lines).join(', ')})`);
+            if (phone) {
+                assert.equal(new Set(read.parts.map((p) => p.top)).size, 3, `${width}px: each part takes its own line`);
+                assert.deepEqual(read.separators, [false], `${width}px: no separator shows, so none dangles`);
+            } else {
+                assert.ok(read.parts[0].top < read.parts[1].top && read.parts[1].top === read.parts[2].top, `${width}px: Sent for has its own line, and the credit and the address share the next (${read.parts.map((p) => p.top).join(', ')})`);
+                assert.deepEqual(read.separators, [true], `${width}px: one separator shows, between the credit and the address, never at a line's end`);
+            }
+            assert.deepEqual(read.links.map(([label]) => label), ['support@acme.test', 'Stop these emails'], `${width}px: line 1 is the support address and Stop these emails`);
+            assert.equal(new Set(read.links.map(([, colour]) => colour)).size, 1, `${width}px: the links are one colour`);
+            assert.ok(read.font.startsWith('-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial'), `${width}px: the footer is the system sans stack (${read.font})`);
+            assert.equal(read.header, 'Northwind Farms', `${width}px: the header names the product in live text`);
+            assert.ok(read.scroll <= width, `${width}px: no sideways scroll (${read.scroll}px wide)`);
         } finally {
             await context.close();
         }
@@ -15596,9 +15630,10 @@ test('Email sending, Sign-off: one over 500 characters is refused with the error
 });
 
 // Platform mail, for the platform's operators (PlatformMailController): the mailing address and credit line over the app's brand settings, each empty field
-// showing what it keeps as its placeholder. The store follows PlatformMail::save(): an empty field is saved as none.
+// showing what it keeps as its placeholder. The store follows PlatformMail::save(): an empty field is saved as none, and a credit line must name the legal name.
+// An invented operator (Acme Ltd.): the kit names none.
 function platformMailForm() {
-    const store = { mailing_address: null, credit_text: null, credit_url: null };
+    const store = { mailing_address: null, credit_text: null };
     return {
         store,
         form: 'PlatformMail',
@@ -15607,13 +15642,13 @@ function platformMailForm() {
         page: () => ({
             title: 'Platform mail',
             layout: { title: 'Platform mail' },
-            mail: { ...store, default_identity: '© 2026 Example Product', default_credit: 'Built by Example Company', default_mailing_address: '1 Example Street, Example City', contact: 'support@example.com' },
+            mail: { ...store, default_credit: 'Acme, by Acme Ltd.', default_mailing_address: '1 Main St', contact: 'support@acme.test', legal_name: 'Acme Ltd.' },
             save: { label: 'Save', url: '/@acme/settings/platform-mail', method: 'put', key: 'save' },
         }),
         accept: (body) => {
             const errors = {};
-            if (String(body.credit_url ?? '').trim() !== '' && String(body.credit_text ?? '').trim() === '') errors.credit_text = 'Add the credit line to link it.';
-            if (String(body.credit_url ?? '').trim() !== '' && !/^https?:\/\//.test(String(body.credit_url))) errors.credit_url = 'The credit url field must be a valid URL.';
+            const credit = String(body.credit_text ?? '').trim();
+            if (credit !== '' && !credit.includes('Acme Ltd.')) errors.credit_text = 'Name Acme Ltd. in the credit line: it is who sends the mail.';
             if (Object.keys(errors).length) return { errors, flash: {} };
             for (const key of Object.keys(store)) store[key] = String(body[key] ?? '').trim() || null;
             return saved('Platform mail saved.');
@@ -15625,40 +15660,38 @@ const footerText = async (tab) => (await tab.innerText('[data-platform-mail-prev
 test('Platform mail: each empty field shows what it keeps; typed, the footer Preview follows; saved, the values come back after the redirect and a reload', async () => {
     const platform = platformMailForm();
     await formsPage(platform, async ({ tab, posts, toast, reload }) => {
-        assert.equal(await tab.getAttribute('#platform-mailing-address', 'placeholder'), '1 Example Street, Example City');
-        assert.equal(await tab.getAttribute('#credit-text', 'placeholder'), 'Built by Example Company');
-        assert.equal((await tab.innerText('[data-footer-identity]')).trim(), '© 2026 Example Product');
-        assert.equal(await footerText(tab), 'Built by Example Company · 1 Example Street, Example City · support@example.com', 'nothing saved: the brand settings\' footer');
+        assert.equal(await tab.getAttribute('#platform-mailing-address', 'placeholder'), '1 Main St');
+        assert.equal(await tab.getAttribute('#credit-text', 'placeholder'), 'Acme, by Acme Ltd.');
+        assert.match(await tab.innerText('#credit-text-description'), /It must name Acme Ltd\./, 'the credit line says it must name the legal name');
+        assert.equal(await tab.locator('#credit-url').count(), 0, 'there is no credit link: line 2 is plain text');
+        assert.equal((await tab.innerText('[data-footer-links]')).trim(), 'support@acme.test · Manage your account', 'line 1: the support address and Manage your account');
+        assert.equal(await footerText(tab), 'Acme, by Acme Ltd. · 1 Main St', 'nothing saved: the brand settings\' footer');
         await tab.getByRole('textbox', { name: 'Mailing address', exact: true }).fill('PO Box 42\nHalifax NS');
-        await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Run by Harbour Ops');
-        await tab.getByRole('textbox', { name: 'Credit link', exact: true }).fill('https://harbour.example/about');
-        assert.equal(await footerText(tab), 'Run by Harbour Ops · PO Box 42, Halifax NS · support@example.com', 'the Preview follows the form as it is typed');
-        assert.match(await tab.getAttribute('[data-footer-credit]', 'class'), /underline/, 'a linked credit line shows as a link');
+        await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Harbour Ops, run by Acme Ltd.');
+        assert.equal(await footerText(tab), 'Harbour Ops, run by Acme Ltd. · PO Box 42, Halifax NS', 'the Preview follows the form as it is typed');
         await tab.getByRole('button', { name: 'Save' }).click();
         assert.equal(await toast('Platform mail saved.'), 1);
-        assert.deepEqual({ ...posts[0].body }, { mailing_address: 'PO Box 42\nHalifax NS', credit_text: 'Run by Harbour Ops', credit_url: 'https://harbour.example/about' });
+        assert.deepEqual({ ...posts[0].body }, { mailing_address: 'PO Box 42\nHalifax NS', credit_text: 'Harbour Ops, run by Acme Ltd.' });
         payloadFixture('platform-mail', posts[0].body);
         for (const when of ['after the redirect', 'after a reload']) {
             assert.equal(await tab.inputValue('#platform-mailing-address'), 'PO Box 42\nHalifax NS', when);
-            assert.equal(await tab.inputValue('#credit-text'), 'Run by Harbour Ops', when);
-            assert.equal(await tab.inputValue('#credit-url'), 'https://harbour.example/about', when);
-            assert.equal(await footerText(tab), 'Run by Harbour Ops · PO Box 42, Halifax NS · support@example.com', when);
+            assert.equal(await tab.inputValue('#credit-text'), 'Harbour Ops, run by Acme Ltd.', when);
+            assert.equal(await footerText(tab), 'Harbour Ops, run by Acme Ltd. · PO Box 42, Halifax NS', when);
             if (when === 'after the redirect') await reload();
         }
     });
 });
 
-test('Platform mail: a credit link without its line is refused with the error on the line, and nothing is saved', async () => {
+test('Platform mail: a credit line that leaves out the legal name is refused with the error on the line, and nothing is saved', async () => {
     const platform = platformMailForm();
     await formsPage(platform, async ({ tab, posts }) => {
-        await tab.getByRole('textbox', { name: 'Credit link', exact: true }).fill('https://harbour.example');
+        await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Run by Harbour Ops');
         await tab.getByRole('button', { name: 'Save' }).click();
         await tab.waitForSelector('#credit-text-error');
         assert.equal(posts.length, 1);
-        assert.equal((await tab.textContent('#credit-text-error')).trim(), 'Add the credit line to link it.');
+        assert.equal((await tab.textContent('#credit-text-error')).trim(), 'Name Acme Ltd. in the credit line: it is who sends the mail.');
         assert.equal(await tab.getAttribute('#credit-text', 'aria-invalid'), 'true');
-        assert.equal(await footerText(tab), 'Built by Example Company · 1 Example Street, Example City · support@example.com', 'no link without a line');
-        assert.deepEqual(platform.store, { mailing_address: null, credit_text: null, credit_url: null }, 'nothing saved');
+        assert.deepEqual(platform.store, { mailing_address: null, credit_text: null }, 'nothing saved');
     });
 });
 
@@ -15672,8 +15705,7 @@ test('Email sending and Platform mail at 1280 and 390px, light and dark: no page
         ['email-empty', () => emailForm(), async () => {}],
         ['platform-mail', platformMailForm, async (tab) => {
             await tab.getByRole('textbox', { name: 'Mailing address', exact: true }).fill('PO Box 42\nHalifax NS');
-            await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Run by Harbour Ops');
-            await tab.getByRole('textbox', { name: 'Credit link', exact: true }).fill('https://harbour.example/about');
+            await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Harbour Ops, run by Acme Ltd.');
         }],
         ['platform-mail-empty', platformMailForm, async () => {}],
     ]) {

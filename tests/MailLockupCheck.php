@@ -94,21 +94,36 @@ try {
     $raw = $email->toString();
     lockupCheck(preg_match('/Content-ID: <([^>]+)>/', $raw, $cid) === 1 && str_contains($raw, 'Content-Disposition: inline') && str_contains(quoted_printable_decode($raw), 'src="cid:'.$cid[1].'"'), 'the sent message carries the lockup as an inline part whose Content-ID the html references');
 
-    // No lockup, a missing file or a non-PNG: the product's name, centred, and no image at all.
+    // No lockup, a missing file or a non-PNG: the product's name as live text, centred, and no image while kit:brand has made no mark.
+    $nameHeader = '~<td class="header" align="center">\s*<table role="presentation" align="center" cellpadding="0" cellspacing="0">\s*<tr>\s*<td>\s*<a href="https://acme.test">Northwind Farms</a>\s*</td>~';
     foreach ([null, '/missing.png', $root.'/public/not-a-png.png'] as $lockup) {
         file_put_contents($root.'/public/not-a-png.png', '<svg xmlns="http://www.w3.org/2000/svg"/>');
         config(['kit.brand.mail_lockup' => $lockup]);
         Brand::applyToMail();
         $html = (string) (new FluentMailMessage)->subject('Hi')->paragraph('Body')->render();
-        lockupCheck(preg_match('~<td class="header" align="center">\s*<a href="https://acme.test">\s*Northwind Farms\s*</a>~', (string) preg_replace('/ style="[^"]*"/', '', $html)) === 1 && ! str_contains($html, '<img'), 'with mail_lockup '.var_export($lockup === null ? null : basename($lockup), true).' the header is the product\'s name, centred, with no image');
+        lockupCheck(preg_match($nameHeader, (string) preg_replace('/ style="[^"]*"/', '', $html)) === 1 && ! str_contains($html, '<img'), 'with mail_lockup '.var_export($lockup === null ? null : basename($lockup), true).' the header is the product\'s name as live text, centred, with no image');
     }
+    // With kit:brand's mail mark: the mark (inline, decorative: the name beside it says who sent it) and the name as live text, which shows when images are blocked.
+    lockupPng($root.'/public/mail-mark.png', 128, 128);
+    Brand::applyToMail();
+    $html = (string) (new FluentMailMessage)->subject('Hi')->paragraph('Body')->render();
+    $bare = (string) preg_replace('/ style="[^"]*"/', '', $html);
+    lockupCheck(preg_match('~<td class="header" align="center">\s*<table role="presentation" align="center" cellpadding="0" cellspacing="0">\s*<tr>\s*<td><a href="https://acme.test"><img src="kit-mark:" width="32" height="32" alt=""></a></td>\s*<td>\s*<a href="https://acme.test">Northwind Farms</a>\s*</td>~', $bare) === 1, 'by default the header is the mark at 32px beside the product\'s name as live text, both linked to app.url');
+    $email = (new Email)->from('updates@acme.test')->to('ada@acme.test')->subject('Hi')->html($html)->text('Body');
+    InlineBrandImages::embed($email);
+    lockupCheck(str_contains((string) $email->getHtmlBody(), 'src="cid:kit-mark@acme.test"') && count($email->getAttachments()) === 1 && preg_match($remoteImage, (string) $email->getHtmlBody()) === 0, 'sending embeds the mark inline, never as a remote image');
+    $blocked = trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) preg_replace('~<img[^>]*>~', '', (string) preg_replace('~^.*?(<td class="header".*?</table>).*$~s', '$1', $html))))));
+    lockupCheck($blocked === 'Northwind Farms', 'with images blocked the header still reads "Northwind Farms"');
+    unlink($root.'/public/mail-mark.png');
+    Brand::applyToMail();
+    $html = (string) (new FluentMailMessage)->subject('Hi')->paragraph('Body')->render();
 
     foreach (glob(dirname(__DIR__).'/resources/views/{mail/html,mail/text,fluent-mail}/*.blade.php', GLOB_BRACE) as $view) {
         lockupCheck(preg_match('/\bsrc\s*=\s*["\']?(?:https?:|\/\/|data:)/i', (string) file_get_contents($view)) === 0, 'no remote image in '.basename(dirname($view)).'/'.basename($view));
     }
 
     // Ordinary mail keeps the manage link, on app.url (https) though the request is http.
-    lockupCheck(str_contains((string) preg_replace('/ style="[^"]*"/', '', $html), '<a href="https://acme.test/me">Manage notifications</a>'), 'the manage-notifications link is built on app.url: https, with an http request');
+    lockupCheck(str_contains((string) preg_replace('/ style="[^"]*"/', '', $html), '<a href="https://acme.test/me">Manage your account</a>'), 'the "Manage your account" link is built on app.url: https, with an http request');
 
     // The account mail.
     ResetPassword::$toMailCallback = VerifyEmail::$toMailCallback = null;
@@ -136,22 +151,22 @@ try {
     lockupCheck($reset instanceof FluentMailMessage && $reset->subject === 'Reset your Northwind Farms password' && str_contains($html, 'Reset your password') && ! str_contains($html, 'Hello!') && ! str_contains($html, 'You are receiving this email'), 'the reset mail is in the kit\'s words, not Laravel\'s stock copy');
     lockupCheck(preg_match('~<a href="https://acme.test/reset-password/tok123\?email=ada%40acme.test" class="button button-primary"[^>]*>Reset password</a>~', $html) === 1 && ! str_contains($html, 'Reset Password'), 'its button is "Reset password", in sentence case, to the https link on app.url');
     lockupCheck(str_starts_with(ltrim($text, "# \r\n"), 'Reset your password') && ! str_contains($text, 'Northwind Farms: https://acme.test') && ! str_contains($text, 'https://acme.test'."\n"), 'the text part opens with the message, not Laravel\'s "{name}: {url}" header line an inbox preview shows');
-    lockupCheck(preg_match('~<td class="header" align="center">\s*<a href="https://acme.test">\s*Northwind Farms\s*</a>~', (string) preg_replace('/ style="[^"]*"/', '', $html)) === 1, 'the html part keeps its header: the product\'s name, linked to app.url');
-    lockupCheck(! str_contains($html, 'Manage notifications') && ! str_contains($text, 'Manage notifications') && str_contains($html, 'Northwind Farms'), 'the reset mail has no manage-notifications link, in the html or the text part');
+    lockupCheck(preg_match($nameHeader, (string) preg_replace('/ style="[^"]*"/', '', $html)) === 1, 'the html part keeps its header: the product\'s name, linked to app.url');
+    lockupCheck(! str_contains($html, 'Manage your account') && ! str_contains($text, 'Manage your account') && ! str_contains($html, 'Stop these emails') && str_contains($html, 'Northwind Farms'), 'the reset mail, which the reader asked for, has no "Manage your account" or opt-out link, in the html or the text part');
 
     $verify = (new VerifyEmail)->toMail($user);
     $html = (string) $verify->render();
     $text = (string) $app->make(Markdown::class)->renderText($verify->markdown, $verify->data());
     lockupCheck($verify instanceof FluentMailMessage && str_contains($html, 'Verify your email address') && ! str_contains($html, 'Hello!') && ! str_contains($html, 'Please click the button'), 'the email check is in the kit\'s words');
     lockupCheck(preg_match('~class="button button-primary"[^>]*>Verify email address</a>~', $html) === 1 && ! str_contains($html, 'Verify Email Address'), 'its button is "Verify email address", in sentence case');
-    lockupCheck(! str_contains($html, 'Manage notifications') && ! str_contains($text, 'Manage notifications'), 'the email check has no manage-notifications link');
+    lockupCheck(! str_contains($html, 'Manage your account') && ! str_contains($text, 'Manage your account') && ! str_contains($html, 'Stop these emails'), 'the email check, which the reader asked for, has no "Manage your account" or opt-out link');
 
     $external = (new FluentMailMessage)->subject('Your report')->paragraph('Your report is attached.')->external();
     $html = (string) $external->render();
     $text = (string) $app->make(Markdown::class)->renderText($external->markdown, $external->data());
-    lockupCheck(! str_contains($html, 'Manage notifications') && ! str_contains($text, 'Manage notifications') && str_contains($html, 'Northwind Farms'), 'mail to someone with no account (external()) has no manage-notifications link, and keeps the brand');
+    lockupCheck(! str_contains($html, 'Manage your account') && ! str_contains($text, 'Manage your account') && str_contains($html, 'Northwind Farms'), 'mail to someone with no account (external()) has no "Manage your account" link, and keeps the brand');
     $member = (new FluentMailMessage)->subject('Your report')->paragraph('Your report is attached.');
-    lockupCheck(str_contains((string) $member->render(), 'Manage notifications'), 'other mail keeps the link');
+    lockupCheck(str_contains((string) $member->render(), 'Manage your account'), 'other mail keeps the link');
 
     ResetPassword::$toMailCallback = $own = fn () => new FluentMailMessage;
     AccountMail::register();

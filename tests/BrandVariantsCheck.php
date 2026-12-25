@@ -6,6 +6,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Facade;
 use Tey\Kit\Brand;
+use Tey\Kit\BrandConfig;
 
 require dirname(__DIR__).'/vendor/autoload.php';
 
@@ -129,36 +130,44 @@ $dimProblems = implode(' | ', Brand::contrastProblems(Brand::tokens('dim-surface
 variantCheck(str_contains($dimProblems, 'accent_strong on the page background') && str_contains($dimProblems, 'accent_strong on the card') && str_contains($dimProblems, 'link on the page background') && str_contains($dimProblems, 'link_dark on the dark background'), 'accent and links are read against the configured page, card and dark page, not white and #09090b');
 variantCheck(Brand::contrastProblems(array_merge(Brand::tokens('fill-one'), ['accent_strong' => '#1d4ed8'])) === [], 'with no surface set the default page (white) is still what is read');
 
-// The footers: every part optional, no dangling separator, and a private mode that leaves out the legal parts.
-$footerBrand = ['name' => 'Product', 'credit_verb' => 'Built', 'credit_org' => 'Studio', 'credit_for' => null, 'legal_name' => 'Legal Co', 'postal_address' => '1 Street', 'support_email' => 'help@example.test', 'terms_url' => '/terms', 'privacy_url' => '/privacy', 'manage_url' => 'https://example.test/me', 'logomark' => '/logomark.svg', 'accent' => '#52525b', 'hello_email' => 'hello@example.test', 'mail_from_address' => 'u@example.test', 'private' => false];
+// The footers: every part optional, no dangling separator, and a private mode that leaves out the legal parts. An invented operator: the kit names none.
+$footerBrand = ['name' => 'Product', 'credit_verb' => 'Built', 'credit_org' => 'Studio', 'credit_for' => null, 'legal_name' => 'Acme Ltd.', 'postal_address' => '1 Main St', 'support_email' => 'help@acme.test', 'terms_url' => '/terms', 'privacy_url' => '/privacy', 'manage_url' => 'https://acme.test/me', 'logomark' => '/logomark.svg', 'accent' => '#52525b', 'hello_email' => 'hello@acme.test', 'mail_from_address' => 'u@acme.test', 'private' => false];
 $withBrand = function (array $over) use ($footerBrand): void {
     config(['kit.brand' => array_merge($footerBrand, $over), 'app.name' => 'Product']);
 };
 $noDangling = fn (string $text): bool => ! preg_match('/(^|\s)·(\s·|\s*$)|^\s*·|Built by\s*($|·|,)|,\s*for\s*$/u', $text) && ! str_contains($text, '·  ·');
+$line2 = fn (): string => implode(' · ', array_filter([Brand::mail()['mail_credit'], Brand::mail()['address']]));
 
 $withBrand([]);
-variantCheck(Brand::mailFooter()['sender'] === 'Built by Legal Co · 1 Street · help@example.test', 'the mail footer, all set: the credit, the address and the contact');
-variantCheck(array_column(Brand::webFooter()['links'], 'label') === ['Terms', 'Privacy'] && Brand::webFooter()['credit'] === 'Built by Studio', 'the web footer, all set: the credit and both links');
-variantCheck(Brand::mail()['sender'] === Brand::mailFooter()['sender'], 'the mail views get the same line');
+variantCheck(Brand::mail()['support'] === ['label' => 'help@acme.test', 'url' => 'mailto:help@acme.test'] && $line2() === 'Product, by Acme Ltd. · 1 Main St' && Brand::mailProblems(Brand::mail()) === [], 'the mail footer, all set: the support address as its own link text, then "{name}, by {legal name} · {postal address}", and nothing missing');
+variantCheck(array_column(Brand::webFooter()['links'], 'label') === ['Terms', 'Privacy'] && Brand::webFooter()['credit'] === 'Built by Studio', 'the web footer, all set: the credit and both links, unchanged by the mail credit');
+variantCheck(! array_key_exists('footer_identity', Brand::mail()) && ! array_key_exists('sender', Brand::mail()), 'the mail footer has no product line above it');
+$withBrand(['mail_credit' => 'Product, baked by Acme Ltd.']);
+variantCheck($line2() === 'Product, baked by Acme Ltd. · 1 Main St' && Brand::mailProblems(Brand::mail()) === [] && Brand::webFooter()['credit'] === 'Built by Studio', 'a custom mail_credit that contains the legal name replaces the default credit, mail only');
+$withBrand(['mail_credit' => 'Product, baked with love']);
+$problems = Brand::mailProblems(Brand::mail());
+variantCheck(count($problems) === 1 && str_contains($problems[0], 'does not contain the legal name "Acme Ltd."'), 'a mail_credit without the legal name is a problem, naming it');
+$withBrand(['support_email' => null, 'support_url' => 'https://acme.test/help']);
+variantCheck(Brand::mail()['support'] === ['label' => 'https://acme.test/help', 'url' => 'https://acme.test/help'] && Brand::mailProblems(Brand::mail()) === [] && ! in_array('brand.support_email', Brand::placeholders(), true), 'a support URL is the contact when there is no support address, shown as its own link text');
 Carbon::setTestNow('2026-03-01 12:00:00');
-variantCheck(Brand::webFooter()['identity'] === '© 2026 Product' && Brand::mailFooter()['identity'] === '© 2026 Product' && Brand::mail()['footer_identity'] === '© 2026 Product', 'both footers lead with © and the current year by default');
+variantCheck(Brand::webFooter()['identity'] === '© 2026 Product', 'the web footer leads with © and the current year by default');
 variantCheck(Brand::mail()['identity'] === 'Product', 'the mail header keeps the plain identity');
-$withBrand(['identity' => 'Hubline', 'credit_org' => 'Tey Labs Inc.']);
-variantCheck(Brand::webFooter()['identity'].' · '.Brand::webFooter()['credit'] === '© 2026 Hubline · Built by Tey Labs Inc.', 'the identity setting is what the © names');
+$withBrand(['identity' => 'Hubline', 'credit_org' => 'Acme Ltd.']);
+variantCheck(Brand::webFooter()['identity'].' · '.Brand::webFooter()['credit'] === '© 2026 Hubline · Built by Acme Ltd.', 'the identity setting is what the © names');
 $withBrand(['copyright' => false]);
-variantCheck(Brand::webFooter()['identity'] === 'Product' && Brand::mailFooter()['identity'] === 'Product', 'kit.brand.copyright false leaves the © out of both footers');
+variantCheck(Brand::webFooter()['identity'] === 'Product', 'kit.brand.copyright false leaves the © out of the web footer');
 $withBrand(['copyright' => 'false']);
 variantCheck(Brand::webFooter()['identity'] === 'Product', 'an env-style "false" turns it off too');
 Carbon::setTestNow();
 $withBrand([]);
 
-foreach (['legal_name', 'postal_address', 'support_email'] as $key) {
-    $withBrand([$key => '']);
-    $sender = Brand::mailFooter()['sender'];
-    variantCheck($noDangling($sender) && $sender !== '' && ! str_contains($sender, $footerBrand[$key]), "the mail footer with no {$key} leaves it out cleanly: {$sender}");
+foreach (['legal_name' => 'no legal name', 'postal_address' => 'no postal address', 'support_email' => 'no support contact'] as $key => $problem) {
+    $withBrand([$key => null]);
+    $line = $line2();
+    variantCheck($noDangling($line) && ! str_contains($line.json_encode(Brand::mail()['support']), $footerBrand[$key]) && array_values(array_filter(Brand::mailProblems(Brand::mail()), fn (string $p): bool => str_starts_with($p, $problem))) !== [] && count(Brand::mailProblems(Brand::mail())) === 1, "the mail footer with no {$key} leaves it out cleanly ({$line}) and names it as the one problem");
 }
-$withBrand(['legal_name' => '', 'postal_address' => '', 'support_email' => '']);
-variantCheck(Brand::mailFooter()['sender'] === '', 'a mail footer with nothing to say has no line at all');
+$withBrand(['legal_name' => null, 'postal_address' => null, 'support_email' => null]);
+variantCheck($line2() === 'Product' && Brand::mail()['support'] === null && count(Brand::mailProblems(Brand::mail())) === 3, 'with no operator at all the credit is the name alone, there is no contact, and all three are problems');
 $withBrand(['terms_url' => '']);
 variantCheck(array_column(Brand::webFooter()['links'], 'label') === ['Privacy'], 'the web footer with no Terms link has no empty link');
 $withBrand(['terms_url' => '', 'privacy_url' => '']);
@@ -166,13 +175,13 @@ variantCheck(Brand::webFooter()['links'] === [], 'the web footer with neither li
 $withBrand(['credit_org' => '']);
 variantCheck(Brand::webFooter()['credit'] === '' && $noDangling(Brand::webFooter()['credit']), 'a web credit with no organisation is not "Built by" and nothing');
 $withBrand(['credit_for' => 'Client']);
-variantCheck(Brand::webFooter()['credit'] === 'Built by Studio, for Client' && Brand::mailFooter()['sender'] === 'Built by Legal Co, for Client · 1 Street · help@example.test', 'the "for" client goes after the credit in both');
+variantCheck(Brand::webFooter()['credit'] === 'Built by Studio, for Client' && $line2() === 'Product, by Acme Ltd. · 1 Main St', 'the "for" client goes after the web credit; the mail credit is the operator\'s');
 
 $withBrand(['private' => true]);
 variantCheck(Brand::isPrivate() && Brand::webFooter()['links'] === [] && Brand::webFooter()['credit'] === 'Built by Studio', 'private mode: the web footer has no Terms or Privacy, and keeps the credit');
-variantCheck(Brand::mailFooter()['sender'] === 'help@example.test' && Brand::mail()['legal_name'] === '' && Brand::mail()['address'] === '', 'private mode: the mail footer has no legal name or address, only the contact');
-$withBrand(['private' => true, 'support_email' => '']);
-variantCheck(Brand::mailFooter()['sender'] === '', 'private mode with no contact either: no line');
+variantCheck($line2() === 'Product' && Brand::mail()['support']['label'] === 'help@acme.test' && Brand::mail()['legal_name'] === '' && Brand::mail()['address'] === '' && Brand::mailProblems(Brand::mail()) === [], 'private mode: the mail footer has no legal name or address, only the name and the contact, and nothing is missing');
+$withBrand(['private' => true, 'support_email' => null, 'legal_name' => null, 'postal_address' => null]);
+variantCheck(Brand::mail()['support'] === null && Brand::mailProblems(Brand::mail()) === [], 'private mode with nothing set is still no problem: an internal app works as before');
 
 // Placeholders: example values are reported as unset; private mode does not ask for the legal parts, and nothing else changes.
 $withBrand(['legal_name' => 'Example Company', 'postal_address' => '1 Example Street, Example City', 'terms_url' => '/terms', 'privacy_url' => '/privacy', 'support_email' => 'support@example.com', 'private' => false]);
@@ -182,3 +191,16 @@ $withBrand(['legal_name' => 'Example Company', 'postal_address' => '1 Example St
 $private = Brand::placeholders();
 variantCheck(array_values(array_intersect(['brand.legal_name', 'brand.postal_address', 'brand.terms_url', 'brand.privacy_url', 'brand.privacy_email'], $private)) === [] && in_array('brand.support_email', $private, true), 'private mode: the legal parts are not reported as unset, the rest still is');
 variantCheck(array_values(array_diff($open, ['brand.legal_name', 'brand.postal_address', 'brand.terms_url', 'brand.privacy_url', 'brand.privacy_email'])) === $private, 'private mode changes only those five placeholders');
+
+// Null set on purpose in config/brand.php: an optional part (Terms, Privacy) is a choice, but the operator's keys mail is refused without are placeholders
+// outside private mode, so placeholders() (and /up with it) agree with the refusal.
+$sources = config('kit.brand_sources');
+config(['kit.brand_sources' => array_fill_keys(['legal_name', 'postal_address', 'support_email', 'terms_url', 'privacy_url'], BrandConfig::SOURCE_CONFIG) + (array) $sources]);
+$withBrand(['legal_name' => null, 'postal_address' => null, 'support_email' => null, 'support_url' => null, 'terms_url' => null, 'privacy_url' => null, 'private' => false]);
+$nulled = Brand::placeholders();
+variantCheck(array_values(array_intersect(['brand.legal_name', 'brand.postal_address', 'brand.support_email'], $nulled)) === ['brand.legal_name', 'brand.postal_address', 'brand.support_email'] && ! in_array('brand.terms_url', $nulled, true) && ! in_array('brand.privacy_url', $nulled, true) && count(Brand::mailProblems(Brand::mail())) === 3, 'null on purpose: the legal name, postal address and support contact are still placeholders (mail is refused without them); Terms and Privacy stay a choice');
+$withBrand(['legal_name' => null, 'postal_address' => null, 'support_email' => null, 'support_url' => 'https://acme.test/help', 'terms_url' => null, 'privacy_url' => null, 'private' => false]);
+variantCheck(! in_array('brand.support_email', Brand::placeholders(), true), 'a support URL fills the support contact');
+$withBrand(['legal_name' => null, 'postal_address' => null, 'support_email' => null, 'support_url' => null, 'terms_url' => null, 'privacy_url' => null, 'private' => true]);
+variantCheck(array_values(array_intersect(['brand.legal_name', 'brand.postal_address', 'brand.support_email'], Brand::placeholders())) === [] && Brand::mailProblems(Brand::mail()) === [], 'private mode: null on purpose is a choice for all three, as mail needs none of them');
+config(['kit.brand_sources' => $sources]);

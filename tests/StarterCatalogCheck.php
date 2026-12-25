@@ -21,7 +21,7 @@ const PINS = [
     'core' => 'sha256:be2d3b7d98d30f8c651f17326741f87511110102b8582717d12a70a575fd92a6',
     'workspaces' => 'sha256:45e2aa2f955670e9faede4a51c3d016d76c2f27d470dab95399793a3f64f75b2',
     'access' => 'sha256:98af2e26dd12f50c7e65dcf10e9692afdbc611248571e12d379e0cc7405a2de6',
-    'settings' => 'sha256:bd1f76053327f030a193d8b39e8182ee5d805f25e56abf6e8d086c83699a8057',
+    'settings' => 'sha256:d36bc2fea68b96489b0b9c13c78aab75e3b6901d23a6fcad5f4d946bc395559e',
     'shell' => 'sha256:ae20006f2b328466915d8bc626a7a021115773e9a82b294f942106d4146ee2f1',
     'session-ui' => 'sha256:486dbb4fbc749c7b4c62b8af70d532ba5e4ddb307351127747dabfb30b55d0c0',
     'workspace-ui' => 'sha256:55b35b316f91d2894cc61513b0e4ad45daab326e327bcf585bb63edfcd9268aa',
@@ -245,7 +245,7 @@ try {
     starterCheck($paths === $expected, 'each adopted feature registers the app\'s database/migrations/kit/<feature>, then the package\'s directory, in canonical order');
     // This app has the catalog's copies under database/migrations/kit, as kit:add wrote them: of the package's, only the 0.18 renames are left to load.
     $package = array_filter($migrating['migrator']->getMigrationFiles($paths), fn (string $file): bool => ! str_starts_with($file, $temp.'/'));
-    starterCheck(count($package) === 7 && array_filter($package, fn (string $file): bool => ! str_contains($file, '_rename_') && ! str_contains($file, '_create_mcp_connection_workspaces_') && ! str_contains($file, '_add_all_workspaces_') && ! str_contains($file, '_add_timestamps_to_mcp_connections')) === [], 'the migrator lists, of the package\'s migrations, only those the app has no copy of: the renames (0.18 and 0.51), 0.76\'s connection workspaces and 0.82\'s connection timestamps');
+    starterCheck(count($package) === 8 && array_filter($package, fn (string $file): bool => ! str_contains($file, '_rename_') && ! str_contains($file, '_create_mcp_connection_workspaces_') && ! str_contains($file, '_add_all_workspaces_') && ! str_contains($file, '_add_timestamps_to_mcp_connections') && ! str_contains($file, '_create_mail_suppressions_')) === [], 'the migrator lists, of the package\'s migrations, only those the app has no copy of: the renames (0.18 and 0.51), 0.76\'s connection workspaces, 0.82\'s connection timestamps and 0.190\'s mail suppressions');
     starterCheck($kernel->call('migrate', ['--force' => true]) === 0, 'migrate runs the host and kit migrations on synthetic SQLite memory');
     $tables = ['users', 'workspaces', 'operators', 'audit_events', 'workspace_entitlements', 'complimentary_grants', 'plan_entitlements', 'settings', 'settings_intents', 'mcp_connections', 'mcp_connection_workspaces', 'mcp_intents', 'mcp_runs', 'roles', 'permissions'];
     starterCheck(array_filter($tables, fn (string $table): bool => ! Schema::hasTable($table)) === [], 'every kit table exists after migrate');

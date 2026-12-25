@@ -2,7 +2,9 @@
      and Outlook's dark mode (`[data-ogsc]` text, `[data-ogsb]` backgrounds) gets the same colours. The Gmail apps honour neither and recolour on their own;
      what reads there is what needs no help: the lockup on its own plate (Brand::plateMailLockup) and the button's light fill, inline (Brand::mailButton); its dark fill holds 3:1 on the dark card.
      Every text colour holds 4.5:1 on its surface in both schemes. --}}
-@props(['brand' => null])
+{{-- `preheader`: the inbox preview, first in the body and hidden, padded with invisible characters so a client previews nothing after it (the header's alt text
+     or the button's label). Laravel's layout has no such slot: a preheader placed in the message itself comes after the header, too late for the preview. --}}
+@props(['brand' => null, 'preheader' => null])
 @php($button = Tey\Kit\Brand::mailButton($brand ?? config('mail.brand', [])))
 @php($status = ['success' => Tey\Kit\Brand::mailButton([], 'success'), 'error' => Tey\Kit\Brand::mailButton([], 'error')])
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
@@ -26,6 +28,15 @@ width: 100% !important;
 
 .footer {
 width: 100% !important;
+}
+
+.footer-part {
+display: block !important;
+white-space: normal !important;
+}
+
+.footer-separator {
+display: none !important;
 }
 }
 
@@ -132,6 +143,9 @@ color: #a1a1aa !important;
 {!! $head ?? '' !!}
 </head>
 <body>
+@if (filled($preheader))
+<div class="preheader" style="display: none; max-height: 0; max-width: 0; overflow: hidden; opacity: 0; font-size: 1px; line-height: 1px; color: transparent; mso-hide: all;" data-mail-preheader>{{ $preheader }}{!! str_repeat('&#847;&zwnj;&nbsp;', 60) !!}</div>
+@endif
 
 <table class="wrapper" width="100%" cellpadding="0" cellspacing="0" role="presentation">
 <tr>

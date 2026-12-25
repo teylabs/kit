@@ -23,7 +23,8 @@ return [
     'fonts_source' => env('KIT_FONTS_SOURCE', 'cdn'),
 
     // Whether the brand reaches mail (sender name, reply-to, branded views). True: always, and /up fails in production while brand placeholders are unresolved.
-    // False: never. Null (default): on with session-ui only once the brand is filled in (no placeholders), and /up never fails on placeholders.
+    // False: never. Null (default): on with session-ui only once the brand is filled in (no placeholders), and /up never fails on placeholders. Neither asks for
+    // the operator's legal name, postal address or support contact: in production kit mail is refused without them, and kit:preflight names them.
     'brand_mail' => null,
 
     // What /up checks (docs/deploy.md). It always checks the key and, in production, debug off and brand placeholders, with no query. `deep` true adds the
@@ -83,16 +84,17 @@ return [
         'lockup_scope' => 'guest',
         // The mail header's image: a PNG of the full lockup (the mark with the wordmark) for a light background, as a path in `public/` or an absolute file path. It is embedded
         // in every kit mail (an inline CID attachment, never a remote image), centred above the message at 220px wide, so give it 2x that or more. Null, or a missing or
-        // non-PNG file, shows the product's name instead. SVG is not used: mail clients do not show it reliably.
+        // non-PNG file, shows the default header instead: the mark (kit:brand's mail-mark.png) with the product's name beside it as live text, so the name shows when
+        // a client blocks images. SVG is not used: mail clients do not show it reliably.
         'mail_lockup' => null,
         // The mail button's fill, each a #rrggbb: `button` in light mode and `button_dark` under prefers-color-scheme: dark. Null (or not a #rrggbb): the brand's own light button
         // (`ink` when the button role is ink, else the accent, the theme's when the accent is empty), and in dark mode the dark accent when set, else the light fill.
         // The dark fill is lightened until it holds 3:1 on the dark mail card, and each label is white or near-black, whichever holds 4.5:1.
-        // `header_name`: 'heading' sets the header's name, when it shows instead of a lockup and links nowhere, as large and bold as a linked one. Null keeps it body text.
+        // `header_name`: 'heading' (the default) sets the header's name, when it shows instead of a lockup and links nowhere, as large and bold as a linked one. Null keeps it body text.
         'mail' => [
             'button' => null,
             'button_dark' => null,
-            'header_name' => null,
+            'header_name' => 'heading',
         ],
         // The default is a neutral zinc with no hue, so an unbranded build is plainly unbranded; the brand's accent overrides it. Set null, kit:brand draws in the
         // accent the theme resolves to (the light --primary in resources/css/app.css or its imports), and refuses when there is none.
@@ -144,26 +146,34 @@ return [
         // elsewhere the switch does nothing and these are never read. A brand's own values belong in its own environment, not in the template.
         'presets' => [],
         'hello_email' => 'hello@example.com',
-        'support_email' => 'support@example.com',
-        // The four address roles: updates@ is the From of system mail, support@ its Reply-To and the help link, hello@ general contact, privacy@ data requests (omitted in a private app).
+        // The support contact, which the mail footer leads with as its own visible text: `support_email` (also the Reply-To of system mail), else `support_url`.
+        'support_email' => null,
+        'support_url' => null,
+        // The other address roles: updates@ is the From of system mail, hello@ general contact, privacy@ data requests (omitted in a private app).
         'privacy_email' => 'privacy@example.com',
         'mail_from_address' => 'updates@example.com',
-        'legal_name' => 'Example Company',
-        'postal_address' => '1 Example Street, Example City',
+        // The operator: the legal entity that sends the platform's mail and its postal address. The kit ships none. In production, outside private mode, a kit mail
+        // with no legal name, postal address or support contact is refused at send time, and `/up` and `kit:preflight` report it (CASL, CAN-SPAM).
+        'legal_name' => null,
+        'postal_address' => null,
+        // The mail footer's credit, before the postal address: null prints `{name}, by {legal_name}`. Set, it must contain the legal name.
+        'mail_credit' => null,
+        // The web footer's credit: `{credit_verb} by {credit_org}`, then `, for {credit_for}` when set. Null credit_org prints no credit.
         'credit_verb' => 'Built',
-        'credit_org' => 'Tey Labs Inc.',
-        // The footers' identity line starts `© {year}` ("© 2026 Product · Built by Tey Labs Inc."); false leaves the © and year out. The mail header never has it.
+        'credit_org' => null,
+        // The web footer's identity line starts `© {year}` ("© 2026 Product · Built by Example Company"); false leaves the © and year out. The mail header never has it.
         'copyright' => true,
         'credit_for' => null,
         // A private app (an internal tool, a client's own workspace) has no public legal entity to name: with this on, the legal name, postal address, Terms and
-        // Privacy are left out of both footers and `Brand::placeholders()` does not ask for them. Anything left empty is omitted either way. Outside private mode,
-        // null in config/brand.php hides one part on purpose, and is no placeholder: terms_url, privacy_url, privacy_email, legal_name, postal_address,
-        // support_email, hello_email. Left out of config/brand.php, each keeps the example value below, which is.
+        // Privacy are left out of both footers, `Brand::placeholders()` does not ask for them, and mail needs none of them. Anything left empty is omitted either way. Outside private mode,
+        // null in config/brand.php hides one part on purpose, and is no placeholder: terms_url, privacy_url, privacy_email, hello_email. legal_name, postal_address and
+        // the support contact (support_email, else support_url) can't be hidden: null or left out, each is a placeholder, and in production kit mail is refused
+        // without it (only mail the reader asked for, such as a password reset, still goes). Any example value below is a placeholder too.
         'private' => false,
         'terms_url' => '/terms',
         'privacy_url' => '/privacy',
         'manage_url' => '/me',
-        // A TrueType font for the social image's product name; null searches the usual system locations.
+        // A TrueType font for the social image's product name; null searches the usual system locations. Web only: mail always uses the system sans stack.
         'font' => null,
     ],
     // Which brand keys still have a KIT_BRAND_* variable set, read as this file loads so `config:cache` keeps the answer. Since 0.17 env brand values are

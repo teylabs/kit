@@ -32,7 +32,26 @@ class FluentMailMessage extends MailMessage
 
     public ?string $preheaderText = null;
 
-    public bool $securityMail = false;
+    /** An account holder: the footer reads "{support} · Manage your account". */
+    public const string ACCOUNT = 'account';
+
+    /** Someone with no account here (an invoice's client, a guest, an invitee): "{support} · Stop these emails", a signed link that needs no sign-in. */
+    public const string GUEST = 'guest';
+
+    /** Mail the reader just asked for (a sign-in code, a password reset, an address check): the footer keeps only the support address. */
+    public const string REQUESTED = 'requested';
+
+    /** Who reads this mail (recipient()): ACCOUNT, GUEST or REQUESTED. It picks the footer's links, and whether a "Stop these emails" suppression applies. */
+    public string $recipient = self::ACCOUNT;
+
+    /** The customer this mail is sent for (sentFor()): line 2 of the footer starts "Sent for {customer} · ". */
+    public ?string $sentFor = null;
+
+    /** Whether this is commercial mail (commercial()): the footer adds "Unsubscribe", and a "Stop these emails" suppression applies. */
+    public bool $commercial = false;
+
+    /** Where commercial mail's "Unsubscribe" links; null for the signed stop link (the brand's manage page where there is none). */
+    public ?string $unsubscribeUrl = null;
 
     /** Whether the mail carries Laravel's "If you're having trouble clicking…" line under its action (withoutActionFallback()). */
     public bool $actionFallback = true;
@@ -46,13 +65,16 @@ class FluentMailMessage extends MailMessage
     /** The workspace's line at the foot ("Acme Workshop, 12 Harbour Road, Halifax"), the identity resolver's `legal`; null for none. */
     public ?string $legalLine = null;
 
+    /** The workspace this mail is sent for (the identity resolver's `workspace`, or forWorkspace()): it scopes "Stop these emails" with the From address. Null for the platform's own mail. */
+    public ?string $workspaceKey = null;
+
     /** Whether as() set the sender: the identity resolver (and sentBy()) then leave it alone. */
     private bool $ownIdentity = false;
 
-    /** @var (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off?: ?string, legal?: ?string})|null */
+    /** @var (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off?: ?string, legal?: ?string, workspace?: int|string|null})|null */
     private static ?Closure $identity = null;
 
-    /** @var (Closure(): array{mailing_address?: ?string, credit_text?: ?string, credit_url?: ?string})|null */
+    /** @var (Closure(): array{mailing_address?: ?string, credit_text?: ?string})|null */
     private static ?Closure $platformFooter = null;
 
     public function __construct()
@@ -65,9 +87,9 @@ class FluentMailMessage extends MailMessage
     /**
      * Where every message's sender comes from: the settings feature registers the workspace mail identity here, so each mail built inside a
      * workspace goes from that workspace's sender name and address, with its reply-to; an optional `sign_off` closes the message and an optional `legal`
-     * line leads its footer. Null restores the platform identity (`mail.from`).
+     * line leads its footer, and an optional `workspace` key scopes "Stop these emails". Null restores the platform identity (`mail.from`).
      *
-     * @param  (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off?: ?string, legal?: ?string})|null  $resolver
+     * @param  (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off?: ?string, legal?: ?string, workspace?: int|string|null})|null  $resolver
      */
     public static function resolveIdentityUsing(?Closure $resolver): void
     {
@@ -78,14 +100,14 @@ class FluentMailMessage extends MailMessage
      * Where the platform's saved footer values come from (Brand::mailBrand()): the settings feature registers its Platform mail page here. Called as each
      * mail renders, so a save reaches a long-running worker's next mail. Null leaves the footer as configured.
      *
-     * @param  (Closure(): array{mailing_address?: ?string, credit_text?: ?string, credit_url?: ?string})|null  $saved
+     * @param  (Closure(): array{mailing_address?: ?string, credit_text?: ?string})|null  $saved
      */
     public static function platformFooterUsing(?Closure $saved): void
     {
         self::$platformFooter = $saved;
     }
 
-    /** @return array{mailing_address?: ?string, credit_text?: ?string, credit_url?: ?string} the platform's saved footer values; empty when none are registered */
+    /** @return array{mailing_address?: ?string, credit_text?: ?string} the platform's saved footer values; empty when none are registered */
     public static function platformFooter(): array
     {
         return self::$platformFooter ? (self::$platformFooter)() : [];
@@ -134,7 +156,18 @@ class FluentMailMessage extends MailMessage
         return $this->applyIdentity($member);
     }
 
-    /** Inbox-preview text after the subject (hidden in the body, omitted from the text part). */
+    /**
+     * The workspace this mail is sent for, when the identity resolver doesn't know it (mail built outside the workspace's request). With the From address and
+     * name it scopes "Stop these emails", so stopping one workspace's mail never stops another's that shares the platform's From address.
+     */
+    public function forWorkspace(int|string|null $workspace): static
+    {
+        $this->workspaceKey = $workspace === null || $workspace === '' ? null : (string) $workspace;
+
+        return $this;
+    }
+
+    /** Inbox-preview text after the subject: the layout puts it first in the body, hidden, so an inbox previews it rather than the header's alt text. Omitted from the text part. */
     public function preheader(string $text): static
     {
         $this->preheaderText = $text;
@@ -142,21 +175,54 @@ class FluentMailMessage extends MailMessage
         return $this;
     }
 
-    /** Mail a person cannot opt out of (a password reset, an address check): the footer leaves out the manage-notifications link. */
+    /**
+     * Who reads this mail: ACCOUNT (the default), GUEST or REQUESTED. Mail to someone with no account must say GUEST: "Manage your account" would point at an
+     * account page they can't open, so they get "Stop these emails" instead, and the mailer skips a send they stopped.
+     */
+    public function recipient(string $type): static
+    {
+        if (! in_array($type, [self::ACCOUNT, self::GUEST, self::REQUESTED], true)) {
+            throw new \InvalidArgumentException('A mail recipient is account, guest or requested, not "'.$type.'".');
+        }
+        $this->recipient = $type;
+
+        return $this;
+    }
+
+    /** Mail the reader just asked for (a sign-in code, a password reset, an address check): recipient(REQUESTED), only the support address in the footer. */
     public function security(bool $security = true): static
     {
-        $this->securityMail = $security;
+        return $this->recipient($security ? self::REQUESTED : self::ACCOUNT);
+    }
+
+    /**
+     * Mail to someone with no account here (an on-demand recipient, `Notification::route('mail', …)`: a client sent a report, an invitee): recipient(GUEST), so
+     * the footer reads "Stop these emails" in place of "Manage your account", and keeps the brand and the sender.
+     */
+    public function external(bool $external = true): static
+    {
+        return $this->recipient($external ? self::GUEST : self::ACCOUNT);
+    }
+
+    /** The customer this mail is sent for, such as the business an invoice is from: the footer's legal line starts "Sent for {customer} · ". Null or blank for none. */
+    public function sentFor(?string $customer): static
+    {
+        $this->sentFor = $customer !== null && trim($customer) !== '' ? trim($customer) : null;
 
         return $this;
     }
 
     /**
-     * Mail to someone with no account here (an on-demand recipient, `Notification::route('mail', …)`: a client sent a report): the footer leaves out the
-     * manage-notifications link, which points at an account page they can't open, and keeps the brand and the sender. The same switch as security().
+     * Commercial mail (an offer, a newsletter, anything CASL or CAN-SPAM counts as a commercial electronic message): the footer adds "Unsubscribe", linking
+     * `$unsubscribeUrl`, else the signed "Stop these emails" link (a guest's footer already has that one, so it adds nothing), and the mailer skips a send its
+     * reader stopped (MailSuppressions).
      */
-    public function external(bool $external = true): static
+    public function commercial(?string $unsubscribeUrl = null): static
     {
-        return $this->security($external);
+        $this->commercial = true;
+        $this->unsubscribeUrl = $unsubscribeUrl;
+
+        return $this;
     }
 
     public function headline(string $text): static
@@ -210,7 +276,9 @@ class FluentMailMessage extends MailMessage
     {
         $facts = array_filter($facts, fn (mixed $value): bool => $value !== null && $value !== '');
 
-        return $facts === [] ? $this : $this->compose('markdown', fn (Closure $e): string => implode("  \n", array_map(fn (string|int $label, mixed $value): string => '**'.$e((string) $label).':** '.$e((string) $value), array_keys($facts), $facts)));
+        $lines = fn (string $bold, Closure $e): string => implode("  \n", array_map(fn (string|int $label, mixed $value): string => $bold.$e((string) $label).':'.$bold.' '.$e((string) $value), array_keys($facts), $facts));
+
+        return $facts === [] ? $this : $this->compose('markdown', fn (Closure $e): string => $lines('**', $e), fn (Closure $e): string => str_replace("  \n", "\n", $lines('', $e)));
     }
 
     /** @param  list<string>  $headers  @param  list<list<scalar|null>>  $rows */
@@ -240,13 +308,13 @@ class FluentMailMessage extends MailMessage
     /** A highlighted panel with a bold lead-in, e.g. callout('Heads up', 'The link expires tomorrow.'). */
     public function callout(string $title, string $text): static
     {
-        return $this->compose('panel', fn (Closure $e): string => '**'.$e($title).'**  '."\n".$e($text));
+        return $this->compose('panel', fn (Closure $e): string => '**'.$e($title).'**  '."\n".$e($text), fn (Closure $e): string => $title."\n".$text);
     }
 
     /** A quiet italic aside. */
     public function note(string $text): static
     {
-        return $this->compose('markdown', fn (Closure $e): string => '*'.$e($text).'*');
+        return $this->compose('markdown', fn (Closure $e): string => '*'.$e($text).'*', fn (Closure $e): string => $text);
     }
 
     /** @param  iterable<string>  $items */
@@ -307,6 +375,7 @@ class FluentMailMessage extends MailMessage
         }
         $this->signOff = $identity['sign_off'] ?? null;
         $this->legalLine = $identity['legal'] ?? null;
+        $this->workspaceKey ??= filled($identity['workspace'] ?? null) ? (string) $identity['workspace'] : null;
         $this->replyTo = [];
         if ($identity['reply_to'] !== null) {
             $this->replyTo($identity['reply_to']['address'], $identity['reply_to']['name']);
@@ -377,7 +446,7 @@ class FluentMailMessage extends MailMessage
     /** @return array<string, mixed> */
     public function data(): array
     {
-        $data = [...parent::data(), 'blocks' => $this->blocks, 'preheader' => $this->preheaderText, 'security' => $this->securityMail, 'kitBrand' => $this->kitBrand, 'legal' => $this->legalLine, 'actionFallback' => $this->actionFallback];
+        $data = [...parent::data(), 'blocks' => $this->blocks, 'preheader' => $this->preheaderText, 'kitBrand' => $this->kitBrand, 'legal' => $this->legalLine, 'kitRecipient' => $this->recipient, 'kitCommercial' => $this->commercial, 'kitUnsubscribe' => $this->unsubscribeUrl, 'kitSentFor' => $this->sentFor, 'kitWorkspace' => $this->workspaceKey, 'actionFallback' => $this->actionFallback];
         // The sign-off as its lines, each escaped, kept on its own line: a hard break between them in the html part.
         $lines = $this->signOff === null ? [] : (preg_split('/\R/', $this->signOff) ?: []);
         $data['signOff'] = $lines === [] ? null : ['markdown' => implode("  \n", array_map(self::escape(...), $lines)), 'plain' => implode("\n", $lines)];
@@ -400,6 +469,21 @@ class FluentMailMessage extends MailMessage
     public function __call($method, $parameters)
     {
         return $this->macroCall($method, $parameters);
+    }
+
+    /**
+     * Whether the HTML layout mail renders with is the kit's, which prints the preheader first in the body. Without the kit's branded views (or under a host's
+     * published layout) the fluent view keeps the preheader in the message instead, so it is never lost.
+     */
+    public static function layoutHasPreheader(): bool
+    {
+        foreach ((array) config('mail.markdown.paths', []) as $path) {
+            if (is_file($layout = rtrim((string) $path, '/').'/html/layout.blade.php')) {
+                return realpath($layout) === realpath(dirname(__DIR__, 2).'/resources/views/mail/html/layout.blade.php');
+            }
+        }
+
+        return false;
     }
 
     /** Makes the generic view and the preheader component resolvable. Idempotent; the host's own mail paths keep priority. */
@@ -455,13 +539,15 @@ class FluentMailMessage extends MailMessage
 
     /**
      * A block built from user text twice: `content` with escape() for the HTML part's markdown, and `plain` with the text as given for the text part (a plain-text
-     * mail shows it verbatim; the text render decodes the one HTML escape Blade adds there).
+     * mail shows it verbatim; the text render decodes the one HTML escape Blade adds there). `$plain` builds the text part instead when the Markdown has
+     * emphasis that would print as `**` there.
      *
      * @param  Closure(Closure(string): string): string  $build
+     * @param  (Closure(Closure(string): string): string)|null  $plain
      */
-    private function compose(string $type, Closure $build): static
+    private function compose(string $type, Closure $build, ?Closure $plain = null): static
     {
-        return $this->block($type, $build(self::escape(...)), ['plain' => $build(fn (string $text): string => $text)]);
+        return $this->block($type, $build(self::escape(...)), ['plain' => ($plain ?? $build)(fn (string $text): string => $text)]);
     }
 
     /** @param  array<string, mixed>  $extra */

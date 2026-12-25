@@ -1,8 +1,9 @@
-{{-- `manage`: false leaves out the manage-notifications link, for mail a person cannot opt out of (a password reset, an address check). --}}
-{{-- `legal`: the workspace's line that leads the footer (its name and mailing address), or null. --}}
-@props(['manage' => true, 'brand' => null, 'legal' => null])
+{{-- `recipient`: account, guest or requested (FluentMailMessage::recipient()), which picks the footer's links. `commercial` adds "Unsubscribe" (to `unsubscribe`, else the stop link). --}}
+{{-- `legal`: the workspace's line that leads the footer (its name and mailing address), or null. `sentFor`: the customer the mail is sent for, which starts the footer's legal line. --}}
+{{-- `preheader`: the inbox preview text, which the layout puts first in the body, hidden. --}}
+@props(['recipient' => 'account', 'commercial' => false, 'unsubscribe' => null, 'sentFor' => null, 'brand' => null, 'legal' => null, 'preheader' => null])
 @php($brand ??= \Tey\Kit\Brand::mailBrand())
-<x-mail::layout :brand="$brand">
+<x-mail::layout :brand="$brand" :preheader="$preheader">
 {{-- Header --}}
 <x-slot:header>
 <x-mail::header :url="config('app.url')" :brand="$brand">
@@ -24,6 +25,6 @@
 
 {{-- Footer --}}
 <x-slot:footer>
-<x-mail::footer :manage="$manage" :brand="$brand" :legal="$legal" />
+<x-mail::footer :recipient="$recipient" :commercial="$commercial" :unsubscribe="$unsubscribe" :sent-for="$sentFor" :brand="$brand" :legal="$legal" />
 </x-slot:footer>
 </x-mail::layout>

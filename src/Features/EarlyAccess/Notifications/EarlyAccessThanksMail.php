@@ -29,7 +29,7 @@ class EarlyAccessThanksMail extends Notification
         $signer = (string) ($mail['signature']['name'] ?? null ?: config('mail.from.name') ?: config('app.name'));
         $replyTo = (string) (config('kit.early_access.reply_to') ?: config('mail.from.address'));
 
-        // external(): they have no account, so the footer has no manage-notifications link.
+        // external(): they have no account, so the footer offers "Stop these emails", never a link to an account.
         $message = (new FluentMailMessage)
             ->external()
             ->subject($words((string) ($mail['subject'] ?? 'Thanks for asking about :app')))

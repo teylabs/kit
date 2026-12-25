@@ -33,6 +33,7 @@ use Tey\Kit\Features\Mcp\McpProvider;
 use Tey\Kit\Features\PackageMigrator;
 use Tey\Kit\Features\SessionUi\SessionUiPageLayouts;
 use Tey\Kit\Features\SessionUi\SessionUiProvider;
+use Tey\Kit\Features\Settings\Mail\PlatformMail;
 use Tey\Kit\Features\Shell\ShellProvider;
 use Tey\Kit\Features\Workspaces\WorkspacesProvider;
 use Tey\Kit\Features\WorkspaceUi\WorkspaceUiProvider;
@@ -125,6 +126,19 @@ class HostPageLayoutsProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(PageLayouts::class, HostPageLayouts::class);
+    }
+}
+/** An account mail through the kit's mail views (FluentMailMessage), for the operator checks at send time. */
+class HostOperatorNote extends Illuminate\Notifications\Notification
+{
+    public function via(object $notifiable): array
+    {
+        return ['mail'];
+    }
+
+    public function toMail(object $notifiable): Tey\Kit\Mail\FluentMailMessage
+    {
+        return (new Tey\Kit\Mail\FluentMailMessage)->subject('Your statement')->paragraph('Your statement is ready.');
     }
 }
 function health(Application $app): ?string
@@ -224,7 +238,7 @@ try {
     // address, and an opted-in /up stays green. Left out of config/brand.php, the kit's '/terms' and '/privacy' still are placeholders.
     $real = ['logomark' => '/mark.svg', 'accent' => '#0f766e', 'hello_email' => 'hi@acme.test', 'support_email' => 'help@acme.test', 'privacy_email' => 'privacy@acme.test', 'mail_from_address' => 'mail@acme.test', 'legal_name' => 'Acme Ltd', 'postal_address' => '2 Real Road'];
     $hidden = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand' => [...$real, 'terms_url' => null, 'privacy_url' => null]], [], 'Acme');
-    check(Brand::placeholders() === [] && $hidden['config']->get('mail.from.name') === 'Acme' && $hidden['config']->get('mail.brand.address') === '2 Real Road' && str_contains((string) $hidden['config']->get('mail.brand.sender'), '2 Real Road'), 'terms_url and privacy_url set to null: no placeholders, mail is branded and its footer carries the postal address');
+    check(Brand::placeholders() === [] && $hidden['config']->get('mail.from.name') === 'Acme' && $hidden['config']->get('mail.brand.address') === '2 Real Road' && $hidden['config']->get('mail.brand.mail_credit') === 'Acme, by Acme Ltd', 'terms_url and privacy_url set to null: no placeholders, mail is branded and its footer carries the postal address and the credit');
     check(array_column(Brand::webFooter()['links'], 'label') === ['Privacy requests'], 'terms_url and privacy_url set to null: the web footer leaves both links out');
     $optIn = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], ['brand_mail' => true, 'brand' => [...$real, 'terms_url' => null, 'privacy_url' => null, 'privacy_email' => null]], [], 'Acme');
     $message = health($optIn);
@@ -249,6 +263,60 @@ try {
     $quiet['config']->set('kit.health.deep', true);
     $status = $up();
     check($status === 500 && array_filter($queries, fn (string $sql): bool => str_contains($sql, "'users'")) !== [], 'with kit.health.deep, /up queries the tables and answers 500 while they are missing ('.$status.', '.count($queries).' queries)');
+    // In production, /up never judges the operator (legal name, postal address, support contact): the address may be saved in Settings › Platform mail, which only
+    // the database knows. kit:preflight and send time judge it, with the saved row. A migrated app: the settings table exists, and PlatformMail hasn't yet cached
+    // whether it does, so a check that read the saved row would query.
+    $operatorApp = function (array $config, ?string $saved = null): array {
+        $app = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'shell'], $config, [], 'Acme');
+        $app['env'] = 'production';
+        $app['config']->set(['mail.default' => 'array', 'mail.mailers.array' => ['transport' => 'array']]);
+        // Blade's component tags in the mail views ask the app for its namespace, which it reads from composer.json.
+        file_put_contents($app->basePath('composer.json'), json_encode(['autoload' => ['psr-4' => ['App\\' => 'app/']]]));
+        $app['db']->connection()->getSchemaBuilder()->create('settings', function (Illuminate\Database\Schema\Blueprint $table): void {
+            $table->string('group');
+            $table->string('name');
+            $table->boolean('locked')->default(false);
+            $table->json('payload');
+            $table->timestamps();
+        });
+        if ($saved !== null) {
+            $app['db']->table('settings')->insert(['group' => 'kit', 'name' => 'mail.platform', 'locked' => false, 'payload' => json_encode(['mailing_address' => $saved, 'credit_text' => null])]);
+        }
+        (new ReflectionProperty(PlatformMail::class, 'migrated'))->setValue(null, null);
+        $app['router']->get('/up', Illuminate\Foundation\Http\HealthCheck::class);
+        $app['router']->getRoutes()->refreshNameLookups();
+        $queries = [];
+        $app['db']->listen(function ($query) use (&$queries): void {
+            $queries[] = $query->sql;
+        });
+        $status = $app->make(Illuminate\Contracts\Http\Kernel::class)->handle(Illuminate\Http\Request::create('https://host.test/up'))->getStatusCode();
+        $upQueries = $queries;
+        $send = function () use ($app): string {
+            try {
+                (new Illuminate\Notifications\AnonymousNotifiable)->route('mail', 'client@example.test')->notifyNow(new HostOperatorNote);
+            } catch (Throwable $error) {
+                return $error->getMessage();
+            }
+            $messages = iterator_to_array($app['mailer']->getSymfonyTransport()->messages());
+
+            return $messages === [] ? '' : (string) end($messages)->getOriginalMessage()->getHtmlBody();
+        };
+
+        return [$app, $status, $upQueries, $send];
+    };
+    $operator = [...$real, 'terms_url' => null, 'privacy_url' => null, 'postal_address' => null];
+    [$app, $status, $queries, $send] = $operatorApp(['brand_mail' => true, 'brand' => $operator], '9 Saved Lane, Springfield');
+    $html = $send();
+    check($status === 200 && $queries === [], 'production, brand_mail true, postal_address null and the address saved in Settings: /up answers 200 with no query ('.$status.', '.count($queries).' queries: '.implode('; ', $queries).')');
+    check(str_contains($html, '9 Saved Lane, Springfield') && ! str_contains($html, 'Mail refused') && ($app->make('kit.mail-problems'))() === [], 'the same app sends account mail with the saved address in its footer, and kit:preflight names no mail problem');
+    [$app, $status, $queries, $send] = $operatorApp(['brand' => $operator], '9 Saved Lane, Springfield');
+    $html = $send();
+    check($status === 200 && $queries === [] && $app['config']->get('mail.from.name') === 'Acme' && str_contains($html, '9 Saved Lane, Springfield'), 'brand_mail unset, postal_address null and the address saved in Settings: branded mail is on (the operator\'s keys never switch it off), /up 200 with no query, the saved address in the footer');
+    [$app, $status, $queries, $send] = $operatorApp(['brand_mail' => true, 'brand' => [...$operator, 'postal_address' => '2 Real Road', 'legal_name' => null]]);
+    $refused = $send();
+    check($status === 200 && $queries === [] && ($app->make('kit.mail-problems'))() === ['no legal name (kit.brand.legal_name)'] && str_contains($refused, 'Mail refused') && str_contains($refused, 'no legal name'), 'a truly missing legal name: /up answers 200 with no query, kit:preflight\'s probe names it, and account mail is refused at send time');
+    [$app, $status, $queries, $send] = $operatorApp(['brand' => [...$operator, 'postal_address' => '2 Real Road', 'legal_name' => null]]);
+    check($app['config']->get('mail.from.name') === 'Acme' && str_contains($send(), 'Mail refused'), 'brand_mail unset with a missing legal name: branded mail stays on and refuses, never falling back to the host\'s unbranded mail');
 
     // Nothing the kit schedules runs by default, and each runs on the pace its config names (schedule:list, as an app's scheduler reads it).
     $listed = function (Application $app): array {

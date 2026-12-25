@@ -57,6 +57,8 @@ use Tey\Kit\Features\WorkspaceUi\WorkspaceUiProvider;
 use Tey\Kit\Fonts;
 use Tey\Kit\Mail\FluentMailMessage;
 use Tey\Kit\Mail\InlineBrandImages;
+use Tey\Kit\Mail\MailSuppressions;
+use Tey\Kit\Mail\SuppressMailCommand;
 use Tey\Kit\PassportKeys;
 use Tey\Kit\Search\SearchWorkspace;
 
@@ -280,9 +282,36 @@ final class FeaturesServiceProvider extends ServiceProvider
     }
 
     /** The brand reaches mail: the sender is always the product's name, replies go to the hello address, and the mail views are the kit's branded ones. */
-    private function bootBrand(): void
+    private function bootBrand(bool $core): void
     {
         Brand::applyToMail();
+        // "Stop these emails" (core migrates its table): the signed stop route, and the send-time swap of its link that skips a stopped guest or commercial send.
+        if ($core) {
+            Event::listen(MessageSending::class, [MailSuppressions::class, 'handle']);
+            $this->app->make(Registry::class)->routes(dirname(__DIR__).'/Mail/routes/mail.php', null);
+            // Its page is kit::mail-stop (mcp registers the same namespace for its own page; a second path to the same views is harmless).
+            $this->loadViewsFrom(dirname(__DIR__, 2).'/resources/views', 'kit');
+            // For a stop request that reached the support address (or a client's List-Unsubscribe mailto:).
+            $this->commands([SuppressMailCommand::class]);
+        }
+        // For core's deploy preflight: the host's published mail views that replace the kit's (a published footer or layout drops the kit's footer, and with it
+        // the operator's lines and the stop link).
+        $this->app->instance('kit.mail-view-overrides', function (): array {
+            $kit = realpath(dirname(__DIR__, 2).'/resources/views/mail');
+            $files = [];
+            foreach ((array) config('mail.markdown.paths', []) as $path) {
+                if (realpath((string) $path) === $kit || ! is_dir((string) $path)) {
+                    continue;
+                }
+                foreach (['html/layout', 'html/message', 'html/footer', 'html/header', 'text/message', 'text/footer'] as $view) {
+                    if (is_file($file = rtrim((string) $path, '/').'/'.$view.'.blade.php')) {
+                        $files[] = $file;
+                    }
+                }
+            }
+
+            return $files;
+        });
         // The brand's images in mail (the header's lockup, a host view's mark) are local PNGs sent inline (CID attachments), never remote or data images.
         Event::listen(MessageSending::class, [InlineBrandImages::class, 'handle']);
         // Appended: a host's published resources/views/vendor/mail keeps priority over the kit's branded views.
@@ -304,8 +333,10 @@ final class FeaturesServiceProvider extends ServiceProvider
         $features = $this->features();
         // Branded mail: explicit true or false wins. Unset, session-ui turns it on only once the brand is filled in (no placeholders left), so a host with its own
         // branding is never sent half-branded mail. /up fails on unresolved placeholders only when the host OPTED IN (brand_mail true): a default never takes /up red.
+        // Neither asks for the operator's keys: a missing legal name, address or support contact never falls back to unbranded mail; send time refuses it in
+        // production (kit:preflight names it first), and an address saved in Settings › Platform mail, which only the database knows, counts.
         $brandMail = config('kit.brand_mail');
-        $branded = $brandMail === true || ($brandMail === null && in_array('session-ui', $features, true) && Brand::placeholders() === []);
+        $branded = $brandMail === true || ($brandMail === null && in_array('session-ui', $features, true) && Brand::placeholders(false) === []);
         $placeholderCheck = $brandMail === true;
         // The workspace column checks are cached across requests (WorkspaceColumns); any migration, up or down, may change them, so it forgets them (and the request's).
         // A braced closure, never an arrow function: a listener that returns false stops the event, so CatalogSync (below) would never run after a migrate.
@@ -320,7 +351,7 @@ final class FeaturesServiceProvider extends ServiceProvider
             // (workspaces), they read as the runtime role and check its grants (Rls::ungranted), so a restore that left them out reports down.
             $rls = in_array('workspaces', $features, true);
             $health = static fn (): HealthChecks => new HealthChecks(
-                $placeholderCheck ? Brand::placeholders(...) : static fn (): array => [],
+                $placeholderCheck ? static fn (): array => Brand::placeholders(false) : static fn (): array => [],
                 $features,
                 $rls ? static fn (): ?string => Rls::enabled() ? Rls::connection() : null : null,
                 $rls ? static fn (string $connection): array => array_map(fn (object $row): string => $row->name, Rls::ungranted(DB::connection($connection))) : null,
@@ -329,6 +360,8 @@ final class FeaturesServiceProvider extends ServiceProvider
             Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => $health()->handle($event));
             $this->app->instance('kit.database-problems', fn (): array => $health()->databaseFailures());
         }
+        // For core's deploy preflight: what the platform mail's footer lacks, which refuses every kit mail in production (only with the kit's branded mail on).
+        $this->app->instance('kit.mail-problems', fn (): array => $branded ? Brand::mailProblems(Brand::mailBrand()) : []);
         $this->commands([PreflightCommand::class, QueryReportCommand::class, FirstRunDemoCommand::class, CacheCommand::class, ClearCommand::class]);
         $this->optimizes('structure-scouts:cache', 'structure-scouts:clear', 'kit-structure-scouts');
         // Nothing to cache since 0.18 (the features are config); kept so a deploy's `optimize` and `optimize:clear` still find them.
@@ -348,7 +381,7 @@ final class FeaturesServiceProvider extends ServiceProvider
             $blade->anonymousComponentPath(dirname(__DIR__, 2).'/resources/views/components', 'kit');
         });
         if ($branded) {
-            $this->bootBrand();
+            $this->bootBrand(in_array('core', $features, true));
         }
         // The domain models (kit.models): a configured class that is not a model with its contract, or a feature adopted in part, stops the boot in local
         // and testing and is logged elsewhere, where the kit falls back to nothing: each read through that model fails on its own.

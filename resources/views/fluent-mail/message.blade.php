@@ -1,5 +1,5 @@
-<x-mail::message :manage="! ($security ?? false)" :brand="$kitBrand ?? null" :legal="$legal ?? null">
-@if (filled($preheader))
+<x-mail::message :recipient="$kitRecipient ?? 'account'" :commercial="$kitCommercial ?? false" :unsubscribe="$kitUnsubscribe ?? null" :sent-for="$kitSentFor ?? null" :brand="$kitBrand ?? null" :legal="$legal ?? null" :preheader="$preheader ?? null">
+@if (filled($preheader ?? null) && ! \Tey\Kit\Mail\FluentMailMessage::layoutHasPreheader())
 <x-mail::preheader>{{ $preheader }}</x-mail::preheader>
 @endif
 
