@@ -404,10 +404,13 @@
 }
 
 :where(:root) {
-    /* Neutral follows the theme's muted surface, so it matches the theme in light and dark. */
-    --kit-tone-neutral-bg: var(--muted);
-    --kit-tone-neutral-border: var(--border);
-    --kit-tone-neutral-fg: var(--muted-foreground);
+    /*
+     * Every tone is its own fixed colours, neutral included: on the theme's --muted pair it took the host's contrast (shadcn's default muted-foreground on
+     * muted is 4.34:1, under AA), so neutral is Tailwind's neutral greys, the family of its dot.
+     */
+    --kit-tone-neutral-bg: #f5f5f5;
+    --kit-tone-neutral-border: #e5e5e5;
+    --kit-tone-neutral-fg: #525252;
     --kit-tone-success-bg: #f0fdf4;
     --kit-tone-success-border: #bbf7d0;
     --kit-tone-success-fg: #166534;
@@ -449,6 +452,9 @@
 }
 
 :where(.dark) {
+    --kit-tone-neutral-bg: #262626;
+    --kit-tone-neutral-border: #404040;
+    --kit-tone-neutral-fg: #d4d4d4;
     --kit-tone-success-bg: #052e16;
     --kit-tone-success-border: #166534;
     --kit-tone-success-fg: #bbf7d0;

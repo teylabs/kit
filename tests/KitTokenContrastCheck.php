@@ -176,6 +176,17 @@ foreach ($sources as [$label, $file, $variant, $lead, $tail]) {
     check($worstText[0] >= 4.5, sprintf('%s hatch at %d%%: text on a stripe is at least %.2f:1 (%s; 4.5:1)', $label, $share * 100, ...$worstText));
     check($worstStripe[0] >= 1.3, sprintf('%s hatch at %d%%: a stripe stands off its fill by at least %.2f:1 (%s; 1.3:1, visible at 1x)', $label, $share * 100, ...$worstStripe));
 }
+// The named tones (Badge, Feedback/tones.ts): each tone's text on its fill keeps 4.5:1, light and dark, and every fill, edge and text is the kit's own colour
+// in both blocks, never a theme token: neutral was the theme's --muted pair, so a host theme set its contrast (shadcn's default pair is 4.34:1).
+foreach ($hatchThemes as $theme => $tokens) {
+    foreach (['neutral', 'info', 'success', 'warning', 'error', 'purple', 'teal', 'pink', 'orange', 'slate'] as $tone) {
+        foreach (['bg', 'border', 'fg'] as $part) {
+            check(preg_match('/\A#[0-9a-f]{6}\z/i', $tokens["kit-tone-{$tone}-{$part}"] ?? '') === 1 && ($theme === 'light' || array_key_exists("kit-tone-{$tone}-{$part}", $all(':where(.dark)'))), "{$theme}: --kit-tone-{$tone}-{$part} is a colour of the kit's own, not a theme token");
+        }
+        $ratio = contrast($tokens["kit-tone-{$tone}-fg"], $tokens["kit-tone-{$tone}-bg"]);
+        check($ratio >= 4.5, sprintf('%s: the %s Badge\'s text on its fill is %.2f:1 (4.5:1)', $theme, $tone, $ratio));
+    }
+}
 // Toast translucency (v0.140.0): every kit toast's surface is `--kit-toast-opacity` of its token over a backdrop blur. The worst a busy page can put
 // behind it is pure black or pure white (the composite's luminance is monotonic in the backdrop's), so each toast's text, icon and action is checked on its
 // surface composited over both, light and dark, at 4.5:1: the kit's Toaster (each type's tone foreground on its tone background: title, description, icon

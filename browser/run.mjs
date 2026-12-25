@@ -3288,6 +3288,34 @@ test('Named tones: ten distinct badge and dot colours, light and dark; a dot is 
     }
 });
 
+// Neutral drew the theme's --muted pair, so a host theme set its contrast: shadcn-vue's defaults put its text at 4.34:1 (the Setup page's badges).
+test('Every Badge keeps 4.5:1 under a host theme (shadcn-vue\'s default tokens over kit.css), neutral included, light and dark, and axe passes with contrast', async () => {
+    for (const query of ['tones&host', 'tones=dark&host']) {
+        await tones(query, async tab => {
+            const read = await tab.evaluate(() => {
+                const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+                const luminance = (colour) => {
+                    canvas.clearRect(0, 0, 1, 1);
+                    canvas.fillStyle = colour;
+                    canvas.fillRect(0, 0, 1, 1);
+                    const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map(v => v / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+                    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                };
+                return [...document.querySelectorAll('[data-row]')].map(row => {
+                    const badge = getComputedStyle(row.querySelector('[data-badge]'));
+                    const [text, fill] = [luminance(badge.color), luminance(badge.backgroundColor)];
+                    return { tone: row.dataset.row, ratio: (Math.max(text, fill) + 0.05) / (Math.min(text, fill) + 0.05), muted: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() };
+                });
+            });
+            assert.equal(read[0].muted, query.includes('dark') ? 'oklch(0.269 0 0)' : 'oklch(0.97 0 0)', `${query}: the host theme's --muted is on the page`);
+            for (const { tone, ratio } of read) assert.ok(ratio >= 4.5, `${query}: the ${tone} Badge's text is ${ratio.toFixed(2)}:1 on its fill (4.5:1)`);
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) })));
+            assert.deepEqual(violations, [], `${query}: axe with contrast`);
+        });
+    }
+});
+
 test('Named tones have no axe violations, colour contrast included, light and dark', async () => {
     for (const query of ['tones', 'tones=dark']) {
         await tones(query, async tab => {
