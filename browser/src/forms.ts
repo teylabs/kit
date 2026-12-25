@@ -1,5 +1,5 @@
-import { createInertiaApp } from '@inertiajs/vue3';
-import { createApp, h, ref } from 'vue';
+import { createInertiaApp, router } from '@inertiajs/vue3';
+import { type SetupContext, Suspense, createApp, h, ref } from 'vue';
 import './app.css';
 import Toaster from '@/components/Kit/Feedback/Toaster.vue';
 import General from '@/pages/Workspace/Settings/General/Page.vue';
@@ -54,8 +54,18 @@ const shell = {
 const shellTitle = ref(true);
 (window as unknown as { kitShellTitle: (on: boolean) => void }).kitShellTitle = (on) => { shellTitle.value = on; };
 const Shell = { render() { return h(WorkspaceLayout, { shell, documentTitle: shellTitle.value }, this.$slots); } };
+// window.kitVisit(url): an Inertia visit, for a page that has no link to where the test goes.
+(window as unknown as { kitVisit: (url: string) => void }).kitVisit = (url) => router.visit(url);
+// `&overlap`: a host whose outermost persistent layout is a <Suspense> boundary, and whose pages outside Account sit in another wrapper around the same
+// Workspace Layout. A visit between the two swaps Suspense's child, so Suspense mounts the new Workspace Layout (which writes the title) before it unmounts
+// the old one: for a moment both are mounted.
+const overlap = new URLSearchParams(window.location.search).has('overlap');
+const OtherShell = { render() { return h(WorkspaceLayout, { shell, documentTitle: shellTitle.value }, this.$slots); } };
+const Boundary = { setup: (_: unknown, { slots }: SetupContext) => () => h(Suspense, null, { default: () => slots.default?.() }) };
+// `&async` adds an async component inside each Workspace Layout: Suspense then keeps the old one mounted across a flush, so its watcher sees the new page.
+const slow = new URLSearchParams(window.location.search).has('async') ? [{ async setup(_: unknown, { slots }: SetupContext) { await new Promise((done) => setTimeout(done, 50)); return () => slots.default?.(); } }] : [];
 const layout = new URLSearchParams(window.location.search).has('shell')
-    ? (name: string) => (name.startsWith('Workspace/Account/') ? [Shell, AccountLayout] : Shell)
+    ? (name: string) => (overlap ? (name.startsWith('Workspace/Account/') ? [Boundary, Shell, AccountLayout, ...slow] : [Boundary, OtherShell, ...slow]) : name.startsWith('Workspace/Account/') ? [Shell, AccountLayout] : Shell)
     : undefined;
 const lazy = new URLSearchParams(window.location.search).has('lazy');
 // Account › Notifications (kit.notification_centre.preferences): the app hands over inertiaui/notifications' NotificationCenter and NotificationPreferences, as
@@ -65,8 +75,12 @@ bridgeNotificationCentre(search.has('unbridged') ? { NotificationCenter } : { No
 if (search.has('dark')) document.documentElement.classList.add('dark');
 const response = await fetch(window.location.href, { headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' } });
 const initial = await response.json();
+// `&titled`: a host's own title callback, as Laravel's starter kit has. Inertia's head manager then always holds a title of its own, and each head update
+// removes every <title> it doesn't manage.
+const titled = new URLSearchParams(window.location.search).has('titled');
 createInertiaApp({
     page: initial,
+    ...(titled ? { title: (title: string) => (title ? `${title} - Example Product` : 'Example Product') } : {}),
     // `&lazy`: each page resolves a task later, as a host's code-split import() does.
     resolve: (component: string) => (lazy ? new Promise((done) => setTimeout(() => done(pages[component]))) : pages[component]),
     ...(layout ? { layout } : {}),

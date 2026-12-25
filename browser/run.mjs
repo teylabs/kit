@@ -16127,6 +16127,47 @@ test('Account sections in the shell: Back and Forward restore the document title
     });
 });
 
+// A visit that changes the persistent layouts, from [Shell] (the notes wall) to [Shell, AccountLayout] (Account › Profile) and back, and a full load of each:
+// the tab ends on the new page's kit title, in the shell's one <title data-kit-title>, read after Inertia's head update has run. `&titled` gives the app a
+// title callback, so Inertia's head manager holds a <title data-inertia> and each update removes every other <title>. `&overlap` puts a <Suspense> boundary
+// outermost and the notes wall in another wrapper, so Suspense mounts the new Workspace Layout (it writes the title) before the old one unmounts: that unmount
+// must leave the new title alone. `&async` adds an async component inside each, so the old one stays mounted across a flush and its watcher sees the new
+// page: it must not take the title back.
+test('Shell title: a visit from [Shell] to [Shell, AccountLayout] and a full load both end with the new page\'s kit title', async () => {
+    const notes = notesWall();
+    const profile = profileAccount();
+    const framed = (name, page) => () => {
+        const shown = page();
+        return { ...shown, props: { ...shown.props, layout: { ...shown.props.layout, documentTitle: `${name} · Example Product`, breadcrumbs: [], navigation: [], navigationHeader: null } } };
+    };
+    const pages = { Notes: framed('Notes', notes.pages.Notes), Profile: framed('Profile', profile.pages.Profile) };
+    for (const query of ['&shell', '&shell&titled', '&shell&overlap&titled', '&shell&overlap&async&titled']) {
+        await accountPage({ start: 'Notes', query, routes: [], pages }, async ({ tab }) => {
+            const kitTitle = () => tab.evaluate(() => [document.title, document.head.querySelector('title[data-kit-title]')?.textContent ?? null, document.head.querySelectorAll('title[data-kit-title]').length]);
+            const titled = (name) => [`${name} · Example Product`, `${name} · Example Product`, 1];
+            // Inertia's head update runs on a debounce after each render: with a title callback, its own <title> is there once it has.
+            const settled = async () => {
+                if (query.includes('titled')) await tab.waitForFunction(() => document.head.querySelector('title[data-inertia]') !== null);
+                await tab.waitForTimeout(150);
+            };
+            const load = async (name) => {
+                await tab.goto(`${authUrl}forms.html?form=${name}${query}`);
+                await tab.waitForFunction((name) => document.querySelector('h1')?.textContent.trim() === name, name);
+                await settled();
+                assert.deepEqual(await kitTitle(), titled(name), `${query}: a full load of ${name} shows its kit title after Inertia's head update`);
+            };
+            await load('Notes');
+            for (const [from, to] of [['Notes', 'Profile'], ['Profile', 'Notes']]) {
+                await tab.evaluate((url) => window.kitVisit(url), `/forms.html?form=${to}${query}`);
+                await tab.waitForFunction((name) => new URL(location.href).searchParams.get('form') === name && document.querySelector('h1')?.textContent.trim() === name, to);
+                await settled();
+                assert.deepEqual(await kitTitle(), titled(to), `${query}: the visit from ${from} to ${to} ends with ${to}'s kit title after Inertia's head update`);
+            }
+            await load('Profile');
+        });
+    }
+});
+
 // Under load (`&lazy`: each page resolves a task later, as a code-split import() does; the CPU throttled 6x; the main thread kept busy after each move), ten
 // rounds (`KIT_TITLE_ROUNDS`) of a click, Back, Forward and Back. Every write to the head's <title> elements is recorded: once the sidebar marks a section current, the title
 // names it and nothing writes another, and Inertia renders no <title> of its own in the shell (the shell owns it, so a queued <Head> write cannot land late).
