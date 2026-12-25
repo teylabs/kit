@@ -1,6 +1,6 @@
 # FilterPopover
 
-`<FilterPopover>` (`Kit/Table/FilterPopover.vue`) turns a page toolbar's filters into one control: a secondary sm "Filters" button (the SlidersHorizontal icon and a chevron) that opens a popover of the page's filters. It reads the same declarations as [DataTable](data-table.md)'s toolbar, so a page passes them and nothing else:
+`<FilterPopover>` (`Kit/Table/FilterPopover.vue`) turns a page toolbar's filters into one control: a secondary "Filters" button (the SlidersHorizontal icon and a chevron) at the default 36px, the height of the kit Input and of the toolbar buttons beside it, that opens a popover of the page's filters. It reads the same declarations as [DataTable](data-table.md)'s toolbar, so a page passes them and nothing else:
 
 ```vue
 <FilterPopover :filters="query.choices" resettable />

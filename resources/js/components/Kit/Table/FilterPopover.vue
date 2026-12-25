@@ -199,7 +199,6 @@ const hasPin = computed(
         <template #trigger>
             <Button
                 variant="secondary"
-                size="sm"
                 chevron
                 :aria-label="name"
                 data-filter-popover

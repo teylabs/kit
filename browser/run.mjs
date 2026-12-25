@@ -12774,6 +12774,42 @@ test('DataTable toolbar at 390: the search spans the toolbar and its placeholder
     }
 });
 
+// ── The DataTable toolbar's controls share one height (shell.html?module=1&table&filters): the search, the filter selects (1280) or the Filters button (390)
+// and Columns, row by row, all the kit Input's 36px. KIT_TOOLBAR_HEIGHTS_SCREENSHOT=<path prefix> saves 1280 and 390px.
+test('DataTable toolbar: at 1280 and 390 every control on a row is the same height as the search, Filters included', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${authUrl}shell.html?module=1&table&filters`);
+            await tab.waitForSelector('[data-columns-menu]');
+            const controls = await tab.evaluate(() => {
+                const shown = (el) => el.getClientRects().length > 0;
+                return [...document.querySelectorAll('[data-table-search], [data-table-filter], [data-filter-popover], [data-columns-menu]')].filter(shown).map((el) => {
+                    const box = el.getBoundingClientRect();
+                    return { name: el.matches('[data-table-filter]') ? `filter ${el.dataset.tableFilter}` : el.matches('[data-table-search]') ? 'search' : el.textContent.trim(), top: Math.round(box.top), height: Math.round(box.height * 10) / 10 };
+                });
+            });
+            const names = controls.map((c) => c.name);
+            assert.ok(names.includes('search') && names.includes('Columns') && (width === 390 ? names.some((n) => n.startsWith('Filters')) : names.filter((n) => n.startsWith('filter ')).length === 2), `${width}: the toolbar shows its controls (${JSON.stringify(names)})`);
+            const search = controls.find((c) => c.name === 'search').height;
+            assert.equal(search, 36, `${width}: the search is the kit Input's 36px`);
+            // A row is the controls that overlap vertically, so one a few px shorter and centred still counts as on it.
+            const rows = [];
+            for (const c of [...controls].sort((a, b) => a.top - b.top)) {
+                const row = rows.at(-1);
+                if (row && c.top < Math.max(...row.map((r) => r.top + r.height))) row.push(c);
+                else rows.push([c]);
+            }
+            if (width === 390) assert.ok(rows.some((row) => row.length >= 2), '390: Filters and Columns share a row');
+            for (const row of rows) assert.deepEqual(row.map((c) => [c.name, c.height]), row.map((c) => [c.name, search]), `${width}: every control on the row is ${search}px (${JSON.stringify(row)})`);
+            if (process.env.KIT_TOOLBAR_HEIGHTS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOOLBAR_HEIGHTS_SCREENSHOT}-${width}.png`, clip: { x: 0, y: 0, width, height: 400 } });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── A long workspace name (shell.html?name=…, #1177): from lg the name gives way last, so a very long one ellipsizes only at the switcher's cap (max-w-72),
 // its full name in title; below lg it takes what the bar leaves. Search never goes below its floor and nothing overflows ──
 for (const scheme of ['light', 'dark'])
