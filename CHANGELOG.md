@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.187.1
 
 Patch release: the leave guard holds a link clicked while a save is in flight.
 
