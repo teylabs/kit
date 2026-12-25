@@ -50,7 +50,8 @@ onBeforeUnmount(() => {
     <div class="min-w-0" data-global-search>
         <div v-if="isWide" class="@container relative w-56 xl:w-72 xl:@min-[15rem]:[&_input]:pr-11">
             <SearchBox ref="bar" :url="props.search.url" :label="props.search.label" :placeholder="props.search.placeholder" />
-            <kbd aria-hidden="true" class="pointer-events-none absolute top-2 right-3 hidden rounded border border-border bg-muted px-1 text-xs text-muted-foreground xl:@min-[15rem]:block">⌘K</kbd>
+            <!-- No fill of its own: the hint sits on the field (--shell-bar-field), where --muted-foreground holds 4.5:1; a host's darker --muted would not. -->
+            <kbd aria-hidden="true" class="pointer-events-none absolute top-2 right-3 hidden rounded border border-border px-1 text-xs text-muted-foreground xl:@min-[15rem]:block">⌘K</kbd>
         </div>
         <Sheet v-else v-model:open="sheet">
             <SheetTrigger as-child>

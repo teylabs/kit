@@ -13750,6 +13750,48 @@ test('the shell bar\'s ⌘K hint and the rest of the bar pass axe contrast under
     }
 });
 
+// ── The ⌘K hint reads at 4.5:1 under a host's own muted wash (shell.html?pages=four, 1280px, light and dark): a theme whose --muted is darker than the kit's
+// (Tailwind's gray-200 under gray-500 text, gray-700 under gray-400 in dark) left the hint at about 3.9:1 on its own bg-muted fill, though the same text
+// passes on the field. The hint has no fill of its own now, so it sits on the search field (--shell-bar-field, the card), where the theming rule already
+// holds --muted-foreground at 4.5:1. Read off the hint's text colour and the first opaque fill behind it, and by axe's color-contrast on the search box. At
+// 390px search is a button and draws no hint. `KIT_KBD_SCREENSHOT=<path prefix>` saves the search box in each scheme. ──
+test('global search\'s ⌘K hint is at least 4.5:1 under a host theme with a darker muted wash, light and dark at 1280px, and hidden at 390px', async () => {
+    const theme = ':root{--muted:#e5e7eb;--muted-foreground:#6b7280}.dark{--muted:#374151;--muted-foreground:#9ca3af}';
+    for (const dark of [false, true]) {
+        const scheme = dark ? 'dark' : 'light';
+        const { context, tab, errors } = await openShell('pages=four', 1280, dark);
+        try {
+            await tab.addStyleTag({ content: theme });
+            const kbd = tab.locator('[data-global-search] kbd');
+            assert.equal(await kbd.isVisible(), true, `${scheme}: the ⌘K hint shows at 1280px`);
+            const ratio = await kbd.evaluate((hint) => {
+                const rgba = (value) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = '#000'; c.fillStyle = value; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+                const lum = (c) => { const [r, g, b] = c.slice(0, 3).map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+                // The fill behind the text: the hint's own, else the nearest ancestor's or the field's under it (the hint sits over the input).
+                const input = hint.parentElement.querySelector('input');
+                let fill = null;
+                for (const el of [hint, input, ...(function* () { for (let e = hint.parentElement; e; e = e.parentElement) yield e; })()]) {
+                    const [r, g, b, a] = rgba(getComputedStyle(el).backgroundColor);
+                    if (a === 255) { fill = [r, g, b]; break; }
+                }
+                const [x, y] = [lum(rgba(getComputedStyle(hint).color)), lum(fill)].sort((m, n) => n - m);
+                return (x + 0.05) / (y + 0.05);
+            });
+            assert.ok(ratio >= 4.5, `${scheme}: the hint's text is ${ratio.toFixed(2)}:1 on its fill (4.5:1)`);
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run({ include: [['[data-global-search]']] }, { runOnly: ['color-contrast'] })).violations.map(v => `${v.id}: ${v.nodes.map(n => `${n.target.join(' ')} ${n.any[0]?.data?.contrastRatio ?? ''}`).join(', ')}`));
+            assert.deepEqual(violations, [], `${scheme}: axe color-contrast on the search box`);
+            if (process.env.KIT_KBD_SCREENSHOT) await tab.locator('[data-global-search]').screenshot({ path: `${process.env.KIT_KBD_SCREENSHOT}-${scheme}.png` });
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+        const phone = await openShell('pages=four', 390, dark);
+        try {
+            await phone.tab.addStyleTag({ content: theme });
+            assert.equal(await phone.tab.locator('[data-global-search] kbd').count(), 0, `${scheme}: at 390px search is a button with no hint`);
+        } finally { await phone.context.close(); }
+    }
+});
+
 // The ink bar's own marker, focus ring and phone search button (starter, after v0.49.1): each reads on the bar, under the neutral accent too.
 test('the ink bar\'s current-page marker, search focus outline and phone search button read on the bar (3:1), under ink on the neutral accent, ink and ink-gold, light and dark', async () => {
     const ink = (colour, accent) => inkBar(colour, accent) + `:root{--shell-bar:${colour}}[data-shell-bar]{--shell-bar-foreground:#ffffff}`;
