@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.189.0
 
 Minor release: an account deletion is refused again, by default, while the person is the only member of a workspace (`kit.lifecycle.sole_owner`, a changed default from v0.187.0). It also fixes deletions that failed on tables they didn't clear, and the shell's title on a direct load.
 
