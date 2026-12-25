@@ -50,11 +50,11 @@ A row can be a ListRow (a title, a meta line, a switch, a ⋮ menu): render it w
 
 ## Repeater
 
-`<Repeater draggable>` gives each row a grip next to its Move buttons, when `reorderable` is on and the form isn't locked. A drag and the grip's keys go through the Repeater's own move, so the announcement and the `change` event are the same as for Move down. A nested Repeater's rows never join the outer one's drag. Without `draggable` nothing changes.
+`<Repeater draggable>` gives each row a grip next to its Move buttons, when `reorderable` is on and the form isn't locked. A drag and the grip's keys go through the Repeater's own move, so the announcement and the `change` event are the same as for Move down. A nested Repeater's rows never join the outer one's drag. Without `draggable` nothing changes. The grip and the row's Move, remove and menu buttons are the kit Input's 36px, and in the input grid they start level with the row's inputs.
 
 ## Your own list
 
-`useSortable({ ids, move, container?, itemSelector?, handleSelector?, disabled? })` adds pointer drag by a grip and the grip's arrow keys to any container of rows. It only calls `move(from, to)`; the order stays yours. Put a `SortableHandle` (a real button named "Reorder {label}") in each row and call `onGripKeydown(index, event)` from it.
+`useSortable({ ids, move, container?, itemSelector?, handleSelector?, disabled? })` adds pointer drag by a grip and the grip's arrow keys to any container of rows. It only calls `move(from, to)`; the order stays yours. Put a `SortableHandle` (a real button named "Reorder {label}", 32px, or the kit Input's 36px with `field` for a row of inputs) in each row and call `onGripKeydown(index, event)` from it.
 
 ## The Workbench navigator
 

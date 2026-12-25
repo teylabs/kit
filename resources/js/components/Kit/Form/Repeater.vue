@@ -77,7 +77,7 @@ const table = computed(() => !!props.columns?.length);
 // Room on the leading edge for the pinned grip in the table layout, on the rows and the header alike, so the columns still line up.
 const gripRoom = computed(() =>
     table.value && props.reorderable && props.draggable && canEdit.value
-        ? '@lg:pl-9'
+        ? '@lg:pl-11'
         : '',
 );
 // Inside a locked LockedForm (the LockedForm spec) the edit actions are hidden, not disabled: add, remove and the move buttons; a `row-menu` slot keeps its menu, `row-actions` is the caller's (EditOnly).
@@ -351,7 +351,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
                 <div
                     :class="
                         table
-                            ? 'flex items-center gap-1 @lg:order-last @lg:pt-1'
+                            ? 'flex items-center gap-1 @lg:order-last'
                             : flush
                               ? 'border-border flex items-center gap-1 border-b px-4 py-2'
                               : '-mt-1 -mr-2 flex items-center gap-1'
@@ -362,6 +362,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
                     <SortableHandle
                         v-if="reorderable && canEdit && draggable"
                         :label="`${itemLabel} ${index + 1}`"
+                        field
                         :data-sortable-scope="sortScope"
                         :class="table && '@lg:absolute @lg:top-2 @lg:left-0'"
                         data-repeater-grip
@@ -407,7 +408,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
                             :aria-disabled="index === 0"
                             :aria-label="`Move ${itemLabel} ${index + 1} up`"
                             title="Move up"
-                            class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
+                            class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex size-9 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
                             @click="move(index, -1)"
                         >
                             <ArrowUp class="size-4" aria-hidden="true" />
@@ -417,7 +418,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
                             :aria-disabled="index === entries.length - 1"
                             :aria-label="`Move ${itemLabel} ${index + 1} down`"
                             title="Move down"
-                            class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
+                            class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex size-9 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
                             @click="move(index, 1)"
                         >
                             <ArrowDown class="size-4" aria-hidden="true" />
@@ -448,7 +449,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
                             <DropdownMenuTrigger as-child
                                 ><button
                                     type="button"
-                                    class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
+                                    class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex size-9 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
                                     data-repeater-menu
                                     :aria-label="`Open options for ${itemLabel} ${index + 1}`"
                                     title="More"
@@ -487,7 +488,7 @@ function firstControl(row: Element | null | undefined): HTMLElement | null {
                         data-repeater-remove
                         :aria-label="`${removeLabel} ${itemLabel} ${index + 1}`"
                         :title="removeLabel"
-                        class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring hover:text-destructive-text inline-flex size-8 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
+                        class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring hover:text-destructive-text inline-flex size-9 items-center justify-center rounded-md focus-visible:ring-2 aria-disabled:pointer-events-none aria-disabled:opacity-30"
                         @click="askRemove(entry.row.id, index)"
                     >
                         <Trash2 class="size-4" aria-hidden="true" />

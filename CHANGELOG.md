@@ -4,7 +4,7 @@
 
 Minor release: the kit's session check, page-identity headers and page prop lose "kit" from their public names. A tab opened before the upgrade keeps working for this release.
 
-Features affected: core (`StalePage` reads the new header names, and the old ones for one release), session-ui (the session check's route, `kit.routes.session-ui.check_path` and its boot check; the new `pageSession` share, with `kitSession` kept for one release), workspaces (`ResolveWorkspace` reads the new header name) and library components `Kit/Form/formFrame.ts`, `Kit/Form/pageIdentity.ts`, `Kit/Form/FormActions.vue` and `Kit/index.ts` (exports the `PageSession` type), `Kit/Layout/Page.vue` (the `eyebrow` prop), `Kit/Table/FilterPopover.vue` (the Filters button's height), and workspace-ui (re-pinned `sha256:41259ec4…fb09b300` → `sha256:e2dedbbd…6bc01a33`: `Workspace/Dashboard/Page.vue` draws the eyebrow). No ViewModel changes shape.
+Features affected: core (`StalePage` reads the new header names, and the old ones for one release), session-ui (the session check's route, `kit.routes.session-ui.check_path` and its boot check; the new `pageSession` share, with `kitSession` kept for one release), workspaces (`ResolveWorkspace` reads the new header name) and library components `Kit/Form/formFrame.ts`, `Kit/Form/pageIdentity.ts`, `Kit/Form/FormActions.vue` and `Kit/index.ts` (exports the `PageSession` type), `Kit/Layout/Page.vue` (the `eyebrow` prop), `Kit/Table/FilterPopover.vue` (the Filters button's height), `Kit/Form/Repeater.vue` and `Kit/Data/SortableHandle.vue` (the row controls' height; SortableHandle's new `field` prop), and workspace-ui (re-pinned `sha256:41259ec4…fb09b300` → `sha256:e2dedbbd…6bc01a33`: `Workspace/Dashboard/Page.vue` draws the eyebrow). No ViewModel changes shape.
 
 Config: `kit.routes.session-ui.check_path`, the session check's path, default `/session`. An absolute path of plain segments, never under the group's prefix. A malformed value, or a host route already at that path, stops the boot; a host route that merely answers it first is logged as a warning.
 
@@ -33,6 +33,11 @@ Checked by `composer test:account-form-payloads`, on the real session-ui and wor
 - **The table toolbar's controls are one height on a phone.** Below `sm` a DataTable puts its filter selects behind one Filters button (FilterPopover), which was the host button's `sm` size, 32px, beside the 36px Columns button and search. Filters is now the default size, so every control on the toolbar is the kit Input's 36px at every width. A FilterPopover an app places in its own toolbar grows to 36px too, the height of the kit's inputs and default buttons.
   What apps do: nothing.
   Checked by the browser job (`shell.html?module=1&table&filters`, at 1280 and 390px): on each toolbar row, the search, the filter selects (1280) or Filters (390) and Columns are all 36px; on v0.186.4 Filters is 32px beside Columns' 36px. Not covered: controls an app puts in the toolbar's own slots.
+  Features affected: library components
+
+- **A Repeater's grip and row actions are as tall as its inputs.** The drag grip, Move up and down, remove and the row menu were 32px beside the rows' 36px inputs. They are now the kit Input's 36px, and in the input grid (`columns`) they start level with the row's inputs; the grid's leading room for the grip grows to 44px, on the header row too, so the columns still line up. In cards the header row grows by 4px. `SortableHandle` takes `field` for that 36px size; elsewhere (SortableList, MediaCollection) it stays 32px.
+  What apps do: nothing.
+  Checked by the browser job (`?repeater-rows`: a draggable input grid with Move and remove buttons, one with its actions in a menu, and draggable cards, at 1280 and 390px): on every row the grip and each action are 36px, the inputs' height, and at 1280 in the grid they start level with the first input; on v0.186.4 they are 32px. Not covered: an app's own `row-actions` toolbar, which it draws itself.
   Features affected: library components
 
 ### Upgrading

@@ -22424,6 +22424,38 @@ test('Repeater and FormFieldset: the list\'s own error is a FormError line under
     }
 });
 
+// ── Repeater rows beside their inputs (?repeater-rows): the grip, the move buttons, remove and the row menu are each the kit Input's 36px, in a draggable
+// input grid, one with its actions in a menu, and in cards; in the grid from @lg the grip and the actions start level with the row's inputs. 1280 and 390px.
+// KIT_REPEATER_ROWS_SCREENSHOT=<path prefix> saves each width.
+test('Repeater rows: the grip and every row action are as tall as the inputs, and level with them in the input grid', async () => {
+    for (const width of [1280, 390]) {
+        await onPage('repeater-rows', async (tab) => {
+            const cases = await tab.evaluate(() => [...document.querySelectorAll('[data-case]')].map((section) => ({
+                key: section.dataset.case,
+                rows: [...section.querySelectorAll('[data-repeater-row]')].map((row) => {
+                    const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top * 10) / 10, height: Math.round(r.height * 10) / 10 }; };
+                    const inputs = [...row.querySelectorAll('input:not([type=hidden])')].map(box);
+                    const controls = [...row.querySelectorAll('[data-repeater-toolbar] button')].map((el) => ({ name: el.getAttribute('aria-label'), ...box(el) }));
+                    return { inputs, controls };
+                }),
+            })));
+            assert.deepEqual(cases.map((c) => [c.key, c.rows.length]), [['grid', 3], ['menu', 3], ['cards', 2]], `${width}: every case draws its rows`);
+            for (const { key, rows } of cases) {
+                for (const [index, { inputs, controls }] of rows.entries()) {
+                    const where = `${width} ${key} row ${index + 1}`;
+                    const field = inputs[0].height;
+                    assert.equal(field, 36, `${where}: the inputs are 36px`);
+                    assert.ok(controls.some((c) => /^Reorder /.test(c.name)), `${where}: the row has its grip`);
+                    assert.ok(controls.length >= 2, `${where}: and row actions (${controls.map((c) => c.name)})`);
+                    assert.deepEqual(controls.map((c) => [c.name, c.height]), controls.map((c) => [c.name, field]), `${where}: the grip and each row action are as tall as the inputs`);
+                    if (width === 1280 && key !== 'cards') assert.deepEqual(controls.map((c) => [c.name, c.top]), controls.map((c) => [c.name, inputs[0].top]), `${where}: in the grid they start level with the inputs`);
+                }
+            }
+            if (process.env.KIT_REPEATER_ROWS_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_REPEATER_ROWS_SCREENSHOT}-${width}.png`, fullPage: true });
+        }, { width, height: 900 });
+    }
+});
+
 // ── LineItems cells (?line-items-cells, docs/line-items.md): stacked, a line's pair whose value is '' or null is left out, while the table keeps every cell;
 // RowActions in a cell follows the column's alignment (centred under `center`, at the end under `end`), and outside a table stays at its box's end. Light
 // and dark, 1280 and 390px, axe with contrast. KIT_LINE_ITEMS_CELLS_SCREENSHOT=<prefix>.
