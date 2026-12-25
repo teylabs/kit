@@ -29,7 +29,7 @@ try {
     preg_match('/:where\(:root\) \{([^}]*--background:[^}]*)\}/s', $kitCss, $light);
     preg_match('/:where\(\.dark\) \{([^}]*--background:[^}]*)\}/s', $kitCss, $dark);
     foreach (THEME_TOKENS as $token) {
-        check(str_contains($defaults[1] ?? '', '--color-'.$token.': var(--'.$token.');') && preg_match('/--'.preg_quote($token, '/').':\s/', $light[1] ?? '') === 1 && preg_match('/--'.preg_quote($token, '/').':\s/', $dark[1] ?? '') === 1, 'kit.css maps --color-'.$token.' at default precedence, with zero-specificity light and dark values');
+        check(preg_match('/--color-'.preg_quote($token, '/').': var\(--'.preg_quote($token, '/').'(?:, var\(--kit-'.preg_quote($token, '/').'\))?\);/', $defaults[1] ?? '') === 1 && preg_match('/--'.preg_quote($token, '/').':\s/', $light[1] ?? '') === 1 && preg_match('/--'.preg_quote($token, '/').':\s/', $dark[1] ?? '') === 1, 'kit.css maps --color-'.$token.' at default precedence, with zero-specificity light and dark values');
     }
     // Every semantic token a kit stub colours with is one kit.css defaults.
     $used = [];

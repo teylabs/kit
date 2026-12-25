@@ -7322,8 +7322,10 @@ test('a save that fails offline keeps the form: an alert within 1s and no unhand
         await tab.waitForFunction(() => document.querySelector('[data-profile] [data-form-actions]')?.dataset.state === 'saved');
         await settled(card);
         assert.deepEqual(saves('/profile').map(save => save.body), ['{"name":"Fern Gully"}', '{"name":"Fern Gully"}'], 'Try again sends the same body, once');
-        // An edit clears a failure: a second offline save shows it, typing takes it away.
+        // An edit clears a failure: a second offline save shows it, typing takes it away. The saved form is clean, so Save waits for an edit first.
+        assert.equal(await tab.isDisabled(`${card} [data-form-submit]`), true, 'Save stays off on the saved, clean form');
         answers['/profile'] = ['offline'];
+        await tab.fill('#name', 'Fern Gullies');
         await tab.click(`${card} [data-form-submit]`);
         await alert.waitFor({ timeout: 1000 });
         await tab.fill('#name', 'Fern');
@@ -14398,7 +14400,7 @@ const payloadFixture = (name, payload) => {
     assert.deepEqual(payload, JSON.parse(readFileSync(file, 'utf8')), `the ${name} payload matches tests/fixtures/form-payloads/${name}.json`);
 };
 const formsInertia = { 'Content-Type': 'application/json', 'X-Inertia': 'true', Vary: 'X-Inertia' };
-async function formsPage({ form, component, save, page: render, accept, check }, run) {
+async function formsPage({ form, component, save, page: render, accept, check, delay = 0 }, run) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
         const tab = await context.newPage();
@@ -14421,6 +14423,8 @@ async function formsPage({ form, component, save, page: render, accept, check },
                 const body = route.request().postDataJSON() ?? {};
                 posts.push({ url: action, method: route.request().method(), body });
                 next = handle(body);
+                // `delay` (ms): a slow server, so a test can press Save again while the save is still on its way.
+                if (delay) await new Promise((done) => setTimeout(done, delay));
                 // Laravel's 303 to the page, followed: Playwright does not route a redirect it fulfilled itself, so the write is answered with the page the
                 // redirect lands on (as the Register test answers its invitation redirect).
                 await route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(answer()) });
@@ -14543,6 +14547,46 @@ test('General settings: an empty display name is refused with the error inline o
         assert.equal(await tab.evaluate(() => document.activeElement?.id || document.activeElement?.tagName), 'display-name', 'focus moves to the first invalid field, not <body>');
         assert.equal(general.store.display_name, 'Acme Workshop', 'nothing saved');
         assert.equal(await tab.locator('[data-sonner-toast]').count(), 0, 'no success toast');
+    });
+});
+
+// ── A save happens once (forms.html?form=General, the server 2s slow): a click, a double click, Enter twice and requestSubmit() while it saves, then a click,
+// Enter and requestSubmit() right after it, send one PUT. A save that turned the form clean keeps Save disabled and "Saved" showing past recentlySuccessful's
+// two seconds, until an edit makes it "Unsaved changes" with Save enabled again; that edit's save is the second PUT. KIT_FORMS_SCREENSHOTS saves both bars.
+test('General settings on a slow server: presses during the save and right after it send one PUT; Save stays off and "Saved" while the form is clean, and an edit turns it on again', async () => {
+    const general = { ...generalForm(), delay: 2000 };
+    await formsPage(general, async ({ tab, posts, toast }) => {
+        const save = tab.locator('[data-form-submit]');
+        const bar = () => tab.$eval('[data-form-actions]', (el) => ({ state: el.dataset.state, disabled: el.querySelector('[data-form-submit]').disabled, status: el.querySelector('[data-form-status]')?.textContent.trim() }));
+        const pressAll = async () => {
+            await save.click({ force: true, noWaitAfter: true });
+            await save.dblclick({ force: true, noWaitAfter: true });
+            await tab.focus('#display-name');
+            await tab.keyboard.press('Enter');
+            await tab.keyboard.press('Enter');
+            await tab.evaluate(() => document.querySelector('[data-form-submit]').closest('form').requestSubmit());
+        };
+        await tab.getByRole('textbox', { name: 'Display name', exact: true }).fill('Northwind Farms');
+        await save.click();
+        await tab.waitForTimeout(300);
+        assert.deepEqual(await bar(), { state: 'busy', disabled: true, status: 'Saving…' }, 'Save is disabled while it saves');
+        await pressAll();
+        await toast('Workspace settings saved.');
+        assert.deepEqual(await bar(), { state: 'saved', disabled: true, status: 'Saved' }, 'right after the save: Saved, with Save disabled');
+        await pressAll();
+        await tab.waitForTimeout(2500);
+        assert.equal(posts.length, 1, 'one PUT for every press during the save and right after it');
+        assert.deepEqual(await bar(), { state: 'saved', disabled: true, status: 'Saved' }, 'past recentlySuccessful, the clean form still shows Saved with Save disabled');
+        if (accountShots) await accountShot(tab, 'general-saved-held');
+        await tab.getByRole('textbox', { name: 'Display name', exact: true }).fill('Northwind Farm');
+        assert.deepEqual(await bar(), { state: 'dirty', disabled: false, status: 'Unsaved changes' }, 'an edit enables Save again');
+        // After the button's opacity transition, so the capture shows it enabled.
+        if (accountShots) await tab.waitForTimeout(400).then(() => accountShot(tab, 'general-saved-edited'));
+        await save.click();
+        await toast('Workspace settings saved.');
+        await tab.waitForFunction(() => document.querySelector('[data-form-actions]').dataset.state === 'saved');
+        assert.equal(posts.length, 2, 'the edit is saved');
+        assert.deepEqual(posts.map((post) => [post.body.expected_version, post.body.display_name]), [['1', 'Northwind Farms'], ['2', 'Northwind Farm']]);
     });
 });
 
@@ -23616,6 +23660,49 @@ test('PasswordInput\'s toggle is reached by Tab, named Show password, and says w
 test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (1280px, dark)', passwordToggle(1280, 'dark'));
 test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (390px, light)', passwordToggle(390, 'light'));
 test('PasswordInput\'s toggle is reached by Tab, named Show password, and says whether it shows with aria-pressed (390px, dark)', passwordToggle(390, 'dark'));
+
+// ── Login's local sign-in error in text-destructive-text (auth.html?auth=Login&local-login&layout, the real sign-in page in the GuestShell's card): its refusal
+// (errors.local_login) is red and at least 4.5:1 on the card, light and dark, for a host that sets --destructive-text (its own value shows) and one that sets
+// none (`initial`, so the variable is unset: the kit's own AA value shows, never the inherited foreground). `KIT_DESTRUCTIVE_TEXT_SCREENSHOT=<path prefix>`.
+const destructiveText = (scheme, host) => async (t) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const tab = await context.newPage();
+    try {
+        // Laravel's redirect back with the error, answered as the page it lands on.
+        await tab.route((u) => u.pathname === '/local-login', async (route) => {
+            const page = await tab.evaluate(() => window.kitInitialPage);
+            await route.fulfill({ status: 200, headers: { 'Content-Type': 'application/json', 'X-Inertia': 'true', Vary: 'X-Inertia' }, body: JSON.stringify({ ...page, props: { ...page.props, errors: { local_login: 'Local sign-in is not available here.' } } }) });
+        });
+        await tab.goto(`${authUrl}auth.html?auth=Login&local-login&layout${scheme === 'dark' ? '&dark' : ''}`);
+        const ownValue = { light: 'hsl(350 80% 36%)', dark: 'hsl(350 95% 78%)' };
+        await tab.addStyleTag({ content: host === 'own' ? `:root { --destructive-text: ${ownValue.light}; } .dark { --destructive-text: ${ownValue.dark}; }` : ':root, .dark { --destructive-text: initial; }' });
+        await tab.click('[data-local-login] button[type=submit]');
+        await tab.waitForSelector('[data-local-login] [role=alert]');
+        const read = await tab.evaluate((expected) => {
+            const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+            const rgba = (colour) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = colour; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
+            const luminance = ([r, g, b]) => [r, g, b].map((c) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+            const line = document.querySelector('[data-local-login] [role=alert]');
+            let ground = line;
+            while (ground && rgba(getComputedStyle(ground).backgroundColor)[3] === 0) ground = ground.parentElement;
+            const text = rgba(getComputedStyle(line).color);
+            const behind = rgba(getComputedStyle(ground ?? document.body).backgroundColor);
+            const [hi, lo] = [luminance(text), luminance(behind)].sort((x, y) => y - x);
+            return { text, expected: rgba(expected), foreground: rgba(getComputedStyle(line.closest('form')).color), ground: ground?.tagName, contrast: (hi + 0.05) / (lo + 0.05) };
+        }, host === 'own' ? ownValue[scheme] : scheme === 'dark' ? 'hsl(0 91% 71%)' : 'hsl(0 72% 42%)');
+        t.diagnostic(`${scheme} ${host}: ${read.text} on ${read.ground}, ${read.contrast.toFixed(2)}:1`);
+        assert.deepEqual(read.text, read.expected, host === 'own' ? 'the host\'s own --destructive-text shows' : 'with no --destructive-text, the kit\'s own AA value shows');
+        assert.notDeepEqual(read.text, read.foreground, 'not the inherited foreground');
+        assert.ok(read.contrast >= 4.5, `${read.contrast.toFixed(2)}:1 on the card`);
+        const shots = process.env.KIT_DESTRUCTIVE_TEXT_SCREENSHOT;
+        if (shots) await tab.screenshot({ path: `${shots}-${scheme}-${host}.png`, fullPage: true });
+    } finally {
+        await context.close();
+    }
+};
+for (const scheme of ['light', 'dark'])
+    for (const host of ['own', 'unset'])
+        test(`Login's local sign-in error is red at 4.5:1 on its card, ${scheme}, ${host === 'own' ? 'with the host\'s own --destructive-text' : 'with no --destructive-text (the kit\'s fallback)'}`, destructiveText(scheme, host));
 
 // ── Reduced motion (shell.html, with shadcn-vue's real Sheet and tw-animate-css as an app has them): under prefers-reduced-motion the drawer and the
 // account menu open and close with no slide or zoom (no running animation, the drawer at its resting place on the first frame); without it the drawer still

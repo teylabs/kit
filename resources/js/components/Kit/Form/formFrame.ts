@@ -91,6 +91,8 @@ export function useFormFrameStatus(
         locked?: () => boolean;
         reason?: () => string | null | undefined;
         failed?: () => boolean;
+        /** Saved and still clean (FormActions' hold after a save): "Saved" stays until the form changes, past `recentlySuccessful`'s few seconds. */
+        saved?: () => boolean;
     },
 ) {
     const processing = computed(() => Boolean(source()?.processing));
@@ -101,7 +103,7 @@ export function useFormFrameStatus(
         if (options.failed?.()) return 'failed';
         if (source()?.hasErrors) return 'errors';
         if (source()?.isDirty) return 'dirty';
-        if (source()?.recentlySuccessful) return 'saved';
+        if (source()?.recentlySuccessful || options.saved?.()) return 'saved';
         return 'idle';
     });
     // Unsaved changes, whatever the status shows: errors don't make an edit any less unsaved, so leaving warns on this, not on the status.
