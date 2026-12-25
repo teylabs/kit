@@ -16457,12 +16457,15 @@ test(`Signed-in devices at 390px: an empty password is not sent, a wrong one is 
 test(`Signed-in devices at 390px (dark): an empty password is not sent, a wrong one is refused inside the modal, which stays open; the other device's modal starts clean and signs out that device only`, signOutRefused({ width: 390, query: '&dark' }));
 
 // Account › Delete account (AccountDeletionController): the password, then signed out and sent to `/`.
-function deleteAccount({ owned = [] } = {}) {
+// `owned`: workspaces with other members (transfer first); `deletes`: workspaces the person is the only member of (deleted with the account);
+// `deletesWorkspaces`: kit.lifecycle.workspace_delete, which alone lets the page offer deleting a workspace.
+// `unavailable`: the app's configuration error (no workspace purge bound for a workspace in `deletes`), shown in place of the form.
+function deleteAccount({ owned = [], deletes = [], deletesWorkspaces = false, unavailable = null } = {}) {
     const store = { deleted: false, owned };
     return {
         store,
         start: 'DeleteAccount',
-        pages: { DeleteAccount: () => ({ component: 'Workspace/Account/Delete/Page', props: { ...titled('Delete account'), owned: store.owned, submit: { label: 'Delete account', url: '/me/delete', method: 'delete', destructive: true }, confirms_password: true } }) },
+        pages: { DeleteAccount: () => ({ component: 'Workspace/Account/Delete/Page', props: { ...titled('Delete account'), owned: store.owned, deletes, deletes_workspaces: deletesWorkspaces, unavailable, submit: { label: 'Delete account', url: '/me/delete', method: 'delete', destructive: true }, confirms_password: true } }) },
         routes: [['DELETE', '/me/delete', (body) => {
             if (!body.password) return { errors: { password: 'The password field is required.' } };
             if (body.password !== PASSWORD) return { errors: { password: 'That password is not right.' } };
@@ -16512,6 +16515,67 @@ test('Delete account is a danger card at 1280 and 390px, light and dark: a red e
             });
         }
     }
+});
+
+test('Delete account for a sole owner: the card names the workspace that goes with the account before the password field, and the deletion posts the password alone', async () => {
+    const account = deleteAccount({ deletes: ['Solo Studio'] });
+    await accountPage(account, async ({ tab, posts }) => {
+        const notice = tab.locator('[data-deleted-workspaces]');
+        assert.equal((await notice.textContent()).replace(/\s+/g, ' ').trim(), "Solo Studio will be deleted too, with everything in it. You're its only member.");
+        assert.equal(await tab.locator('[data-form-card]').locator('[data-deleted-workspaces]').count(), 1, 'inside the Delete account card');
+        assert.equal(await notice.evaluate((el) => Boolean(el.compareDocumentPosition(document.querySelector('#delete-account-password')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, 'the notice comes before the password field');
+        assert.equal(await tab.locator('[data-owned-workspaces]').count(), 0, 'no transfer is asked for');
+        await tab.fill('#delete-account-password', PASSWORD);
+        await Promise.all([tab.waitForURL(/\/landed$/), tab.getByRole('button', { name: 'Delete account', exact: true }).click()]);
+        assert.deepEqual({ ...posts[0].body }, { password: PASSWORD });
+        assert.equal(account.store.deleted, true);
+    });
+    await accountPage(deleteAccount({ deletes: ['Beta Studio', 'Alpha Studio', 'Gamma Studio'] }), async ({ tab }) => {
+        assert.equal((await tab.textContent('[data-deleted-workspaces]')).replace(/\s+/g, ' ').trim(), "Beta Studio, Alpha Studio and Gamma Studio will be deleted too, with everything in them. You're their only member.");
+    });
+});
+
+test('Delete account for a sole owner at 1280 and 390px, light and dark: the workspace notice sits in the danger card above the password, and axe passes with contrast', async () => {
+    for (const width of [1280, 390]) {
+        for (const query of ['', '&dark']) {
+            const when = `${width}px${query ? ', dark' : ''}`;
+            await accountPage({ ...deleteAccount({ deletes: ['Solo Studio'] }), width, query }, async ({ tab }) => {
+                const notice = await tab.locator('[data-deleted-workspaces]').boundingBox();
+                const field = await tab.locator('#delete-account-password').boundingBox();
+                assert.ok(notice && field && notice.y + notice.height <= field.y, `${when}: the notice is above the password field`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast`);
+                if (process.env.KIT_DELETE_ACCOUNT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DELETE_ACCOUNT_SCREENSHOT}-sole-${width}${query ? '-dark' : ''}.png`, fullPage: true });
+            });
+        }
+    }
+});
+
+test('Delete account when the app cannot delete the workspace that goes with it: the configuration error shows in place of the form, at 1280 and 390px, and axe passes with contrast', async () => {
+    const unavailable = "Your account can't be deleted here yet: deleting it would also delete Solo Studio, and this app isn't set up to delete workspaces. This is a configuration error in the app, not something you can fix. Contact its support.";
+    for (const width of [1280, 390]) {
+        await accountPage({ ...deleteAccount({ deletes: ['Solo Studio'], unavailable }), width }, async ({ tab }) => {
+            assert.equal((await tab.textContent('[data-account-unavailable]')).replace(/\s+/g, ' ').trim(), unavailable);
+            assert.equal(await tab.locator('#delete-account-password').count(), 0, `${width}px: no password field`);
+            assert.equal(await tab.getByRole('button', { name: 'Delete account', exact: true }).count(), 0, `${width}px: no Delete account button`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${width}px: axe with contrast`);
+            if (process.env.KIT_DELETE_ACCOUNT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DELETE_ACCOUNT_SCREENSHOT}-unavailable-${width}.png`, fullPage: true });
+        });
+    }
+});
+
+test('Delete account for an owner whose workspace has other members: told to transfer first, and offered deleting it only while workspace deletion is on', async () => {
+    for (const [deletesWorkspaces, expected] of [[true, 'You own Acme Travel, where other people are members. Transfer ownership or delete that workspace before you delete your account.'], [false, 'You own Acme Travel, where other people are members. Transfer ownership of that workspace before you delete your account.']]) {
+        await accountPage({ ...deleteAccount({ owned: ['Acme Travel'], deletesWorkspaces }) }, async ({ tab }) => {
+            const text = (await tab.textContent('[data-owned-workspaces]')).replace(/\s+/g, ' ').trim();
+            assert.equal(text, expected);
+            assert.equal(await tab.locator('#delete-account-password').count(), 0, 'no password field while a transfer is owed');
+            assert.equal(/delete (that|those) workspace/i.test(await tab.textContent('body')), deletesWorkspaces, `workspace_delete ${deletesWorkspaces ? 'on' : 'off'}: workspace deletion is ${deletesWorkspaces ? '' : 'not '}offered`);
+            if (process.env.KIT_DELETE_ACCOUNT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DELETE_ACCOUNT_SCREENSHOT}-owned-${deletesWorkspaces ? 'on' : 'off'}.png`, fullPage: true });
+        });
+    }
+    await accountPage({ ...deleteAccount({ owned: ['Acme Travel', 'Northwind Farms'] }) }, async ({ tab }) => {
+        assert.equal((await tab.textContent('[data-owned-workspaces]')).replace(/\s+/g, ' ').trim(), 'You own Acme Travel and Northwind Farms, where other people are members. Transfer ownership of those workspaces before you delete your account.');
+    });
 });
 
 // The welcome flow (WelcomeController, WelcomeSkipController): the timezone step saves each change and Continue confirms it; then the photo step, which

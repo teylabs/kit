@@ -427,7 +427,8 @@ return [
 
     // Workspace and account deletion: off by default (the routes 404, the settings sections hidden). Turning one on ALSO requires binding its purge handler for the
     // app's own data, Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData or Tey\Kit\Features\SessionUi\Contracts\PurgesAccountData (one that does nothing,
-    // explicitly, if the app has none): it runs first, in the deletion's transaction. On without a handler, the deletion refuses.
+    // explicitly, if the app has none): it runs first, in the deletion's transaction. On without a handler, the deletion refuses. An account deletion also deletes
+    // each workspace whose only member is that person, with workspace_delete on or off, so account_delete needs the PurgesWorkspaceData handler bound too.
     'lifecycle' => [
         'workspace_delete' => filter_var(env('KIT_WORKSPACE_DELETE', false), FILTER_VALIDATE_BOOL),
         'account_delete' => filter_var(env('KIT_ACCOUNT_DELETE', false), FILTER_VALIDATE_BOOL),

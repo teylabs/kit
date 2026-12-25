@@ -142263,7 +142263,7 @@
                 "resources/js/pages/Auth/Invitation/Show/Page.vue": "10798a50c92a624f1489feb8d77ac58c0a0f54a180f08de9db6330ff702a0545",
                 "resources/js/pages/Provision/NoWorkspace/Page.vue": "85bc810a001f77dbb30748f116d907cef895d24ec2fa620ee1c036e0bf8ec53a",
                 "resources/js/pages/Welcome/WorkspaceTimezone/Page.vue": "b163718b91117a2085a2f3dfee6e34280af7a325faed24a54ee3b3a1370295e7",
-                "resources/js/pages/Workspace/Account/Delete/Page.vue": "6bae77a3b6cceaab044474092bc6bbbb46af88b0775145f8d20e82b03394f370",
+                "resources/js/pages/Workspace/Account/Delete/Page.vue": "638da626874b904ebb8fcba10bf64c8158ad0507c5b2b72f595a7d3aadab408f",
                 "resources/js/pages/Workspace/Account/Layout.vue": "1e9c6e28d5244897a15e3e90bf668cd1e268d155e11da0a870c6f00fa1b50f28",
                 "resources/js/pages/Workspace/Account/Notifications/Page.vue": "92e851e599e13f100aaf115ebdfc1627d4fef8e5f320923ab75cae4dc2e798cf",
                 "resources/js/pages/Workspace/Account/Password/Page.vue": "ea15ea56ffeb840fa17304af09ac2b28638af410cbee9f23f85d769779afd452",

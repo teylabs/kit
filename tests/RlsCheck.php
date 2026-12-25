@@ -7,7 +7,8 @@
 // a missing setting, SET LOCAL leaving nothing behind, a workspace request through ResolveWorkspace, queued jobs (in their workspace, without one, not
 // tenant-aware), the preflight problems (superuser, BYPASSRLS, owner, unprotected table, admin as runtime, ungranted table and sequence), the grants
 // after every migrate (a second owner login, skipped for the migrating login or a missing role), /up with the runtime role's grants revoked, a kept shared
-// mail address reserved with workspace_mail_identities protected, and the no-op on another driver.
+// mail address reserved with workspace_mail_identities protected, a sole owner's account deletion taking their workspace's protected rows with it and leaving
+// another person's, and the no-op on another driver.
 // With KIT_RLS_POOLER=pgbouncer and DB_PORT at PgBouncer in transaction mode with default_pool_size = 1 (CI's pooler job), it also checks that two runtime
 // clients taking turns really shared one server connection while neither saw the other's workspace.
 // Not covered: Octane, Horizon or a long-lived worker process, Laravel Cloud, Inertia pages.
@@ -22,6 +23,7 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Cookie\CookieServiceProvider;
 use Illuminate\Database\DatabaseServiceProvider;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Events\NoPendingMigrations;
 use Illuminate\Database\QueryException;
@@ -75,10 +77,14 @@ use Tey\Kit\Features\Core\Deploy\PreflightCommand;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Savepoint;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\SessionUi\Contracts\PurgesAccountData;
+use Tey\Kit\Features\SessionUi\Operations\DeleteAccount;
 use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Console\RlsRoleCommand;
+use Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
+use Tey\Kit\Features\Workspaces\Operations\DeleteWorkspace;
 use Tey\Kit\Features\Workspaces\Flags\Tag;
 use Tey\Kit\Features\Workspaces\Rls;
 use Tey\Kit\Features\Workspaces\RlsQueuedHandler;
@@ -125,6 +131,22 @@ class RlsUser extends Authenticatable implements Member
 }
 
 class_alias(RlsUser::class, 'App\Models\User');
+
+/** The host's workspace purge: its own protected rows, by workspace, as an app's handler would delete them. It sees them only inside the workspace. */
+final class RlsWorkspacePurge implements PurgesWorkspaceData
+{
+    public static array $purged = [];
+
+    public function purge(Tey\Concierge\Contracts\Workspace $workspace): void
+    {
+        self::$purged[] = [(int) $workspace->getKey(), Rls::current(), DB::table('rls_notes')->where('workspace_id', $workspace->getKey())->delete()];
+    }
+}
+
+final class RlsAccountPurge implements PurgesAccountData
+{
+    public function purge(Model $user): void {}
+}
 
 /** Counts the protected rows a job can see. */
 abstract class RlsProbeJob implements ShouldQueue
@@ -801,6 +823,54 @@ try {
     rlsCheck(RlsQueuedHandler::tenantAware(new RlsPlainJob('x')), 'a job listed in multitenancy.tenant_aware_jobs is tenant-aware');
     $config->set('multitenancy.tenant_aware_jobs', [DeliverInvitation::class]);
     rlsCheck(RlsQueuedHandler::tenantAware(new DeliverInvitation(1, 1, 'token')) && ! RlsQueuedHandler::tenantAware(new DeliverTenantInvitation(1, 1, 'token')), 'Concierge\'s workspace invitation delivery is tenant-aware by the kit\'s defaults, its app-wide one is not');
+
+    // A sole owner deletes their account from outside any workspace (as /me/delete runs): their one-person workspace goes with it through the workspace
+    // deletion, run inside that workspace, so its protected rows (tags, taggables, flag_dismissals, and the host's own, purged by its handler) are deleted
+    // as the runtime role, not skipped. Another person's workspace, with the same kinds of rows and the deleted person as a member, keeps every row.
+    $registry = $app->make(Registry::class);
+    $features = array_values(array_filter(['core', 'workspaces', 'access', 'settings'], fn (string $id): bool => $registry->adopts($id)));
+    // This check migrates only core's and workspaces' tables.
+    $registry->adopting(['core', 'workspaces']);
+    $config->set('kit.lifecycle', ['account_delete' => true, 'workspace_delete' => false, 'confirm_password' => false, 'account_user_row' => 'delete']);
+    $app->bind(PurgesWorkspaceData::class, RlsWorkspacePurge::class);
+    $app->bind(PurgesAccountData::class, RlsAccountPurge::class);
+    try {
+        $soloId = (int) $admin->table('users')->insertGetId(['name' => 'Solo', 'email' => 'solo@example.test']);
+        $otherId = (int) $admin->table('users')->insertGetId(['name' => 'Other', 'email' => 'other@example.test']);
+        $member = function (int $workspace, int $user, bool $owner) use ($admin): void {
+            $id = $admin->table('workspace_memberships')->insertGetId(['workspace_id' => $workspace, 'user_id' => $user, 'status' => MembershipStatus::Active->value, 'joined_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+            if ($owner) {
+                $admin->table('workspace_ownerships')->insert(['workspace_id' => $workspace, 'membership_id' => $id, 'created_at' => now(), 'updated_at' => now()]);
+            }
+        };
+        $studio = (int) $admin->table('workspaces')->insertGetId(['name' => 'Solo Studio', 'slug' => 'solo-studio']);
+        $kept = (int) $admin->table('workspaces')->insertGetId(['name' => 'Other Co', 'slug' => 'other-co']);
+        $member($studio, $soloId, true);
+        $member($kept, $otherId, true);
+        $member($kept, $soloId, false);
+        foreach ([$studio, $kept] as $ws) {
+            $admin->table('rls_notes')->insert(['workspace_id' => $ws, 'title' => 'note-'.$ws]);
+            $label = $tagRow($ws, null, 'label-'.$ws);
+            $admin->table('taggables')->insert(['tag_id' => $label, 'taggable_type' => 'note', 'taggable_id' => $ws, 'workspace_id' => $ws]);
+            $admin->table('flag_dismissals')->insert(['workspace_id' => $ws, 'flaggable_type' => 'note', 'flaggable_id' => $ws, 'flag' => 'duplicate', 'dismissed_at' => now()]);
+        }
+        $rows = fn (int $ws): array => [$admin->table('workspaces')->where('id', $ws)->count(), $admin->table('workspace_memberships')->where('workspace_id', $ws)->count(), $admin->table('workspace_ownerships')->where('workspace_id', $ws)->count(), $admin->table('rls_notes')->where('workspace_id', $ws)->count(), $admin->table('tags')->where('workspace_id', $ws)->count(), $admin->table('taggables')->where('workspace_id', $ws)->count(), $admin->table('flag_dismissals')->where('workspace_id', $ws)->count()];
+        rlsCheck($rows($studio) === [1, 1, 1, 1, 1, 1, 1] && $rows($kept) === [1, 2, 1, 1, 1, 1, 1] && DB::table('tags')->where('workspace_id', $studio)->count() === 0, 'before: each workspace holds its rows, hidden from the runtime role outside it');
+        Workspace::forgetCurrent();
+        // The negative: the same workspace deletion run outside the workspace. RLS hides its tags, taggables and dismissals, the deletes skip them, and the
+        // workspace row's delete fails on the tags' foreign key, so it rolls back with every row kept. Inside the workspace (below) they go.
+        $outside = rlsRefusal(fn () => DB::transaction(fn () => app(DeleteWorkspace::class)->remove(RlsUser::query()->findOrFail($soloId), Workspace::query()->findOrFail($studio), new RlsWorkspacePurge)));
+        rlsCheck($outside !== null && str_contains($outside, 'foreign key') && str_contains($outside, 'tags') && $rows($studio) === [1, 1, 1, 1, 1, 1, 1], 'run outside the workspace, the workspace deletion fails on the tags\' foreign key and every row is kept ('.$outside.')');
+        RlsWorkspacePurge::$purged = [];
+        $left = DeleteAccount::run(RlsUser::query()->findOrFail($soloId), null);
+        rlsCheck($admin->table('users')->where('id', $soloId)->doesntExist() && $rows($studio) === [0, 0, 0, 0, 0, 0, 0], 'a sole owner\'s account deletion, as the runtime role with RLS forced, deletes their workspace with its protected rows');
+        rlsCheck(RlsWorkspacePurge::$purged === [[$studio, $studio, 1]], 'the host\'s workspace purge ran inside that workspace (the transaction carried its id) and deleted its protected row');
+        rlsCheck($left === [$kept] && $rows($kept) === [1, 1, 1, 1, 1, 1, 1] && $admin->table('workspace_memberships')->where('workspace_id', $kept)->value('user_id') == $otherId && Workspace::current() === null && Rls::current() === null, 'another person\'s workspace keeps every row; only the deleted person\'s membership there went, and no workspace stays current');
+    } finally {
+        $registry->adopting($features);
+        $app->offsetUnset(PurgesWorkspaceData::class);
+        $app->offsetUnset(PurgesAccountData::class);
+    }
 
     // The guard and the preflight.
     $unprotected = Rls::unprotected();

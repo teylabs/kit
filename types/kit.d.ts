@@ -884,6 +884,9 @@ export type DeleteAccountViewModel = {
 readonly title: string,
 readonly layout: Tey.Kit.Features.Core.Data.PageLayout,
 readonly owned: string[],
+readonly deletes: string[],
+readonly deletes_workspaces: boolean,
+readonly unavailable: string | null,
 readonly submit: Tey.Kit.Features.Core.Data.Action,
 readonly confirms_password: boolean,
 };

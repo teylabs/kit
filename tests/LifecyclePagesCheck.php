@@ -173,6 +173,9 @@ final class DeferredWorkspacePurge implements DefersWorkspacePurge
 {
     public static array $begun = [];
 
+    /** begin() throws after recording, as a host's queue that is down would. */
+    public static bool $throw = false;
+
     public function purge(Tey\Concierge\Contracts\Workspace $workspace): void
     {
         throw new RuntimeException('purge() ran in the deferred mode');
@@ -181,6 +184,9 @@ final class DeferredWorkspacePurge implements DefersWorkspacePurge
     public function begin(Tey\Concierge\Contracts\Workspace $workspace): void
     {
         self::$begun[] = [(int) $workspace->getKey(), DB::transactionLevel(), DB::table('workspaces')->where('id', $workspace->getKey())->whereNotNull('deleting_at')->exists()];
+        if (self::$throw) {
+            throw new RuntimeException('workspace begin() failed');
+        }
     }
 }
 
@@ -734,7 +740,14 @@ try {
     [$status, $body] = $http('owner', 'GET', '/me/delete', inertia: true);
     check($status === 200 && str_contains($body, 'Workspace\/Account\/Delete\/Page') && str_contains($body, '"owned":["Acme Travel"]'), 'the Delete account page names the workspaces the person owns');
     [$status, $body] = $http('owner', 'DELETE', '/me/delete', ['password' => 'secret-owner']);
-    check($status === 422 && str_contains($body, 'Acme Travel') && HttpUser::query()->whereKey($people['owner']->id)->exists() && $seen === [], 'the sole owner of a workspace is refused, with the workspace named: nothing deleted, no event');
+    check($status === 422 && str_contains($body, 'Acme Travel') && HttpUser::query()->whereKey($people['owner']->id)->exists() && $seen === [], 'the owner of a workspace with other members is refused, with the workspace named: nothing deleted, no event');
+    // With workspace deletion on, the refusal and the page may offer deleting it; with it off, only the transfer, on the page and in the refusal.
+    check(str_contains($body, 'Transfer ownership or delete that workspace') && str_contains($http('owner', 'GET', '/me/delete', inertia: true)[1], '"deletes_workspaces":true'), 'with workspace_delete on, the owner is told to transfer ownership or delete that workspace');
+    $config->set('kit.lifecycle.workspace_delete', false);
+    [, $page] = $http('owner', 'GET', '/me/delete', inertia: true);
+    [$status, $body] = $http('owner', 'DELETE', '/me/delete', ['password' => 'secret-owner']);
+    check(str_contains($page, '"owned":["Acme Travel"]') && str_contains($page, '"deletes":[]') && str_contains($page, '"deletes_workspaces":false') && $status === 422 && str_contains($body, 'Transfer ownership of that workspace') && ! str_contains($body, 'delete that workspace') && ! str_contains($body, 'or delete'), 'with workspace_delete off, the owner is told only to transfer ownership: no workspace deletion is offered');
+    $config->set('kit.lifecycle.workspace_delete', true);
     [$status, $body] = $http('leaver', 'DELETE', '/me/delete', ['password' => 'wrong']);
     check($status === 422 && str_contains($body, 'password') && HttpUser::query()->whereKey($people['leaver']->id)->exists() && $seen === [], 'a wrong password is refused (422): nothing deleted, no event');
     $leaverId = (int) $people['leaver']->id;
@@ -779,6 +792,115 @@ try {
     check(Queue::pushed(CallQueuedListener::class, fn (CallQueuedListener $job): bool => $job->class === PurgeAccountData::class && $job->data[0]->userId === $leaverId)->count() === 1, 'a queued purge listener is pushed once, with the deleted user id');
     check($owner($acme) === $am['owner']->id && $owner($beta) === $bm['outsider']->id, 'the workspaces they left keep their owners');
 
+    // A sole owner: every new person owns a one-person workspace. It goes with the account, through the workspace deletion (its purge, rows and events), and
+    // with workspace_delete off too, since the flag turns on the Delete workspace page, not this. Another person's workspace is never touched.
+    $app['cache']->store()->clear();
+    $people['solo'] = HttpUser::create(['name' => 'Solo', 'email' => 'solo@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-solo')]);
+    $people['former'] = HttpUser::create(['name' => 'Former', 'email' => 'former@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-former')]);
+    [$studio, $sm] = $workspace('Solo Studio', 'solo-studio', ['solo' => 'owner', 'former' => 'member']);
+    // A former member: their removed membership does not make the workspace shared, and goes with it.
+    $sm['former']->forceFill(['status' => MembershipStatus::Removed, 'removed_at' => now()])->save();
+    $join($acme, 'solo', 'member');
+    $soloId = (int) $people['solo']->id;
+    DB::table('kit_notes')->insert(['workspace_id' => $studio->id, 'author_id' => $soloId, 'body' => 'Mine', 'colour' => 'yellow', 'pinned' => false, 'version' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('workspace_entitlements')->insert(['workspace_id' => $studio->id, 'kind' => 'synthetic-plan']);
+    DB::table('complimentary_grants')->insert(['workspace_id' => $studio->id, 'granted_by' => $soloId, 'intent_key' => 'grant-solo', 'fingerprint' => 'synthetic', 'reason' => 'synthetic', 'expires_at' => now()->addMonth()]);
+    DB::table('settings_intents')->insert(['workspace_id' => $studio->id, 'actor_id' => $soloId, 'intent_key' => 'settings-solo', 'fingerprint' => 'synthetic', 'result' => '{}']);
+    DB::table('audit_events')->insert(['actor_id' => $soloId, 'workspace_id' => $studio->id, 'event' => 'synthetic.solo', 'details' => '{}', 'created_at' => now()]);
+    $studioRows = fn (): array => [Workspace::query()->whereKey($studio->id)->count(), ConciergeModels::membership()::query()->where('workspace_id', $studio->id)->count(), ConciergeModels::ownership()::query()->whereKey($studio->id)->count(), DB::table('kit_notes')->where('workspace_id', $studio->id)->count(), DB::table('workspace_entitlements')->where('workspace_id', $studio->id)->count(), DB::table('complimentary_grants')->where('workspace_id', $studio->id)->count(), DB::table('settings_intents')->where('workspace_id', $studio->id)->count(), DB::table('model_has_roles')->where((string) config('permission.column_names.team_foreign_key'), $studio->id)->count()];
+    // Every other person's workspace, as it stands: rows by workspace, and each membership's status.
+    $others = fn (): array => Workspace::query()->whereKeyNot($studio->id)->orderBy('id')->get()->mapWithKeys(fn (Workspace $at): array => [$at->id => [$at->name, $owner($at), ConciergeModels::membership()::query()->where('workspace_id', $at->id)->where('user_id', '!=', $soloId)->orderBy('id')->get()->map(fn ($m): string => $m->id.':'.$m->status->value)->all(), DB::table('kit_notes')->where('workspace_id', $at->id)->count(), DB::table('model_has_roles')->where((string) config('permission.column_names.team_foreign_key'), $at->id)->where('model_id', '!=', $soloId)->count()]])->all();
+    $othersBefore = $others();
+    check(! in_array(0, $studioRows(), true) && count($othersBefore) >= 2, 'the sole owner\'s workspace holds a row in each table before the deletion');
+    $config->set('kit.lifecycle.workspace_delete', false);
+    [$status, $page] = $http('solo', 'GET', '/me/delete', inertia: true);
+    check($status === 200 && str_contains($page, '"owned":[]') && str_contains($page, '"deletes":["Solo Studio"]'), 'the page names the workspace the sole owner\'s account deletion takes with it, and asks for no transfer');
+    // Someone else in it makes it shared, whatever their membership: a suspended member, then a scoped guest (active, guest-only). Refused, every row kept.
+    $people['helper'] = HttpUser::create(['name' => 'Helper', 'email' => 'helper@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-helper')]);
+    $helper = $join($studio, 'helper', 'member');
+    $before = $studioRows();
+    $seen = [];
+    RecordingAccountPurge::$seen = [];
+    RecordingWorkspacePurge::$seen = [];
+    $helper->forceFill(['status' => MembershipStatus::Suspended, 'suspended_at' => now()])->save();
+    [$status, $body] = $http('solo', 'DELETE', '/me/delete', ['password' => 'secret-solo']);
+    check($status === 422 && str_contains($body, 'You own Solo Studio, where other people are members') && HttpUser::query()->whereKey($soloId)->exists() && $studioRows() === $before && $seen === [] && RecordingAccountPurge::$seen === [] && RecordingWorkspacePurge::$seen === [], 'with a suspended member in it, the sole owner is told to transfer (422): every row kept, no purge, no event');
+    $helper->forceFill(['status' => MembershipStatus::Active, 'suspended_at' => null])->save();
+    GuestAwareConcierge::$guests[] = (int) $helper->id;
+    check($concierge->isScopedGuest($helper->fresh()), 'the second case\'s membership is a scoped guest');
+    [$status, $body] = $http('solo', 'DELETE', '/me/delete', ['password' => 'secret-solo']);
+    check($status === 422 && str_contains($body, 'You own Solo Studio, where other people are members') && HttpUser::query()->whereKey($soloId)->exists() && $studioRows() === $before && $seen === [] && RecordingAccountPurge::$seen === [] && RecordingWorkspacePurge::$seen === [], 'with a scoped guest in it, the sole owner is told to transfer (422): every row kept, no purge, no event');
+    // The helper leaves: a removed membership, which doesn't make the workspace shared and goes with it.
+    GuestAwareConcierge::$guests = array_values(array_diff(GuestAwareConcierge::$guests, [(int) $helper->id]));
+    $helper->forceFill(['status' => MembershipStatus::Removed, 'removed_at' => now()])->save();
+    // Deleting the workspace needs the host's workspace purge, flag or not. Unbound, it's the app's configuration error: the page says so in place of the
+    // form, the deletion is a 422 with the same words (never a 500), nothing is deleted, and kit:preflight's probe warns.
+    $app->offsetUnset(PurgesWorkspaceData::class);
+    [$status, $page] = $http('solo', 'GET', '/me/delete', inertia: true);
+    check($status === 200 && str_contains($page, 'configuration error in the app') && str_contains($page, 'would also delete Solo Studio') && ($app->make('kit.account-delete-workspace-purge-missing'))() === true, 'with no PurgesWorkspaceData bound, the page names the configuration error in place of the form, and kit:preflight\'s probe is on');
+    [$status, $body] = $http('solo', 'DELETE', '/me/delete', ['password' => 'secret-solo']);
+    check($status === 422 && str_contains($body, 'configuration error in the app') && HttpUser::query()->whereKey($soloId)->exists() && ! in_array(0, $studioRows(), true) && $seen === [] && RecordingAccountPurge::$seen === [], 'with no PurgesWorkspaceData bound, the sole owner\'s account deletion is refused 422 with that message: nothing deleted, no event');
+    // A person who owns nothing needs no workspace purge: their deletion goes ahead unbound.
+    $people['leaver2'] = HttpUser::create(['name' => 'Leaver Two', 'email' => 'leaver2@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-leaver2')]);
+    $join($acme, 'leaver2', 'member');
+    $leaver2Id = (int) $people['leaver2']->id;
+    check(! str_contains($http('leaver2', 'GET', '/me/delete', inertia: true)[1], 'configuration error'), 'a person who owns nothing sees the form with no workspace purge bound');
+    check($http('leaver2', 'DELETE', '/me/delete', ['password' => 'secret-leaver2'])[0] === 200 && HttpUser::query()->whereKey($leaver2Id)->doesntExist() && ConciergeModels::membership()::query()->where('user_id', $leaver2Id)->doesntExist(), 'a leaver deletes their account with no PurgesWorkspaceData bound');
+    $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
+    check(($app->make('kit.account-delete-workspace-purge-missing'))() === false, 'with the workspace purge bound, kit:preflight\'s probe is off');
+    $seen = [];
+    RecordingAccountPurge::$seen = [];
+    RecordingWorkspacePurge::$seen = [];
+    $lifecycle = [];
+    Event::listen(WorkspaceDeleting::class, function (WorkspaceDeleting $event) use (&$lifecycle): void {
+        $lifecycle[] = ['workspace.deleting', DB::transactionLevel(), $event->workspaceId, $event->memberUserIds, $event->actorId];
+    });
+    Event::listen(WorkspaceDeleted::class, function (WorkspaceDeleted $event) use (&$lifecycle): void {
+        $lifecycle[] = ['workspace.deleted', DB::transactionLevel(), $event->workspaceId, $event->memberUserIds, $event->actorId];
+    });
+    Event::listen(AccountDeleted::class, function (AccountDeleted $event) use (&$lifecycle): void {
+        $lifecycle[] = ['account.deleted', DB::transactionLevel(), $event->userId, $event->workspaceIds];
+    });
+    $memberIds = [$soloId, (int) $people['former']->id, (int) $people['helper']->id];
+    sort($memberIds);
+    [$status] = $http('solo', 'DELETE', '/me/delete', ['password' => 'secret-solo']);
+    check($status === 200 && ! HttpUser::query()->whereKey($soloId)->exists() && array_sum($studioRows()) === 0, 'with workspace_delete off, the sole owner deletes their account: their workspace goes with it, its memberships, ownership, roles, notes, settings intents, entitlement and grant included');
+    check(RecordingWorkspacePurge::$seen === [[(int) $studio->id, RecordingWorkspacePurge::$seen[0][1] ?? 0, 3]] && RecordingWorkspacePurge::$seen[0][1] >= 1, 'the host\'s workspace purge ran once for it, inside the transaction, before the kit\'s rows went');
+    check($lifecycle === [['workspace.deleting', $lifecycle[0][1] ?? 0, (int) $studio->id, $memberIds, $soloId], ['workspace.deleted', 0, (int) $studio->id, $memberIds, $soloId], ['account.deleted', 0, $soloId, [(int) $acme->id]]] && $lifecycle[0][1] >= 1, 'WorkspaceDeleting inside the transaction, then WorkspaceDeleted and AccountDeleted after the commit; the account\'s event lists only the workspace they left');
+    check(DB::table('audit_events')->where('event', 'synthetic.solo')->count() === 1, 'the workspace\'s audit row outlives it, as in a workspace deletion');
+    check($others() === $othersBefore, 'every other person\'s workspace is untouched: its owner, members, roles and notes; only the deleted person\'s own membership there went');
+    $config->set('kit.lifecycle.workspace_delete', true);
+
+    // A deferred workspace purge: the sole owner's workspace closes as Settings › Delete workspace closes it (audited, begin() after the commit), and the
+    // person's own membership and ownership go, so the account goes now and the host's job finishes the workspace.
+    $app['cache']->store()->clear();
+    $people['solo2'] = HttpUser::create(['name' => 'Solo Two', 'email' => 'solo2@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-solo2')]);
+    [$second] = $workspace('Second Studio', 'second-studio', ['solo2' => 'owner']);
+    $solo2Id = (int) $people['solo2']->id;
+    DB::table('kit_notes')->insert(['workspace_id' => $second->id, 'author_id' => $solo2Id, 'body' => 'Mine', 'colour' => 'yellow', 'pinned' => false, 'version' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    $app->bind(PurgesWorkspaceData::class, DeferredWorkspacePurge::class);
+    DeferredWorkspacePurge::$begun = [];
+    [$status] = $http('solo2', 'DELETE', '/me/delete', ['password' => 'secret-solo2']);
+    $second->refresh();
+    check($status === 200 && ! HttpUser::query()->whereKey($solo2Id)->exists() && $second->isDeleting() && (int) $second->deleting_by === $solo2Id && DB::table('kit_notes')->where('workspace_id', $second->id)->count() === 1, 'deferred workspace purge: the account goes and its workspace is closed, its rows kept for the host\'s job');
+    check(DeferredWorkspacePurge::$begun === [[(int) $second->id, 0, true]] && DB::table('audit_events')->where('workspace_id', $second->id)->where('event', 'workspace.deletion_started')->where('actor_id', $solo2Id)->count() === 1, 'the close is audited as a workspace deletion\'s, and begin() ran once after the account\'s commit');
+    check(app(FinishWorkspaceDeletion::class)((int) $second->id) === true && Workspace::query()->whereKey($second->id)->doesntExist() && DB::table('kit_notes')->where('workspace_id', $second->id)->count() === 0, 'the finish hook then deletes the workspace with its rows');
+    // A workspace begin() that throws (the host's queue is down) is reported, and the account's commit still owes, and delivers, AccountDeleted.
+    $people['solo5'] = HttpUser::create(['name' => 'Solo Five', 'email' => 'solo5@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-solo5')]);
+    [$fifth] = $workspace('Fifth Studio', 'fifth-studio', ['solo5' => 'owner']);
+    $solo5Id = (int) $people['solo5']->id;
+    DeferredWorkspacePurge::$begun = [];
+    DeferredWorkspacePurge::$throw = true;
+    $lifecycle = [];
+    try {
+        [$status] = $http('solo5', 'DELETE', '/me/delete', ['password' => 'secret-solo5']);
+    } finally {
+        DeferredWorkspacePurge::$throw = false;
+    }
+    check($status === 200 && HttpUser::query()->whereKey($solo5Id)->doesntExist() && Workspace::query()->findOrFail($fifth->id)->isDeleting() && DeferredWorkspacePurge::$begun === [[(int) $fifth->id, 0, true]], 'a workspace begin() that throws after the account\'s commit leaves the account deleted and the workspace closed, for the host to dispatch again');
+    check(in_array(['account.deleted', 0, $solo5Id, []], $lifecycle, true), 'and AccountDeleted is still dispatched after the commit');
+    $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
+
     // Deferred account deletion: the handler implements DefersAccountPurge. The account closes at once and nothing is deleted until the finish hook.
     $app['cache']->store()->clear();
     $people['closer'] = HttpUser::create(['name' => 'Closer', 'email' => 'closer@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-closer')]);
@@ -809,6 +931,29 @@ try {
     check(array_column($seen, 0) === ['deleted'] && $seen[0][1] === 0 && $seen[0][3] === $closerId && $seen[0][4] === [(int) $acme->id] && Queue::pushed(CallQueuedListener::class, fn (CallQueuedListener $job): bool => $job->class === PurgeAccountData::class)->count() === $accountsBefore + 1, 'AccountDeleted follows the finish hook\'s commit, with the workspaces they left');
     $seen = [];
     check(app(FinishAccountDeletion::class)($closerId) === false && $seen === [], 'calling the account finish hook twice is a no-op');
+    // A sole owner in the deferred account mode: their workspace is deleted at the close, before the host's job, and the finish hook then deletes the user.
+    $people['solo3'] = HttpUser::create(['name' => 'Solo Three', 'email' => 'solo3@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-solo3')]);
+    [$third] = $workspace('Third Studio', 'third-studio', ['solo3' => 'owner']);
+    $solo3Id = (int) $people['solo3']->id;
+    [$status] = $http('solo3', 'DELETE', '/me/delete', ['password' => 'secret-solo3']);
+    check($status === 200 && Workspace::query()->whereKey($third->id)->doesntExist() && ConciergeModels::membership()::query()->where('workspace_id', $third->id)->doesntExist() && DB::table('account_deletions')->where('user_id', $solo3Id)->value('workspace_ids') === '[]', 'deferred account: the sole owner\'s workspace is deleted at the close, and is not among the workspaces they left');
+    check(app(FinishAccountDeletion::class)($solo3Id) === true && HttpUser::query()->whereKey($solo3Id)->doesntExist(), 'deferred account: the finish hook then deletes the sole owner');
+    // Deferred account and a deferred workspace whose begin() throws: the account's own begin() still runs, so the closed account is never stranded.
+    $people['solo4'] = HttpUser::create(['name' => 'Solo Four', 'email' => 'solo4@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-solo4')]);
+    [$fourth] = $workspace('Fourth Studio', 'fourth-studio', ['solo4' => 'owner']);
+    $solo4Id = (int) $people['solo4']->id;
+    $app->bind(PurgesWorkspaceData::class, DeferredWorkspacePurge::class);
+    DeferredWorkspacePurge::$begun = [];
+    DeferredWorkspacePurge::$throw = true;
+    DeferredAccountPurge::$begun = [];
+    try {
+        [$status] = $http('solo4', 'DELETE', '/me/delete', ['password' => 'secret-solo4']);
+    } finally {
+        DeferredWorkspacePurge::$throw = false;
+        $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
+    }
+    check($status === 200 && DeferredWorkspacePurge::$begun === [[(int) $fourth->id, 0, true]] && DeferredAccountPurge::$begun === [[$solo4Id, 0, true]], 'deferred account: a workspace begin() that throws is reported, and the account\'s own begin() still runs after the commit');
+    check(Workspace::query()->findOrFail($fourth->id)->isDeleting() && DB::table('account_deletions')->where('user_id', $solo4Id)->exists() && app(FinishAccountDeletion::class)($solo4Id) === true && HttpUser::query()->whereKey($solo4Id)->doesntExist(), 'the workspace stays closed for the host, and the account\'s finish hook deletes the person');
 
     // A host that keeps the user row (RESTRICT history): DeletesAccountRow anonymises it. The finish hook succeeds, the row stays closed, and a retry is a no-op.
     $app['cache']->store()->clear();

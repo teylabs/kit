@@ -59,6 +59,18 @@ class DeleteWorkspace
             throw ValidationException::withMessages(['password' => 'That password is not right.']);
         }
 
+        return $this->remove($actor, $workspace, $purger);
+    }
+
+    /**
+     * @internal Deletes the workspace, or closes it for a deferred handler, once the caller has checked who may: handle() after the typed name and password,
+     * and DeleteAccount for a workspace whose only member is the person deleting their account. Run it inside the workspace (the current tenant, and with RLS
+     * the transaction's workspace id), as a request under ResolveWorkspace is, so the deletes reach its protected rows.
+     *
+     * @return 'deleted'|'deleting'
+     */
+    public function remove(Model $actor, Model $workspace, PurgesWorkspaceData $purger): string
+    {
         if ($purger instanceof DefersWorkspacePurge) {
             return $this->close($actor, $workspace, $purger);
         }
@@ -108,7 +120,14 @@ class DeleteWorkspace
         });
         if ($closed) {
             // After the commit and outside the kit's transaction: the host's job sees the workspace closed. A throw here leaves it closed, never reopened.
-            $purger->begin($workspace->refresh());
+            $begin = fn () => $purger->begin($workspace->refresh());
+            if (DB::transactionLevel() === 0) {
+                $begin();
+            } else {
+                // Inside an outer transaction (an account deletion's, or a request-wide one): after its commit, and reported rather than thrown, so a
+                // failing begin() never skips what the outer commit still owes (AccountDeleted, the account's own deferred begin()).
+                DB::afterCommit(fn () => rescue($begin));
+            }
         }
 
         return 'deleting';
@@ -122,6 +141,19 @@ class DeleteWorkspace
         }
         if (! app()->bound(PurgesWorkspaceData::class)) {
             throw new RuntimeException('kit.lifecycle.workspace_delete is on but no '.PurgesWorkspaceData::class.' is bound. Bind the purge handler for your own data (one that does nothing, explicitly, if you have none). Nothing was deleted.');
+        }
+
+        return app(PurgesWorkspaceData::class);
+    }
+
+    /**
+     * The bound purge handler whatever `kit.lifecycle.workspace_delete` says, for an account deletion that takes the workspaces its person is the only member
+     * of with it: the flag turns on the Delete workspace page, not this. Refuses (a configuration error) when none is bound.
+     */
+    public static function accountPurger(): PurgesWorkspaceData
+    {
+        if (! app()->bound(PurgesWorkspaceData::class)) {
+            throw new RuntimeException('Deleting this account also deletes a workspace that has no other members, and no '.PurgesWorkspaceData::class.' is bound. Bind the purge handler for your own workspace data (one that does nothing, explicitly, if you have none). Nothing was deleted.');
         }
 
         return app(PurgesWorkspaceData::class);

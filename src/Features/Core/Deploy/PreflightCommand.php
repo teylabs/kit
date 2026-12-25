@@ -64,6 +64,12 @@ final class PreflightCommand extends Command
             $this->newLine();
             $this->warn('The kit\'s error page (resources/js/pages/Workspace/Error/Page.vue) is missing from the app or its Vite build, so errors render as Laravel\'s plain pages. Run `php artisan kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue` and rebuild, or register your own renderer with Registry::errorPages().');
         }
+        // Account deletion on with no PurgesWorkspaceData bound (session-ui's probe): a person who owns a workspace alone is refused with a configuration error,
+        // and every new person owns one. A warning: those people can't delete their account, nothing else breaks.
+        if ($this->laravel->bound('kit.account-delete-workspace-purge-missing') && rescue(fn (): bool => ($this->laravel->make('kit.account-delete-workspace-purge-missing'))(), false, false) === true) {
+            $this->newLine();
+            $this->warn('kit.lifecycle.account_delete is on but no Tey\\Kit\\Features\\Workspaces\\Contracts\\PurgesWorkspaceData is bound, so a person who is the only member of a workspace they own (every new person) is refused account deletion. Bind the purge handler for your workspace data, one that does nothing, explicitly, if you have none; kit.lifecycle.workspace_delete can stay off (docs/lifecycle-events.md).');
+        }
         // The MCP server with no instructions of the app's own: assistants get the kit's, written from the app's name and its tools' areas. Advice, never a failure.
         $instructions = $this->laravel->bound('kit.mcp-default-instructions') ? rescue(fn (): ?string => ($this->laravel->make('kit.mcp-default-instructions'))(), null, false) : null;
         if (is_string($instructions)) {

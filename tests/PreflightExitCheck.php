@@ -105,6 +105,17 @@ try {
     [$code, $out] = $run();
     preflightCheck($code === 0 && ! str_contains($out, 'Workspace/Error'), 'an app with the page built gets no advisory');
 
+    // Account deletion on with no workspace purge bound (session-ui's probe): an advisory naming the contract to bind, never a failure.
+    $app->instance('kit.account-delete-workspace-purge-missing', fn (): bool => true);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && str_contains($out, 'kit.lifecycle.account_delete is on but no Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData is bound'), 'account deletion without a workspace purge is an advisory naming PurgesWorkspaceData, and the run still exits 0');
+    $app->instance('kit.account-delete-workspace-purge-missing', fn (): bool => throw new RuntimeException('boom'));
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'account_delete'), 'a workspace purge probe that throws stays quiet');
+    $app->instance('kit.account-delete-workspace-purge-missing', fn (): bool => false);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'account_delete'), 'an app with the workspace purge bound gets no advisory');
+
     echo "Preflight exit checks passed.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

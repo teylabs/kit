@@ -57,6 +57,7 @@ use Tey\Kit\Features\SessionUi\Http\Middleware\TrackSignedInDevice;
 use Tey\Kit\Features\SessionUi\Models\SecurityEvent;
 use Tey\Kit\Features\SessionUi\Models\UserAvatar;
 use Tey\Kit\Features\SessionUi\Notifications\AccountMail;
+use Tey\Kit\Features\SessionUi\Operations\DeleteAccount;
 use Tey\Kit\Features\SessionUi\Policies\UserAvatarPolicy;
 use Tey\Kit\Features\SessionUi\ViewModels\ChallengeViewModel;
 use Tey\Kit\Features\SessionUi\ViewModels\ConfirmPasswordViewModel;
@@ -114,6 +115,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         $this->app->scoped(Onboarding::class);
         // kit:preflight's advisory: the kit's error page is the app's (no errorPages() renderer of its own) but was never scaffolded, or isn't in the build.
         $this->app->instance('kit.error-page-missing', fn (): bool => ! app(Registry::class)->hasOwnErrorPage() && ErrorPages::missing());
+        // kit:preflight's advisory: account deletion is on with no workspace purge bound, so anyone who owns a workspace alone (every new person) is refused.
+        $this->app->instance('kit.account-delete-workspace-purge-missing', fn (): bool => Kit::enabled('workspaces') && DeleteAccount::workspacePurgeMissing());
     }
 
     /** The signed-in person's id for the page shares (`pageSession`, `kitSession`); null for a guest. */

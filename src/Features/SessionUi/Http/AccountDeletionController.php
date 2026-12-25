@@ -11,7 +11,7 @@ use Tey\Kit\Features\SessionUi\Deletions;
 use Tey\Kit\Features\SessionUi\Operations\DeleteAccount;
 use Tey\Kit\Features\SessionUi\ViewModels\DeleteAccountViewModel;
 
-/** /me/delete: delete your account with your current password, refused while you own a workspace. Afterwards the session is signed out and invalidated. */
+/** /me/delete: delete your account with your current password, refused while you own a workspace with other members; a workspace you are the only member of goes with it. Afterwards the session is signed out and invalidated. */
 class AccountDeletionController
 {
     public function show(Request $request): mixed
@@ -21,7 +21,9 @@ class AccountDeletionController
         $user = $request->user('web');
         abort_unless(Users::is($user), 401);
 
-        return Inertia::render('Workspace/Account/Delete/Page', new DeleteAccountViewModel('Delete account', DeleteAccount::ownedWorkspaces($user), new Action('Delete account', '/me/delete', 'delete', destructive: true), Deletions::confirmsPassword()));
+        $sole = DeleteAccount::soleWorkspaces($user);
+
+        return Inertia::render('Workspace/Account/Delete/Page', new DeleteAccountViewModel('Delete account', DeleteAccount::sharedWorkspaces($user), $sole, Deletions::enabled(Deletions::WORKSPACE), DeleteAccount::unconfigured($sole), new Action('Delete account', '/me/delete', 'delete', destructive: true), Deletions::confirmsPassword()));
     }
 
     public function destroy(Request $request): mixed
