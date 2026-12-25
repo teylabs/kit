@@ -63,6 +63,8 @@
 // a dirty leave is held, and axe passes with contrast.
 // A cold load (blade/boot.html, <x-kit::brand> in an app's root view, the app's script held) shows the brand head's spinner in Inertia's empty root, gone
 // once the app renders.
+// On Slow 4G (blade/boot.html from a local server, Chrome's throttling) the ring shows before the app mounts, with nothing announced and no shift, and goes
+// after; an app that mounts within 0.3s never paints it.
 // On its failed-save page (formcard.html?failures) a double click, Enter pressed twice and two submits in one task send one save, through an app's own
 // #submit button too. A save answered with a 500, another error page or no response keeps the form and its input: an inline alert with Try again (offline,
 // only once the browser is back online), "Not saved", no modal, no page swap and no unhandled rejection, while a host's own form keeps Inertia's default, as do an async reload and a host post that fail
@@ -6213,9 +6215,9 @@ test('ModelSelect: fits 390px, light and dark, with no axe violations (contrast 
 });
 
 // The cold-load spinner (blade/boot.html, from tests/BladeComponentsCheck.php: <x-kit::brand> in an app's root view, and Inertia's root as @inertia writes
-// it), styled by this build's Tailwind. The app's script is held for 3s, as a slow network holds it: at 500ms the empty root shows a ring centred in the
+// it), styled by this build's Tailwind. The app's script is held for 3s, as a slow network holds it: at 600ms the empty root shows a ring centred in the
 // viewport, in the primary colour, spinning (still under reduced motion), and it goes once the app renders into the root. On 0.185.2 the page is blank.
-// KIT_BOOT_SCREENSHOT=<path prefix> saves the page at 500ms in each motion setting.
+// KIT_BOOT_SCREENSHOT=<path prefix> saves the page at 600ms in each motion setting.
 test('a cold load shows the brand head\'s spinner in Inertia\'s empty root until the app renders, a still ring under reduced motion', async () => {
     const assets = path.join(here, 'dist/assets');
     const css = readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => readFileSync(path.join(assets, f), 'utf8')).find((c) => c.includes('text-destructive-text') && c.includes('bg-muted\\/40'));
@@ -6234,7 +6236,7 @@ test('a cold load shows the brand head\'s spinner in Inertia\'s empty root until
             const started = Date.now();
             await tab.goto('https://kit.test/', { waitUntil: 'commit' });
             await tab.waitForSelector('#app', { state: 'attached' });
-            await tab.waitForTimeout(Math.max(0, 500 - (Date.now() - started)));
+            await tab.waitForTimeout(Math.max(0, 600 - (Date.now() - started)));
             const ring = await tab.evaluate(() => {
                 const style = getComputedStyle(document.getElementById('app'), '::after');
                 const probe = document.body.appendChild(Object.assign(document.createElement('span'), { style: 'color: var(--primary)' }));
@@ -6245,7 +6247,7 @@ test('a cold load shows the brand head\'s spinner in Inertia\'s empty root until
             assert.equal(ring.mounted, false, 'the app has not rendered yet');
             assert.equal(ring.content, '""', 'the empty root draws the ring');
             assert.deepEqual([ring.position, ring.width, ring.height], ['fixed', '32px', '32px'], 'a 32px ring, fixed in the viewport');
-            assert.equal(ring.opacity, '1', 'faded in by 500ms');
+            assert.equal(ring.opacity, '1', 'faded in by 600ms (0.3s, then a 0.15s fade)');
             assert.equal(ring.top, ring.primary, 'in the primary colour');
             assert.equal(ring.animation, reducedMotion === 'reduce' ? 'kit-boot-show' : 'kit-boot-show, kit-boot-spin', reducedMotion === 'reduce' ? 'still under reduced motion' : 'spinning');
             if (process.env.KIT_BOOT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_BOOT_SCREENSHOT}-${reducedMotion}.png` });
@@ -6254,6 +6256,94 @@ test('a cold load shows the brand head\'s spinner in Inertia\'s empty root until
         } finally {
             await context.close();
         }
+    }
+});
+
+// The cold-load spinner on a real connection: blade/boot.html and an app script served by a local HTTP server, so Chrome's own throttling applies.
+// Slow 4G (DevTools' preset: 562.5ms latency, 1.44 Mbps down) with a 300 KB script: before the app mounts the ring shows, the page's accessibility tree
+// stays empty (the ring is no text) and nothing shifts; once the app renders the ring is gone, in each motion setting. An app whose script lands 250ms after it is asked for,
+// before the ring's 0.3s delay, never paints it: every frame until it mounts reads opacity 0. On 0.186.4 (a 0.2s delay) that app flashes the ring.
+// KIT_BOOT_SLOW4G_SCREENSHOT=<path prefix> saves the boot state and the mounted page in each motion setting.
+test('a cold load on Slow 4G shows the root view\'s ring before the app mounts and none after, with nothing announced and no shift; an app mounting in 250ms never paints it', async () => {
+    const { createServer: httpServer } = await import('node:http');
+    const assets = path.join(here, 'dist/assets');
+    const css = readdirSync(assets).filter((f) => f.endsWith('.css')).map((f) => readFileSync(path.join(assets, f), 'utf8')).find((c) => c.includes('text-destructive-text') && c.includes('bg-muted\\/40'));
+    assert.ok(css, 'the build has the tokens');
+    const html = readFileSync(path.join(here, 'blade', 'boot.html'), 'utf8').replace('</head>', `<style>${css}</style></head>`).replace('https://kit.test/build/app.js', '/build/app.js');
+    assert.ok(html.includes('<script type="module" src="/build/app.js">') && html.includes('<div id="app"></div>'), 'the root view loads the app and has Inertia\'s empty root');
+    const mount = 'document.getElementById(\'app\').innerHTML = \'<main data-mounted><h1>Dashboard</h1></main>\';';
+    let hold = 0;
+    let script = '';
+    const server = httpServer((request, response) => {
+        if (request.url === '/build/app.js') {
+            setTimeout(() => response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }).end(script), hold);
+            return;
+        }
+        response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }).end(html);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    // From the first frame: the ring's opacity on each frame while the root is empty, and every layout shift.
+    const sampler = () => {
+        window.kitBoot = { frames: [], shift: 0 };
+        new PerformanceObserver((list) => list.getEntries().forEach((entry) => { if (!entry.hadRecentInput) window.kitBoot.shift += entry.value; })).observe({ type: 'layout-shift', buffered: true });
+        const frame = () => {
+            const root = document.getElementById('app');
+            if (root && root.childElementCount === 0) window.kitBoot.frames.push(Number(getComputedStyle(root, '::after').opacity));
+            if (!document.querySelector('[data-mounted]')) requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+    };
+    const shots = process.env.KIT_BOOT_SLOW4G_SCREENSHOT;
+    try {
+        for (const reducedMotion of ['no-preference', 'reduce']) {
+            const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion });
+            try {
+                await context.addInitScript(sampler);
+                const tab = await context.newPage();
+                const cdp = await context.newCDPSession(tab);
+                await cdp.send('Network.enable');
+                await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+                await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150 * 3.75, downloadThroughput: (1.6 * 1000 * 1000) / 8 * 0.9, uploadThroughput: (750 * 1000) / 8 * 0.9 });
+                hold = 0;
+                script = `/*${'x'.repeat(300 * 1024)}*/\n${mount}`;
+                const started = Date.now();
+                await tab.goto(origin, { waitUntil: 'commit' });
+                await tab.waitForFunction(() => document.getElementById('app') !== null && Number(getComputedStyle(document.getElementById('app'), '::after').opacity) === 1, null, { timeout: 5000 });
+                const boot = await tab.evaluate(() => {
+                    const ring = getComputedStyle(document.getElementById('app'), '::after');
+                    return { mounted: document.querySelector('[data-mounted]') !== null, content: ring.content, position: ring.position, animation: ring.animationName, text: document.body.innerText.trim(), live: document.querySelectorAll('[aria-live], [role=status], [role=alert], [role=progressbar], [aria-busy]').length };
+                });
+                assert.deepEqual(boot, { mounted: false, content: '""', position: 'fixed', animation: reducedMotion === 'reduce' ? 'kit-boot-show' : 'kit-boot-show, kit-boot-spin', text: '', live: 0 }, `${reducedMotion}: before the app mounts, the fixed ring shows with no text and no live region`);
+                assert.equal(await tab.locator('body').ariaSnapshot(), '', `${reducedMotion}: the accessibility tree is empty while it loads, so nothing is announced`);
+                if (shots) await tab.screenshot({ path: `${shots}-boot-${reducedMotion}.png` });
+                await tab.locator('[data-mounted]').waitFor({ timeout: 15000 });
+                const mountedAt = Date.now() - started;
+                assert.ok(mountedAt > 1500, `${reducedMotion}: Slow 4G holds the app for a while (mounted after ${mountedAt}ms)`);
+                const after = await tab.evaluate(() => ({ ring: getComputedStyle(document.getElementById('app'), '::after').content, shift: window.kitBoot.shift }));
+                assert.deepEqual(after, { ring: 'none', shift: 0 }, `${reducedMotion}: the ring is gone once the app renders, and nothing shifted`);
+                assert.equal(await tab.locator('body').ariaSnapshot(), '- main:\n  - heading "Dashboard" [level=1]', `${reducedMotion}: the app's page is all a screen reader finds`);
+                if (shots) await tab.screenshot({ path: `${shots}-mounted-${reducedMotion}.png` });
+            } finally {
+                await context.close();
+            }
+        }
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        try {
+            await context.addInitScript(sampler);
+            const tab = await context.newPage();
+            hold = 250;
+            script = mount;
+            await tab.goto(origin, { waitUntil: 'commit' });
+            await tab.locator('[data-mounted]').waitFor({ timeout: 5000 });
+            const frames = await tab.evaluate(() => window.kitBoot.frames);
+            assert.ok(frames.length >= 5, `frames were sampled while the root was empty (${frames.length})`);
+            assert.equal(Math.max(...frames), 0, 'an app that mounts in 250ms never paints the ring');
+        } finally {
+            await context.close();
+        }
+    } finally {
+        await new Promise((resolve) => server.close(resolve));
     }
 });
 

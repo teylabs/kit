@@ -13,12 +13,13 @@ use Illuminate\View\Component;
 final class BrandHead extends Component
 {
     /**
-     * A cold load before Vue mounts: Inertia's `<div id="app">` is empty, so the page would be blank. A ring centred in the viewport fades in after 0.2s, so a
-     * fast load never flashes it, and spins (a still ring under `prefers-reduced-motion`). CSS only: it goes the moment Vue renders into the root.
+     * A cold load before Vue mounts: Inertia's `<div id="app">` is empty, so the page would be blank. A ring centred in the viewport fades in after 0.3s, so an
+     * app that mounts sooner never paints it, and spins (a still ring under `prefers-reduced-motion`). CSS only: it goes the moment Vue renders into the root.
+     * Fixed and drawn by a pseudo-element with no text, it moves nothing on the page and gives a screen reader nothing to read.
      */
-    public const LOADING_CSS = '#app:empty::after{content:"";position:fixed;inset:0;margin:auto;box-sizing:border-box;width:2rem;height:2rem;border-radius:9999px;border:3px solid color-mix(in oklab,var(--primary,#71717a) 20%,transparent);border-top-color:var(--primary,#71717a);opacity:0;animation:kit-boot-show .15s .2s forwards,kit-boot-spin .8s linear infinite}'
+    public const LOADING_CSS = '#app:empty::after{content:"";position:fixed;inset:0;margin:auto;box-sizing:border-box;width:2rem;height:2rem;border-radius:9999px;border:3px solid color-mix(in oklab,var(--primary,#71717a) 20%,transparent);border-top-color:var(--primary,#71717a);opacity:0;animation:kit-boot-show .15s .3s forwards,kit-boot-spin .8s linear infinite}'
         .'@keyframes kit-boot-show{to{opacity:1}}@keyframes kit-boot-spin{to{transform:rotate(360deg)}}'
-        .'@media (prefers-reduced-motion:reduce){#app:empty::after{animation:kit-boot-show .15s .2s forwards}}';
+        .'@media (prefers-reduced-motion:reduce){#app:empty::after{animation:kit-boot-show .15s .3s forwards}}';
 
     /** @param  bool  $icons  false when the layout links the icons itself (the host's preflight reads its root layout for an icon link) */
     public function __construct(public bool $icons = true) {}
