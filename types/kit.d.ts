@@ -887,6 +887,7 @@ readonly owned: string[],
 readonly deletes: string[],
 readonly deletes_workspaces: boolean,
 readonly unavailable: string | null,
+readonly unavailable_actions: Tey.Kit.Features.Core.Data.Action[],
 readonly submit: Tey.Kit.Features.Core.Data.Action,
 readonly confirms_password: boolean,
 };

@@ -17,6 +17,12 @@ final class PreflightCommand extends Command
     /** What a child needs to run PHP at all; everything else comes from the environment file. */
     private const SHELL = ['PATH', 'HOME', 'USER', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'PHPRC', 'PHP_INI_SCAN_DIR', 'SHELL', 'TERM'];
 
+    /** Env variable => [kit key, the line an app's published config/kit.php adds for it], for keys added after apps published their config. */
+    private const UNREAD_KEYS = [
+        'KIT_SOLE_OWNER' => ['lifecycle.sole_owner', "'sole_owner' => env('KIT_SOLE_OWNER', 'refuse')"],
+        'KIT_WORKSPACES_TAGS' => ['workspaces.tags', "'tags' => filter_var(env('KIT_WORKSPACES_TAGS', true), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? true"],
+    ];
+
     protected $signature = 'kit:preflight {--skip=* : Check names to skip (database: the kit table and grant checks)} {--ci : Skip the checks that need production secrets} {--strict : Fail on any failed standards check, advisories included (off by default: some advisories depend on the host, e.g. a managed queue, and pass locally)} {--env-file= : Rehearse against this environment file instead of .env (production values pulled to a local file; nothing in it is printed)}';
 
     protected $description = 'Run the full deployment preflight and exit non-zero on a misconfigured production (optional; migrate and optimize are the whole deploy)';
@@ -82,11 +88,19 @@ final class PreflightCommand extends Command
             $this->newLine();
             $this->warn('The kit\'s error page (resources/js/pages/Workspace/Error/Page.vue) is missing from the app or its Vite build, so errors render as Laravel\'s plain pages. Run `php artisan kit:scaffold session-ui --only=resources/js/pages/Workspace/Error/Page.vue` and rebuild, or register your own renderer with Registry::errorPages().');
         }
-        // Account deletion on with no PurgesWorkspaceData bound (session-ui's probe): a person who owns a workspace alone is refused with a configuration error,
-        // and every new person owns one. A warning: those people can't delete their account, nothing else breaks.
+        // Account deletion on, deleting a sole owner's workspace with the account (kit.lifecycle.sole_owner delete), with no PurgesWorkspaceData bound (session-ui's
+        // probe): a person who owns a workspace alone is refused, and every new person owns one. A warning: those people can't delete their account, nothing else breaks.
         if ($this->laravel->bound('kit.account-delete-workspace-purge-missing') && rescue(fn (): bool => ($this->laravel->make('kit.account-delete-workspace-purge-missing'))(), false, false) === true) {
             $this->newLine();
-            $this->warn('kit.lifecycle.account_delete is on but no Tey\\Kit\\Features\\Workspaces\\Contracts\\PurgesWorkspaceData is bound, so a person who is the only member of a workspace they own (every new person) is refused account deletion. Bind the purge handler for your workspace data, one that does nothing, explicitly, if you have none; kit.lifecycle.workspace_delete can stay off (docs/lifecycle-events.md).');
+            $this->warn('kit.lifecycle.account_delete is on with sole_owner delete but no Tey\\Kit\\Features\\Workspaces\\Contracts\\PurgesWorkspaceData is bound, so a person who is the only member of a workspace they own (every new person) is refused account deletion. Bind the purge handler for your workspace data, one that does nothing, explicitly, if you have none; kit.lifecycle.workspace_delete can stay off (docs/lifecycle-events.md).');
+        }
+        // An env variable for a key the app's published config/kit.php leaves out of a block it has: mergeConfigFrom is one level deep, so nothing reads the
+        // variable and the kit's default applies. A warning, as the default is the safe one.
+        foreach (self::UNREAD_KEYS as $env => [$key, $line]) {
+            if (env($env) !== null && ! $this->laravel['config']->has('kit.'.$key)) {
+                $this->newLine();
+                $this->warn($env.' is set but your config/kit.php has no kit.'.$key.', so it is never read and the kit\'s default applies. Add '.$line.' to its '.explode('.', $key)[0].' block.');
+            }
         }
         // The MCP server with no instructions of the app's own: assistants get the kit's, written from the app's name and its tools' areas. Advice, never a failure.
         $instructions = $this->laravel->bound('kit.mcp-default-instructions') ? rescue(fn (): ?string => ($this->laravel->make('kit.mcp-default-instructions'))(), null, false) : null;

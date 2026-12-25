@@ -112,6 +112,29 @@ try {
     [$code, $out] = $run();
     preflightCheck($code === 0 && ! str_contains($out, 'kit.mcp.server.instructions'), 'an app with its own MCP instructions gets no advisory');
 
+    // KIT_SOLE_OWNER or KIT_WORKSPACES_TAGS set while the app's published config/kit.php has a lifecycle or workspaces block without the key (mergeConfigFrom
+    // is one level deep, so nothing reads the variable): an advisory naming the line to add, never a failure; none once the key is there, or the variable unset.
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'KIT_SOLE_OWNER') && ! str_contains($out, 'KIT_WORKSPACES_TAGS'), 'with neither variable set there is no advisory');
+    foreach (['KIT_SOLE_OWNER' => 'delete', 'KIT_WORKSPACES_TAGS' => 'false'] as $env => $value) {
+        putenv($env.'='.$value);
+        $_ENV[$env] = $_SERVER[$env] = $value;
+    }
+    $app['config']->set('kit.lifecycle', ['account_delete' => true]);
+    $app['config']->set('kit.workspaces', ['provisioning' => 'invite_only']);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && str_contains($out, "KIT_SOLE_OWNER is set but your config/kit.php has no kit.lifecycle.sole_owner") && str_contains($out, "Add 'sole_owner' => env('KIT_SOLE_OWNER', 'refuse') to its lifecycle block") && str_contains($out, "KIT_WORKSPACES_TAGS is set but your config/kit.php has no kit.workspaces.tags") && str_contains($out, "?? true to its workspaces block"), 'a variable the published config never reads is an advisory naming the line to add, and the run still exits 0');
+    $app['config']->set('kit.lifecycle.sole_owner', 'delete');
+    $app['config']->set('kit.workspaces.tags', false);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'KIT_SOLE_OWNER') && ! str_contains($out, 'KIT_WORKSPACES_TAGS'), 'with the keys in the published config there is no advisory');
+    foreach (['KIT_SOLE_OWNER', 'KIT_WORKSPACES_TAGS'] as $env) {
+        putenv($env);
+        unset($_ENV[$env], $_SERVER[$env]);
+    }
+    $app['config']->set('kit.lifecycle', []);
+    $app['config']->set('kit.workspaces', []);
+
     // The kit's error page missing from the app or its build (session-ui's probe): an advisory naming the scaffold command, never a failure, as errors keep their status.
     $app->instance('kit.error-page-missing', fn (): bool => true);
     [$code, $out] = $run();
@@ -123,10 +146,10 @@ try {
     [$code, $out] = $run();
     preflightCheck($code === 0 && ! str_contains($out, 'Workspace/Error'), 'an app with the page built gets no advisory');
 
-    // Account deletion on with no workspace purge bound (session-ui's probe): an advisory naming the contract to bind, never a failure.
+    // Account deletion on, deleting a sole owner's workspace (sole_owner delete), with no workspace purge bound (session-ui's probe): an advisory naming the contract to bind, never a failure.
     $app->instance('kit.account-delete-workspace-purge-missing', fn (): bool => true);
     [$code, $out] = $run();
-    preflightCheck($code === 0 && str_contains($out, 'kit.lifecycle.account_delete is on but no Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData is bound'), 'account deletion without a workspace purge is an advisory naming PurgesWorkspaceData, and the run still exits 0');
+    preflightCheck($code === 0 && str_contains($out, 'kit.lifecycle.account_delete is on with sole_owner delete but no Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData is bound'), 'account deletion without a workspace purge is an advisory naming PurgesWorkspaceData, and the run still exits 0');
     $app->instance('kit.account-delete-workspace-purge-missing', fn (): bool => throw new RuntimeException('boom'));
     [$code, $out] = $run();
     preflightCheck($code === 0 && ! str_contains($out, 'account_delete'), 'a workspace purge probe that throws stays quiet');

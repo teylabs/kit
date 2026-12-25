@@ -71,6 +71,8 @@ class DeleteWorkspace
      */
     public function remove(Model $actor, Model $workspace, PurgesWorkspaceData $purger): string
     {
+        // Before WorkspaceDeleting and the host's purge, or the deferred job: a refusal leaves the host's data, and everything outside the database, alone.
+        $this->assertDeletable();
         if ($purger instanceof DefersWorkspacePurge) {
             return $this->close($actor, $workspace, $purger);
         }
@@ -187,7 +189,7 @@ class DeleteWorkspace
     {
         $tags = config('kit.workspaces.tags', true) !== false;
         $tables = [];
-        foreach ([['workspaces', 'taggables', false], ['workspaces', 'flag_dismissals', false], ['workspaces', 'tags', false], ['notes', 'note_intent', true], ['notes', 'note', true], ['mcp', 'mcp_connections', false], ['settings', 'settings_intents', false], ['access', 'complimentary_grant', true], ['access', 'entitlement', true], ['access', 'plan_entitlements', false], ['access', 'capability_overrides', false], ['session-ui', 'user_state', false]] as [$feature, $table, $domain]) {
+        foreach ([['workspaces', 'taggables', false], ['workspaces', 'flag_dismissals', false], ['workspaces', 'tags', false], ['notes', 'note_intent', true], ['notes', 'note', true], ['mcp', 'mcp_runs', false], ['mcp', 'mcp_connections', false], ['settings', 'settings_intents', false], ['settings', 'workspace_mail_identities', false], ['settings', 'workspace_secrets', false], ['finalize', 'finalization_confirmation', true], ['finalize', 'finalization', true], ['deliver', 'delivery_event', true], ['deliver', 'delivery_recipient', true], ['deliver', 'delivery', true], ['access', 'complimentary_grant', true], ['access', 'entitlement', true], ['access', 'plan_entitlements', false], ['access', 'capability_overrides', false], ['session-ui', 'user_state', false]] as [$feature, $table, $domain]) {
             if (Kit::enabled($feature) && ($tags || ! in_array($table, self::TAGS, true))) {
                 $tables[$domain ? Kit::table($table) : $table] = $feature;
             }
@@ -249,6 +251,17 @@ class DeleteWorkspace
     }
 
     /**
+     * Refuses, before anything is deleted, a deletion that deleteRows() would refuse: a claimed table without the column it is deleted by. Schema
+     * only, so remove() and close() run it ahead of WorkspaceDeleting, the host's purge and its deferred job (#967).
+     */
+    public function assertDeletable(): void
+    {
+        foreach ([...$this->targets(), ...self::memberTargets()] as [$table, $column, $required]) {
+            $this->deletesBy($table, $column, $required);
+        }
+    }
+
+    /**
      * @internal The kit's and Concierge's rows for the workspace, children first (FinishWorkspaceDeletion's too). A table of a feature that is off is
      * skipped; a missing table of a feature that is on throws, so the deletion rolls back rather than leave that feature's rows behind (#967). The tag
      * tables are the exception: an app that never had one (no flag_dismissals) has no rows there to leave, so a missing one is skipped. One that is
@@ -256,47 +269,90 @@ class DeleteWorkspace
      */
     public function deleteRows(int $id): void
     {
-        $owners = self::owners();
-        // A feature's own table must have the column it is deleted by, or its rows would stay behind, and so must a table $required names (the
-        // permission tables' team column, with teams on). Only another table, such as the permission tables with teams off, may lack it.
-        $where = function (string $table, string $column = 'workspace_id', bool $required = false) use ($owners, $id): int {
-            if (in_array($table, self::TAGS, true) && ! Schema::hasTable($table)) {
-                return 0;
-            }
-            if (! Kit::present($owners[$table] ?? 'workspaces', $table)) {
-                return 0;
-            }
-            if (! Schema::hasColumn($table, $column)) {
-                if (isset($owners[$table]) || $required) {
-                    throw new RuntimeException('The '.($owners[$table] ?? 'workspaces').' feature is on but its table '.$table.' has no '.$column.' column, so nothing was deleted. Restore the column, then delete the workspace again.');
-                }
-
-                return 0;
-            }
-
-            return DB::table($table)->where($column, $id)->delete();
-        };
+        $this->assertDeletable();
         if (Kit::present('mcp', 'mcp_connections') && Kit::present('mcp', 'mcp_intents')) {
             // A connection that also covers another workspace moves its default there and keeps working; one that covers only this workspace goes with its intents.
             self::forgetConnections($id);
         }
-        // Every installed feature's rows go here, explicitly, before the workspace row. On RESTRICT foreign keys: notes (`kit_note_intents`, `kit_notes`), mcp
-        // (`mcp_connections`, whose `mcp_intents` cascade and were cleared above), settings (`settings_intents`) and access's commercial records
-        // (`complimentary_grants`, `workspace_entitlements`). `plan_entitlements` and `capability_overrides` cascade, and are cleared too for a connection that does not
-        // enforce foreign keys. Each table is guarded by its feature: a feature that is off is skipped, one that is on must have its table.
-        foreach ($this->featureTables() as $table) {
-            $where($table);
-        }
-        $team = (string) config('permission.column_names.team_foreign_key', 'workspace_id');
-        foreach (['model_has_roles', 'model_has_permissions', 'roles'] as $key) {
-            $where((string) config('permission.table_names.'.$key, $key), $team, (bool) config('permission.teams'));
+        // Every installed feature's rows go here, explicitly, before the workspace row: each kit table with a foreign key to the workspace or a workspace_id
+        // column (LifecyclePagesCheck fails when a migration adds one that is not here). On RESTRICT or NO ACTION keys: notes (`kit_note_intents`, `kit_notes`),
+        // mcp (`mcp_connections`, whose `mcp_intents` cascade and were cleared above), settings (`settings_intents`, `workspace_mail_identities`), finalize,
+        // deliver and access's commercial records (`complimentary_grants`, `workspace_entitlements`). `mcp_runs` has no key: a connection that moved to another
+        // workspace keeps its runs, so this workspace's go here. `workspace_secrets`, `plan_entitlements` and `capability_overrides` cascade, and are cleared too
+        // for a connection that does not enforce foreign keys. Each table is guarded by its feature: a feature that is off is skipped, one that is on must have
+        // its table.
+        foreach ($this->targets() as [$table, $column, $required]) {
+            if ($this->deletesBy($table, $column, $required)) {
+                DB::table($table)->where($column, $id)->delete();
+            }
         }
         $settings = (string) (config('settings.repositories.database.table') ?? 'settings');
         if (Kit::present('settings', $settings)) {
             DB::table($settings)->where('group', 'workspace.'.$id)->delete();
         }
-        foreach ([ConciergeModels::invitation(), ConciergeModels::tenantInvitation(), ConciergeModels::ownership(), ConciergeModels::membership()] as $model) {
-            $where((new $model)->getTable());
+        // The rows that reference the workspace's memberships, before them: Concierge's membership scopes (RESTRICT), where installed.
+        $scopes = (new (ConciergeModels::membershipScope()))->getTable();
+        if (Schema::hasTable($scopes)) {
+            DB::table($scopes)->whereIn('membership_id', ConciergeModels::membership()::query()->where('workspace_id', $id)->select('id'))->delete();
         }
+        foreach (self::memberTargets() as [$table, $column, $required]) {
+            if ($this->deletesBy($table, $column, $required)) {
+                DB::table($table)->where($column, $id)->delete();
+            }
+        }
+    }
+
+    /**
+     * The tables deleted by the workspace before its memberships go, children first, as [table, column, required]: each installed feature's own (a
+     * feature's table must have its column), the permission tables by their team column (required with teams on), and Concierge's support access
+     * (sessions first), where installed.
+     *
+     * @return list<array{string, string, bool}>
+     */
+    private function targets(): array
+    {
+        $team = (string) config('permission.column_names.team_foreign_key', 'workspace_id');
+        $targets = array_map(fn (string $table) => [$table, 'workspace_id', false], $this->featureTables());
+        foreach (['model_has_roles', 'model_has_permissions', 'roles'] as $key) {
+            $targets[] = [(string) config('permission.table_names.'.$key, $key), $team, (bool) config('permission.teams')];
+        }
+        foreach (['support_sessions', 'support_grants'] as $table) {
+            if (Schema::hasTable($table)) {
+                $targets[] = [$table, 'workspace_id', false];
+            }
+        }
+
+        return $targets;
+    }
+
+    /** @return list<array{string, string, bool}> Concierge's invitations, ownership and memberships, last. */
+    private static function memberTargets(): array
+    {
+        return array_map(fn (string $model) => [(new $model)->getTable(), 'workspace_id', false], [ConciergeModels::invitation(), ConciergeModels::tenantInvitation(), ConciergeModels::ownership(), ConciergeModels::membership()]);
+    }
+
+    /**
+     * Whether $table's rows are deleted by $column: false for a feature that is off, or a missing tag table. A feature's own table must have the column,
+     * and so must a $required one (the permission tables' team column, with teams on), or this throws: its rows would stay behind. Only another table,
+     * such as the permission tables with teams off, may lack it.
+     */
+    private function deletesBy(string $table, string $column, bool $required): bool
+    {
+        $owners = self::owners();
+        if (in_array($table, self::TAGS, true) && ! Schema::hasTable($table)) {
+            return false;
+        }
+        if (! Kit::present($owners[$table] ?? 'workspaces', $table)) {
+            return false;
+        }
+        if (! Schema::hasColumn($table, $column)) {
+            if (isset($owners[$table]) || $required) {
+                throw new RuntimeException('The '.($owners[$table] ?? 'workspaces').' feature is on but its table '.$table.' has no '.$column.' column, so nothing was deleted. Restore the column, then delete the workspace again.');
+            }
+
+            return false;
+        }
+
+        return true;
     }
 }

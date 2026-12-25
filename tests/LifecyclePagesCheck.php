@@ -67,6 +67,7 @@ use Tey\Concierge\Models\Membership;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Access\Console\SyncPermissionsCommand;
+use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\FeaturesServiceProvider;
@@ -78,6 +79,7 @@ use Tey\Kit\Features\SessionUi\Events\AccountDeleted;
 use Tey\Kit\Features\SessionUi\Events\AccountDeleting;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Kit\Features\SessionUi\Models\UserAvatar;
+use Tey\Kit\Features\SessionUi\Operations\DeleteAccount;
 use Tey\Kit\Features\SessionUi\Operations\FinishAccountDeletion;
 use Tey\Kit\Features\SessionUi\Operations\ManagePeople;
 use Tey\Kit\Features\Settings\WorkspaceSettings;
@@ -258,7 +260,7 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => $testing]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.notes' => true], 'mcp' => ['ui' => true]],
+        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes', 'finalize', 'deliver'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.notes' => true], 'mcp' => ['ui' => true]],
         'filesystems' => ['default' => 'local', 'disks' => ['local' => ['driver' => 'local', 'root' => $base.'/storage/app/private', 'throw' => false]]],
         'logging' => ['default' => 'test', 'channels' => ['test' => ['driver' => 'monolog', 'handler' => TestHandler::class]]],
     ]));
@@ -478,7 +480,7 @@ try {
     // The warning lists notes only where the notes feature is installed (the server decides; the page joins the list).
     check(str_contains($http('owner', 'GET', '/@doomed/settings/delete', inertia: true)[1], '"removes":["settings","notes","invitations"]'), 'with notes installed, the Delete workspace warning names its notes');
     $registry = app(Registry::class);
-    $adopted = array_values(array_filter(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes'], fn (string $id): bool => $registry->adopts($id)));
+    $adopted = array_values(array_filter(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes', 'finalize', 'deliver'], fn (string $id): bool => $registry->adopts($id)));
     try {
         $registry->adopting(array_values(array_diff($adopted, ['notes'])));
         check(str_contains($http('owner', 'GET', '/@doomed/settings/delete', inertia: true)[1], '"removes":["settings","invitations"]'), 'without the notes feature, the warning never mentions notes');
@@ -616,7 +618,7 @@ try {
     DB::table('kit_note_intents')->insert(['workspace_id' => $missing->id, 'actor_id' => $people['owner']->id, 'intent_key' => 'note-missing', 'fingerprint' => 'synthetic', 'result' => '{}', 'created_at' => now()]);
     $remaining = fn (): array => [Workspace::query()->whereKey($missing->id)->count(), ConciergeModels::membership()::query()->where('workspace_id', $missing->id)->count(), DB::table('kit_note_intents')->where('workspace_id', $missing->id)->count()];
     $registry = app(Registry::class);
-    $adopted = array_values(array_filter(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes'], fn (string $id): bool => $registry->adopts($id)));
+    $adopted = array_values(array_filter(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'mcp', 'notes', 'finalize', 'deliver'], fn (string $id): bool => $registry->adopts($id)));
     Schema::rename('kit_notes', 'kit_notes_away');
     try {
         [$status] = $http('owner', 'DELETE', '/@missing-notes/settings/delete', ['confirmation' => 'Missing Notes', 'password' => 'secret-owner']);
@@ -792,8 +794,82 @@ try {
     check(Queue::pushed(CallQueuedListener::class, fn (CallQueuedListener $job): bool => $job->class === PurgeAccountData::class && $job->data[0]->userId === $leaverId)->count() === 1, 'a queued purge listener is pushed once, with the deleted user id');
     check($owner($acme) === $am['owner']->id && $owner($beta) === $bm['outsider']->id, 'the workspaces they left keep their owners');
 
-    // A sole owner: every new person owns a one-person workspace. It goes with the account, through the workspace deletion (its purge, rows and events), and
-    // with workspace_delete off too, since the flag turns on the Delete workspace page, not this. Another person's workspace is never touched.
+    // A sole owner, by default (kit.lifecycle.sole_owner unset, read as `refuse`): the account deletion is refused in plain words naming the workspace, with
+    // its People page linked on the page, whether or not PurgesWorkspaceData is bound. Nothing is deleted, nothing purged, no event. The last part of the
+    // copy follows workspace_delete. Settings › Delete workspace still deletes the workspace, and then the account goes.
+    $app['cache']->store()->clear();
+    check(config('kit.lifecycle.sole_owner') === 'refuse', 'kit.lifecycle.sole_owner is refuse by default (config/kit.php)');
+    $people['alone'] = HttpUser::create(['name' => 'Alone', 'email' => 'alone@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-alone')]);
+    $aloneId = (int) $people['alone']->id;
+    [$paving] = $workspace('Brooks Paving', 'brooks-paving', ['alone' => 'owner']);
+    DB::table('kit_notes')->insert(['workspace_id' => $paving->id, 'author_id' => $aloneId, 'body' => 'Mine', 'colour' => 'yellow', 'pinned' => false, 'version' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('settings_intents')->insert(['workspace_id' => $paving->id, 'actor_id' => $aloneId, 'intent_key' => 'settings-alone', 'fingerprint' => 'synthetic', 'result' => '{}']);
+    $pavingRows = fn (): array => [HttpUser::query()->whereKey($aloneId)->count(), Workspace::query()->whereKey($paving->id)->count(), ConciergeModels::membership()::query()->where('workspace_id', $paving->id)->count(), ConciergeModels::ownership()::query()->whereKey($paving->id)->count(), DB::table('kit_notes')->where('workspace_id', $paving->id)->count(), DB::table('settings_intents')->where('workspace_id', $paving->id)->count(), DB::table('model_has_roles')->where((string) config('permission.column_names.team_foreign_key'), $paving->id)->count()];
+    $pavingBefore = $pavingRows();
+    check(! in_array(0, $pavingBefore, true), 'the sole owner of Brooks Paving holds a row in each table');
+    $onDelete = "You're the only member of Brooks Paving. Make someone else its owner in People, or delete the workspace first.";
+    $onClose = "You're the only member of Brooks Paving. Make someone else its owner in People, or ask support to close it.";
+    $props = fn (string $page): array => json_decode($page, true, 512, JSON_THROW_ON_ERROR)['props'];
+    foreach ([[true, $onDelete, true], [true, $onDelete, false], [false, $onClose, true], [false, $onClose, false]] as [$workspaceDelete, $copy, $bound]) {
+        $when = 'workspace_delete '.($workspaceDelete ? 'on' : 'off').', PurgesWorkspaceData '.($bound ? 'bound' : 'unbound');
+        $config->set('kit.lifecycle.workspace_delete', $workspaceDelete);
+        $bound ? $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class) : $app->offsetUnset(PurgesWorkspaceData::class);
+        $seen = [];
+        RecordingAccountPurge::$seen = [];
+        RecordingWorkspacePurge::$seen = [];
+        $app['cache']->store()->clear();
+        [$status, $page] = $http('alone', 'GET', '/me/delete', inertia: true);
+        $shown = $props($page);
+        // A person with one workspace gets the short form, which resolves to it (WorkspaceUrl).
+        check($status === 200 && $shown['unavailable'] === $copy && array_map(fn (array $action): array => [$action['label'], $action['url']], $shown['unavailable_actions']) === [['Make owner in People', $shown['unavailable_actions'][0]['url'] ?? null]] && in_array($shown['unavailable_actions'][0]['url'], ['/settings/people', '/@brooks-paving/settings/people'], true) && $shown['deletes'] === ['Brooks Paving'] && $shown['owned'] === [], $when.': the page shows the refusal in place of the form, naming Brooks Paving, with Make owner in People under it');
+        [$status, $body] = $http('alone', 'DELETE', '/me/delete', ['password' => 'secret-alone']);
+        check($status === 422 && (json_decode($body, true)['errors']['account'][0] ?? null) === $copy && $pavingRows() === $pavingBefore && $seen === [] && RecordingAccountPurge::$seen === [] && RecordingWorkspacePurge::$seen === [], $when.': the account deletion is refused 422 with "'.$copy.'", nothing deleted, no purge, no event');
+    }
+    $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
+    // Any value but `delete` refuses (fails closed).
+    $config->set('kit.lifecycle.sole_owner', 'remove');
+    check($http('alone', 'DELETE', '/me/delete', ['password' => 'secret-alone'])[0] === 422 && $pavingRows() === $pavingBefore, 'kit.lifecycle.sole_owner set to anything but delete refuses too: nothing deleted');
+    $config->set('kit.lifecycle.sole_owner', 'refuse');
+    // Two workspaces only they belong to: both named, in the plural.
+    [$second] = $workspace('Alder Supply', 'alder-supply', ['alone' => 'owner']);
+    $config->set('kit.lifecycle.workspace_delete', true);
+    $app['cache']->store()->clear();
+    $shown = $props($http('alone', 'GET', '/me/delete', inertia: true)[1]);
+    [$status, $body] = $http('alone', 'DELETE', '/me/delete', ['password' => 'secret-alone']);
+    $plural = "You're the only member of Alder Supply and Brooks Paving. Make someone else the owner of each in People, or delete those workspaces first.";
+    check($shown['unavailable'] === $plural && array_column($shown['unavailable_actions'], 'label') === ['Make owner in People (Alder Supply)', 'Make owner in People (Brooks Paving)'] && array_column($shown['unavailable_actions'], 'url') === ['/@alder-supply/settings/people', '/@brooks-paving/settings/people'] && $status === 422 && (json_decode($body, true)['errors']['account'][0] ?? null) === $plural && $pavingRows() === $pavingBefore, 'two workspaces only they belong to: both named, each with its People page, and the deletion refused');
+    $config->set('kit.lifecycle.workspace_delete', false);
+    check(str_ends_with((string) json_decode($http('alone', 'DELETE', '/me/delete', ['password' => 'secret-alone'])[1], true)['errors']['account'][0], 'or ask support to close them.'), 'and with workspace_delete off, "or ask support to close them"');
+    // The app's own links follow the kit's, given the person and the workspaces (DeleteAccount::unavailableActionsUsing()); anything but a GET Action is dropped.
+    DeleteAccount::unavailableActionsUsing(fn (Model $user, array $names): array => [new Action('Close the company', '/close-company?for='.$user->getKey().'&n='.count($names), 'get'), 'not an action', new Action('Close now', '/close-company')]);
+    $shown = $props($http('alone', 'GET', '/me/delete', inertia: true)[1]);
+    check(array_map(fn (array $action): array => [$action['label'], $action['url']], $shown['unavailable_actions']) === [['Make owner in People (Alder Supply)', '/@alder-supply/settings/people'], ['Make owner in People (Brooks Paving)', '/@brooks-paving/settings/people'], ['Close the company', '/close-company?for='.$aloneId.'&n=2']], 'an app\'s own link (a Close the company page) follows Make owner in People');
+    DeleteAccount::unavailableActionsUsing(null);
+    check(count($props($http('alone', 'GET', '/me/delete', inertia: true)[1])['unavailable_actions']) === 2, 'and goes once the app unsets it');
+    // Settings › Delete workspace works under refuse; once they own nothing alone, the account goes. Alder Supply goes through a deferred purge and is
+    // still closed (deleting_at) when the account is deleted: a workspace already being deleted refuses nothing, and only the person's own membership and
+    // ownership there go with the account, the rest left for the host's job.
+    $config->set('kit.lifecycle.workspace_delete', true);
+    $app->bind(PurgesWorkspaceData::class, DeferredWorkspacePurge::class);
+    DeferredWorkspacePurge::$begun = [];
+    DB::table('kit_notes')->insert(['workspace_id' => $second->id, 'author_id' => $aloneId, 'body' => 'Alder', 'colour' => 'yellow', 'pinned' => false, 'version' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    $app['cache']->store()->clear();
+    check($http('alone', 'DELETE', '/@alder-supply/settings/delete', ['confirmation' => 'Alder Supply', 'password' => 'secret-alone'])[0] === 200 && Workspace::query()->findOrFail($second->id)->isDeleting() && count(DeferredWorkspacePurge::$begun) === 1, 'under refuse, Settings › Delete workspace still deletes a workspace they own alone (here closing it for a deferred purge)');
+    $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
+    $app['cache']->store()->clear();
+    check($http('alone', 'DELETE', '/@brooks-paving/settings/delete', ['confirmation' => 'Brooks Paving', 'password' => 'secret-alone'])[0] === 200 && array_sum(array_slice($pavingRows(), 1)) === 0, 'and Brooks Paving, with its rows');
+    $app['cache']->store()->clear();
+    $shown = $props($http('alone', 'GET', '/me/delete', inertia: true)[1]);
+    check($shown['unavailable'] === null && $shown['unavailable_actions'] === [] && $shown['deletes'] === [] && $shown['owned'] === [], 'Alder Supply, closed for its deferred purge, refuses nothing: the page offers the form and names no workspace');
+    [$status] = $http('alone', 'DELETE', '/me/delete', ['password' => 'secret-alone']);
+    $alder = Workspace::query()->find($second->id);
+    check($status === 200 && HttpUser::query()->whereKey($aloneId)->doesntExist() && $alder?->isDeleting() === true && ConciergeModels::membership()::query()->where('workspace_id', $second->id)->count() === 0 && ConciergeModels::ownership()::query()->whereKey($second->id)->count() === 0 && DB::table('kit_notes')->where('workspace_id', $second->id)->count() === 1 && count(DeferredWorkspacePurge::$begun) === 1, 'owning nothing alone any more, the person deletes their account: the closed Alder Supply stays closed for the host\'s job, without their membership and ownership, its other rows kept and begin() not run again');
+    check(app(FinishWorkspaceDeletion::class)((int) $second->id) === true && Workspace::query()->whereKey($second->id)->doesntExist() && DB::table('kit_notes')->where('workspace_id', $second->id)->count() === 0, 'the host\'s job then finishes Alder Supply');
+
+    // A sole owner with kit.lifecycle.sole_owner `delete` (v0.187.0's behaviour, for an app that opts in): the workspace goes with the account, through the
+    // workspace deletion (its purge, rows and events), and with workspace_delete off too, since the flag turns on the Delete workspace page, not this. Another
+    // person's workspace is never touched. Every check below runs with `delete`.
+    $config->set('kit.lifecycle.sole_owner', 'delete');
     $app['cache']->store()->clear();
     $people['solo'] = HttpUser::create(['name' => 'Solo', 'email' => 'solo@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-solo')]);
     $people['former'] = HttpUser::create(['name' => 'Former', 'email' => 'former@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-former')]);
@@ -833,18 +909,22 @@ try {
     // The helper leaves: a removed membership, which doesn't make the workspace shared and goes with it.
     GuestAwareConcierge::$guests = array_values(array_diff(GuestAwareConcierge::$guests, [(int) $helper->id]));
     $helper->forceFill(['status' => MembershipStatus::Removed, 'removed_at' => now()])->save();
-    // Deleting the workspace needs the host's workspace purge, flag or not. Unbound, it's the app's configuration error: the page says so in place of the
-    // form, the deletion is a 422 with the same words (never a 500), nothing is deleted, and kit:preflight's probe warns.
+    // Deleting the workspace needs the host's workspace purge, flag or not. Unbound, it is refused in the same plain words as under refuse: the page shows
+    // them in place of the form, the deletion is a 422 with the same words (never a 500), nothing is deleted, and kit:preflight's probe warns.
     $app->offsetUnset(PurgesWorkspaceData::class);
     [$status, $page] = $http('solo', 'GET', '/me/delete', inertia: true);
-    check($status === 200 && str_contains($page, 'configuration error in the app') && str_contains($page, 'would also delete Solo Studio') && ($app->make('kit.account-delete-workspace-purge-missing'))() === true, 'with no PurgesWorkspaceData bound, the page names the configuration error in place of the form, and kit:preflight\'s probe is on');
+    $unbound = "You're the only member of Solo Studio. Make someone else its owner in People, or ask support to close it.";
+    check($status === 200 && $props($page)['unavailable'] === $unbound && array_column($props($page)['unavailable_actions'], 'label') === ['Make owner in People'] && ($app->make('kit.account-delete-workspace-purge-missing'))() === true, 'sole_owner delete with no PurgesWorkspaceData bound: the page shows the plain refusal in place of the form, with People linked, and kit:preflight\'s probe is on');
+    $config->set('kit.lifecycle.sole_owner', 'refuse');
+    check(($app->make('kit.account-delete-workspace-purge-missing'))() === false, 'under refuse, an unbound workspace purge needs no warning: kit:preflight\'s probe is off');
+    $config->set('kit.lifecycle.sole_owner', 'delete');
     [$status, $body] = $http('solo', 'DELETE', '/me/delete', ['password' => 'secret-solo']);
-    check($status === 422 && str_contains($body, 'configuration error in the app') && HttpUser::query()->whereKey($soloId)->exists() && ! in_array(0, $studioRows(), true) && $seen === [] && RecordingAccountPurge::$seen === [], 'with no PurgesWorkspaceData bound, the sole owner\'s account deletion is refused 422 with that message: nothing deleted, no event');
+    check($status === 422 && (json_decode($body, true)['errors']['account'][0] ?? null) === $unbound && HttpUser::query()->whereKey($soloId)->exists() && ! in_array(0, $studioRows(), true) && $seen === [] && RecordingAccountPurge::$seen === [], 'with no PurgesWorkspaceData bound, the sole owner\'s account deletion is refused 422 with the same words: nothing deleted, no event');
     // A person who owns nothing needs no workspace purge: their deletion goes ahead unbound.
     $people['leaver2'] = HttpUser::create(['name' => 'Leaver Two', 'email' => 'leaver2@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-leaver2')]);
     $join($acme, 'leaver2', 'member');
     $leaver2Id = (int) $people['leaver2']->id;
-    check(! str_contains($http('leaver2', 'GET', '/me/delete', inertia: true)[1], 'configuration error'), 'a person who owns nothing sees the form with no workspace purge bound');
+    check($props($http('leaver2', 'GET', '/me/delete', inertia: true)[1])['unavailable'] === null, 'a person who owns nothing sees the form with no workspace purge bound');
     check($http('leaver2', 'DELETE', '/me/delete', ['password' => 'secret-leaver2'])[0] === 200 && HttpUser::query()->whereKey($leaver2Id)->doesntExist() && ConciergeModels::membership()::query()->where('user_id', $leaver2Id)->doesntExist(), 'a leaver deletes their account with no PurgesWorkspaceData bound');
     $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
     check(($app->make('kit.account-delete-workspace-purge-missing'))() === false, 'with the workspace purge bound, kit:preflight\'s probe is off');
@@ -1043,6 +1123,184 @@ try {
     check(Auth::guard('web')->guest(), 'immediate + anonymise: the kept row cannot sign in');
     $config->set('kit.lifecycle.account_user_row', 'delete');
 
+    // Every table with a foreign key to a workspace or to its memberships, or a workspace_id column, read from the migrated schema (the kit's migrations,
+    // Concierge's and the others this check runs): each is seeded for a workspace, which then goes through Settings › Delete workspace, and another through
+    // a sole owner's account deletion (sole_owner delete), on SQLite and PostgreSQL. Afterwards none holds a row for either. A migration that adds such a
+    // key or column fails here until the table is seeded below and deleted by DeleteWorkspace::deleteRows(). The audit trail is the exception: its rows
+    // stay, their workspace_id nulled, as does any other key that nulls on delete. A table whose key to one already collected neither cascades nor nulls
+    // (a second-order child, such as a RESTRICT key to kit_notes) blocks that table's delete just the same, so it is collected too, until nothing changes.
+    $membershipsTable = (new (ConciergeModels::membership()))->getTable();
+    $referencing = function () use ($pgsql, $schema, $membershipsTable): array {
+        $keys = [];
+        $tables = array_values(array_unique(array_column(array_filter(Schema::getTables(), fn (array $table): bool => ! $pgsql || $table['schema'] === $schema), 'name')));
+        $foreign = array_combine($tables, array_map(fn (string $table): array => Schema::getForeignKeys($table), $tables));
+        foreach ($tables as $table) {
+            foreach ($foreign[$table] as $key) {
+                if (in_array($key['foreign_table'], ['workspaces', $membershipsTable], true) && strtolower((string) $key['on_delete']) !== 'set null') {
+                    $keys[] = [$table, $key['columns'], $key['foreign_table'], null];
+                }
+            }
+            // A workspace_id with no key to the workspace (mcp_runs, user_state) is the workspace's all the same.
+            if ($table !== 'audit_events' && ! in_array($table, array_column($keys, 0), true) && Schema::hasColumn($table, 'workspace_id')) {
+                $keys[] = [$table, ['workspace_id'], 'workspaces', null];
+            }
+        }
+        do {
+            $added = false;
+            foreach ($tables as $table) {
+                foreach (in_array($table, array_column($keys, 0), true) ? [] : $foreign[$table] as $key) {
+                    if (in_array($key['foreign_table'], array_column($keys, 0), true) && ! in_array(strtolower((string) $key['on_delete']), ['cascade', 'set null'], true)) {
+                        $keys[] = [$table, $key['columns'], $key['foreign_table'], $key['foreign_columns']];
+                        $added = true;
+                        break;
+                    }
+                }
+            }
+        } while ($added);
+
+        return $keys;
+    };
+    // [table => rows] for the workspace and its memberships (their ids read before a deletion).
+    $held = function (int $id, array $memberships) use ($referencing): array {
+        $counts = [];
+        foreach ($referencing() as [$table, $columns, $to, $through]) {
+            $column = $to === 'workspaces' || in_array('workspace_id', $columns, true) ? 'workspace_id' : $columns[0];
+            // A second-order child: its rows under the workspace's rows of the table it references (one keyed by workspace_id).
+            $counts[$table] = ($counts[$table] ?? 0) + match (true) {
+                $through !== null => Schema::hasColumn($to, 'workspace_id') ? DB::table($table)->whereIn($columns[0], DB::table($to)->where('workspace_id', $id)->select($through[0]))->count() : 0,
+                $column === 'workspace_id' => DB::table($table)->where('workspace_id', $id)->count(),
+                default => DB::table($table)->whereIn($column, $memberships ?: [0])->count(),
+            };
+        }
+        ksort($counts);
+
+        return $counts;
+    };
+    // A row with the given values, and a stand-in for each other required column, by its type.
+    $insert = function (string $table, array $values): int {
+        foreach (Schema::getColumns($table) as $column) {
+            if (! array_key_exists($column['name'], $values) && ! $column['nullable'] && $column['default'] === null && ! $column['auto_increment']) {
+                $type = strtolower((string) $column['type_name']);
+                $values[$column['name']] = match (true) {
+                    str_contains($type, 'bool') || $type === 'tinyint' => false,
+                    str_contains($type, 'int') => 0,
+                    str_contains($type, 'time') || str_contains($type, 'date') => now(),
+                    str_contains($type, 'json') => '{}',
+                    default => 's'.bin2hex(random_bytes(3)),
+                };
+            }
+        }
+
+        return (int) DB::table($table)->insertGetId($values);
+    };
+    // One row in each table that references the workspace or its memberships. Memberships, the ownership and the owner's role come with the workspace.
+    // `$moveTo`: a second MCP connection also covers that workspace, so the deletion moves it there, and its run for this workspace must still go.
+    $seedAll = function (Workspace $at, int $userId, ?int $moveTo = null) use ($insert): array {
+        $id = (int) $at->id;
+        $membership = (int) ConciergeModels::membership()::query()->where('workspace_id', $id)->where('user_id', $userId)->value('id');
+        $note = $insert('kit_notes', ['workspace_id' => $id, 'author_id' => $userId, 'body' => 'Mine', 'colour' => 'yellow', 'pinned' => false, 'version' => 1]);
+        $insert('kit_note_intents', ['workspace_id' => $id, 'actor_id' => $userId, 'result' => '{}']);
+        $tag = $insert('tags', ['workspace_id' => $id, 'name' => json_encode(['en' => 'VIP']), 'slug' => json_encode(['en' => 'vip']), 'type' => null]);
+        DB::table('taggables')->insert(['tag_id' => $tag, 'taggable_type' => 'note', 'taggable_id' => $note, 'workspace_id' => $id]);
+        $insert('flag_dismissals', ['workspace_id' => $id, 'flaggable_type' => 'note', 'flaggable_id' => $note, 'flag' => 'duplicate', 'dismissed_by' => $userId]);
+        $connection = $insert('mcp_connections', ['workspace_id' => $id, 'actor_id' => $userId, 'scopes' => '[]']);
+        $insert('mcp_connection_workspaces', ['connection_id' => $connection, 'workspace_id' => $id, 'scopes' => '[]', 'added_via' => 'consent']);
+        $insert('mcp_intents', ['actor_id' => $userId, 'connection_id' => $connection, 'workspace_id' => $id, 'result' => '{}', 'expires_at' => now()->addDay()]);
+        $run = fn (int $on): bool => DB::table('mcp_runs')->insert(['id' => 'run-'.bin2hex(random_bytes(8)), 'tool' => 'synthetic', 'class' => 'synthetic', 'ability' => 'synthetic', 'actor_id' => $userId, 'connection_id' => $on, 'workspace_id' => $id, 'arguments' => '{}', 'status' => 'done', 'expires_at' => now()->addDay()]);
+        $run($connection);
+        if ($moveTo !== null) {
+            $moving = $insert('mcp_connections', ['workspace_id' => $id, 'actor_id' => $userId, 'scopes' => '[]']);
+            $insert('mcp_connection_workspaces', ['connection_id' => $moving, 'workspace_id' => $id, 'scopes' => '[]', 'added_via' => 'consent']);
+            $insert('mcp_connection_workspaces', ['connection_id' => $moving, 'workspace_id' => $moveTo, 'scopes' => '[]', 'added_via' => 'consent']);
+            $run($moving);
+        }
+        $insert('settings_intents', ['workspace_id' => $id, 'actor_id' => $userId, 'result' => '{}']);
+        $insert('workspace_mail_identities', ['workspace_id' => $id]);
+        $insert('workspace_secrets', ['workspace_id' => $id, 'key' => 'synthetic', 'value' => 'synthetic']);
+        $insert('kit_finalize_confirmations', ['workspace_id' => $id, 'confirmed_by' => $userId]);
+        $insert('kit_finalizations', ['workspace_id' => $id, 'finalized_by' => $userId]);
+        $delivery = $insert('kit_deliveries', ['workspace_id' => $id, 'created_by' => $userId, 'message' => 'synthetic']);
+        $recipient = $insert('kit_delivery_recipients', ['workspace_id' => $id, 'delivery_id' => $delivery, 'address' => 'someone@example.test']);
+        $insert('kit_delivery_events', ['workspace_id' => $id, 'recipient_id' => $recipient]);
+        $insert('complimentary_grants', ['workspace_id' => $id, 'granted_by' => $userId, 'expires_at' => now()->addMonth()]);
+        $insert('workspace_entitlements', ['workspace_id' => $id, 'kind' => 'synthetic-plan']);
+        $insert('plan_entitlements', ['workspace_id' => $id, 'included' => true, 'limits' => null]);
+        $insert('capability_overrides', ['workspace_id' => $id, 'user_id' => $userId, 'capability' => 'workspace.notes', 'enabled' => true]);
+        $grant = $insert('support_grants', ['workspace_id' => $id, 'user_id' => $userId, 'expires_at' => now()->addDay()]);
+        $insert('support_sessions', ['support_grant_id' => $grant, 'workspace_id' => $id, 'user_id' => $userId]);
+        $insert('member_invitations', ['workspace_id' => $id, 'email' => 'invited@example.test', 'grants' => '[]', 'status' => 'pending', 'expires_at' => now()->addDay()]);
+        $insert('owner_invitations', ['workspace_id' => $id, 'email' => 'owner-invited@example.test', 'status' => 'pending', 'expires_at' => now()->addDay()]);
+        $insert('membership_scopes', ['membership_id' => $membership, 'scope_type' => 'project', 'scope_id' => '1', 'active' => true]);
+        $insert('user_state', ['user_id' => $userId, 'workspace_id' => $id, 'key' => 'synthetic']);
+        $insert('roles', ['workspace_id' => $id, 'name' => 'custom-'.bin2hex(random_bytes(4)), 'guard_name' => 'web']);
+        $permission = $insert('permissions', ['name' => 'synthetic.'.bin2hex(random_bytes(4)), 'guard_name' => 'web']);
+        DB::table('model_has_permissions')->insert(['permission_id' => $permission, 'model_type' => (new HttpUser)->getMorphClass(), 'model_id' => $userId, 'workspace_id' => $id]);
+
+        return array_map('intval', ConciergeModels::membership()::query()->where('workspace_id', $id)->pluck('id')->all());
+    };
+    $seeded = ['capability_overrides', 'complimentary_grants', 'flag_dismissals', 'kit_deliveries', 'kit_delivery_events', 'kit_delivery_recipients', 'kit_finalizations', 'kit_finalize_confirmations', 'kit_note_intents', 'kit_notes', 'mcp_connection_workspaces', 'mcp_connections', 'mcp_intents', 'mcp_runs', 'member_invitations', 'membership_scopes', 'model_has_permissions', 'model_has_roles', 'owner_invitations', 'plan_entitlements', 'roles', 'settings_intents', 'support_grants', 'support_sessions', 'taggables', 'tags', 'user_state', $membershipsTable, 'workspace_entitlements', 'workspace_mail_identities', 'workspace_ownerships', 'workspace_secrets'];
+    sort($seeded);
+    $found = array_values(array_unique(array_column($referencing(), 0)));
+    sort($found);
+    check($found === $seeded, 'every table with a foreign key to a workspace or its memberships, or a workspace_id column, is seeded here (a new one: seed it and delete it in DeleteWorkspace::deleteRows()): '.json_encode(array_values(array_diff($found, $seeded))));
+    // The check itself: a RESTRICT key to kit_notes (collected, by its workspace_id) from a table without workspace_id, and a RESTRICT key to that table in
+    // turn, each fail it; a key that cascades from kit_notes doesn't.
+    Schema::create('check_note_holds', function (Blueprint $table) {
+        $table->id();
+        $table->foreignId('note_id')->constrained('kit_notes')->restrictOnDelete();
+    });
+    Schema::create('check_note_hold_marks', function (Blueprint $table) {
+        $table->id();
+        $table->foreignId('hold_id')->constrained('check_note_holds')->restrictOnDelete();
+    });
+    Schema::create('check_note_echoes', function (Blueprint $table) {
+        $table->id();
+        $table->foreignId('note_id')->constrained('kit_notes')->cascadeOnDelete();
+    });
+    $mutated = array_values(array_diff(array_unique(array_column($referencing(), 0)), $seeded));
+    sort($mutated);
+    check($mutated === ['check_note_hold_marks', 'check_note_holds'], 'a RESTRICT key to a collected table from one without workspace_id fails the coverage check, and so does a RESTRICT key to that one; a cascading key does not: '.json_encode($mutated));
+    Schema::drop('check_note_echoes');
+    Schema::drop('check_note_hold_marks');
+    Schema::drop('check_note_holds');
+    $config->set('kit.lifecycle.workspace_delete', true);
+    $config->set('kit.lifecycle.confirm_password', true);
+    $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
+    $app->offsetUnset(DeletesAccountRow::class);
+    $config->set('kit.lifecycle.account_user_row', 'delete');
+    // A bystander workspace holds a row in each too, and keeps them.
+    $people['keeper'] = HttpUser::create(['name' => 'Keeper', 'email' => 'keeper@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-keeper')]);
+    [$kept] = $workspace('Kept Co', 'kept-co', ['keeper' => 'owner']);
+    $keptMemberships = $seedAll($kept, (int) $people['keeper']->id);
+    $keptBefore = $held((int) $kept->id, $keptMemberships);
+    // Where a moved MCP connection lands: not checked for its rows, since it gains the connections.
+    [$elsewhere] = $workspace('Elsewhere Co', 'elsewhere-co', ['keeper' => 'owner']);
+    $moved = fn (): array => DB::table('mcp_connections')->where('workspace_id', $elsewhere->id)->pluck('id')->map(fn ($connection): int => (int) $connection)->all();
+    // Settings › Delete workspace.
+    $people['closer'] = HttpUser::create(['name' => 'Closer', 'email' => 'closer@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-closer')]);
+    [$closing] = $workspace('Closing Co', 'closing-co', ['closer' => 'owner']);
+    $closingMemberships = $seedAll($closing, (int) $people['closer']->id, (int) $elsewhere->id);
+    check(! in_array(0, $held((int) $closing->id, $closingMemberships), true), 'a workspace holds a row in every table that references it or its memberships: '.json_encode(array_keys(array_filter($held((int) $closing->id, $closingMemberships), fn (int $n): bool => $n === 0))));
+    $app['cache']->store()->clear();
+    [$status] = $http('closer', 'DELETE', '/@closing-co/settings/delete', ['confirmation' => 'Closing Co', 'password' => 'secret-closer']);
+    check($status === 200 && Workspace::query()->whereKey($closing->id)->doesntExist() && array_sum($held((int) $closing->id, $closingMemberships)) === 0, 'Settings › Delete workspace leaves no row in any table that references the workspace or its memberships: '.json_encode(array_filter($held((int) $closing->id, $closingMemberships))));
+    check(count($moved()) === 1 && DB::table('mcp_runs')->whereIn('connection_id', $moved())->where('workspace_id', $closing->id)->doesntExist(), 'the MCP connection that also covered another workspace moved there, and its run for the deleted workspace went');
+    // A sole owner's account deletion, whose person also holds a scoped membership in another workspace (its scope goes with their membership there).
+    $people['last'] = HttpUser::create(['name' => 'Last', 'email' => 'last@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-last')]);
+    $lastId = (int) $people['last']->id;
+    [$lastWorks] = $workspace('Last Works', 'last-works', ['last' => 'owner']);
+    $lastMemberships = $seedAll($lastWorks, $lastId, (int) $elsewhere->id);
+    $scoped = $join($kept, 'last', 'member');
+    $insert('membership_scopes', ['membership_id' => $scoped->id, 'scope_type' => 'project', 'scope_id' => '2', 'active' => true]);
+    check(! in_array(0, $held((int) $lastWorks->id, $lastMemberships), true), 'the sole owner\'s workspace holds a row in every such table too');
+    $config->set('kit.lifecycle.workspace_delete', false);
+    $app['cache']->store()->clear();
+    [$status] = $http('last', 'DELETE', '/me/delete', ['password' => 'secret-last']);
+    check($status === 200 && HttpUser::query()->whereKey($lastId)->doesntExist() && Workspace::query()->whereKey($lastWorks->id)->doesntExist() && array_sum($held((int) $lastWorks->id, $lastMemberships)) === 0, 'a sole owner\'s account deletion (sole_owner delete) leaves no row in any table that references their workspace or its memberships: '.json_encode(array_filter($held((int) $lastWorks->id, $lastMemberships))));
+    check(DB::table('membership_scopes')->where('membership_id', $scoped->id)->doesntExist() && ConciergeModels::membership()::query()->whereKey($scoped->id)->doesntExist(), 'their scoped membership in another workspace goes with its scope');
+    check($held((int) $kept->id, $keptMemberships) === $keptBefore, 'the bystander workspace keeps every row');
+    $config->set('kit.lifecycle.workspace_delete', true);
+
     // The flag and tag tables (`kit.workspaces.tags`). A sole owner's account deletion, immediate, in three apps: one without `flag_dismissals`, one that keeps
     // its own spatie/laravel-tags `tags` and `taggables` keyed by `tenant_id` (its copies of the kit's tag migrations no-ops) with the setting left on, and the
     // same app with it off. Every case runs last, since it changes those tables for good.
@@ -1132,6 +1390,12 @@ try {
     RecordingWorkspacePurge::$seen = [];
     [$status] = $http('tenant', 'DELETE', '/me/delete', ['password' => 'secret-tenant']);
     check($status === 500 && HttpUser::query()->whereKey($tenantUser)->exists() && $keyed((int) $tenant->id) === $tenantBefore && $appTags() === $tagsBefore, 'with kit.workspaces.tags on, the tenant_id-keyed taggables is refused: the deletion rolls back, the account, workspace and every row kept');
+    check(RecordingWorkspacePurge::$seen === [], 'refused before the host\'s purge: the app\'s own data was never touched');
+    $app->bind(PurgesWorkspaceData::class, DeferredWorkspacePurge::class);
+    DeferredWorkspacePurge::$begun = [];
+    [$status] = $http('tenant', 'DELETE', '/me/delete', ['password' => 'secret-tenant']);
+    check($status === 500 && DeferredWorkspacePurge::$begun === [] && ! Workspace::query()->findOrFail($tenant->id)->isDeleting() && HttpUser::query()->whereKey($tenantUser)->exists() && $keyed((int) $tenant->id) === $tenantBefore, 'deferred: refused before the workspace closes, so the host\'s job never begins and nothing is deleted');
+    $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
     DB::beginTransaction();
     $refused = refusal(fn () => app(DeleteWorkspace::class)->deleteRows((int) $tenant->id));
     DB::rollBack();

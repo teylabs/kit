@@ -8,8 +8,9 @@ use Tey\Kit\Features\Core\ViewModels\PageViewModel;
 
 /**
  * Props for pages/Workspace/Account/Delete/Page.vue: delete your account with your password. Refused while you own a workspace with other members (`owned`
- * names them, and `deletes_workspaces` says whether the page may offer deleting them); the workspaces you are the only member of go with it (`deletes`).
- * `unavailable`, when set, is the app's configuration error that refuses it (no workspace purge bound for a workspace in `deletes`): shown in place of the form.
+ * names them, and `deletes_workspaces` says whether the page may offer deleting them). The workspaces you are the only member of (`deletes`) refuse it too
+ * by default (`kit.lifecycle.sole_owner`), or go with it: `unavailable`, when set, is the refusal in plain words, shown in place of the form, with
+ * `unavailable_actions` as links under it (the kit's Make owner in People for each such workspace, then the app's own, DeleteAccount::unavailableActionsUsing()).
  *
  * @purpose Signed-in person: delete their own account, rarely.
  */
@@ -19,8 +20,9 @@ final class DeleteAccountViewModel extends PageViewModel
     /**
      * @param  list<string>  $owned
      * @param  list<string>  $deletes
+     * @param  list<\Tey\Kit\Features\Core\Data\Action>  $unavailable_actions
      */
-    public function __construct(private string $title, private array $owned, private array $deletes, private bool $deletes_workspaces, private ?string $unavailable, private Action $submit, private bool $confirms_password = true) {}
+    public function __construct(private string $title, private array $owned, private array $deletes, private bool $deletes_workspaces, private ?string $unavailable, private Action $submit, private bool $confirms_password = true, private array $unavailable_actions = []) {}
 
     public function title(): string
     {
@@ -45,10 +47,16 @@ final class DeleteAccountViewModel extends PageViewModel
         return $this->deletes_workspaces;
     }
 
-    /** Why the app can't delete this account (its configuration), shown in place of the form; null when it can. */
+    /** Why this account can't be deleted yet (a workspace only you belong to), shown in place of the form; null when it can. */
     public function unavailable(): ?string
     {
         return $this->unavailable;
+    }
+
+    /** @return list<\Tey\Kit\Features\Core\Data\Action> with `unavailable`: what to do about it, as links (label and URL) under the message; empty without one */
+    public function unavailable_actions(): array
+    {
+        return $this->unavailable_actions;
     }
 
     public function submit(): Action

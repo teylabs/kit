@@ -16932,13 +16932,14 @@ test(`Signed-in devices at 390px (dark): an empty password is not sent, a wrong 
 // Account › Delete account (AccountDeletionController): the password, then signed out and sent to `/`.
 // `owned`: workspaces with other members (transfer first); `deletes`: workspaces the person is the only member of (deleted with the account);
 // `deletesWorkspaces`: kit.lifecycle.workspace_delete, which alone lets the page offer deleting a workspace.
-// `unavailable`: the app's configuration error (no workspace purge bound for a workspace in `deletes`), shown in place of the form.
-function deleteAccount({ owned = [], deletes = [], deletesWorkspaces = false, unavailable = null } = {}) {
+// `unavailable`: the refusal for a workspace only this person belongs to (kit.lifecycle.sole_owner refuse, or delete with no workspace purge bound), shown in
+// place of the form; `actions`: the links under it (Make owner in People, and an app's own), as [label, url].
+function deleteAccount({ owned = [], deletes = [], deletesWorkspaces = false, unavailable = null, actions = [] } = {}) {
     const store = { deleted: false, owned };
     return {
         store,
         start: 'DeleteAccount',
-        pages: { DeleteAccount: () => ({ component: 'Workspace/Account/Delete/Page', props: { ...titled('Delete account'), owned: store.owned, deletes, deletes_workspaces: deletesWorkspaces, unavailable, submit: { label: 'Delete account', url: '/me/delete', method: 'delete', destructive: true }, confirms_password: true } }) },
+        pages: { DeleteAccount: () => ({ component: 'Workspace/Account/Delete/Page', props: { ...titled('Delete account'), owned: store.owned, deletes, deletes_workspaces: deletesWorkspaces, unavailable, unavailable_actions: actions.map(([label, url]) => ({ label, url, method: 'get' })), submit: { label: 'Delete account', url: '/me/delete', method: 'delete', destructive: true }, confirms_password: true } }) },
         routes: [['DELETE', '/me/delete', (body) => {
             if (!body.password) return { errors: { password: 'The password field is required.' } };
             if (body.password !== PASSWORD) return { errors: { password: 'That password is not right.' } };
@@ -17023,17 +17024,52 @@ test('Delete account for a sole owner at 1280 and 390px, light and dark: the wor
     }
 });
 
-test('Delete account when the app cannot delete the workspace that goes with it: the configuration error shows in place of the form, at 1280 and 390px, and axe passes with contrast', async () => {
-    const unavailable = "Your account can't be deleted here yet: deleting it would also delete Solo Studio, and this app isn't set up to delete workspaces. This is a configuration error in the app, not something you can fix. Contact its support.";
+test('Delete account for the only member of a workspace (sole_owner refuse): the words in place of the form, Make owner in People under them, at 1280 and 390px, light and dark, and axe passes with contrast', async () => {
+    const unavailable = "You're the only member of Brooks Paving. Make someone else its owner in People, or delete the workspace first.";
     for (const width of [1280, 390]) {
-        await accountPage({ ...deleteAccount({ deletes: ['Solo Studio'], unavailable }), width }, async ({ tab }) => {
-            assert.equal((await tab.textContent('[data-account-unavailable]')).replace(/\s+/g, ' ').trim(), unavailable);
-            assert.equal(await tab.locator('#delete-account-password').count(), 0, `${width}px: no password field`);
-            assert.equal(await tab.getByRole('button', { name: 'Delete account', exact: true }).count(), 0, `${width}px: no Delete account button`);
-            assert.deepEqual(await axeWithContrast(tab), [], `${width}px: axe with contrast`);
-            if (process.env.KIT_DELETE_ACCOUNT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DELETE_ACCOUNT_SCREENSHOT}-unavailable-${width}.png`, fullPage: true });
+        for (const query of ['', '&dark']) {
+            const when = `${width}px${query ? ', dark' : ''}`;
+            await accountPage({ ...deleteAccount({ deletes: ['Brooks Paving'], deletesWorkspaces: true, unavailable, actions: [['Make owner in People', '/@brooks-paving/settings/people']] }), width, query }, async ({ tab }) => {
+                const refusal = tab.locator('[data-account-unavailable]');
+                assert.equal((await refusal.locator('[data-slot=alert-body], p').first().textContent()).replace(/\s+/g, ' ').trim(), unavailable, `${when}: the server's words`);
+                const link = refusal.getByRole('link', { name: 'Make owner in People', exact: true });
+                assert.equal(await link.getAttribute('href'), '/@brooks-paving/settings/people', `${when}: Make owner in People links the workspace's People page`);
+                const words = await refusal.getByText(unavailable).boundingBox();
+                const box = await link.boundingBox();
+                assert.ok(words && box && box.y >= words.y + words.height - 1, `${when}: the link sits under the words`);
+                assert.ok(box.x >= 0 && box.x + box.width <= width, `${when}: the link is on screen`);
+                assert.equal(await tab.locator('#delete-account-password').count(), 0, `${when}: no password field`);
+                assert.equal(await tab.getByRole('button', { name: 'Delete account', exact: true }).count(), 0, `${when}: no Delete account button`);
+                assert.equal(await tab.locator('[data-deleted-workspaces]').count(), 0, `${when}: nothing says the workspace will be deleted`);
+                assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${when}: no sideways scroll`);
+                assert.deepEqual(await axeWithContrast(tab), [], `${when}: axe with contrast`);
+                if (process.env.KIT_DELETE_ACCOUNT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DELETE_ACCOUNT_SCREENSHOT}-only-member-${width}${query ? '-dark' : ''}.png`, fullPage: true });
+            });
+        }
+    }
+});
+
+test('Delete account for the only member of a workspace: the words follow workspace deletion (delete it, or ask support), and an app\'s own link follows Make owner in People', async () => {
+    const people = ['Make owner in People', '/@brooks-paving/settings/people'];
+    for (const [deletesWorkspaces, expected] of [[true, "You're the only member of Brooks Paving. Make someone else its owner in People, or delete the workspace first."], [false, "You're the only member of Brooks Paving. Make someone else its owner in People, or ask support to close it."]]) {
+        await accountPage(deleteAccount({ deletes: ['Brooks Paving'], deletesWorkspaces, unavailable: expected, actions: [people] }), async ({ tab }) => {
+            assert.equal(await tab.locator('[data-account-unavailable]').getByText(expected).count(), 1, `workspace_delete ${deletesWorkspaces ? 'on' : 'off'}: "${expected}"`);
+            if (process.env.KIT_DELETE_ACCOUNT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DELETE_ACCOUNT_SCREENSHOT}-only-member-${deletesWorkspaces ? 'on' : 'off'}.png`, fullPage: true });
         });
     }
+    for (const width of [1280, 390]) {
+        await accountPage({ ...deleteAccount({ deletes: ['Brooks Paving'], unavailable: "You're the only member of Brooks Paving. Make someone else its owner in People, or ask support to close it.", actions: [people, ['Close the company', '/close-company']] }), width }, async ({ tab }) => {
+            const links = await tab.locator('[data-account-unavailable] a').evaluateAll((all) => all.map((link) => [link.textContent.trim(), link.getAttribute('href')]));
+            assert.deepEqual(links, [people, ['Close the company', '/close-company']], `${width}px: the app's link follows the kit's, in order`);
+            assert.deepEqual(await axeWithContrast(tab), [], `${width}px: axe with contrast`);
+            if (process.env.KIT_DELETE_ACCOUNT_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_DELETE_ACCOUNT_SCREENSHOT}-only-member-app-link-${width}.png`, fullPage: true });
+        });
+    }
+    // Words with no links: the words alone.
+    await accountPage(deleteAccount({ deletes: ['Brooks Paving'], unavailable: 'Plain words from the server.' }), async ({ tab }) => {
+        assert.equal(await tab.locator('[data-account-unavailable] a').count(), 0);
+        assert.equal(await tab.locator('[data-account-unavailable]').getByText('Plain words from the server.').count(), 1);
+    });
 });
 
 test('Delete account for an owner whose workspace has other members: told to transfer first, and offered deleting it only while workspace deletion is on', async () => {

@@ -829,14 +829,15 @@ try {
     $config->set('multitenancy.tenant_aware_jobs', [DeliverInvitation::class]);
     rlsCheck(RlsQueuedHandler::tenantAware(new DeliverInvitation(1, 1, 'token')) && ! RlsQueuedHandler::tenantAware(new DeliverTenantInvitation(1, 1, 'token')), 'Concierge\'s workspace invitation delivery is tenant-aware by the kit\'s defaults, its app-wide one is not');
 
-    // A sole owner deletes their account from outside any workspace (as /me/delete runs): their one-person workspace goes with it through the workspace
-    // deletion, run inside that workspace, so its protected rows (tags, taggables, flag_dismissals, and the host's own, purged by its handler) are deleted
-    // as the runtime role, not skipped. Another person's workspace, with the same kinds of rows and the deleted person as a member, keeps every row.
+    // A sole owner deletes their account from outside any workspace (as /me/delete runs), in an app that opts in (kit.lifecycle.sole_owner delete): their
+    // one-person workspace goes with it through the workspace deletion, run inside that workspace, so its protected rows (tags, taggables, flag_dismissals,
+    // and the host's own, purged by its handler) are deleted as the runtime role, not skipped. Another person's workspace, with the same kinds of rows and the
+    // deleted person as a member, keeps every row.
     $registry = $app->make(Registry::class);
     $features = array_values(array_filter(['core', 'workspaces', 'access', 'settings'], fn (string $id): bool => $registry->adopts($id)));
     // This check migrates only core's and workspaces' tables.
     $registry->adopting(['core', 'workspaces']);
-    $config->set('kit.lifecycle', ['account_delete' => true, 'workspace_delete' => false, 'confirm_password' => false, 'account_user_row' => 'delete']);
+    $config->set('kit.lifecycle', ['account_delete' => true, 'workspace_delete' => false, 'confirm_password' => false, 'account_user_row' => 'delete', 'sole_owner' => 'delete']);
     $app->bind(PurgesWorkspaceData::class, RlsWorkspacePurge::class);
     $app->bind(PurgesAccountData::class, RlsAccountPurge::class);
     try {

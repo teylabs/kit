@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Features\SessionUi\Operations;
 
+use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -16,6 +17,7 @@ use Tey\Concierge\Enums\MembershipStatus;
 use Tey\Concierge\Support\ConciergeModels;
 use Tey\Concierge\Support\Locks;
 use Tey\Concierge\Support\UserSessions;
+use Tey\Kit\Features\Core\Data\Action;
 use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\SessionUi\Account\AnonymiseAccountRow;
 use Tey\Kit\Features\SessionUi\Account\SignedInDevices;
@@ -28,13 +30,16 @@ use Tey\Kit\Features\SessionUi\Events\AccountDeleting;
 use Tey\Kit\Features\Workspaces\Contracts\DefersWorkspacePurge;
 use Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData;
 use Tey\Kit\Features\Workspaces\Operations\DeleteWorkspace;
+use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 use Tey\Kit\Features\Workspaces\Workspaces;
 
 /**
  * Deletes the signed-in person's account, with their current password. A workspace they own with someone else in it refuses the deletion: Concierge keeps
  * exactly one owner per workspace, so they transfer ownership first (or delete that workspace, where `kit.lifecycle.workspace_delete` offers it). A workspace
- * they own and are the only member of goes with the account, through DeleteWorkspace::remove() inside that workspace (its host purge, rows, events and audit,
- * as Settings › Delete workspace deletes it), whatever `kit.lifecycle.workspace_delete` says; that needs a bound PurgesWorkspaceData, or nothing is deleted.
+ * they own and are the only member of refuses it too, by default (`kit.lifecycle.sole_owner` `refuse`): they make someone else its owner in People, or delete
+ * it (or ask support to close it) first. With `sole_owner` `delete` it goes with the account instead, through DeleteWorkspace::remove() inside that workspace
+ * (its host purge, rows, events and audit, as Settings › Delete workspace deletes it), whatever `kit.lifecycle.workspace_delete` says; that needs a bound
+ * PurgesWorkspaceData, or nothing is deleted.
  * Then each membership still open is ended through Concierge's LeaveWorkspace (its roles cleared, MembershipRemoved dispatched), then the membership rows, the
  * Concierge account row and the kit's per-user rows go with the user row, in one transaction; sessions, the remember-me token and API tokens end with it, and
  * a kept (anonymised) row's Concierge account stays deactivated. AccountDeleting is dispatched inside it, AccountDeleted after the commit. Signing out is the caller's.
@@ -51,6 +56,9 @@ class DeleteAccount
 {
     use AsAction;
 
+    /** @var (Closure(Model, list<string>): list<\Tey\Kit\Features\Core\Data\Action>)|null */
+    private static ?Closure $unavailableActions = null;
+
     /** @return list<int> the workspaces the user left */
     public function handle(Model $user, ?string $password): array
     {
@@ -63,7 +71,7 @@ class DeleteAccount
         if (($shared = self::sharedWorkspaces($user)) !== []) {
             throw ValidationException::withMessages(['account' => self::transferFirst($shared)]);
         }
-        // Checked before anything: a workspace to delete with the account needs the host's workspace purge.
+        // Checked before anything: a workspace only they belong to refuses (sole_owner refuse), or needs the host's workspace purge to go with the account.
         $workspaces = ($sole = self::soleWorkspaces($user)) === [] ? null : self::workspacePurger($sole);
 
         if ($purger instanceof DefersAccountPurge) {
@@ -167,9 +175,10 @@ class DeleteAccount
 
     /**
      * Inside the deletion's transaction: refuses while the person owns a workspace with someone else in it (an ownership handed to them, or a member who
-     * joined, since the checks before it), then deletes each workspace they are the only member of, locked and checked again, inside that workspace so the RLS
-     * setting carries its deletes. A deferred workspace purge only closes it; the person's own membership and the ownership pointing at it go now, so the user
-     * row can go before the host's job finishes the workspace.
+     * joined, since the checks before it), and, with `sole_owner` refuse, one they are the only member of (the last other member left since). Otherwise
+     * deletes each workspace they are the only member of, locked and checked again, inside that workspace so the RLS setting carries its deletes. A deferred
+     * workspace purge only closes it; the person's own membership and the ownership pointing at it go now, so the user row can go before the host's job
+     * finishes the workspace. A workspace already closed that way refuses nothing, under either sole_owner value: only those two rows go.
      */
     private function deleteOwn(Model $user, ?PurgesWorkspaceData $purger): void
     {
@@ -179,53 +188,82 @@ class DeleteAccount
             if (! $sole || ! (self::owned($user, locking: true)[$workspaceId] ?? false)) {
                 throw ValidationException::withMessages(['account' => self::transferFirst([(string) $workspace->name])]);
             }
+            // Already closed for a deferred purge: the host's job finishes it whatever sole_owner says, so only the person's own rows go now.
+            if ($workspace->isDeleting()) {
+                self::dropOwn($user, $workspaceId);
+
+                continue;
+            }
+            if (Deletions::soleOwner() === 'refuse') {
+                throw ValidationException::withMessages(['account' => self::onlyMember([(string) $workspace->name])]);
+            }
             $purger ??= self::workspacePurger([(string) $workspace->name]);
             $outcome = app(Concierge::class)->inWorkspace($workspace, fn (): string => app(DeleteWorkspace::class)->remove($user, $workspace, $purger));
             if ($outcome === 'deleting' && $purger instanceof DefersWorkspacePurge) {
-                $membership = ConciergeModels::membership()::query()->where('workspace_id', $workspaceId)->where('user_id', $user->getKey())->value('id');
-                ConciergeModels::ownership()::query()->where('workspace_id', $workspaceId)->delete();
-                // Set null by hand as well as by the foreign key, for a connection that does not enforce it (as deleteRows() does).
-                DB::table((new (ConciergeModels::invitation()))->getTable())->where('accepted_membership_id', $membership)->update(['accepted_membership_id' => null]);
-                ConciergeModels::membership()::query()->whereKey($membership)->delete();
+                self::dropOwn($user, $workspaceId);
             }
         }
     }
 
+    /** A workspace closed for its deferred purge: the person's own membership and the ownership pointing at it go now, so the user row can go before the host's job finishes. */
+    private static function dropOwn(Model $user, int $workspaceId): void
+    {
+        $membership = ConciergeModels::membership()::query()->where('workspace_id', $workspaceId)->where('user_id', $user->getKey())->value('id');
+        ConciergeModels::ownership()::query()->where('workspace_id', $workspaceId)->delete();
+        // Set null by hand as well as by the foreign key, for a connection that does not enforce it (as deleteRows() does).
+        DB::table((new (ConciergeModels::invitation()))->getTable())->where('accepted_membership_id', $membership)->update(['accepted_membership_id' => null]);
+        ConciergeModels::membership()::query()->whereKey($membership)->delete();
+    }
+
     /**
-     * The host's workspace purge, for the workspaces only this person belongs to. None bound is the app's configuration error, refused as a 422 that says
-     * so (the page shows it in place of the form), never a 500; nothing is deleted.
+     * The host's workspace purge, for the workspaces only this person belongs to, which go with the account. Refused as a 422 naming them (the page shows
+     * it in place of the form), never a 500, with nothing deleted: with `sole_owner` refuse, and with `delete` when no PurgesWorkspaceData is bound.
      *
      * @param  list<string>  $names
      */
     private static function workspacePurger(array $names): PurgesWorkspaceData
     {
-        if (! app()->bound(PurgesWorkspaceData::class)) {
-            throw ValidationException::withMessages(['account' => self::unconfigured($names)]);
+        if (($refused = self::unavailable($names)) !== null) {
+            throw ValidationException::withMessages(['account' => $refused]);
         }
 
         return DeleteWorkspace::accountPurger();
     }
 
     /**
-     * Why the account can't be deleted here, or null when it can: deleting it would delete a workspace only this person belongs to, and the app binds no
-     * PurgesWorkspaceData to purge its own data for that workspace.
+     * Why the account can't be deleted yet, or null when it can: it would take a workspace only this person belongs to, and `sole_owner` refuses that,
+     * or it is `delete` and the app binds no PurgesWorkspaceData to purge its own data for that workspace.
      *
      * @param  list<string>  $names  the workspaces the person is the only member of
      */
-    public static function unconfigured(array $names): ?string
+    public static function unavailable(array $names): ?string
     {
-        if ($names === [] || app()->bound(PurgesWorkspaceData::class)) {
+        if ($names === [] || (Deletions::soleOwner() === 'delete' && app()->bound(PurgesWorkspaceData::class))) {
             return null;
         }
-        $list = count($names) < 2 ? implode('', $names) : implode(', ', array_slice($names, 0, -1)).' and '.$names[count($names) - 1];
 
-        return 'Your account can\'t be deleted here yet: deleting it would also delete '.$list.', and this app isn\'t set up to delete workspaces. This is a configuration error in the app, not something you can fix. Contact its support.';
+        return self::onlyMember($names);
     }
 
-    /** Whether account deletion is on with no PurgesWorkspaceData bound, so anyone who owns a workspace alone is refused (kit:preflight warns). */
+    /**
+     * The refusal for a workspace only this person belongs to, in plain words: make someone else its owner in People (where Make owner lives), or delete
+     * the workspace first where `kit.lifecycle.workspace_delete` offers it, else ask support to close it. The page draws it with unavailableActions() under it.
+     *
+     * @param  list<string>  $names
+     */
+    private static function onlyMember(array $names): string
+    {
+        $one = count($names) === 1;
+        $list = $one ? $names[0] : implode(', ', array_slice($names, 0, -1)).' and '.$names[count($names) - 1];
+        $close = Deletions::enabled(Deletions::WORKSPACE) ? ($one ? 'delete the workspace first' : 'delete those workspaces first') : ($one ? 'ask support to close it' : 'ask support to close them');
+
+        return 'You\'re the only member of '.$list.'. Make someone else '.($one ? 'its owner' : 'the owner of each').' in People, or '.$close.'.';
+    }
+
+    /** Whether account deletion is on and deletes a sole owner's workspace (`sole_owner` delete) with no PurgesWorkspaceData bound, so that is refused (kit:preflight warns). */
     public static function workspacePurgeMissing(): bool
     {
-        return Deletions::enabled(Deletions::ACCOUNT) && ! app()->bound(PurgesWorkspaceData::class);
+        return Deletions::enabled(Deletions::ACCOUNT) && Deletions::soleOwner() === 'delete' && ! app()->bound(PurgesWorkspaceData::class);
     }
 
     /** @param  list<string>  $names  the workspaces the person owns with someone else in them */
@@ -268,6 +306,10 @@ class DeleteAccount
             // Set null by hand as well as by the foreign keys, for a connection that does not enforce them.
             DB::table((new (ConciergeModels::ownership()))->getTable())->whereIn('previous_membership_id', $membershipIds)->update(['previous_membership_id' => null]);
             DB::table((new (ConciergeModels::invitation()))->getTable())->whereIn('accepted_membership_id', $membershipIds)->update(['accepted_membership_id' => null]);
+            // Concierge's membership scopes reference the memberships (RESTRICT): they go first, where installed.
+            if (Schema::hasTable($scopes = (new (ConciergeModels::membershipScope()))->getTable())) {
+                DB::table($scopes)->whereIn('membership_id', $membershipIds)->delete();
+            }
             ConciergeModels::membership()::query()->whereKey($membershipIds)->delete();
         }
         ConciergeModels::account()::query()->where('user_id', $id)->delete();
@@ -324,10 +366,50 @@ class DeleteAccount
         return self::names(array_keys(array_filter(self::owned($user), fn (bool $sole): bool => ! $sole)));
     }
 
-    /** @return list<string> the names of the workspaces the person owns and is the only member of (deleted with the account), by name */
+    /**
+     * @return list<string> the names of the workspaces the person owns and is the only member of (refused, or deleted with the account), by name; one already
+     * closed for a deferred purge is not among them: it is being deleted, and the account deletion only drops the person's own rows there
+     */
     public static function soleWorkspaces(Model $user): array
     {
-        return self::names(array_keys(array_filter(self::owned($user))));
+        return self::names(self::soleIds($user));
+    }
+
+    /** @return list<int> the ids behind soleWorkspaces() */
+    private static function soleIds(Model $user): array
+    {
+        $ids = array_keys(array_filter(self::owned($user)));
+
+        return $ids === [] ? [] : Workspaces::query()->whereKey($ids)->orderBy('id')->get()->reject(fn ($workspace): bool => $workspace->isDeleting())->map(fn ($workspace): int => (int) $workspace->getKey())->values()->all();
+    }
+
+    /**
+     * The links under a refusal for the workspaces only this person belongs to: Make owner in People for each (where Make owner lives; the workspace's name
+     * follows when there are several), then the app's own (unavailableActionsUsing()), such as a page to close the company.
+     *
+     * @param  list<string>  $names  the workspaces the person is the only member of
+     * @return list<\Tey\Kit\Features\Core\Data\Action>
+     */
+    public static function unavailableActions(Model $user, array $names): array
+    {
+        $ids = self::soleIds($user);
+        $workspaces = $ids === [] ? collect() : Workspaces::query()->whereKey($ids)->orderBy('name')->get();
+        $kit = $workspaces->map(fn ($workspace): Action => new Action($workspaces->count() === 1 ? 'Make owner in People' : 'Make owner in People ('.$workspace->name.')', WorkspaceUrl::to($workspace, 'settings/people', 'session-ui'), 'get'))->all();
+        $own = self::$unavailableActions === null ? [] : (self::$unavailableActions)($user, $names);
+
+        return array_values([...$kit, ...array_filter($own, fn ($action): bool => $action instanceof Action && $action->method === 'get')]);
+    }
+
+    /**
+     * The app's own links under the refusal, after the kit's, such as a page to close the company. The callback is given the person and the names of the
+     * workspaces they are the only member of; null for none. The page opens each as an Inertia link: a GET Action to a page of the app's own (any other
+     * method is left out).
+     *
+     * @param  (Closure(Model, list<string>): list<\Tey\Kit\Features\Core\Data\Action>)|null  $callback
+     */
+    public static function unavailableActionsUsing(?Closure $callback): void
+    {
+        self::$unavailableActions = $callback;
     }
 
     /**

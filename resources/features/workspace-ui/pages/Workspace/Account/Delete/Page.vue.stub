@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { Form, usePage } from '@inertiajs/vue3';
+import { Form, Link, usePage } from '@inertiajs/vue3';
 import { Alert, Field, FormCard, Page, PasswordInput } from '@kit/ui';
 import { computed } from 'vue';
 
 // Delete your account with your current password, in a danger card whose button is the destructive one (the server's `submit` says so). While you own a
 // workspace with other members the server refuses, and this page names them: transfer them first (or delete them, only where the server offers it). A
-// workspace you are the only member of goes with your account, and the card names it before the password. When the app can't delete that workspace (its
-// configuration), the server's `unavailable` says so in place of the form.
+// workspace you are the only member of refuses it too by default: the server's `unavailable` says so in place of the form, with `unavailable_actions` as
+// links under it (Make owner in People, and any of the app's own). Where the app deletes that workspace with your account instead, the card names it before
+// the password.
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.DeleteAccountViewModel>();
 // A workspace handed to you, or a member who joined yours, since this page loaded: the server's refusal names it.
 const refusal = computed(() => (usePage().props.errors as Record<string, string>).account);
@@ -20,7 +21,12 @@ const those = computed(() => (props.owned.length === 1 ? 'that workspace' : 'tho
             You own {{ names(owned) }}, where other people are members.
             {{ deletes_workspaces ? `Transfer ownership or delete ${those}` : `Transfer ownership of ${those}` }} before you delete your account.
         </Alert>
-        <Alert v-else-if="unavailable" variant="danger" data-account-unavailable>{{ unavailable }}</Alert>
+        <Alert v-else-if="unavailable" variant="warning" actions-style="link" data-account-unavailable>
+            {{ unavailable }}
+            <template v-if="unavailable_actions?.length" #actions>
+                <Link v-for="(action, index) in unavailable_actions" :key="`${index}:${action.url}`" :href="action.url" data-unavailable-action>{{ action.label }}</Link>
+            </template>
+        </Alert>
         <Form v-else :action="submit.url" method="delete">
             <FormCard title="Delete your account" description="You leave every workspace and are signed out. This cannot be undone." :submit="submit" tone="danger" busy-label="Deleting…" :cancel="false" :warn-on-leave="false">
                 <Alert v-if="deletes.length" variant="warning" data-deleted-workspaces>

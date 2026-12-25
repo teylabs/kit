@@ -46,6 +46,18 @@ final class Deletions
         return $mode;
     }
 
+    /**
+     * What an account deletion does with a workspace whose only member is the person deleting their account (`kit.lifecycle.sole_owner`): `refuse` (the
+     * default) refuses the account deletion and points them to handing the workspace over or closing it; `delete` deletes the workspace with the account.
+     * Any value but `delete` refuses (fails closed).
+     *
+     * @return 'refuse'|'delete'
+     */
+    public static function soleOwner(): string
+    {
+        return config('kit.lifecycle.sole_owner', 'refuse') === 'delete' ? 'delete' : 'refuse';
+    }
+
     /** @return 'off'|'unbound'|'on' */
     public static function state(string $kind): string
     {

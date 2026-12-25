@@ -441,11 +441,14 @@ return [
 
     // Workspace and account deletion: off by default (the routes 404, the settings sections hidden). Turning one on ALSO requires binding its purge handler for the
     // app's own data, Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData or Tey\Kit\Features\SessionUi\Contracts\PurgesAccountData (one that does nothing,
-    // explicitly, if the app has none): it runs first, in the deletion's transaction. On without a handler, the deletion refuses. An account deletion also deletes
-    // each workspace whose only member is that person, with workspace_delete on or off, so account_delete needs the PurgesWorkspaceData handler bound too.
+    // explicitly, if the app has none): it runs first, in the deletion's transaction. On without a handler, the deletion refuses.
     'lifecycle' => [
         'workspace_delete' => filter_var(env('KIT_WORKSPACE_DELETE', false), FILTER_VALIDATE_BOOL),
         'account_delete' => filter_var(env('KIT_ACCOUNT_DELETE', false), FILTER_VALIDATE_BOOL),
+        // A workspace whose only member is the person deleting their account: `refuse` (default) refuses the account deletion and points them to People to make
+        // someone else its owner, or to delete the workspace (or ask support to close it) first. `delete` deletes it with the account, with workspace_delete on
+        // or off, and needs the PurgesWorkspaceData handler bound. Any other value refuses.
+        'sole_owner' => env('KIT_SOLE_OWNER', 'refuse'),
         // Both deletions ask for the person's current password. On unless set to false explicitly: any other value keeps it on.
         'confirm_password' => filter_var(env('KIT_DELETE_CONFIRM_PASSWORD', true), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? true,
         // What an account deletion does with the user row: `delete` (hard delete) or `anonymise` (a scrubbed "Deleted user" tombstone, for history that
