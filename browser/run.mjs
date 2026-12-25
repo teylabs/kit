@@ -13812,6 +13812,30 @@ test('global search\'s ⌘K hint is at least 4.5:1 under a host theme with a dar
     }
 });
 
+// ── The environment edge is in a landmark (shell.html?environment, at 1280 and 390px, light and dark): outside production the shell draws a 2px edge in the
+// environment's colour with "Staging environment" for a screen reader. It sat above the bar's <header>, outside every landmark (axe region); it is now the
+// banner's first child, still 2px at the very top of the pinned stack, with the bar's 64px row right under it. ──
+test('the environment edge sits inside the bar\'s banner, 2px at the top of the pinned stack, and the shell passes axe (region) at 1280 and 390px, light and dark', async () => {
+    for (const [width, dark] of [[1280, false], [1280, true], [390, false], [390, true]]) {
+        const label = `${width}px${dark ? ', dark' : ''}`;
+        const { context, tab, errors } = await openShell('environment', width, dark);
+        try {
+            const edge = await tab.evaluate(() => {
+                const el = document.querySelector('[data-environment-edge]');
+                const top = document.querySelector('[data-shell-top]').getBoundingClientRect();
+                const box = el.getBoundingClientRect();
+                const row = document.querySelector('[data-shell-bar] > div:not([data-environment-edge])').getBoundingClientRect();
+                return { name: el.textContent.trim(), banner: el.closest('header')?.matches('[data-shell-bar]') ?? false, colour: getComputedStyle(el).backgroundColor, height: box.height, top: box.top - top.top, rowTop: row.top - box.bottom, rowHeight: row.height };
+            });
+            assert.deepEqual(edge, { name: 'Staging environment', banner: true, colour: 'rgb(217, 119, 6)', height: 2, top: 0, rowTop: 0, rowHeight: 64 }, `${label}: the edge is the banner's first 2px, the bar's row right under it`);
+            await tab.addScriptTag({ path: axeSource });
+            const violations = await tab.evaluate(async () => (await window.axe.run(document, { rules: { region: { enabled: true } } })).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+            assert.deepEqual(violations, [], `${label}: axe, region included`);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+});
+
 // The ink bar's own marker, focus ring and phone search button (starter, after v0.49.1): each reads on the bar, under the neutral accent too.
 test('the ink bar\'s current-page marker, search focus outline and phone search button read on the bar (3:1), under ink on the neutral accent, ink and ink-gold, light and dark', async () => {
     const ink = (colour, accent) => inkBar(colour, accent) + `:root{--shell-bar:${colour}}[data-shell-bar]{--shell-bar-foreground:#ffffff}`;
