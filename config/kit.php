@@ -434,7 +434,10 @@ return [
     // Null adopts only a workspaces table the database already has.
     // move_ability: what MoveToWorkspace requires in BOTH the source and the target workspace (an Access ability).
     // timezone: the zone a new workspace starts on until an owner sets its own (Settings → General, the welcome step). Not app.timezone, which stays UTC for storage.
-    'workspaces' => ['provisioning' => env('KIT_WORKSPACES_PROVISIONING', 'invite_only'), 'adopt' => env('KIT_WORKSPACES_ADOPT'), 'move_ability' => 'members.manage', 'timezone' => env('KIT_WORKSPACES_TIMEZONE', 'UTC')],
+    // tags: whether `tags`, `taggables` and `flag_dismissals` are the kit's, keyed by workspace_id, and emptied with a workspace. False for an app that keeps its
+    // own spatie/laravel-tags tables (its copies of the kit's tag migrations are no-ops): a workspace or account deletion leaves those three tables to the app.
+    // On unless set to false explicitly.
+    'workspaces' => ['provisioning' => env('KIT_WORKSPACES_PROVISIONING', 'invite_only'), 'adopt' => env('KIT_WORKSPACES_ADOPT'), 'move_ability' => 'members.manage', 'timezone' => env('KIT_WORKSPACES_TIMEZONE', 'UTC'), 'tags' => filter_var(env('KIT_WORKSPACES_TAGS', true), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? true],
 
     // Workspace and account deletion: off by default (the routes 404, the settings sections hidden). Turning one on ALSO requires binding its purge handler for the
     // app's own data, Tey\Kit\Features\Workspaces\Contracts\PurgesWorkspaceData or Tey\Kit\Features\SessionUi\Contracts\PurgesAccountData (one that does nothing,

@@ -173,17 +173,22 @@ class DeleteWorkspace
         return array_keys(self::owners());
     }
 
+    /** The workspaces feature's flag and tag tables: the app's own instead when `kit.workspaces.tags` is false, and skipped when the app has none. */
+    private const TAGS = ['taggables', 'flag_dismissals', 'tags'];
+
     /**
      * Each table keyed by `workspace_id` of a feature that is on, children first => the feature that owns it. A domain table (Kit::table()) is named
-     * only for a feature that is on: the feature registers it.
+     * only for a feature that is on: the feature registers it. The tag tables are named unless `kit.workspaces.tags` is false exactly (fails closed:
+     * any other value keeps them the kit's, refused when they have no workspace_id).
      *
      * @return array<string, string>
      */
     private static function owners(): array
     {
+        $tags = config('kit.workspaces.tags', true) !== false;
         $tables = [];
         foreach ([['workspaces', 'taggables', false], ['workspaces', 'flag_dismissals', false], ['workspaces', 'tags', false], ['notes', 'note_intent', true], ['notes', 'note', true], ['mcp', 'mcp_connections', false], ['settings', 'settings_intents', false], ['access', 'complimentary_grant', true], ['access', 'entitlement', true], ['access', 'plan_entitlements', false], ['access', 'capability_overrides', false], ['session-ui', 'user_state', false]] as [$feature, $table, $domain]) {
-            if (Kit::enabled($feature)) {
+            if (Kit::enabled($feature) && ($tags || ! in_array($table, self::TAGS, true))) {
                 $tables[$domain ? Kit::table($table) : $table] = $feature;
             }
         }
@@ -245,7 +250,9 @@ class DeleteWorkspace
 
     /**
      * @internal The kit's and Concierge's rows for the workspace, children first (FinishWorkspaceDeletion's too). A table of a feature that is off is
-     * skipped; a missing table of a feature that is on throws, so the deletion rolls back rather than leave that feature's rows behind (#967).
+     * skipped; a missing table of a feature that is on throws, so the deletion rolls back rather than leave that feature's rows behind (#967). The tag
+     * tables are the exception: an app that never had one (no flag_dismissals) has no rows there to leave, so a missing one is skipped. One that is
+     * there without workspace_id still throws while the kit claims it.
      */
     public function deleteRows(int $id): void
     {
@@ -253,6 +260,9 @@ class DeleteWorkspace
         // A feature's own table must have the column it is deleted by, or its rows would stay behind, and so must a table $required names (the
         // permission tables' team column, with teams on). Only another table, such as the permission tables with teams off, may lack it.
         $where = function (string $table, string $column = 'workspace_id', bool $required = false) use ($owners, $id): int {
+            if (in_array($table, self::TAGS, true) && ! Schema::hasTable($table)) {
+                return 0;
+            }
             if (! Kit::present($owners[$table] ?? 'workspaces', $table)) {
                 return 0;
             }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A sole owner's account deletion works in an app that keeps its own tags.** v0.187.0 deletes a workspace whose only member deletes their account, and empties `tags`, `taggables` and `flag_dismissals` with it as the workspaces feature's tables. In an app that keeps its own spatie/laravel-tags `tags` and `taggables` keyed by `tenant_id`, and has no `flag_dismissals` (its copies of the kit's migrations 000211 and 000212 are no-ops), the deletion refused with "its table taggables has no workspace_id column": a 500, with nothing deleted. The new `kit.workspaces.tags` (default true, `KIT_WORKSPACES_TAGS`) says whether those three tables are the kit's. Set to false, a workspace or account deletion leaves them to the app. With it on, a tag table the app doesn't have at all is skipped, and one that is there without `workspace_id` is still refused, with nothing deleted. Any value but false keeps it on. Every other feature's missing table still refuses (#967).
+  What apps do: an app with its own `tags` and `taggables` sets `KIT_WORKSPACES_TAGS=false` and clears its own tag rows for the workspace in its `PurgesWorkspaceData` handler. An app with a published `config/kit.php` adds `'tags' => filter_var(env('KIT_WORKSPACES_TAGS', true), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? true` to its `workspaces` block first: the kit merges its config only one level deep, so without the key `KIT_WORKSPACES_TAGS` is never read (the default, on, applies), and `kit:preflight` warns. Other apps do nothing.
+  Checked by `composer test:lifecycle-pages`, on SQLite and PostgreSQL: with no `flag_dismissals`, a sole owner's account deletion succeeds and empties every table with a `workspace_id` for that workspace, the kit's tags and taggables included; with the app's tenant_id-keyed `tags` and `taggables` and the setting on (or `'off'`), it is refused 500, naming taggables, and every row stays; with it false, the account and workspace go, every workspace-keyed table is emptied for that workspace, another workspace keeps all its rows, and the app's own tags and taggables are untouched, the deleted workspace's tenant rows included. On v0.187.0 the first and last cases fail. Not covered: a real app's database.
+  Features affected: workspaces
+
 ## v0.188.1
 
 Patch release: one shared production filter for Telescope, so a guest's successful request writes nothing to `telescope_entries` and reads nothing from `telescope_monitoring`. No default changes, and laravel/telescope stays optional (suggested, never required).

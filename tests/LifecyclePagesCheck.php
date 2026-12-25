@@ -1043,6 +1043,115 @@ try {
     check(Auth::guard('web')->guest(), 'immediate + anonymise: the kept row cannot sign in');
     $config->set('kit.lifecycle.account_user_row', 'delete');
 
+    // The flag and tag tables (`kit.workspaces.tags`). A sole owner's account deletion, immediate, in three apps: one without `flag_dismissals`, one that keeps
+    // its own spatie/laravel-tags `tags` and `taggables` keyed by `tenant_id` (its copies of the kit's tag migrations no-ops) with the setting left on, and the
+    // same app with it off. Every case runs last, since it changes those tables for good.
+    $app->bind(PurgesWorkspaceData::class, RecordingWorkspacePurge::class);
+    $app->bind(PurgesAccountData::class, RecordingAccountPurge::class);
+    $app->offsetUnset(DeletesAccountRow::class);
+    $config->set('kit.lifecycle.workspace_delete', false);
+    check(config('kit.workspaces.tags') === true, 'kit.workspaces.tags is on by default (config/kit.php)');
+    $team = (string) config('permission.column_names.team_foreign_key');
+    // Every table with a workspace_id column but the audit trail, which outlives the workspace: [table => rows for $id].
+    // On PostgreSQL only this check's schema: Schema::getTables() lists every schema's.
+    $keyed = function (int $id) use ($team, $pgsql, $schema): array {
+        $counts = [];
+        foreach (array_unique(array_column(array_filter(Schema::getTables(), fn (array $table): bool => ! $pgsql || $table['schema'] === $schema), 'name')) as $table) {
+            foreach (array_unique(['workspace_id', $team]) as $column) {
+                if ($table !== 'audit_events' && Schema::hasColumn($table, $column)) {
+                    $counts[$table.'.'.$column] = DB::table($table)->where($column, $id)->count();
+                }
+            }
+        }
+        ksort($counts);
+
+        return $counts;
+    };
+    // A person who owns a one-person workspace and belongs nowhere else, with a row in each table the kit keys by workspace, and one tag on a note.
+    $soloCase = function (string $who) use (&$people, $workspace): array {
+        $people[$who] = HttpUser::create(['name' => ucfirst($who), 'email' => $who.'@example.test', 'email_verified_at' => now(), 'password' => Hash::make('secret-'.$who)]);
+        $userId = (int) $people[$who]->id;
+        [$at] = $workspace(ucfirst($who).' Works', $who.'-works', [$who => 'owner']);
+        $id = (int) $at->id;
+        $note = DB::table('kit_notes')->insertGetId(['workspace_id' => $id, 'author_id' => $userId, 'body' => 'Mine', 'colour' => 'yellow', 'pinned' => false, 'version' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('kit_note_intents')->insert(['workspace_id' => $id, 'actor_id' => $userId, 'intent_key' => 'note-'.$who, 'fingerprint' => 'synthetic', 'result' => '{}', 'created_at' => now()]);
+        DB::table('workspace_entitlements')->insert(['workspace_id' => $id, 'kind' => 'synthetic-plan']);
+        DB::table('complimentary_grants')->insert(['workspace_id' => $id, 'granted_by' => $userId, 'intent_key' => 'grant-'.$who, 'fingerprint' => 'synthetic', 'reason' => 'synthetic', 'expires_at' => now()->addMonth()]);
+        DB::table('settings_intents')->insert(['workspace_id' => $id, 'actor_id' => $userId, 'intent_key' => 'settings-'.$who, 'fingerprint' => 'synthetic', 'result' => '{}']);
+        // The kit's tag tables key by workspace_id, the app's own by tenant_id.
+        $key = Schema::hasColumn('tags', 'tenant_id') ? 'tenant_id' : 'workspace_id';
+        $tag = DB::table('tags')->insertGetId(['name' => json_encode(['en' => 'VIP '.$who]), 'slug' => json_encode(['en' => 'vip-'.$who]), 'type' => null, 'order_column' => 1, $key => $id, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('taggables')->insert(['tag_id' => $tag, 'taggable_type' => 'note', 'taggable_id' => $note, $key => $id]);
+
+        return [$at, $userId];
+    };
+    // The app's own tag rows, as they stand: [tags, taggables] by tenant_id.
+    $appTags = fn (): array => [DB::table('tags')->orderBy('id')->get(['id', 'tenant_id', 'name'])->map(fn ($row): string => $row->id.':'.$row->tenant_id.':'.$row->name)->all(), DB::table('taggables')->orderBy('tag_id')->get(['tag_id', 'tenant_id', 'taggable_id'])->map(fn ($row): string => $row->tag_id.':'.$row->tenant_id.':'.$row->taggable_id)->all()];
+
+    // An app without flag_dismissals, the setting on: the missing table is skipped, not refused, and the kit's tags and taggables still go with the workspace.
+    $app['cache']->store()->clear();
+    Schema::drop('flag_dismissals');
+    [$plain, $plainUser] = $soloCase('plain');
+    [$bystander] = $workspace('Bystander Co', 'bystander', ['outsider' => 'owner']);
+    $bystanderTag = DB::table('tags')->insertGetId(['name' => json_encode(['en' => 'Kept']), 'slug' => json_encode(['en' => 'kept']), 'type' => null, 'order_column' => 1, 'workspace_id' => $bystander->id, 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('taggables')->insert(['tag_id' => $bystanderTag, 'taggable_type' => 'note', 'taggable_id' => 1, 'workspace_id' => $bystander->id]);
+    $bystanderBefore = $keyed((int) $bystander->id);
+    check($keyed((int) $plain->id)['taggables.workspace_id'] === 1 && $keyed((int) $plain->id)['tags.workspace_id'] === 1 && $keyed((int) $plain->id)['kit_notes.workspace_id'] === 1, 'without flag_dismissals: the sole owner\'s workspace holds a note, a tag and its taggable');
+    [$status] = $http('plain', 'DELETE', '/me/delete', ['password' => 'secret-plain']);
+    check($status === 200 && HttpUser::query()->whereKey($plainUser)->doesntExist() && Workspace::query()->whereKey($plain->id)->doesntExist() && array_sum($keyed((int) $plain->id)) === 0, 'an app without flag_dismissals: the sole owner\'s account deletion skips the missing table and empties every workspace-keyed table, tags and taggables included');
+    check($keyed((int) $bystander->id) === $bystanderBefore && $bystanderBefore['taggables.workspace_id'] === 1, 'another workspace keeps its rows, its tag and taggable included');
+
+    // The app's own spatie/laravel-tags tables, keyed by tenant_id (the tenant is the workspace's id), and still no flag_dismissals.
+    Schema::drop('taggables');
+    Schema::drop('tags');
+    Schema::create('tags', function (Blueprint $table) {
+        $table->id();
+        $table->unsignedBigInteger('tenant_id')->nullable()->index();
+        $table->json('name');
+        $table->json('slug');
+        $table->string('type')->nullable();
+        $table->integer('order_column')->nullable();
+        $table->timestamps();
+    });
+    Schema::create('taggables', function (Blueprint $table) {
+        $table->foreignId('tag_id')->constrained()->cascadeOnDelete();
+        $table->morphs('taggable');
+        $table->unsignedBigInteger('tenant_id')->index();
+        $table->unique(['tag_id', 'taggable_id', 'taggable_type']);
+    });
+    $app['cache']->store()->clear();
+    [$tenant, $tenantUser] = $soloCase('tenant');
+    $otherTag = DB::table('tags')->insertGetId(['tenant_id' => $bystander->id, 'name' => json_encode(['en' => 'Theirs']), 'slug' => json_encode(['en' => 'theirs']), 'type' => null, 'order_column' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('taggables')->insert(['tag_id' => $otherTag, 'taggable_type' => 'note', 'taggable_id' => 2, 'tenant_id' => $bystander->id]);
+    $tagsBefore = $appTags();
+    $tenantBefore = $keyed((int) $tenant->id);
+    $bystanderBefore = $keyed((int) $bystander->id);
+    check(count($tagsBefore[0]) === 2 && count($tagsBefore[1]) === 2 && ! isset($tenantBefore['taggables.workspace_id']) && ! in_array(0, array_intersect_key($tenantBefore, array_flip(['kit_notes.workspace_id', 'kit_note_intents.workspace_id', 'workspace_entitlements.workspace_id', 'complimentary_grants.workspace_id', 'settings_intents.workspace_id', 'workspace_memberships.workspace_id', 'workspace_ownerships.workspace_id'])), true), 'the app keeps its own tags keyed by tenant_id, one for the sole owner\'s workspace and one for another, and the workspace holds a row in each kit table');
+
+    // Still refused while the kit claims them: a tag table that is there without workspace_id fails closed, the v0.187.0 refusal, with nothing deleted.
+    RecordingWorkspacePurge::$seen = [];
+    [$status] = $http('tenant', 'DELETE', '/me/delete', ['password' => 'secret-tenant']);
+    check($status === 500 && HttpUser::query()->whereKey($tenantUser)->exists() && $keyed((int) $tenant->id) === $tenantBefore && $appTags() === $tagsBefore, 'with kit.workspaces.tags on, the tenant_id-keyed taggables is refused: the deletion rolls back, the account, workspace and every row kept');
+    DB::beginTransaction();
+    $refused = refusal(fn () => app(DeleteWorkspace::class)->deleteRows((int) $tenant->id));
+    DB::rollBack();
+    check(is_string($refused) && str_contains($refused, 'its table taggables has no workspace_id column') && $keyed((int) $tenant->id) === $tenantBefore, 'the refusal names taggables and its missing workspace_id column');
+    $config->set('kit.workspaces.tags', 'off');
+    [$status] = $http('tenant', 'DELETE', '/me/delete', ['password' => 'secret-tenant']);
+    check($status === 500 && HttpUser::query()->whereKey($tenantUser)->exists() && $keyed((int) $tenant->id) === $tenantBefore, 'any value but false keeps the tag tables the kit\'s (fails closed): still refused, nothing deleted');
+
+    // kit.workspaces.tags false: the three tables are the app's, so the deletion goes ahead and leaves them alone.
+    $config->set('kit.workspaces.tags', false);
+    $app['cache']->store()->clear();
+    RecordingWorkspacePurge::$seen = [];
+    [$status] = $http('tenant', 'DELETE', '/me/delete', ['password' => 'secret-tenant']);
+    check($status === 200 && HttpUser::query()->whereKey($tenantUser)->doesntExist() && Workspace::query()->whereKey($tenant->id)->doesntExist() && RecordingWorkspacePurge::$seen !== [] && RecordingWorkspacePurge::$seen[0][0] === (int) $tenant->id, 'with kit.workspaces.tags false, the sole owner\'s account deletion succeeds: the account and the workspace go, through the host\'s purge');
+    check(array_sum($keyed((int) $tenant->id)) === 0 && count(array_filter($tenantBefore)) >= 7, 'every workspace-keyed table is emptied for that workspace: notes, note intents, entitlement, grant, settings intents, roles, memberships and ownership');
+    check($keyed((int) $bystander->id) === $bystanderBefore, 'another workspace keeps every row');
+    check($appTags() === $tagsBefore, 'the app\'s own tags and taggables are untouched, the deleted workspace\'s tenant rows included: they are the app\'s to purge');
+    $config->set('kit.workspaces.tags', true);
+    $config->set('kit.lifecycle.workspace_delete', true);
+
     echo 'Lifecycle page checks on '.($pgsql ? 'PostgreSQL (a throwaway schema)' : 'SQLite memory').' with foreign keys enforced, real Concierge 0.8 (scoped guests by a stand-in), spatie teams, Pennant and Inertia; router dispatch without the global middleware stack, no browser, no real queue worker.'."\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");
