@@ -26,6 +26,11 @@ return [
     // False: never. Null (default): on with session-ui only once the brand is filled in (no placeholders), and /up never fails on placeholders.
     'brand_mail' => null,
 
+    // What /up checks (docs/deploy.md). It always checks the key and, in production, debug off and brand placeholders, with no query. `deep` true adds the
+    // database checks (the kit's tables present and readable, and with RLS on the runtime role's grants), remembered for 30 seconds. False (the default)
+    // leaves the database asleep on every probe; kit:preflight runs those checks either way.
+    'health' => ['deep' => (bool) env('KIT_HEALTH_DEEP', false)],
+
     // The brand: one place for the platform's identity. Its values belong in the app's own config/brand.php (same keys), which wins over the defaults below. KIT_BRAND_* env values are not read (removed in 0.17). The shell's mark is the
     // product's logomark beside its name (never a workspace's); `php artisan kit:brand` makes the favicons, touch icon, mail mark
     // and social image from `logomark` and `accent`; mail and the footers read the rest. Values left at these placeholders are
@@ -197,6 +202,9 @@ return [
         // With the centre on: a Notifications section in each person's account settings (/me/notifications/preferences, linked from the notifications page) with inertiaui/notifications' own preferences,
         // per category and channel, and each category's digest frequency. The app declares its categories in the package's `preferences.categories`.
         'preferences' => (bool) env('KIT_NOTIFICATION_PREFERENCES', false),
+        // With preferences: how often the kit schedules the package's inertia-notifications:send-digests, 'hourly' or 'daily'. null (the default) schedules
+        // nothing, so held digests wait until the app schedules the command itself; anything faster than hourly refuses to boot.
+        'digests' => env('KIT_NOTIFICATION_DIGESTS'),
         // With the centre on: web push, turned on per device in that section. Stays off (no endpoints, no control) until VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
         // and VAPID_SUBJECT form a valid pair (php artisan inertia-notifications:vapid writes them).
         'push' => (bool) env('KIT_NOTIFICATION_PUSH', false),
@@ -214,8 +222,11 @@ return [
     // Workspace mail identity (Settings › Email). `shared_domain`: a sending domain for every workspace (e.g. mail.example.com). Set, a workspace without
     // a verified domain of its own sends from `<slug>@<shared_domain>` in place of mail.from, keeping that address after a slug change; null keeps mail.from.
     // kit:mail-domains:recheck reads it at the provider and mail falls back to mail.from while it is not verified. `shared_domain_id`: its id at the
-    // provider when it is already there; without one the first re-check adds it there and prints the DNS records to publish.
+    // provider when it is already there; without one the first re-check adds it there and prints the DNS records to publish. `recheck`: how often the
+    // kit schedules kit:mail-domains:recheck (custom domains waiting for DNS, and the shared domain), 'hourly' or 'daily'. null (the default) is off:
+    // saving a domain and Check now still check at once, and Setup says it is off. Anything faster than hourly refuses to boot.
     'mail_identity' => [
+        'recheck' => env('KIT_MAIL_RECHECK'),
         'shared_domain' => env('KIT_MAIL_SHARED_DOMAIN'),
         'shared_domain_id' => env('KIT_MAIL_SHARED_DOMAIN_ID'),
     ],

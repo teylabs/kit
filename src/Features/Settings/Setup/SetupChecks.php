@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\SchedulePace;
 use Tey\Kit\Features\Settings\SettingValues;
 use Tey\Kit\Features\Workspaces\Rls;
 use Tey\Kit\Features\Workspaces\Workspaces;
@@ -43,6 +44,8 @@ final class SetupChecks
             ->setupRow('Mail', 'mail.domain', self::mailDomain(...), 'workspace')
             // A suggestion: until the domain is verified mail still goes, from the platform address. Its fix is the Email sending page, with the guide.
             ->fix('mail.domain', 'Finish your email domain', null, null, 'settings.write', 'suggestion')
+            ->setupRow('Mail', 'mail.recheck', self::mailRecheck(...))
+            ->setupRow('Notifications', 'notifications.digests', self::notificationDigests(...))
             ->setupRow('Media', 'media.disk', self::mediaDisk(...))
             ->setupRow('Media', 'media.bucket', self::bucket(...))
             ->setupRow('RLS', 'rls.enabled', self::rlsEnabled(...))
@@ -123,6 +126,38 @@ final class SetupChecks
             'failed' => SetupRow::of('Sending domain', 'failing', $row->domain.' failed verification.', 'Check its DNS records, then Check now.', $link),
             default => SetupRow::of('Sending domain', 'held', $row->domain.' is waiting for DNS; mail keeps the platform address until then.', 'Add its DNS records, then Check now.', $link),
         };
+    }
+
+    /**
+     * Whether the kit re-checks sending domains in the background (`kit.mail_identity.recheck`). Off by default, so an app that offers custom domains is
+     * told to turn it on; with a shared domain set it warns, since nothing reads that domain again and its last state stands.
+     */
+    public static function mailRecheck(): SetupRow
+    {
+        $pace = SchedulePace::of('kit.mail_identity.recheck');
+        if ($pace !== null) {
+            return SetupRow::of('Domain re-check', 'ok', 'kit:mail-domains:recheck runs '.$pace.'.');
+        }
+        $link = SetupRow::link('Mail guide', self::DOCS.'mail.md#workspace-mail-identity');
+        $shared = trim((string) config('kit.mail_identity.shared_domain', ''));
+
+        return $shared !== ''
+            ? SetupRow::of('Domain re-check', 'warning', 'Off, with the shared domain '.$shared.' set: nothing reads it at the provider again, so its last status stands and a domain that stops verifying is still sent from.', 'Set kit.mail_identity.recheck to hourly or daily (with kit.mail_identity.shared_domain set, the re-check reads it on the same runs), then redeploy.', $link)
+            : SetupRow::of('Domain re-check', 'info', 'Off: a custom sending domain is checked when it is saved and on Check now, never in the background.', 'If workspaces add their own sending domains, set kit.mail_identity.recheck to hourly or daily, then redeploy.', $link);
+    }
+
+    /** Notification digests while preferences are on: nothing sends them until `kit.notification_centre.digests` schedules the package's command. */
+    public static function notificationDigests(): ?SetupRow
+    {
+        // Read from config, as NotificationCentre::preferences() does: settings doesn't require shell, so it names none of shell's classes.
+        if (! Kit::enabled('shell') || ! config('kit.notification_centre.enabled', false) || ! config('kit.notification_centre.preferences', false)) {
+            return null;
+        }
+        $pace = SchedulePace::of('kit.notification_centre.digests');
+
+        return $pace === null
+            ? SetupRow::of('Digests', 'warning', 'Notification preferences are on but kit.notification_centre.digests is not set, so nothing sends the digests people choose: they wait.', 'Set kit.notification_centre.digests to hourly (or daily), or schedule inertia-notifications:send-digests yourself, then redeploy.', SetupRow::link('Notification centre', self::DOCS.'notification-centre.md'))
+            : SetupRow::of('Digests', 'ok', 'inertia-notifications:send-digests runs '.$pace.'.');
     }
 
     public static function mediaDiskName(): string

@@ -13,6 +13,7 @@ use Symfony\Component\Mime\Address;
 use Tey\Kit\Features\Access\Access;
 use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Principal;
+use Tey\Kit\Features\Core\SchedulePace;
 use Tey\Kit\Features\Settings\Data\MailIdentityView;
 use Tey\Kit\Features\Workspaces\AdoptableTables;
 use Tey\Kit\Features\Workspaces\Workspaces;
@@ -260,6 +261,7 @@ final class WorkspaceMailIdentity
             filled($row->domain ?? null) ? app(DnsHosts::class)->guide((string) $row->domain, $records) : null,
             self::text($row->sign_off ?? null),
             self::text($row->mailing_address ?? null),
+            SchedulePace::of('kit.mail_identity.recheck'),
         );
     }
 

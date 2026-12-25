@@ -152,7 +152,9 @@ function listening(Application $app, string $event, string $listener): bool
 try {
     // A host that adopted only core, with its own tenancy and its own migrations.
     $core = host(['core']);
-    check(health($core) !== null && str_contains(health($core), 'app_meta') && ! str_contains(health($core), 'workspaces'), 'core-only: /up asks for core\'s app_meta and for no workspace table');
+    check(health($core) === null, 'core-only: /up reads no table by default (kit.health.deep off), so a missing app_meta leaves it up');
+    $core['config']->set('kit.health.deep', true);
+    check(health($core) !== null && str_contains(health($core), 'app_meta') && ! str_contains(health($core), 'workspaces'), 'core-only with kit.health.deep: /up asks for core\'s app_meta and for no workspace table');
     $core['db']->connection()->getSchemaBuilder()->create('users', fn ($t) => $t->id());
     $core['db']->connection()->getSchemaBuilder()->create('app_meta', fn ($t) => $t->string('key'));
     check(health($core) === null, 'core-only: /up is healthy without workspaces, memberships or roles');
@@ -206,8 +208,12 @@ try {
 
     // Full adoption keeps today's behaviour.
     $full = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui']);
+    check(health($full) === null, 'full adoption: /up is up with no table at all while kit.health.deep is off');
+    check(($full->make('kit.database-problems'))() === ['the table users is missing', 'the table workspaces is missing', 'the table workspace_memberships is missing', 'the table roles is missing', 'the table app_meta is missing', 'the table signed_in_devices is missing'], 'full adoption: kit:preflight is given every missing table to fail on, with kit.health.deep off');
+    $full['config']->set('kit.health.deep', true);
     $message = health($full);
-    check($message !== null && str_contains($message, 'the table workspaces is missing') && str_contains($message, 'workspace_memberships') && str_contains($message, 'roles') && str_contains($message, 'app_meta'), 'full adoption: the health checks name every table');
+    $full['config']->set('kit.health.deep', false);
+    check($message !== null && str_contains($message, 'the table workspaces is missing') && str_contains($message, 'workspace_memberships') && str_contains($message, 'roles') && str_contains($message, 'app_meta'), 'full adoption with kit.health.deep: the health checks name every table');
     // Unset brand_mail with the brand still at its placeholders: mail stays the host's, and /up never fails on placeholders (a default never takes /up red).
     check($full['config']->get('mail.from.name') === 'Host Own Name', 'full adoption with an unfilled brand: mail stays the host\'s');
     check($message === null || ! str_contains($message, 'brand'), 'full adoption with an unfilled brand: /up does not fail on brand placeholders');
@@ -227,6 +233,63 @@ try {
     check(Brand::placeholders() === ['brand.terms_url', 'brand.privacy_url'] && $unset['config']->get('mail.from.name') === 'Host Own Name', 'terms_url and privacy_url left out of config/brand.php stay placeholders, and mail stays the host\'s');
     $nulls = host(['core'], ['brand' => ['logomark' => null, 'accent' => null, 'mail_from_address' => null] + $real], [], 'Acme');
     check(Brand::placeholders() === ['brand.logomark', 'brand.accent', 'brand.mail_from_address', 'brand.terms_url', 'brand.privacy_url'], 'a null logomark, accent or sender address is still a placeholder: only the parts the footers and mail leave out may be null on purpose');
+    // /up through the HTTP kernel, as Laravel's health route serves it, runs no query by default: on a full adoption with the database session driver
+    // and cache store, and none of their tables. With kit.health.deep on, the same request reads the tables and reports down.
+    $quiet = host(['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'shell']);
+    $quiet['config']->set(['session.driver' => 'database', 'cache.default' => 'database', 'cache.stores.database' => ['driver' => 'database', 'table' => 'cache', 'connection' => null, 'lock_connection' => null]]);
+    $quiet['router']->get('/up', Illuminate\Foundation\Http\HealthCheck::class);
+    $quiet['router']->getRoutes()->refreshNameLookups();
+    $queries = [];
+    $quiet['db']->listen(function ($query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+    $up = fn (): int => $quiet->make(Illuminate\Contracts\Http\Kernel::class)->handle(Illuminate\Http\Request::create('https://host.test/up'))->getStatusCode();
+    $status = $up();
+    check($status === 200 && $queries === [], '/up answers 200 and runs no query by default ('.$status.', '.count($queries).' queries: '.implode('; ', $queries).')');
+    $quiet['config']->set('kit.health.deep', true);
+    $status = $up();
+    check($status === 500 && array_filter($queries, fn (string $sql): bool => str_contains($sql, "'users'")) !== [], 'with kit.health.deep, /up queries the tables and answers 500 while they are missing ('.$status.', '.count($queries).' queries)');
+
+    // Nothing the kit schedules runs by default, and each runs on the pace its config names (schedule:list, as an app's scheduler reads it).
+    $listed = function (Application $app): array {
+        $output = new Symfony\Component\Console\Output\BufferedOutput;
+        $app->make(Kernel::class)->call('schedule:list', [], $output);
+        $lines = array_filter(explode("\n", $output->fetch()), fn (string $line): bool => str_contains($line, 'kit:mail-domains:recheck') || str_contains($line, 'inertia-notifications:send-digests'));
+
+        return array_values(array_map(fn (string $line): string => trim(preg_replace('/\s+/', ' ', preg_replace('/[\s.]+Next Due:.*$/', '', $line))), $lines));
+    };
+    $centre = ['enabled' => true, 'preferences' => true];
+    $package = [InertiaUI\Notifications\NotificationsServiceProvider::class];
+    $scheduling = ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui', 'shell'];
+    check($listed(host($scheduling, ['notification_centre' => $centre], $package)) === [], 'by default schedule:list shows neither the mail-domain re-check nor the digests, with the notification centre\'s preferences on');
+    check($listed(host($scheduling, ['notification_centre' => $centre + ['digests' => 'daily'], 'mail_identity' => ['recheck' => 'hourly']], $package)) === ['0 * * * * php artisan kit:mail-domains:recheck', '0 0 * * * php artisan inertia-notifications:send-digests'], 'kit.mail_identity.recheck hourly and kit.notification_centre.digests daily: schedule:list shows each at its pace');
+    check($listed(host($scheduling, ['notification_centre' => $centre + ['digests' => 'hourly'], 'mail_identity' => ['recheck' => 'daily']], $package)) === ['0 0 * * * php artisan kit:mail-domains:recheck', '0 * * * * php artisan inertia-notifications:send-digests'], 'kit.mail_identity.recheck daily and kit.notification_centre.digests hourly: schedule:list shows each at its pace');
+    check($listed(host($scheduling, ['notification_centre' => ['enabled' => true, 'digests' => 'hourly']], $package)) === [], 'kit.notification_centre.digests without preferences schedules nothing');
+    $refusal = function (array $config) use ($scheduling, $package): string {
+        try {
+            host($scheduling, $config, $package);
+        } catch (InvalidArgumentException $error) {
+            return $error->getMessage();
+        }
+
+        return 'booted';
+    };
+    foreach (['everyTenMinutes', 'everyMinute', '*/10 * * * *', 'weekly', true] as $pace) {
+        check(str_starts_with($refusal(['mail_identity' => ['recheck' => $pace]]), 'kit.mail_identity.recheck is '.json_encode($pace).': set it to null (off), \'hourly\' or \'daily\'.'), 'kit.mail_identity.recheck '.json_encode($pace).' refuses to boot');
+        check(str_starts_with($refusal(['notification_centre' => $centre + ['digests' => $pace]]), 'kit.notification_centre.digests is '.json_encode($pace).': set it to null (off), \'hourly\' or \'daily\'.'), 'kit.notification_centre.digests '.json_encode($pace).' refuses to boot');
+    }
+
+    check(str_starts_with((string) (function (): string {
+        try {
+            host(['core'], ['media' => ['prune_schedule' => 'nightly']], [KitServiceProvider::class]);
+        } catch (InvalidArgumentException $error) {
+            return $error->getMessage();
+        }
+
+        return 'booted';
+    })(), 'kit.media.prune_schedule is "nightly":'), 'a malformed kit.media.prune_schedule refuses to boot');
+    check(host(['core'], ['media' => ['prune_schedule' => '*/5 * * * *']], [KitServiceProvider::class]) instanceof Application, 'a valid kit.media.prune_schedule boots, whatever its pace');
+
     // The mcp feature gives kit:preflight its advisory: the default instructions while the app words none, nothing once it does.
     $mcp = host(['core', 'workspaces', 'access', 'settings', 'mcp'], [], [Laravel\Passport\PassportServiceProvider::class, McpServiceProvider::class], 'Acme');
     $advice = fn (Application $app): ?string => ($app->make('kit.mcp-default-instructions'))();

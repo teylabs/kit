@@ -64,7 +64,8 @@ final class KitServiceProvider extends ServiceProvider
             $this->app->booted(fn () => ToastAssertions::register());
         }
         $this->commands([Console\BrandCommand::class, Console\BrandMigrateCommand::class, Console\ScaffoldCommand::class, Media\Console\PruneUploadsCommand::class]);
-        // Off by default: a host opts in with `kit.media.prune_schedule` (true for daily at 03:00, or a cron expression).
+        // Off by default: a host opts in with `kit.media.prune_schedule` (true for daily at 03:00, or a cron expression). A malformed one refuses to boot.
+        Media\Console\PruneUploadsCommand::cron();
         $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => Media\Console\PruneUploadsCommand::schedule($schedule));
     }
 

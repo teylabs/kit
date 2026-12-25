@@ -345,6 +345,26 @@ try {
     setupCheck($workspace->execute(fn () => $state(SetupChecks::mailDomain())) === 'failing', 'sending domain: failed verification is failing');
     DB::table('workspace_mail_identities')->where('workspace_id', $workspace->id)->update(['domain_status' => 'verified']);
     setupCheck($workspace->execute(fn () => $state(SetupChecks::mailDomain())) === 'ok', 'sending domain: verified is ok, read from the stored status (no provider call)');
+    // The background re-check is off by default (kit.mail_identity.recheck): the row says so, with how to turn it on, so an app that offers custom domains does.
+    $recheck = SetupChecks::mailRecheck();
+    setupCheck($recheck->state === 'info' && $recheck->label === 'Domain re-check' && str_starts_with($recheck->detail, 'Off: ') && str_contains((string) $recheck->fix, 'kit.mail_identity.recheck to hourly or daily'), 'domain re-check off (the default): info, saying it is off and how to turn it on');
+    $config->set('kit.mail_identity.recheck', 'hourly');
+    setupCheck($state(SetupChecks::mailRecheck()) === 'ok' && SetupChecks::mailRecheck()->detail === 'kit:mail-domains:recheck runs hourly.', 'domain re-check hourly: ok, naming its pace');
+    $config->set('kit.mail_identity.recheck', 'daily');
+    setupCheck(SetupChecks::mailRecheck()->detail === 'kit:mail-domains:recheck runs daily.', 'domain re-check daily: ok, naming its pace');
+    $config->set('kit.mail_identity.recheck', null);
+    $config->set('kit.mail_identity.shared_domain', 'mail.kit.test');
+    $recheck = SetupChecks::mailRecheck();
+    setupCheck($recheck->state === 'warning' && str_contains($recheck->detail, 'mail.kit.test') && str_contains((string) $recheck->fix, 'kit.mail_identity.shared_domain'), 'domain re-check off with a shared domain set: a warning naming the domain, its fix naming shared_domain');
+    $config->set('kit.mail_identity.recheck', 'daily');
+    setupCheck($state(SetupChecks::mailRecheck()) === 'ok', 'domain re-check on with a shared domain: ok');
+    $config->set('kit.mail_identity.recheck', null);
+    $config->set('kit.mail_identity.shared_domain', null);
+    // Digests: with preferences on and kit.notification_centre.digests unset, nothing sends them, so the row warns; absent while preferences are off.
+    setupCheck(SetupChecks::notificationDigests() === null, 'digests: no row while notification preferences are off');
+    $config->set('kit.notification_centre', ['enabled' => true, 'preferences' => true]);
+    setupCheck(SetupChecks::notificationDigests() === null, 'digests: no row without the shell feature, which owns the notification centre (its states: test:notification-centre)');
+    $config->set('kit.notification_centre', ['enabled' => false]);
     setupCheck($fake->calls === [], 'no setup row asked the mail provider anything');
 
     $config->set('filesystems', ['default' => 'local', 'disks' => ['local' => ['driver' => 'local', 'root' => $base.'/storage/app'], 'r2' => ['driver' => 'fake-bucket'], 'down' => ['driver' => 'fake-down']]]);
@@ -506,6 +526,8 @@ try {
     $groups = array_values(array_unique(array_column($body['rows'], 'group')));
     setupCheck($status === 200 && $body['app_rows'] === true && $groups === ['Mail', 'Media', 'RLS', 'Queue', 'Settings', 'By hand', 'Billing'], 'an operator sees every group, in registration order (got '.implode(', ', $groups).')');
     setupCheck(array_intersect(['mail.mailer', 'mail.allow-only', 'media.disk', 'rls.enabled', 'queue.connection', 'queue.timeout', 'queue.failed', 'queue.last-finished', 'queue.prune-failed', 'manual.dns', 'manual.mail-dns', 'manual.resend', 'manual.bucket', 'manual.cloud-plan'], $keys) === ['mail.mailer', 'mail.allow-only', 'media.disk', 'rls.enabled', 'queue.connection', 'queue.timeout', 'queue.failed', 'queue.last-finished', 'queue.prune-failed', 'manual.dns', 'manual.mail-dns', 'manual.resend', 'manual.bucket', 'manual.cloud-plan'], 'the kit\'s rows are all there');
+    $line = array_values(array_filter($body['rows'], fn (array $r): bool => $r['key'] === 'mail.recheck'))[0] ?? null;
+    setupCheck(($line['group'] ?? null) === 'Mail' && $line['state'] === 'info' && str_starts_with($line['detail'], 'Off: '), 'the Setup page shows the domain re-check line under Mail while it is off');
     $manual = array_filter($body['rows'], fn (array $r): bool => $r['group'] === 'By hand');
     setupCheck(count($manual) === 5 && array_filter($manual, fn (array $r): bool => $r['state'] !== 'manual' || $r['link'] === null) === [], 'each by-hand row is manual, with its link');
     $model = (new SetupViewModel('Setup', [], true, new Tey\Kit\Features\Core\Data\Action('Send a test mail', '/x', 'post')))->toArray();

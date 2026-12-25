@@ -1199,6 +1199,7 @@ version: number,
 guide: { zone: string; host: { key: string; label: string; help_url: string | null; steps: string[] }; records: { type: string; host: string; value: string; priority: number | null; ttl: string | null; status: 'pending' | 'verified' | 'failed'; optional: boolean }[] } | null,
 sign_off: string | null,
 mailing_address: string | null,
+recheck: 'hourly' | 'daily' | null,
 };
 export type PlatformMailView = {
 mailing_address: string | null,

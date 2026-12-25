@@ -1154,9 +1154,9 @@ try {
     // /up lists the table while session-ui is on, and a deletion fails closed without it.
     Schema::rename('signed_in_devices', 'signed_in_devices_away');
     try {
-        $health = (new HealthChecks(fn (): array => [], ['core', 'session-ui']))->failures();
-        $healthOff = (new HealthChecks(fn (): array => [], ['core']))->failures();
-        check(in_array('the table signed_in_devices is missing', $health, true) && ! in_array('the table signed_in_devices is missing', $healthOff, true), '/up names signed_in_devices when it is missing while session-ui is on, and not without session-ui');
+        $health = (new HealthChecks(fn (): array => [], ['core', 'session-ui']))->databaseFailures();
+        $healthOff = (new HealthChecks(fn (): array => [], ['core']))->databaseFailures();
+        check(in_array('the table signed_in_devices is missing', $health, true) && ! in_array('the table signed_in_devices is missing', $healthOff, true), 'the database health checks (kit:preflight, /up with kit.health.deep) name signed_in_devices when it is missing while session-ui is on, and not without session-ui');
     } finally {
         Schema::rename('signed_in_devices_away', 'signed_in_devices');
     }

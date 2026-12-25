@@ -9,7 +9,7 @@ use Tey\Kit\Features\Core\UploadLimit;
 
 /**
  * The deploy preflight under the kit's name: tey/standards' full checks (the mail transport's package, the cache, session and queue tables, the keys, the extensions) with a non-zero exit on a
- * misconfigured production, plus which form the Passport keys arrived in. `--env-file=` rehearses a deploy against the values you would set in production: it runs the same checks in a
+ * misconfigured production, plus the kit's own tables and grants (HealthChecks::databaseFailures()) and which form the Passport keys arrived in. `--env-file=` rehearses a deploy against the values you would set in production: it runs the same checks in a
  * child process that reads that file instead of `.env`, and prints no value from it.
  */
 final class PreflightCommand extends Command
@@ -17,7 +17,7 @@ final class PreflightCommand extends Command
     /** What a child needs to run PHP at all; everything else comes from the environment file. */
     private const SHELL = ['PATH', 'HOME', 'USER', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'PHPRC', 'PHP_INI_SCAN_DIR', 'SHELL', 'TERM'];
 
-    protected $signature = 'kit:preflight {--skip=* : Check names to skip} {--ci : Skip the checks that need production secrets} {--strict : Fail on any failed standards check, advisories included (off by default: some advisories depend on the host, e.g. a managed queue, and pass locally)} {--env-file= : Rehearse against this environment file instead of .env (production values pulled to a local file; nothing in it is printed)}';
+    protected $signature = 'kit:preflight {--skip=* : Check names to skip (database: the kit table and grant checks)} {--ci : Skip the checks that need production secrets} {--strict : Fail on any failed standards check, advisories included (off by default: some advisories depend on the host, e.g. a managed queue, and pass locally)} {--env-file= : Rehearse against this environment file instead of .env (production values pulled to a local file; nothing in it is printed)}';
 
     protected $description = 'Run the full deployment preflight and exit non-zero on a misconfigured production (optional; migrate and optimize are the whole deploy)';
 
@@ -35,13 +35,31 @@ final class PreflightCommand extends Command
         foreach ($rls as $problem) {
             $this->error('Row-level security: '.$problem.'.');
         }
+        // `--skip=database` is the kit's own name: standards refuses a skip name it doesn't know, so it is taken out before the rest go there.
+        $skips = array_values(array_filter(array_map('trim', explode(',', implode(',', (array) $this->option('skip')))), fn (string $name): bool => $name !== ''));
+        $skipDatabase = in_array('database', $skips, true);
+        $skips = array_values(array_diff($skips, ['database']));
+        // The tables the adopted features need, readable on the connection requests use (and under RLS the runtime role's grants): the checks /up leaves out
+        // unless kit.health.deep is on. They need the migrated production database, so run the preflight after `migrate --force`; --ci, --skip=database and a
+        // rehearsal (--env-file) skip them.
+        $database = [];
+        if (! $this->option('ci') && ! $skipDatabase && $this->laravel->bound('kit.database-problems')) {
+            try {
+                $database = ($this->laravel->make('kit.database-problems'))();
+            } catch (\Throwable $error) {
+                $database = ['the check could not run ('.get_class($error).')'];
+            }
+        }
+        foreach ($database as $problem) {
+            $this->error('Database: '.$problem.'.');
+        }
         if (! array_key_exists('standards:preflight', $this->getApplication()?->all() ?? [])) {
             $this->error('tey/standards is not installed, so there is no preflight to run.');
 
             return self::FAILURE;
         }
         // standards takes its skips as one comma-separated string. `--strict` is opt-in: by default only blocking checks fail the deploy, because some advisories depend on the host (queue.failed-store on a managed queue) and cannot be seen before deploy.
-        $exit = $this->call('standards:preflight', array_filter(['--skip' => implode(',', (array) $this->option('skip')), '--ci' => $this->option('ci'), '--strict' => (bool) $this->option('strict')]));
+        $exit = $this->call('standards:preflight', array_filter(['--skip' => implode(',', $skips), '--ci' => $this->option('ci'), '--strict' => (bool) $this->option('strict')]));
         // How the Passport keys arrived (never the keys): real newlines, escaped newlines or base64, all of which the kit turns into the PEM Passport needs at boot.
         // A kit upload cap the stack would cut down: PHP or medialibrary refuses the file first, so the page's hint would promise more than is accepted (the kit's
         // validation and hints already use the lower limit; this says which setting to raise). A warning: it refuses uploads, it doesn't break the deploy.
@@ -82,8 +100,8 @@ final class PreflightCommand extends Command
             $this->line('Passport keys: '.implode(', ', array_map(fn (string $env, string $form): string => $env.' as '.$form, array_keys($forms), $forms)));
         }
 
-        // Fail closed: any problem (RLS here, or a failed check in standards) is a non-zero exit, whatever standards returned.
-        return $rls === [] && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
+        // Fail closed: any problem (RLS or the database here, or a failed check in standards) is a non-zero exit, whatever standards returned.
+        return $rls === [] && $database === [] && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
     }
 
     /**
@@ -127,7 +145,8 @@ final class PreflightCommand extends Command
         }
         usort($secrets, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
         try {
-            $command = [PHP_BINARY, $this->laravel->basePath('artisan'), 'kit:preflight', '--env='.$name, '--no-interaction'];
+            // A rehearsal reads production values on this machine, without the migrated production database: the database checks are skipped.
+            $command = [PHP_BINARY, $this->laravel->basePath('artisan'), 'kit:preflight', '--env='.$name, '--no-interaction', '--skip=database'];
             foreach ((array) $this->option('skip') as $skip) {
                 $command[] = '--skip='.$skip;
             }

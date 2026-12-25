@@ -64,7 +64,7 @@ It is opt-in (`kit.tenancy.rls.enabled`, off by default) and PostgreSQL only. **
 
    `Rls::unprotected()` returns the same list of unprotected tables, for an architecture test.
 
-6. **`/up`.** With RLS on, the health check reads its tables on the runtime connection and fails when the runtime role lacks `SELECT, INSERT, UPDATE, DELETE` on a table or `USAGE` on a sequence in the schema, the same grants the preflight checks. Without RLS (or on SQLite) it reads them on the default connection. A restore that leaves out the runtime role's grants makes every page a 500, so `/up` reports down too, until the next `migrate` grants them again.
+6. **`kit:preflight`, and `/up` with `kit.health.deep`.** `/up` reads no table by default. The preflight, and `/up` once the app sets `kit.health.deep` (`KIT_HEALTH_DEEP`), read the kit's tables on the runtime connection with RLS on, and fail when the runtime role lacks `SELECT, INSERT, UPDATE, DELETE` on a table or `USAGE` on a sequence in the schema. Without RLS (or on SQLite) they read them on the default connection. A restore that leaves out the runtime role's grants makes every page a 500, so these checks report it too, until the next `migrate` grants them again.
 
 ## Backups and restores
 
@@ -73,7 +73,7 @@ Back up as a role with `BYPASSRLS` (on Neon, the injected owner, which has it th
 - Run as the owner, `pg_dump` fails: "query would be affected by row-level security policy".
 - Run as the owner with `--enable-row-security`, it **exits 0 and dumps no tenant row**. Each protected table's `COPY` is empty. Nothing in the output or the exit code says so.
 
-Restore as the owner, then run `php artisan migrate` on the admin connection (or `kit:rls:role`), which grants the runtime role every table and sequence again. A restore with `--no-acl` or `--no-privileges`, or into a database where the runtime role didn't exist yet, leaves those grants out.
+Restore as the owner, then run `php artisan migrate` on the admin connection (or `kit:rls:role`), which grants the runtime role every table and sequence again. A restore with `--no-acl` or `--no-privileges`, or into a database where the runtime role didn't exist yet, leaves those grants out. Then run `php artisan kit:preflight`, which fails while any is still missing. `/up` doesn't notice by default, since it reads no table: set `kit.health.deep` to have it report down too.
 
 ## Shared tables (`except`)
 
@@ -121,7 +121,7 @@ Laravel Cloud's Serverless Postgres is Neon. From the documentation (not verifie
 - jobs run synchronously inside a workspace (one that isn't tenant-aware sees no workspace id) and a tenant-aware job with Concierge's context but no tenant (fails closed);
 - queued jobs on the database queue: a tenant-aware job in its workspace and one without, an undeclared job with and without a workspace, a `NotTenantAware` job, the default on and the `tenant_aware_jobs` list, and Concierge's invitation jobs;
 - the guard and `kit:preflight`'s RLS problems (superuser, `BYPASSRLS`, owner, unprotected table, admin as runtime, ungranted table and sequence);
-- `/up` with the runtime role's table and sequence grants revoked: down, also when the default connection is the owner, and healthy again once the grants are back;
+- `/up` with `kit.health.deep` and the runtime role's table and sequence grants revoked: down, also when the default connection is the owner, and healthy again once the grants are back;
 - the grants after every migrate: a table a second owner login created is granted by its next migrate (with nothing to run, then with a new table), and skipped when the runtime role is the migrating login or does not exist;
 - `workspace_secrets` (protected by its own migration): forced RLS with the policy, and refused reads, updates and inserts across workspaces;
 - the shared mail domain's kept local parts with `workspace_mail_identities` protected: a workspace that took another's old slug sees no other identity, still resolves to the platform address (`shared_mail_locals` holds no workspace id), keeps nothing on a send, and the unique index refuses it keeping the same local part;

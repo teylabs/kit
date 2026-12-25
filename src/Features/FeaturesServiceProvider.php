@@ -299,7 +299,7 @@ final class FeaturesServiceProvider extends ServiceProvider
         $this->app->instance('kit.passport-key-forms', fn (): array => PassportKeys::forms());
         // Every cache the kit's packages build runs with `php artisan optimize` (and clears with `optimize:clear`): gretel registers the breadcrumbs, laravel-data and laravel-settings
         // theirs; the discovered structures (laravel-data's, medialibrary's and the kit's own) are cached here.
-        // The hands-free deploy: the role and permission syncs follow a migrate (see CatalogSync), and /up runs the cheap production checks (HealthChecks).
+        // The hands-free deploy: the role and permission syncs follow a migrate (see CatalogSync), and /up runs the in-process production checks (HealthChecks).
         // Each belongs to the features that own what it touches, so a host that adopted fewer features boots none of the rest.
         $features = $this->features();
         // Branded mail: explicit true or false wins. Unset, session-ui turns it on only once the brand is filled in (no placeholders left), so a host with its own
@@ -316,14 +316,18 @@ final class FeaturesServiceProvider extends ServiceProvider
             Event::listen([MigrationsEnded::class, NoPendingMigrations::class], CatalogSync::class);
         }
         if ($features !== []) {
-            // With RLS on (workspaces), /up reads as the runtime role and checks its grants (Rls::ungranted), so a restore that left them out reports down.
+            // /up runs the in-process checks only; the database checks run in kit:preflight, and in /up too once the app opts in with kit.health.deep. With RLS on
+            // (workspaces), they read as the runtime role and check its grants (Rls::ungranted), so a restore that left them out reports down.
             $rls = in_array('workspaces', $features, true);
-            Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => (new HealthChecks(
+            $health = static fn (): HealthChecks => new HealthChecks(
                 $placeholderCheck ? Brand::placeholders(...) : static fn (): array => [],
                 $features,
                 $rls ? static fn (): ?string => Rls::enabled() ? Rls::connection() : null : null,
                 $rls ? static fn (string $connection): array => array_map(fn (object $row): string => $row->name, Rls::ungranted(DB::connection($connection))) : null,
-            ))->handle($event));
+                (bool) config('kit.health.deep', false),
+            );
+            Event::listen(DiagnosingHealth::class, fn (DiagnosingHealth $event) => $health()->handle($event));
+            $this->app->instance('kit.database-problems', fn (): array => $health()->databaseFailures());
         }
         $this->commands([PreflightCommand::class, QueryReportCommand::class, FirstRunDemoCommand::class, CacheCommand::class, ClearCommand::class]);
         $this->optimizes('structure-scouts:cache', 'structure-scouts:clear', 'kit-structure-scouts');

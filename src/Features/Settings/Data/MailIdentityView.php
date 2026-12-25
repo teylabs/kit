@@ -39,5 +39,8 @@ final class MailIdentityView extends Data
         public ?string $sign_off = null,
         /** Given with the workspace's name at each mail's foot; null leaves the line out. */
         public ?string $mailing_address = null,
+        /** How often the background re-check runs (`kit.mail_identity.recheck`); null while it is off, so only Check now reads the domain again. */
+        #[LiteralTypeScriptType("'hourly' | 'daily' | null")]
+        public ?string $recheck = null,
     ) {}
 }

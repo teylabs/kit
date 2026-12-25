@@ -11,7 +11,7 @@
 // /me/notifications lists their own in the current workspace, by filter and 20 a page.
 // Preferences (kit.notification_centre.preferences): off with the centre alone; on, each person's /me/notifications page and Account section, preferences
 // per category and channel and a digest frequency saved through the package's endpoints for that person only, a category turned off kept out of their inbox,
-// and the package's digest command scheduled. Push (kit.notification_centre.push): with no VAPID keys it fails closed (no endpoints, a null `push` in the
+// and the package's digest command scheduled on kit.notification_centre.digests (none by default). Push (kit.notification_centre.push): with no VAPID keys it fails closed (no endpoints, a null `push` in the
 // shared inbox, pages still render); with synthetic keys, a browser's synthetic subscription is stored for its owner only, listed as their device, removable
 // only by them, and a notification asking for push reaches the package's fake sender, never a push service.
 // Each case boots its own app in its own process: `php tests/NotificationCentreCheck.php vendor/autoload.php` runs all six.
@@ -91,6 +91,7 @@ use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\FeaturesServiceProvider;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
+use Tey\Kit\Features\Settings\Setup\SetupChecks;
 use Tey\Kit\Features\Shell\NotificationCentre;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
@@ -198,7 +199,7 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => CentreUser::class], 'capabilities' => ['workspace.dashboard' => true], 'notification_centre' => ['enabled' => $case !== 'off', ...($case === 'live' ? ['broadcast' => true, 'poll' => 30, 'page' => true] : []), ...($case === 'preferences' ? ['page' => true] : []), 'preferences' => in_array($case, ['live', 'preferences', 'push-no-keys', 'push'], true), 'push' => in_array($case, ['push-no-keys', 'push'], true)]],
+        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => CentreUser::class], 'capabilities' => ['workspace.dashboard' => true], 'notification_centre' => ['enabled' => $case !== 'off', ...($case === 'live' ? ['broadcast' => true, 'poll' => 30, 'page' => true] : []), ...($case === 'preferences' ? ['page' => true] : []), 'preferences' => in_array($case, ['live', 'preferences', 'push-no-keys', 'push'], true), 'push' => in_array($case, ['push-no-keys', 'push'], true), ...($case === 'push' ? ['digests' => 'hourly'] : [])]],
         'broadcasting' => ['default' => 'fake', 'connections' => ['fake' => ['driver' => 'fake']]],
         'queue' => ['default' => 'sync', 'connections' => ['sync' => ['driver' => 'sync']]],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
@@ -352,7 +353,7 @@ try {
     }
 
     $northwindSession = ['kit' => ['workspace' => $northwind->id]];
-    $scheduled = fn (): bool => collect($app->make(Schedule::class)->events())->contains(fn ($event): bool => str_contains((string) $event->command, NotificationCentre::DIGESTS_COMMAND) && $event->expression === '* * * * *');
+    $scheduled = fn (): array => collect($app->make(Schedule::class)->events())->filter(fn ($event): bool => str_contains((string) $event->command, NotificationCentre::DIGESTS_COMMAND))->map(fn ($event): string => $event->expression)->values()->all();
     // The shared inbox carries `push` as null while push is off: present, not left out.
     $nullPush = fn (array $props): bool => is_array($props['inertiauiInbox'] ?? null) && array_key_exists('push', $props['inertiauiInbox']) && $props['inertiauiInbox']['push'] === null;
     // A page's trail, each crumb as its label and address.
@@ -362,7 +363,8 @@ try {
         centreCheck(! Route::has('me.notifications.preferences') && $send($ada, 'GET', '/me/notifications/preferences')[0] === 404, 'on, preferences off (the default): no /me/notifications/preferences page');
         centreCheck(! str_contains($sections(), '/me/notifications'), 'on, preferences off: the Account sections list no notification preferences');
         centreCheck(! array_key_exists('kitNotificationPreferences', $props), 'on, preferences off: no page shares kitNotificationPreferences');
-        centreCheck(! $scheduled(), 'on, preferences off: the kit schedules no digest command');
+        centreCheck($scheduled() === [], 'on, preferences off: the kit schedules no digest command');
+        centreCheck(SetupChecks::notificationDigests() === null, 'on, preferences off: Setup has no Digests row');
         centreCheck($nullPush($props) && config('inertia-notifications.push.enabled') === false, 'on, push off (the default): the shared inbox has a null push and the package\'s push is off');
         centreCheck($send($ada, 'GET', '/_inertia-notifications/push/devices', $northwindSession, true)[0] === 404, 'on, push off: the push endpoints are 404');
     }
@@ -384,7 +386,9 @@ try {
         centreCheck($nullPush($page['props']), 'preferences, push off: the shared inbox has a null push, so no device control');
         centreCheck(str_contains($sections(), '"label":"Notification preferences"') && str_contains($sections(), '"url":"\/me\/notifications\/preferences"'), 'preferences: the Account sections list Notification preferences at /me/notifications/preferences');
         centreCheck(in_array($send(null, 'GET', '/me/notifications/preferences')[0], [302, 401], true), 'preferences: a guest is refused the page');
-        centreCheck($scheduled(), 'preferences: the kit schedules the package\'s inertia-notifications:send-digests every minute');
+        centreCheck($scheduled() === [], 'preferences with kit.notification_centre.digests unset (the default): the kit schedules no digest command');
+        $digests = SetupChecks::notificationDigests();
+        centreCheck($digests?->state === 'warning' && str_contains((string) $digests->fix, 'kit.notification_centre.digests'), 'preferences with digests unset: Setup\'s Digests row warns, with how to set it');
         centreCheck(config('inertia-notifications.digests.preferences_url') === '/me/notifications/preferences', 'preferences: the digest mail links to /me/notifications/preferences');
 
         $prefs = function (CentreUser $user) use ($send, $northwindSession): array {
@@ -445,6 +449,8 @@ try {
     }
 
     if ($case === 'push') {
+        centreCheck(SetupChecks::notificationDigests()?->state === 'ok' && SetupChecks::notificationDigests()->detail === 'inertia-notifications:send-digests runs hourly.', 'preferences with digests hourly: Setup\'s Digests row is ok, naming its pace');
+        centreCheck($scheduled() === ['0 * * * *'], 'preferences with kit.notification_centre.digests hourly: the kit schedules the package\'s inertia-notifications:send-digests hourly ('.json_encode($scheduled()).')');
         $fake = Push::fake();
         centreCheck(config('inertia-notifications.push.enabled') === true && NotificationCentre::pushProblem() === null, 'push with synthetic VAPID keys: the package\'s push is on');
         [, $page] = $send($ada, 'GET', '/me/notifications/preferences');

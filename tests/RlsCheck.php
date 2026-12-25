@@ -619,8 +619,8 @@ try {
     rlsCheck($refused !== null && str_contains($refused, 'permission denied') && $admin->table('rls_notes')->count() === 4, 'nor TRUNCATE (which skips RLS): it has no TRUNCATE grant');
     rlsCheck(Rls::within($a, fn () => DB::table('rls_later')->insert(['workspace_id' => $a])) === true && $admin->table('rls_later')->count() === 1, 'a table created after kit:rls:role is granted to it by default privileges');
 
-    // /up reads as the runtime role. A restore that leaves out its grants (Fleet #8913) makes every page a 500, so /up must report down too, also when the
-    // default connection is the owner and the runtime one is named in kit.tenancy.rls.connection. The schema's USAGE stays (as `public`'s does for PUBLIC):
+    // /up with kit.health.deep, and kit:preflight, read as the runtime role. A restore that leaves out its grants (Fleet #8913) makes every page a 500, so they must report it too, also when the
+    // default connection is the owner and the runtime one is named in kit.tenancy.rls.connection. Without kit.health.deep /up reads nothing, and only the preflight does. The schema's USAGE stays (as `public`'s does for PUBLIC):
     // without it the tables already read as missing. The migrate after the restore grants them again. Checked through the provider's own /up listener, with
     // the remembered pass flushed each time.
     $health = function () use ($app): string {
@@ -633,9 +633,14 @@ try {
 
         return 'healthy';
     };
+    $config->set('kit.health.deep', true);
     rlsCheck($health() === 'healthy', '/up is healthy while the runtime role holds its grants ('.$health().')');
     $admin->statement('revoke all on all tables in schema kit_rls from "'.$runtimeRole.'"');
     $admin->statement('revoke all on all sequences in schema kit_rls from "'.$runtimeRole.'"');
+    $config->set('kit.health.deep', false);
+    $preflight = implode('; ', ($app->make('kit.database-problems'))());
+    rlsCheck($health() === 'healthy' && str_contains($preflight, 'the table users cannot be read on the connection pgsql (SQLSTATE 42501)') && str_contains($preflight, 'the runtime role lacks grants on'), 'with kit.health.deep off, /up stays up on revoked grants, and kit:preflight is given them to fail on: '.$preflight);
+    $config->set('kit.health.deep', true);
     $down = $health();
     rlsCheck(str_contains($down, 'the table users cannot be read on the connection pgsql (SQLSTATE 42501)') && str_contains($down, 'the runtime role lacks grants on') && ! str_contains($down, 'is missing'), '/up reports down when the runtime role lacks its grants: '.$down);
     $config->set('database.default', 'pgsql_admin');

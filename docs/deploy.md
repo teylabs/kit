@@ -31,4 +31,6 @@ On a local or iterating app (`APP_ENV=local`, or `APP_PROFILE=iterating`) the pr
 
 ## Health probes and trusted hosts
 
+`/up` runs the kit's in-process checks only: `APP_KEY` set and, in production, debug off and no unresolved brand placeholders (with `kit.brand_mail` true). It runs no query, so a platform that probes it, or an app that sleeps between requests, doesn't wake the database. The database checks (the kit's tables present and readable on the connection requests use, and with RLS on the runtime role's grants) run in `kit:preflight`, which fails the deploy on them, so **run it after `migrate --force`**, against the migrated production database. `--ci`, `--skip=database` and a rehearsal (`--env-file=`) skip them. An app that wants them in `/up` too sets `kit.health.deep` (`KIT_HEALTH_DEEP=true`); a pass is then remembered in the cache for 30 seconds.
+
 Laravel Cloud's startup and readiness probes request `/up` with the pod's IP as the `Host`. An app that pins `trustHosts()` to `APP_URL`'s host answers that request 400, so Cloud restarts the app before it goes live. The kit doesn't set trusted hosts itself; the app's `bootstrap/app.php` does. Use TCP probes on the app's port (8080 on Cloud) for both, which check that the server is listening without sending a `Host`. An HTTP probe on `/up` works only while the host check is off.

@@ -9,6 +9,7 @@ use Inertia\Inertia;
 use Tey\Kit\Features\Core\Contributes;
 use Tey\Kit\Features\Core\KitShares;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\SchedulePace;
 
 /**
  * The shell: the generated `pages/Workspace/Layout.vue` and its `Partials/`, rendering a server-built ShellData. It needs only core and
@@ -55,12 +56,14 @@ final class ShellProvider extends ServiceProvider implements Contributes
             config(['inertia-notifications.inbox.broadcast_notifications' => true, 'inertia-notifications.inbox.broadcast_changes' => true]);
             $this->app->booted(fn () => Broadcast::channel(NotificationCentre::channel(), NotificationCentre::authorize(...), ['guards' => ['web']]));
         }
-        // On, the package's push follows `kit.notification_centre.push` and the VAPID keys; with preferences, its digests go out every minute they are due.
+        // On, the package's push follows `kit.notification_centre.push` and the VAPID keys. With preferences, its digests go out on `kit.notification_centre.digests`
+        // ('hourly' or 'daily'; null, the default, schedules nothing); a pace faster than hourly refuses to boot.
         if (NotificationCentre::enabled()) {
             NotificationCentre::configurePackage();
         }
-        if (NotificationCentre::preferences()) {
-            $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command(NotificationCentre::DIGESTS_COMMAND)->everyMinute()->withoutOverlapping()->onOneServer());
+        $digests = SchedulePace::of('kit.notification_centre.digests');
+        if ($digests !== null && NotificationCentre::preferences()) {
+            $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => SchedulePace::apply($schedule->command(NotificationCentre::DIGESTS_COMMAND), $digests)->withoutOverlapping()->onOneServer());
         }
     }
 }

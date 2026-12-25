@@ -36,7 +36,7 @@ final class NotificationCentre
 
     public const PREFERENCES_ROUTE = 'me.notifications.preferences';
 
-    /** The package's console command that sends the digests that are due; the kit schedules it every minute while preferences are on. */
+    /** The package's console command that sends the digests that are due; with preferences on, the kit schedules it on `kit.notification_centre.digests`. */
     public const DIGESTS_COMMAND = 'inertia-notifications:send-digests';
 
     public static function enabled(): bool

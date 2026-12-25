@@ -8,15 +8,17 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
+use Tey\Kit\Features\Core\SchedulePace;
 use Tey\Kit\Features\Settings\Mail\MailDomainUnavailable;
 use Tey\Kit\Features\Settings\Mail\WorkspaceMailIdentity;
 use Tey\Kit\Features\Workspaces\Workspaces;
 
 /**
- * Re-checks custom sending domains that are not verified yet, so their status moves without a visit: every 10 minutes for 72 hours after the
- * domain was saved, then daily. Mail keeps the platform address until the provider says verified, as with Check now. Scheduled by the kit.
+ * Re-checks custom sending domains that are not verified yet, so their status moves without a visit: on each run for 72 hours after the domain
+ * was saved, then daily. Mail keeps the platform address until the provider says verified, as with Check now. The kit schedules it only when
+ * the app opts in with `kit.mail_identity.recheck` ('hourly' or 'daily'; null, the default, is off): saving a domain and Check now still check at once.
  *
- * Also reads the shared sending domain (`kit.mail_identity.shared_domain`) on the same pace, and daily once verified, so one that stops verifying
+ * Also reads the shared sending domain (`kit.mail_identity.shared_domain`) on the same runs, and daily once verified, so one that stops verifying
  * stops being sent from. It prints the shared domain's status, with its DNS records while it is not verified, and exits nonzero when the provider
  * could not read it.
  */
@@ -32,7 +34,9 @@ final class RecheckMailDomainsCommand extends Command
 
     public static function schedule(Schedule $schedule): void
     {
-        $schedule->command('kit:mail-domains:recheck')->everyTenMinutes()->withoutOverlapping()->onOneServer();
+        if (($pace = SchedulePace::of('kit.mail_identity.recheck')) !== null) {
+            SchedulePace::apply($schedule->command('kit:mail-domains:recheck'), $pace)->withoutOverlapping()->onOneServer();
+        }
     }
 
     public function handle(): int
@@ -76,7 +80,7 @@ final class RecheckMailDomainsCommand extends Command
         $now = now();
         $checked = Date::parse($state['checked_at']);
 
-        return $checked->lte($now->copy()->subDay())
+        return $checked->lte(self::dayAgo($now))
             || ($state['status'] !== 'verified' && Date::parse($state['added_at'])->gte($now->copy()->subHours(self::FAST_HOURS)) && $checked->lte($now->copy()->subMinutes(self::FAST_MINUTES)));
     }
 
@@ -100,7 +104,13 @@ final class RecheckMailDomainsCommand extends Command
         return true;
     }
 
-    /** Rows waiting for DNS whose next check is due: 10 minutes after the last one within 72 hours of the save, a day after it later. */
+    /** A day before `$now`, less 10 minutes: a daily run that starts a moment earlier than the last one still finds its row due, never skipping a day. */
+    private static function dayAgo(\Carbon\CarbonInterface $now): \Carbon\CarbonInterface
+    {
+        return $now->copy()->subDay()->addMinutes(self::FAST_MINUTES);
+    }
+
+    /** Rows waiting for DNS whose next check is due: 10 minutes or more after the last one within 72 hours of the save, about a day after it later. */
     public static function due(): array
     {
         $now = now();
@@ -109,7 +119,7 @@ final class RecheckMailDomainsCommand extends Command
             ->where('from_mode', 'domain')->whereNotNull('domain')->whereIn('domain_status', ['pending', 'failed'])
             ->where(fn ($q) => $q->whereNull('checked_at')
                 ->orWhere(fn ($q) => $q->where('domain_added_at', '>=', $now->copy()->subHours(self::FAST_HOURS))->where('checked_at', '<=', $now->copy()->subMinutes(self::FAST_MINUTES)))
-                ->orWhere('checked_at', '<=', $now->copy()->subDay()))
+                ->orWhere('checked_at', '<=', self::dayAgo($now)))
             ->orderBy('id')->get()->all();
     }
 }

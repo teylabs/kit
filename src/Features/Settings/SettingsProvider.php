@@ -15,6 +15,7 @@ use Tey\Kit\Features\Core\Audit;
 use Tey\Kit\Features\Core\Contributes;
 use Tey\Kit\Features\Core\Defaults;
 use Tey\Kit\Features\Core\Registry;
+use Tey\Kit\Features\Core\SchedulePace;
 use Tey\Kit\Features\Settings\Console\RecheckMailDomainsCommand;
 use Tey\Kit\Features\Settings\Integrations\Mcp\ReadMailIdentity;
 use Tey\Kit\Features\Settings\Integrations\Mcp\ReadSettings;
@@ -60,7 +61,8 @@ final class SettingsProvider extends ServiceProvider implements Contributes
         });
         // Setup's queue row: when the newest job finished.
         Event::listen(JobProcessed::class, fn () => Cache::forever(SetupChecks::LAST_FINISHED, now()->getTimestamp()));
-        // Custom sending domains waiting for DNS are re-checked in the background.
+        // Custom sending domains waiting for DNS are re-checked in the background once the app sets kit.mail_identity.recheck; a pace faster than hourly refuses to boot.
+        SchedulePace::of('kit.mail_identity.recheck');
         if ($this->app->runningInConsole()) {
             $this->commands([RecheckMailDomainsCommand::class]);
         }

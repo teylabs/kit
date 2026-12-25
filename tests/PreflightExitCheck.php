@@ -1,6 +1,6 @@
 <?php
 
-// kit:preflight fails closed: a row-level security problem, a probe that throws, or any failed tey/standards check is a non-zero exit, and only a clean run exits 0.
+// kit:preflight fails closed: a row-level security or database problem, a probe that throws, or any failed tey/standards check is a non-zero exit, and only a clean run exits 0.
 // A synthetic stand-in for standards:preflight returns a chosen exit; no database, host or provider.
 
 require $argv[1] ?? dirname(__DIR__).'/vendor/autoload.php';
@@ -85,6 +85,24 @@ try {
     $app->instance('kit.rls-problems', fn (): array => []);
     [$code] = $run();
     preflightCheck($code === 0, 'with no RLS problem the run is clean again');
+
+    // The database checks /up leaves out by default (HealthChecks::databaseFailures()): a missing table or a revoked grant fails the deploy, a probe that
+    // throws fails closed, and --ci (no production database) skips them.
+    $app->instance('kit.database-problems', fn (): array => ['the table app_meta is missing']);
+    [$code, $out] = $run();
+    preflightCheck($code === 1 && str_contains($out, 'Database: the table app_meta is missing.'), 'a missing table is printed and exits non-zero, though every standards check passed');
+    [$code, $out] = $run(['--ci' => true]);
+    preflightCheck($code === 0 && ! str_contains($out, 'Database:'), '--ci skips the database checks, which need the production database');
+    [$code, $out] = $run(['--skip' => ['database', 'queue.config']]);
+    preflightCheck($code === 0 && ! str_contains($out, 'Database:') && (FakeStandardsPreflight::$options['skip'] ?? null) === 'queue.config', '--skip=database skips them, and only the other skip names reach standards ('.json_encode(FakeStandardsPreflight::$options['skip'] ?? null).')');
+    $run(['--skip' => ['database,queue.config']]);
+    preflightCheck((FakeStandardsPreflight::$options['skip'] ?? null) === 'queue.config', 'a comma-separated --skip=database,queue.config is split the same way');
+    $app->instance('kit.database-problems', fn (): array => throw new RuntimeException('boom'));
+    [$code, $out] = $run();
+    preflightCheck($code === 1 && str_contains($out, 'Database: the check could not run (RuntimeException).'), 'a database probe that throws fails closed');
+    $app->instance('kit.database-problems', fn (): array => []);
+    [$code] = $run();
+    preflightCheck($code === 0, 'with every table present and readable the run is clean again');
 
     // The MCP server with no instructions of the app's own: an advisory naming what assistants read instead, never a failure; none once the app words its own.
     $app->instance('kit.mcp-default-instructions', fn (): ?string => 'Tools for Acme Rota, covering its schedule.');

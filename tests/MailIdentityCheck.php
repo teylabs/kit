@@ -477,6 +477,10 @@ try {
 
     [$status, $body] = $call('admin', 'PUT', '', ['sender_name' => 'Acme Mail', 'from_mode' => 'domain', 'domain' => 'Acme.Example', 'from_local' => 'reports', 'reply_to_mode' => 'member', 'expected_version' => 1]);
     httpCheck($status === 200 && $fake->calls === [['create', 'send.acme.example']] && $body['domain'] === 'send.acme.example' && $body['domain_status'] === 'pending' && count($body['dns_records']) === 2 && $body['version'] === 2, 'a custom domain is created at the provider on its send. subdomain, with its DNS records to copy');
+    httpCheck(array_key_exists('recheck', $body) && $body['recheck'] === null, 'the page is told the background re-check is off (kit.mail_identity.recheck unset), so it asks for Check now');
+    $config->set('kit.mail_identity.recheck', 'hourly');
+    httpCheck($call('admin', 'GET', '')[1]['recheck'] === 'hourly', 'with kit.mail_identity.recheck hourly the page is told so');
+    $config->set('kit.mail_identity.recheck', null);
     $guide = $body['guide'];
     httpCheck($guide['zone'] === 'acme.example' && $guide['host']['key'] === 'namecheap' && $guide['host']['help_url'] !== null && count($guide['host']['steps']) > 1, 'the guide finds the zone above send. and names its DNS host from the zone\'s nameservers, with its steps and help page');
     httpCheck(array_column($guide['records'], 'host') === ['resend._domainkey.send', 'send', '_dmarc'] && array_column($guide['records'], 'status') === ['pending', 'pending', 'pending'], 'each record is typed as the host wants it, without the zone (send for the domain itself), with its own status');
@@ -496,7 +500,7 @@ try {
     [$status, $body] = $call('admin', 'POST', '/domain-checks');
     httpCheck($status === 200 && end($fake->calls) === ['check', 'dom_1'] && $body['domain_status'] === 'pending' && $body['checked_at'] !== null, 'Check now asks the provider and records it is still pending');
     httpCheck($body['checked_at'] !== '2020-01-01 00:00:00' && strtotime((string) $body['checked_at']) > strtotime('2020-01-02'), 'Last checked moves forward after a check');
-    // The background re-check: every 10 minutes for 72 hours after the save, then daily; it never touches a verified domain.
+    // The background re-check, when scheduled: on each run (10 minutes or more apart) for 72 hours after the save, then daily; it never touches a verified domain.
     $set = fn (array $values) => DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey())->update($values);
     $set(['checked_at' => now()->subMinutes(5), 'domain_added_at' => now()->subHour()]);
     httpCheck(RecheckMailDomainsCommand::due() === [], 'a domain checked 5 minutes ago is not re-checked yet');
@@ -504,8 +508,10 @@ try {
     httpCheck(count(RecheckMailDomainsCommand::due()) === 1, 'within 72 hours of the save, a pending domain is re-checked 10 minutes after its last check');
     $set(['domain_added_at' => now()->subHours(80)]);
     httpCheck(RecheckMailDomainsCommand::due() === [], 'after 72 hours it is not re-checked every 10 minutes');
-    $set(['checked_at' => now()->subHours(25)]);
-    httpCheck(count(RecheckMailDomainsCommand::due()) === 1, 'after 72 hours it is re-checked daily');
+    $set(['checked_at' => now()->subHours(23)]);
+    httpCheck(RecheckMailDomainsCommand::due() === [], 'after 72 hours a domain checked 23 hours ago is not due');
+    $set(['checked_at' => now()->subDay()->addMinutes(2)]);
+    httpCheck(count(RecheckMailDomainsCommand::due()) === 1, 'after 72 hours it is re-checked daily, also by a daily run that starts a moment before the last one did');
     $verified = [];
     Event::listen(SendingDomainVerified::class, function (SendingDomainVerified $e) use (&$verified): void {
         $verified[] = [$e->workspaceId, $e->domain];

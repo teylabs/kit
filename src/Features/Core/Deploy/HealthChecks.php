@@ -9,9 +9,12 @@ use RuntimeException;
 use Throwable;
 
 /**
- * What `/up` checks, on Laravel's DiagnosingHealth: the cheap things that make a deploy unusable when wrong. The key, the tables the kit needs (and `sessions` with the database session
- * driver), present and readable on the connection requests use (with RLS on, the runtime role, whose grants on the schema are checked too), and, in production, debug off and no
- * unresolved brand placeholders. A failure throws, which makes `/up` a 500. It is monitoring: nothing here blocks a deploy (that is `kit:preflight`). A pass is remembered for half a minute, so a probe every few seconds costs one set of checks.
+ * What `/up` checks, on Laravel's DiagnosingHealth: the in-process things that make a deploy unusable when wrong, with no query: the key and, in production, debug off and no
+ * unresolved brand placeholders. A failure throws, which makes `/up` a 500. It is monitoring: nothing here blocks a deploy (that is `kit:preflight`).
+ *
+ * The database checks (databaseFailures(): the tables the kit needs, and `sessions` with the database session driver, present and readable on the connection requests use, with
+ * RLS on as the runtime role, whose grants on the schema are checked too) run in `kit:preflight`, and in `/up` only when the app opts in with `kit.health.deep`: a platform that
+ * probes `/up` would otherwise wake the database on every probe. With them on, a pass is remembered for half a minute, so a probe every few seconds costs one set of checks.
  */
 final class HealthChecks
 {
@@ -20,11 +23,20 @@ final class HealthChecks
      * @param  list<string>  $features  the adopted features; a table is required only when the feature that migrates it is adopted
      * @param  null|Closure(): ?string  $runtime  with RLS on, the runtime connection requests use; null (or no closure) reads the default connection
      * @param  null|Closure(string): list<string>  $ungranted  the tables and sequences that connection's login lacks its grants on (both from the composition root, which knows RLS)
+     * @param  bool  $deep  `kit.health.deep`: /up runs the database checks too
      */
-    public function __construct(private readonly Closure $placeholders, private readonly array $features = ['core', 'workspaces', 'access'], private readonly ?Closure $runtime = null, private readonly ?Closure $ungranted = null) {}
+    public function __construct(private readonly Closure $placeholders, private readonly array $features = ['core', 'workspaces', 'access'], private readonly ?Closure $runtime = null, private readonly ?Closure $ungranted = null, private readonly bool $deep = false) {}
 
     public function handle(object $event): void
     {
+        if (! $this->deep) {
+            $failures = $this->failures();
+            if ($failures !== []) {
+                throw new RuntimeException('Unhealthy: '.implode('; ', $failures));
+            }
+
+            return;
+        }
         $key = 'kit.health.'.app()->environment().'.'.hash('crc32b', (string) config('app.key').config('session.driver').json_encode(($this->placeholders)()));
         try {
             if (Cache::get($key) === true) {
@@ -33,7 +45,7 @@ final class HealthChecks
         } catch (Throwable) {
             // no cache to remember with: check every time
         }
-        $failures = $this->failures();
+        $failures = [...$this->failures(), ...$this->databaseFailures()];
         if ($failures !== []) {
             throw new RuntimeException('Unhealthy: '.implode('; ', $failures));
         }
@@ -43,13 +55,37 @@ final class HealthChecks
         }
     }
 
-    /** @return list<string> */
+    /**
+     * The checks that need no query: the key, and in production debug off and no unresolved placeholders.
+     *
+     * @return list<string>
+     */
     public function failures(): array
     {
         $failures = [];
         if ((string) config('app.key') === '') {
             $failures[] = 'APP_KEY is not set';
         }
+        if (app()->isProduction()) {
+            if (config('app.debug')) {
+                $failures[] = 'APP_DEBUG is on in production';
+            }
+            if (($placeholders = ($this->placeholders)()) !== []) {
+                $failures[] = 'brand placeholders are unresolved ('.implode(', ', $placeholders).')';
+            }
+        }
+
+        return $failures;
+    }
+
+    /**
+     * The checks that read the database: each table the adopted features need, present and readable, and under RLS the runtime role's grants.
+     *
+     * @return list<string>
+     */
+    public function databaseFailures(): array
+    {
+        $failures = [];
         $tables = ['users'];
         foreach (['workspaces' => ['workspaces', 'workspace_memberships'], 'access' => ['roles'], 'core' => ['app_meta'], 'session-ui' => ['signed_in_devices']] as $feature => $owned) {
             if (in_array($feature, $this->features, true)) {
@@ -77,14 +113,6 @@ final class HealthChecks
         }
         if ($rls !== null && $this->ungranted && ($names = ($this->ungranted)($rls)) !== []) {
             $failures[] = 'the runtime role lacks grants on '.count($names).' tables and sequences: '.implode(', ', array_slice($names, 0, 5)).(count($names) > 5 ? ', …' : '');
-        }
-        if (app()->isProduction()) {
-            if (config('app.debug')) {
-                $failures[] = 'APP_DEBUG is on in production';
-            }
-            if (($placeholders = ($this->placeholders)()) !== []) {
-                $failures[] = 'brand placeholders are unresolved ('.implode(', ', $placeholders).')';
-            }
         }
 
         return $failures;

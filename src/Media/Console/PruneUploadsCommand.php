@@ -2,12 +2,14 @@
 
 namespace Tey\Kit\Media\Console;
 
+use Cron\CronExpression;
 use Illuminate\Console\Command;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Tey\Kit\Media\Contracts\MediaUpload;
 use Tey\Kit\Media\MediaUploads;
@@ -47,10 +49,29 @@ class PruneUploadsCommand extends Command
     /** Registers the prune on the schedule when `kit.media.prune_schedule` asks for it (true for daily at 03:00, or a cron expression); off by default. */
     public static function schedule(Schedule $schedule): void
     {
-        $when = config('kit.media.prune_schedule', false);
-        if ($when === true || (is_string($when) && $when !== '')) {
-            $schedule->command('kit:uploads:prune')->cron(is_string($when) ? $when : '0 3 * * *')->withoutOverlapping()->onOneServer();
+        if (($cron = self::cron()) !== null) {
+            $schedule->command('kit:uploads:prune')->cron($cron)->withoutOverlapping()->onOneServer();
         }
+    }
+
+    /**
+     * The cron `kit.media.prune_schedule` names: null while off (null, false or ''), 03:00 daily for true, else the expression. A malformed one throws, so the
+     * boot refuses it (KitServiceProvider) rather than the scheduler failing later. Its pace is the app's own choice: nothing caps it.
+     */
+    public static function cron(): ?string
+    {
+        $when = config('kit.media.prune_schedule', false);
+        if ($when === null || $when === false || $when === '') {
+            return null;
+        }
+        if ($when === true) {
+            return '0 3 * * *';
+        }
+        if (! is_string($when) || ! CronExpression::isValidExpression($when)) {
+            throw new InvalidArgumentException('kit.media.prune_schedule is '.json_encode($when).': set it to false (off), true (daily at 03:00) or a valid cron expression.');
+        }
+
+        return $when;
     }
 
     public function handle(): int

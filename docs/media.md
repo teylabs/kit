@@ -386,6 +386,8 @@ It isn't scheduled unless the app asks. Set `kit.media.prune_schedule` to `true`
 'media' => ['prune_schedule' => '0 3 * * *', 'prune_older_than' => 24],
 ```
 
+A value that is neither `false`, `true` nor a valid cron expression refuses to boot, naming the key. The pace is the app's to choose.
+
 ## Adopting existing objects
 
 An app that already has objects in a bucket (under its own keys, outside Media Library) adopts them in place. Nothing is copied or moved, and the objects stay externally owned.

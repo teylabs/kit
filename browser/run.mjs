@@ -15243,7 +15243,7 @@ test('General settings on a slow server: presses during the save and right after
 // the platform's; and, under Advanced, the send. subdomain), and where replies go (with a custom address indented under its choice), as MailIdentityController
 // renders and saves them; Check now asks MailDomainCheckController. The store follows WorkspaceMailIdentity: `root` is stored as `domain` with the bare domain.
 const utc = (date) => date.toISOString().slice(0, 19).replace('T', ' ');
-function emailForm({ domain = null, status = 'none', checkedAt = null, guide = false } = {}) {
+function emailForm({ domain = null, status = 'none', checkedAt = null, guide = false, recheck = null } = {}) {
     const store = { sender_name: null, from_mode: domain ? 'domain' : 'platform', domain, from_local: 'hello', domain_status: status, checked_at: checkedAt, reply_to_mode: 'member', reply_to_address: null, sign_off: null, mailing_address: null, version: 1 };
     // Named relative to the zone, as Resend names them: northwind.example's own records, or send.northwind.example's under `send`.
     const records = (state) => {
@@ -15259,7 +15259,7 @@ function emailForm({ domain = null, status = 'none', checkedAt = null, guide = f
             title: 'Email sending',
             layout: { title: 'Email sending' },
             kitTimezone: 'America/Halifax',
-            identity: { workspace_id: 1, ...store, sender_name_default: 'Acme Workshop', dns_records: store.domain ? records(store.domain_status) : [], platform_address: 'acme@mail.example.com', fixed_reply_to: 'support@example.com', effective_from: store.from_mode === 'domain' && store.domain_status === 'verified' ? `${store.from_local}@${store.domain}` : 'acme@mail.example.com', guide: guide && store.domain ? { zone: 'northwind.example', host: { key: 'cloudflare', label: 'Cloudflare', help_url: 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/', steps: ['Sign in to Cloudflare and choose your domain.', 'Open DNS, then Records, and choose Add record.', 'Add each record below: pick its type, paste its name and content, and turn the proxy off (DNS only).', 'Save each record.'] }, records: [...records(store.domain_status).map((r) => ({ type: r.type, host: r.name, value: r.value, priority: r.priority, ttl: null, status: r.status, optional: false })), { type: 'TXT', host: '_dmarc', value: 'v=DMARC1; p=none;', priority: null, ttl: 'Auto', status: 'pending', optional: true }] } : null },
+            identity: { workspace_id: 1, ...store, recheck, sender_name_default: 'Acme Workshop', dns_records: store.domain ? records(store.domain_status) : [], platform_address: 'acme@mail.example.com', fixed_reply_to: 'support@example.com', effective_from: store.from_mode === 'domain' && store.domain_status === 'verified' ? `${store.from_local}@${store.domain}` : 'acme@mail.example.com', guide: guide && store.domain ? { zone: 'northwind.example', host: { key: 'cloudflare', label: 'Cloudflare', help_url: 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/', steps: ['Sign in to Cloudflare and choose your domain.', 'Open DNS, then Records, and choose Add record.', 'Add each record below: pick its type, paste its name and content, and turn the proxy off (DNS only).', 'Save each record.'] }, records: [...records(store.domain_status).map((r) => ({ type: r.type, host: r.name, value: r.value, priority: r.priority, ttl: null, status: r.status, optional: false })), { type: 'TXT', host: '_dmarc', value: 'v=DMARC1; p=none;', priority: null, ttl: 'Auto', status: 'pending', optional: true }] } : null },
             save: { label: 'Save', url: '/@acme/settings/email', method: 'put', key: 'save' },
             check: { label: 'Check now', url: '/@acme/settings/email/domain-checks', method: 'post' },
         }),
@@ -15412,6 +15412,16 @@ test('Email sending: Advanced, the send. subdomain choice posts domain, as recor
         payloadFixture('email', posts[0].body);
         assert.equal(await tab.textContent('[data-domain] h2'), 'send.northwind.example');
     });
+});
+
+// The line under the DNS records follows kit.mail_identity.recheck: off (the default) it asks for Check now, since nothing checks in the background; on, it says how often.
+test('Email sending: the DNS wait line asks for Check now while the background re-check is off, and names its pace when on', async () => {
+    for (const [recheck, line] of [[null, 'Check now once you have added them.'], ['hourly', 'We check again every hour for three days, then daily.'], ['daily', 'We check again daily.']]) {
+        await formsPage(emailForm({ domain: 'send.northwind.example', status: 'pending', recheck }), async ({ tab }) => {
+            assert.equal((await tab.textContent('[data-dns-wait]'))?.trim(), `DNS can take a few hours to update after you add the records. ${line}`, `recheck ${recheck}`);
+            assert.ok(!(await tab.textContent('[data-domain]'))?.includes('10 minutes'), 'no page promises a check every 10 minutes');
+        });
+    }
 });
 
 test('Email sending: switching back to the Platform address posts it and hides the domain fields once saved', async () => {

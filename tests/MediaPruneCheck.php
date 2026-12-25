@@ -281,6 +281,23 @@ try {
     config(['kit.media.prune_schedule' => '0 4 * * *']);
     PruneUploadsCommand::schedule($schedule);
     check($events()->first()?->expression === '0 4 * * *', 'kit.media.prune_schedule registers the command at its cron');
+    // A malformed value throws, naming the key (KitServiceProvider calls cron() at boot, so it refuses to boot); its pace is never capped.
+    foreach (['every day', '61 * * * *', 5] as $bad) {
+        config(['kit.media.prune_schedule' => $bad]);
+        try {
+            PruneUploadsCommand::cron();
+            $refused = null;
+        } catch (InvalidArgumentException $error) {
+            $refused = $error->getMessage();
+        }
+        check(str_starts_with((string) $refused, 'kit.media.prune_schedule is '.json_encode($bad).':'), 'a malformed kit.media.prune_schedule ('.json_encode($bad).') is refused, naming the key');
+    }
+    config(['kit.media.prune_schedule' => '* * * * *']);
+    check(PruneUploadsCommand::cron() === '* * * * *', 'a valid every-minute cron is the app\'s choice: accepted, not capped');
+    config(['kit.media.prune_schedule' => true]);
+    check(PruneUploadsCommand::cron() === '0 3 * * *', 'true is daily at 03:00');
+    config(['kit.media.prune_schedule' => false]);
+    check(PruneUploadsCommand::cron() === null, 'false is off');
 
     echo "OK media prune\n";
 } catch (Throwable $error) {
