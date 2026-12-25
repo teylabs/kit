@@ -8319,6 +8319,51 @@ test('a breakout page (a "Back to <parent>" strip) draws no trail line: the stri
     }
 });
 
+// ── A long trail on a phone drops its middle crumbs (?trail=bar|page&long, light at 390 and 1280px): five crumbs (Home › Workspace settings › Members and
+// roles › Import members › Member file) cut every crumb short at 390px. Below `sm` the trail keeps its first and last two crumbs, each whole, and folds the
+// ones between into a … menu named by their count, whose items link to them and which Escape closes back to its trigger; from `sm` every crumb shows
+// and the menu doesn't. axe passes at each width. `KIT_BREADCRUMB_FOLD_SCREENSHOT=<path prefix>` saves each mode and width, and the open menu at 390px. ──
+test('a long trail on a phone keeps its first and last two crumbs whole and folds the rest into a named … menu; at 1280px every crumb shows', async () => {
+    const shot = process.env.KIT_BREADCRUMB_FOLD_SCREENSHOT;
+    for (const [mode, width] of [['bar', 390], ['page', 390], ['bar', 1280], ['page', 1280]]) {
+        const label = `${mode} at ${width}px`;
+        const context = await browser.newContext({ viewport: { width, height: 700 }, deviceScaleFactor: shot ? 2 : 1 });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?trail=${mode}&long`);
+            await tab.waitForSelector('[data-slot="page"]');
+            const trail = mode === 'bar' ? '[data-slot="breadcrumbs-bar"]' : '[data-slot="breadcrumbs"]';
+            const seen = await tab.$eval(trail, (nav) => [...nav.querySelectorAll('li')].filter((li) => li.getClientRects().length).map((li) => {
+                const control = li.querySelector('a, button');
+                return { name: control.getAttribute('aria-label') ?? control.textContent.trim(), cut: control.scrollWidth > control.clientWidth + 1, inside: control.getBoundingClientRect().right <= nav.getBoundingClientRect().right + 0.5 };
+            }));
+            const phone = width < 640;
+            const names = mode === 'bar'
+                ? (phone ? ['Home', 'Show 2 more pages in the trail', 'Import members', 'Member file'] : ['Home', 'Workspace settings', 'Members and roles', 'Import members', 'Member file'])
+                : (phone ? ['Home', 'Show 1 more page in the trail', 'Members and roles', 'Import members'] : ['Home', 'Workspace settings', 'Members and roles', 'Import members']);
+            assert.deepEqual(seen.map((crumb) => crumb.name), names, `${label}: the crumbs shown`);
+            assert.deepEqual(seen.filter((crumb) => crumb.cut || !crumb.inside).map((crumb) => crumb.name), [], `${label}: no crumb shown is cut short or past the line's end`);
+            if (shot) await tab.screenshot({ path: `${shot}-${mode}-${width}.png`, clip: { x: 0, y: 0, width: Math.min(width, 640), height: mode === 'bar' ? 40 : 110 } });
+            await tab.addScriptTag({ path: axeSource });
+            const axe = () => tab.evaluate(async () => (await window.axe.run(document)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`));
+            assert.deepEqual(await axe(), [], `${label}: axe`);
+            if (!phone) continue;
+            await tab.locator(`${trail} [data-breadcrumb-more]`).click();
+            const menu = tab.getByRole('menu');
+            await menu.waitFor();
+            const items = await menu.locator('a').evaluateAll((links) => links.map((a) => `${a.textContent.trim()} ${a.getAttribute('href')}`));
+            assert.deepEqual(items, mode === 'bar' ? ['Workspace settings /settings', 'Members and roles /settings/members'] : ['Workspace settings /settings'], `${label}: the menu links to each folded crumb`);
+            if (shot) await tab.screenshot({ path: `${shot}-${mode}-${width}-menu.png`, clip: { x: 0, y: 0, width, height: 220 } });
+            await tab.keyboard.press('Escape');
+            await menu.waitFor({ state: 'detached' });
+            const returned = await tab.waitForFunction(() => document.activeElement?.hasAttribute('data-breadcrumb-more'), null, { timeout: 2000 }).then(() => true, () => false);
+            assert.equal(returned, true, `${label}: Escape closes the menu and focus returns to its trigger`);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 // ── FormLink and useNewTabForm: a native hidden form on <body>, which outlives the modal that fired it ─────────────────────────────────────────────────
 
 test('FormLink and useNewTabForm submit a hidden form from <body> that still goes out after the modal unmounts, with Laravel field names', async () => {
@@ -13709,14 +13754,15 @@ test('a module with no primary link draws its own row; a with-trail breakout dra
                     const strip = document.querySelector('[data-navigation-header]');
                     const row = document.querySelector('[data-page-module-tabs]');
                     return {
-                        trail: trail && [...trail.querySelectorAll('li')].map(li => li.textContent.trim()).filter(Boolean),
+                        // The crumbs shown (a phone folds the middle of a long trail into its … menu, named by its aria-label), home being an icon.
+                        trail: trail && [...trail.querySelectorAll('li')].filter(li => li.getClientRects().length && !li.querySelector('[data-breadcrumb-home]')).map(li => { const control = li.querySelector('a, button'); return control.getAttribute('aria-label') ?? control.textContent.trim(); }),
                         strip: strip?.textContent.trim(),
                         stripBelowTrail: Boolean(trail && strip && strip.getBoundingClientRect().top >= trail.getBoundingClientRect().bottom - 0.5),
                         row: row && [...row.querySelectorAll('ul a')].map(a => [a.textContent.trim(), a.getAttribute('aria-current') === 'page']),
                         primaryCurrent: document.querySelectorAll('header a[aria-current="page"]').length,
                     };
                 });
-                assert.deepEqual(seen.trail, ['Admin', 'Billing', 'Invoices'], `${scheme}: the app's whole trail stays (home is an icon), Billing crumb included`);
+                assert.deepEqual(seen.trail, width === 1280 ? ['Admin', 'Billing', 'Invoices'] : ['Show 1 more page in the trail', 'Billing', 'Invoices'], `${scheme}: the app's whole trail stays (home is an icon), Billing crumb included; a phone folds Admin into the … menu`);
                 assert.equal(seen.strip, 'Back to Admin', `${scheme}: the banded strip goes to the section landing`);
                 assert.ok(seen.stripBelowTrail, `${scheme}: the strip sits under the trail`);
                 if (width === 1280) {

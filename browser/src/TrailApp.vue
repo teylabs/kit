@@ -10,25 +10,35 @@ import Page from '@/components/Kit/Layout/Page.vue';
 const mode = new URLSearchParams(location.search).get('trail') === 'bar' ? 'bar' : 'page';
 // `&strip=1`: a breakout page, whose layout carries a "Back to <parent>" strip (navigationHeader), which replaces the trail.
 const strip = new URLSearchParams(location.search).get('strip') === '1';
+// `&long`: a five-crumb trail (Home › Workspace settings › Members and roles › Import members › Member file), too long for a phone's line.
+const long = new URLSearchParams(location.search).has('long');
 provide('kit.shell', true);
 provide('kit.shell.breadcrumbs', computed(() => mode));
 usePage().props.layout = {
-    title: 'A-0001',
-    breadcrumbs: [
-        { label: 'Home', url: '/', home: true, current: false },
-        { label: 'Assignments', url: '/assignments', home: false, current: false },
-        { label: 'A-0001', url: '/assignments/1', home: false, current: true },
-    ],
+    title: long ? 'Member file' : 'A-0001',
+    breadcrumbs: long
+        ? [
+              { label: 'Home', url: '/', home: true, current: false },
+              { label: 'Workspace settings', url: '/settings', home: false, current: false },
+              { label: 'Members and roles', url: '/settings/members', home: false, current: false },
+              { label: 'Import members', url: '/settings/members/import', home: false, current: false },
+              { label: 'Member file', url: '/settings/members/import/file', home: false, current: true },
+          ]
+        : [
+              { label: 'Home', url: '/', home: true, current: false },
+              { label: 'Assignments', url: '/assignments', home: false, current: false },
+              { label: 'A-0001', url: '/assignments/1', home: false, current: true },
+          ],
     navigationHeader: strip ? { label: 'Back to Assignments', url: '/assignments' } : null,
 };
 </script>
 <template>
     <!-- The shell's bar row (Layout's subbar): 40px tall, the trail centred in it. -->
     <div v-if="mode === 'bar'" class="mx-auto flex h-10 max-w-7xl min-w-0 items-center px-4 sm:px-6 lg:px-8" data-test-bar><Breadcrumbs bar /></div>
-    <!-- A host's content padding, so the trail line isn't at the window's edge. -->
-    <div class="p-4">
+    <!-- A host's content padding, so the trail line isn't at the window's edge, in the page's main landmark. -->
+    <main class="p-4">
         <Page>
             <Page title="Valuation"><p>Tab content</p></Page>
         </Page>
-    </div>
+    </main>
 </template>
