@@ -350,14 +350,18 @@ defineExpose({
                             :key="file.id"
                             class="text-muted-foreground flex min-w-0 items-center gap-2 text-sm"
                         >
-                            <input
-                                :id="`${id}-remove-${file.id}`"
-                                type="checkbox"
-                                name="remove_attachments[]"
-                                :value="file.id"
-                                :disabled="processing"
-                                class="accent-primary size-4"
-                            />
+                            <!-- The 16px box sits in a 24×24 label (WCAG 2.2 target size); the -4px margin keeps the row's layout. -->
+                            <label
+                                :for="`${id}-remove-${file.id}`"
+                                class="-m-1 flex size-6 shrink-0 items-center justify-center"
+                                ><input
+                                    :id="`${id}-remove-${file.id}`"
+                                    type="checkbox"
+                                    name="remove_attachments[]"
+                                    :value="file.id"
+                                    :disabled="processing"
+                                    class="accent-primary size-4"
+                            /></label>
                             <label
                                 :for="`${id}-remove-${file.id}`"
                                 class="min-w-0 truncate"

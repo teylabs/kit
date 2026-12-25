@@ -4,7 +4,7 @@ import type { DeliverStateView } from '@/components/Kit/Deliver/deliver';
 
 // A deliver panel as the server sends it (?deliver): two live contacts (To and Cc), an internal copy, the defaults, and a history with a sent delivery
 // (Resend, Revoke link), a scheduled one (Cancel), an unconfirmed one with its note, and a test. ?deliver=blocked sends Send disabled with the gate's
-// reason. The preview answers from window.kitHttpClient; posts are logged to window.kitVisits. ?deliver=dark draws it under .dark.
+// reason, and ?deliver=copies a second internal copy. The preview answers from window.kitHttpClient; posts are logged to window.kitVisits. ?deliver=dark draws it under .dark.
 const mode = new URLSearchParams(location.search).get('deliver');
 if (mode === 'dark') document.documentElement.classList.add('dark');
 const action = (label: string, url: string, key: string, extra: Partial<{ disabled: boolean; reason: string | null }> = {}) => ({
@@ -22,7 +22,7 @@ const state: DeliverStateView = {
         { address: 'robin@client.test', name: 'Robin Vale', role: 'to' },
         { address: 'sam@client.test', name: 'Sam Lee', role: 'cc' },
     ],
-    internalCopies: ['office@example.test'],
+    internalCopies: mode === 'copies' ? ['office@example.test', 'accounts@example.test'] : ['office@example.test'],
     deliveries: [
         { id: 4, state: 'scheduled', test: false, by: 'Ada', channel: 'web', createdAt: '2026-11-05T10:00:00Z', sendAt: '2026-11-06T13:00:00Z', sentAt: null, subject: 'Your report: Main St', attachment: 'attached',
           recipients: [{ role: 'to', address: 'robin@client.test', name: 'Robin Vale', status: 'pending' }], stillFinal: null, linkActive: false, firstOpenedAt: null, note: null, resentFromId: null,

@@ -8,6 +8,8 @@ import { controlFocus } from './focusRing';
 
 // A checkbox with its label beside it, in the default slot. `id` is required: the label points at it (`for`), and so does a Field's error.
 // Inside a locked LockedForm it is read-only through the context (the LockedForm spec): `aria-readonly`, the checked state and colours kept at full contrast, still in the Tab order, and click, Space and the label leave it unchanged (the click is stopped before the control sees it). A caller's own `disabled` still wins.
+// The box is 16px, but its hit area is 24×24 (WCAG 2.2 target size): an invisible 24px `before:` layer is centred on it, reaching into the gap to the label, so the row keeps its
+// 16px height and nothing moves. Stack rows at least 24px apart (`gap-2`, or `py-1` each) so the layers don't overlap.
 // Focus is the kit's control focus (focusRing): one solid 2px outline outside the box, its border kept, in place of the host Checkbox's half-strength ring.
 // Caller attributes (`aria-describedby`, `required`, `data-*` and the rest) land on the checkbox itself; `class` stays on the row, and only the custom properties (`--*`) of a `style`. `invalid` sets `aria-invalid`.
 // `description` shows under the label as `<id>-hint` (not `-description`, which is the Field's) and joins the checkbox's `aria-describedby`, after any the caller gives.
@@ -74,6 +76,7 @@ function guard(event: Event) {
                 :class="[
                     controlFocus,
                     'focus-visible:border-input',
+                    'relative before:absolute before:top-1/2 before:left-1/2 before:size-6 before:-translate-x-1/2 before:-translate-y-1/2',
                     locked && 'cursor-default',
                 ]"
             />

@@ -281,6 +281,8 @@ const pageIds = computed(() =>
     props.table.rows.map((row) => row[props.itemKey] as string | number),
 );
 const page = computed(() => pageState(selection.value, pageIds.value));
+// Each select box is 16px inside a 24×24 label (WCAG 2.2 target size); the -4px margin keeps the cell's layout as it was.
+const selectTarget = '-m-1 inline-flex size-6 items-center justify-center';
 
 // ---- columns: TanStack, headless ----------------------------------------------------------------------------------------------------------------------
 const storageKey = computed(
@@ -568,20 +570,22 @@ const showToolbar = computed(
                                 class="w-10 px-4 py-2"
                                 data-select-column
                             >
-                                <input
-                                    type="checkbox"
-                                    class="accent-primary size-4"
-                                    aria-label="Select the rows on this page"
-                                    :checked="page === 'all'"
-                                    :indeterminate="page === 'some'"
-                                    data-select-page
-                                    @change="
-                                        selection = togglePage(
-                                            selection,
-                                            pageIds,
-                                        )
-                                    "
-                                />
+                                <label :class="selectTarget">
+                                    <input
+                                        type="checkbox"
+                                        class="accent-primary size-4"
+                                        aria-label="Select the rows on this page"
+                                        :checked="page === 'all'"
+                                        :indeterminate="page === 'some'"
+                                        data-select-page
+                                        @change="
+                                            selection = togglePage(
+                                                selection,
+                                                pageIds,
+                                            )
+                                        "
+                                    />
+                                </label>
                             </th>
                             <th
                                 v-for="header in group.headers"
@@ -642,24 +646,26 @@ const showToolbar = computed(
                                 class="w-10 px-4 py-3 align-middle max-sm:px-0 max-sm:py-1"
                                 data-cell="select"
                             >
-                                <input
-                                    type="checkbox"
-                                    class="accent-primary size-4"
-                                    :aria-label="`Select ${rowName(row.original, row.index, rowLabel)}`"
-                                    :checked="
-                                        isSelected(
-                                            selection,
-                                            row.original[itemKey],
-                                        )
-                                    "
-                                    data-select-row
-                                    @change="
-                                        selection = toggleRow(
-                                            selection,
-                                            row.original[itemKey],
-                                        )
-                                    "
-                                />
+                                <label :class="selectTarget">
+                                    <input
+                                        type="checkbox"
+                                        class="accent-primary size-4"
+                                        :aria-label="`Select ${rowName(row.original, row.index, rowLabel)}`"
+                                        :checked="
+                                            isSelected(
+                                                selection,
+                                                row.original[itemKey],
+                                            )
+                                        "
+                                        data-select-row
+                                        @change="
+                                            selection = toggleRow(
+                                                selection,
+                                                row.original[itemKey],
+                                            )
+                                        "
+                                    />
+                                </label>
                             </td>
                             <td
                                 v-for="(cell, index) in row.getVisibleCells()"

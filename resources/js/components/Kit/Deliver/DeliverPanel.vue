@@ -353,7 +353,7 @@ defineExpose({ resend: startResend });
                     </Field>
                     <fieldset
                         v-if="state.internalCopies.length"
-                        class="grid gap-1"
+                        class="grid gap-2"
                         data-deliver-copies
                     >
                         <legend

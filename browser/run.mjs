@@ -19140,6 +19140,108 @@ async function dateTargets(scheme) {
 test('date and time inputs (light): every segment passes axe target-size, is at least 24×24, keeps h-9 and fits at 390px', () => dateTargets('light'));
 test('date and time inputs (dark): every segment passes axe target-size, is at least 24×24, keeps h-9 and fits at 390px', () => dateTargets('dark'));
 
+// ── Checkbox targets: axe target-size (WCAG 2.2 AA) and a 24×24 hit area around every kit checkbox, at 1280 and 390px ─────────────────────────────────────
+// Each place the kit draws a checkbox: InputCheckbox (a Repeater row's Optional and Untaxed in the grid and in cards, a stack, described, locked, disabled; and
+// in FilterPopover, DeliverPanel, FinalizeControl, EarlyAccessForm and the Login, consent, Connections and notes stubs), CheckboxCardGroup, DataTable's row
+// and page selection and its Columns menu, and CommentForm's Remove boxes. Every point inside the 24×24 square centred on the drawn box must land on the checkbox
+// or its label, and a real click at two opposite corners must reach the control. `KIT_CHECKBOX_TARGETS_SCREENSHOT=<path prefix>` saves each place and width.
+const checkboxSelector = '[role="checkbox"], [role="menuitemcheckbox"], input[type="checkbox"]:not([aria-hidden="true"])';
+async function checkboxTargets({ slug, address, ready, open, scope = null, min, scheme = 'light' }) {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ locale: 'en-US', viewport: { width, height: 900 } });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.message));
+            await tab.goto(address());
+            await tab.waitForSelector(ready);
+            if (open) await open(tab);
+            const shot = process.env.KIT_CHECKBOX_TARGETS_SCREENSHOT;
+            if (shot) await tab.screenshot({ path: `${shot}-${slug}${scheme === 'dark' ? '-dark' : ''}-${width}.png`, fullPage: !open });
+            await tab.addScriptTag({ path: axeSource });
+            const run = await tab.evaluate(async (scope) => {
+                const result = await window.axe.run(scope ? { include: [scope] } : document, { runOnly: ['target-size'] });
+                return result.violations.flatMap(v => v.nodes.map(n => `${n.target.join(' ')}: ${n.any.map(c => c.message).join(' / ')}`));
+            }, scope);
+            assert.deepEqual(run, [], `${slug}: axe target-size at ${width}px`);
+            // Scrolls control `index` to the middle of the viewport and reads its drawn box, its hit area and whether a click can reach it.
+            const read = (index) => tab.evaluate(({ scope, selector, index }) => {
+                const root = scope ? document.querySelector(scope) : document;
+                // Visually hidden (sr-only, here or on an ancestor, as DataTable's header row below sm): not a pointer target, unless its label draws the box.
+                const clipped = el => { for (let at = el; at; at = at.parentElement) { const style = getComputedStyle(at); if (style.clipPath.startsWith('inset(50%') || style.clip === 'rect(0px, 0px, 0px, 0px)') return true; } return false; };
+                const indicator = el => [...(el.labels ?? [])].map(label => label.querySelector('[aria-hidden="true"]')).find(Boolean);
+                const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && (!clipped(el) || !!indicator(el));
+                const control = [...root.querySelectorAll(selector)].filter(shown)[index];
+                if (!control) return null;
+                control.scrollIntoView({ block: 'center', inline: 'center' });
+                const labels = [...(control.labels ?? [])];
+                // A visually hidden input (a CheckboxCardGroup card) is drawn by the check box in its label.
+                const drawn = (clipped(control) ? indicator(control) : control).getBoundingClientRect();
+                const [x, y] = [drawn.left + drawn.width / 2, drawn.top + drawn.height / 2];
+                const activates = (px, py) => { const el = document.elementFromPoint(px, py); return !!el && (control.contains(el) || labels.some(label => label.contains(el))); };
+                // Whole-pixel points strictly inside the square: Chromium rounds a hit test's point, so ±11.5 would land on the edge two touching squares share.
+                let missed = 0;
+                for (let dx = -11; dx <= 11; dx++) for (let dy = -11; dy <= 11; dy++) if (!activates(x + dx, y + dy)) missed++;
+                const reach = (sx, sy) => { let n = 0; for (let d = 1; d < 40 && activates(x + sx * d, y + sy * d); d++) n++; return n; };
+                const enabled = !control.disabled && control.getAttribute('aria-disabled') !== 'true' && !control.hasAttribute('data-disabled') && !control.hasAttribute('data-locked');
+                if (!control.dataset.clicks) control.addEventListener('click', () => { control.dataset.clicks = String(Number(control.dataset.clicks) + 1); });
+                control.dataset.clicks ??= '0';
+                const name = control.getAttribute('aria-label') ?? (labels.map(label => label.textContent.trim()).filter(Boolean).join(' ') || control.textContent.trim());
+                return { name, x, y, box: `${Math.round(drawn.width)}×${Math.round(drawn.height)}`, w: reach(-1, 0) + reach(1, 0) + 2, h: reach(0, -1) + reach(0, 1) + 2, missed, enabled, clicks: Number(control.dataset.clicks) };
+            }, { scope, selector: checkboxSelector, index });
+            const controls = [];
+            for (let index = 0; ; index++) {
+                const control = await read(index);
+                if (!control) break;
+                controls.push(control);
+            }
+            const small = controls.filter(control => control.missed > 0).map(control => `"${control.name}" (box ${control.box}): about ${control.w}×${control.h}, ${control.missed} of the 529 points within 12px of its centre miss it`);
+            assert.deepEqual(small, [], `${slug}: every checkbox has a 24×24 hit area at ${width}px`);
+            const floor = typeof min === 'number' ? min : min[width];
+            assert.ok(controls.length >= floor, `${slug}: every checkbox is on the page (${controls.length} of at least ${floor})`);
+            for (const [index, control] of controls.entries()) {
+                if (!control.enabled) continue;
+                const before = await read(index);
+                await tab.mouse.click(before.x - 11, before.y - 11);
+                const after = await read(index);
+                await tab.mouse.click(after.x + 11, after.y + 11);
+                assert.equal((await read(index)).clicks - before.clicks, 2, `${slug}: a click at each corner of "${control.name}"'s 24×24 square reaches it at ${width}px`);
+            }
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+}
+// Below sm DataTable's header row, with its page box, is visually hidden: 18 pointer targets at 390px, 19 at 1280.
+const kitCheckboxes = (scheme) => ({ slug: 'kit', address: () => `${url}?checkbox-targets${scheme === 'dark' ? '=dark' : ''}`, ready: '[data-select-page]', min: { 1280: 19, 390: 18 }, scheme });
+test('checkboxes (light): Repeater rows, stacked, described, locked and disabled InputCheckbox, CheckboxCardGroup and DataTable selection each pass axe target-size and give a 24×24 hit area at 1280 and 390px', () => checkboxTargets(kitCheckboxes('light')));
+test('checkboxes (dark): the same places pass axe target-size and give a 24×24 hit area at 1280 and 390px', () => checkboxTargets(kitCheckboxes('dark')));
+test("checkboxes: DataTable's Columns menu rows pass axe target-size and give a 24×24 hit area at 1280 and 390px", () => checkboxTargets({
+    slug: 'datatable-columns', address: () => `${url}?checkbox-targets`, ready: '[data-columns-menu]', scope: '[role="menu"]', min: 1,
+    open: async tab => { await tab.click('[data-columns-menu]'); await tab.waitForSelector('[role="menu"] [role="menuitemcheckbox"]'); },
+}));
+test("checkboxes: FilterPopover's multi filter ticks pass axe target-size and give a 24×24 hit area at 1280 and 390px", () => checkboxTargets({
+    slug: 'filter-popover', address: () => `${url}?filter-popover&view=week&date=2026-11-17`, ready: '[data-filter-popover]', scope: '[data-filter-popover-panel]', min: 15, open: openFilters,
+}));
+test("checkboxes: DeliverPanel's Bcc copies and its turn-off-the-link box pass axe target-size and give a 24×24 hit area at 1280 and 390px", async () => {
+    await checkboxTargets({ slug: 'deliver-copies', address: () => `${url}?deliver=copies`, ready: '[data-deliver-copies]', scope: '[data-deliver-copies]', min: 2 });
+    await checkboxTargets({
+        slug: 'deliver-revoke', address: () => `${url}?deliver`, ready: '[data-deliver-action="resend-1"]', min: 2,
+        open: async tab => { await tab.click('[data-deliver-action="resend-1"]'); await tab.getByRole('checkbox', { name: 'Turn off the link in the earlier email' }).waitFor(); },
+    });
+});
+test('checkboxes: FinalizeControl, EarlyAccessForm, CommentForm\'s Remove boxes, and the Login, consent, Connections and notes pages pass axe target-size and give a 24×24 hit area at 1280 and 390px', async () => {
+    await checkboxTargets({ slug: 'finalize', address: () => `${url}?finalize`, ready: '[role="checkbox"], input[type="checkbox"]', min: 2 });
+    await checkboxTargets({ slug: 'early-access', address: () => `${authUrl}early-access.html`, ready: '[data-early-access-form]', min: 1 });
+    await checkboxTargets({ slug: 'comment-remove', address: () => `${authUrl}comments.html`, ready: '[data-kept-editor] [data-comment-existing]', scope: '[data-kept-editor]', min: 2 });
+    await checkboxTargets({ slug: 'login', address: () => `${authUrl}auth.html?auth=Login`, ready: '#remember', min: 1 });
+    await checkboxTargets({ slug: 'consent', address: () => `${authUrl}auth.html?auth=Mcp/Authorize`, ready: '[data-test="consent-deny"]', min: 1 });
+    await checkboxTargets({ slug: 'connections', address: () => `${authUrl}auth.html?auth=Workspace/Settings/Connections&approve`, ready: '#scope-write', min: 2 });
+    await checkboxTargets({ slug: 'notes', address: () => `${authUrl}notes.html`, ready: '[data-note-composer] [data-composer]', min: 1,
+        open: async tab => { await tab.getByRole('textbox', { name: 'New note', exact: true }).fill('Order more seed trays'); await tab.locator('[data-note-composer]').getByRole('checkbox', { name: 'Pin', exact: true }).waitFor(); } });
+});
+
 // ── Avatar colour (?avatar-color): one colour per person, the same on a note card, white initials with contrast in both themes ─────────────────────────
 test('Avatar: a person gets one derived colour at every size and on their note card, white initials pass contrast, the neutral disc stays; light and dark', async () => {
     const shots = process.env.KIT_AVATAR_SCREENSHOT;

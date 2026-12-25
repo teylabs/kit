@@ -46,11 +46,13 @@ const consent = { client: 'Acme Assistant', scopes: [{ key: 'read', label: 'Read
 // AssistantClients::for('https://northwind.example.com/mcp', 'Northwind Farms') builds them (tests/McpServerConfigCheck.php checks the server's side).
 const mcpUrl = 'https://northwind.example.com/mcp';
 const steps = (who: string) => [`Sign in when ${who} asks, then come back here to approve it.`];
+// `&approve`: an assistant waiting for approval, with a required scope and two to tick.
+const approving = query.has('approve');
 const connections = {
-    pending: [],
-    scopes: [],
+    pending: approving ? [{ id: 't1', label: 'Acme Assistant' }] : [],
+    scopes: approving ? [{ key: 'read', description: 'Read workspace records', required: true }, { key: 'write', description: 'Create and edit records', required: false }, { key: 'files', description: 'Read uploaded files', required: false }] : [],
     table: { rows: [], columns: [], sort: null, search: null, filters: {}, tabs: [], pagination: { page: 1, perPage: 10, total: 0, from: null, to: null, lastPage: 1 }, emptyState: 'first-use' },
-    approve: null,
+    approve: approving ? { label: 'Approve', url: '/@acme/settings/connections/approve', method: 'post', disabled: false, reason: null, confirm: null, key: 'approve', destructive: false, intent: null, group: null, menu: false } : null,
     intent_key: 'k',
     server_url: mcpUrl,
     allowed: true,
