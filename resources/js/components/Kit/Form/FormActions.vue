@@ -37,7 +37,8 @@ import {
  * overridable: `dirtyLabel`, `errorsLabel`, `upToDateLabel` (empty by default), `savedLabel` and `failedLabel` ("Not saved", a save that failed).
  * Cancel (no `cancel-url`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way (reset() below).
  * Save is disabled, and a second submit is swallowed, from the submit event until the save and its follow-up visit have finished (formFrame.ts's `saving`),
- * so a double click or a repeated Enter sends one save, even through an app's own button in the `submit` slot.
+ * so a double click or a repeated Enter sends one save, even through an app's own button in the `submit` slot. A save that turned a dirty form clean keeps
+ * Save disabled, and a submit swallowed, until the form changes again (it shows "Saved" meanwhile), so a press right after it never saves the same values twice.
  * Save is disabled, and Enter does not submit, while it cannot succeed (formFrame.ts's useSubmitGate): pending work in flight (an upload), an open stale-write
  * conflict (a useSubmitForm's `conflict`), or `canSubmit` false (this prop, a boolean, Ref or getter, or a useSubmitForm's option). The button is described by the reason.
  * It is the form's last child; delete never goes here (a separate danger zone). `density` compact is the bar inside something small that has its own edge and
@@ -120,12 +121,15 @@ const locked = computed(() => Boolean(props.submit?.disabled));
 const label = computed(() => props.submit?.label ?? props.submitLabel);
 // Status, the dirty flag and the leave guard are the form frame's (formFrame.ts), shared with the Workbench's `:form`. A failed save (below) shows "Not saved".
 let saveFailure: ReturnType<typeof useSaveFailure> | undefined;
+// Saved and clean (below): Save is held off and the status stays "Saved" until the form changes again.
+const savedClean = ref(false);
 const { processing, progress, state, dirty, statusText, statusClass } =
     useFormFrameStatus(() => source.value, {
         labels: () => props,
         locked: () => locked.value,
         reason: () => props.submit?.reason,
         failed: () => Boolean(saveFailure?.failure.value),
+        saved: () => savedClean.value,
     });
 
 // Why Save cannot succeed now, if it cannot: the button is disabled and described by it, and the form's own submit (Enter) is stopped before it starts.
@@ -146,8 +150,28 @@ const describedBy = computed(
 // button sent it (an app's own button in the `submit` slot is never disabled by the bar). `submitting` is set by the submit this lets through and cleared
 // when the leave guard's `saving` ends (formFrame.ts: processing off and no visit in flight).
 let submitting = false;
+// Saved and clean: a save that went out with changes and came back with the form clean holds Save off (disabled, a submit swallowed) until the form
+// changes again, so a press right after it never sends the same values twice. A form saved clean (an action with nothing to edit) can be pressed again.
+let sentDirty = false;
+watch(processing, (now) => {
+    if (now) sentDirty = dirty.value;
+});
+watch(
+    () => !processing.value && Boolean(source.value?.recentlySuccessful),
+    (now) => {
+        if (now && sentDirty && !dirty.value) savedClean.value = true;
+    },
+);
+watch(dirty, (now) => {
+    if (now) savedClean.value = false;
+});
 function holdSubmit(event: Event) {
-    if (!gate.blocked.value && !processing.value && !submitting) {
+    if (
+        !gate.blocked.value &&
+        !processing.value &&
+        !submitting &&
+        !savedClean.value
+    ) {
         submitting = true;
         saveFailure?.claim();
         return;
@@ -428,6 +452,7 @@ onBeforeUnmount(() => {
                 :disabled="
                     processing ||
                     saving ||
+                    savedClean ||
                     checking ||
                     locked ||
                     !!gate.blocked.value

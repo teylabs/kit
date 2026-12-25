@@ -133,7 +133,8 @@ const props = {
     email: name === 'ResetPassword' || (name === 'Register' && flow) || (name === 'Login' && query.has('email')) ? 'ada@example.com' : null,
     register: query.has('register') ? '/register' : null,
     token: 'token',
-    localLogin: null,
+    // `&local-login`: Login's local sign-in, as session-ui offers it in a local environment.
+    localLogin: query.has('local-login') ? { url: '/local-login', email: 'local@example.test' } : null,
     passkey: query.has('passkey') ? { options_url: '/passkeys/login-options', login_url: '/passkeys/login' } : null,
     cancel: '/',
     errors: {},

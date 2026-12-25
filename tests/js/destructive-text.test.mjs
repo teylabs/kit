@@ -37,8 +37,13 @@ const contrast = (a, b) => { const [l1, l2] = [luminance(rgb(a)), luminance(rgb(
 
 test('kit.css maps --color-destructive-text and keeps --destructive-foreground for text on a destructive background', () => {
     const theme = css.slice(css.indexOf('@theme default inline {'));
-    assert.match(theme.slice(0, theme.indexOf('}')), /--color-destructive-text: var\(--destructive-text\);/);
+    assert.match(theme.slice(0, theme.indexOf('}')), /--color-destructive-text: var\(--destructive-text, var\(--kit-destructive-text\)\);/);
     assert.match(theme.slice(0, theme.indexOf('}')), /--color-destructive-foreground: var\(--destructive-foreground\);/);
+});
+
+test('a host with no --destructive-text falls back to the kit\'s own light and dark values, not the inherited foreground', () => {
+    for (const [mode, selector] of [['light', ':where(:root)'], ['dark', ':where(.dark)']])
+        assert.equal(block(selector)['--kit-destructive-text'], block(selector)['--destructive-text'], `the ${mode} fallback is the kit's ${mode} value`);
 });
 
 test('--destructive-text meets AA (4.5:1) on background, card, popover, accent and muted, light and dark, and stays red', () => {
