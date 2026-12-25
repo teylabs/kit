@@ -36,7 +36,11 @@ class SecurityController
             $this->passkeys($user),
         );
 
-        return $request->expectsJson() && ! $request->header('X-Inertia') ? response()->json($model) : Inertia::render('Workspace/Account/Security/Page', $model);
+        $response = $request->expectsJson() && ! $request->header('X-Inertia') ? response()->json($model) : Inertia::render('Workspace/Account/Security/Page', $model)->toResponse($request);
+        // While setup is pending the page carries the two-factor secret (its QR code and key), and once the codes are made, the recovery codes.
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
     }
 
     /** @return ?array{options_url: string, store_url: string, confirm_url: ?string, url: string, items: list<array{id: int, name: string, created: string, last_used: ?string}>} */

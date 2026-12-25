@@ -198,7 +198,7 @@ try {
         $request->setUserResolver(fn () => Auth::guard('web')->user());
         $response = $dispatch($request);
 
-        return [$response->getStatusCode(), json_decode((string) $response->getContent(), true) ?? [], $response->headers->get('Location')];
+        return [$response->getStatusCode(), json_decode((string) $response->getContent(), true) ?? [], $response->headers->get('Location'), $response->headers->get('Cache-Control')];
     };
     $crumbs = fn (array $page): array => array_column($page['props']['layout']['breadcrumbs'] ?? [], 'label');
     // The section sidebar: each item's label, and which one is current.
@@ -230,6 +230,15 @@ try {
 
     [$status, $page] = $send($user, 'GET', '/me/security');
     check($status === 200 && ($page['component'] ?? null) === 'Workspace/Account/Security/Page' && $crumbs($page) === ['Account', 'Security'] && $nav($page) === ['Profile', 'Password', 'Security*'], 'GET /me/security is Security, now under Account (Account › Security), with its section current ('.json_encode([$crumbs($page), $nav($page)]).')');
+    // While two-factor setup is pending the page carries the secret (qr_svg, secret_key), so no cache keeps it and Telescope's kit filter drops its body.
+    $views = sys_get_temp_dir().'/kit-account-views-'.bin2hex(random_bytes(4));
+    mkdir($views);
+    file_put_contents($views.'/app.blade.php', '<div data-page="{{ json_encode($page) }}"></div>');
+    app('view')->addLocation($views);
+    $first = $dispatch(tap(Request::create('https://kit.test/me/security', 'GET', server: ['HTTP_ACCEPT' => 'text/html']), fn (Request $r) => $r->setUserResolver(fn () => Auth::guard('web')->user())));
+    $json = $dispatch(tap(Request::create('https://kit.test/me/security', 'GET', server: ['HTTP_ACCEPT' => 'application/json']), fn (Request $r) => $r->setUserResolver(fn () => Auth::guard('web')->user())));
+    $noStore = fn (?string $header): bool => str_contains((string) $header, 'no-store') && str_contains((string) $header, 'private');
+    check($noStore($send($user, 'GET', '/me/security')[3]) && $noStore($first->headers->get('Cache-Control')) && $noStore($json->headers->get('Cache-Control')), 'GET /me/security sends Cache-Control: no-store, private on an Inertia visit, a first load ('.$first->getStatusCode().') and as JSON ('.$json->getStatusCode().')');
 
     [$status, , $location] = $send($user, 'PUT', '/me/profile/clock', ['clock' => '24h', 'timezone' => 'America/Toronto']);
     check($status === 303 && Tey\Kit\Features\SessionUi\ClientClock::own($user->id) === '24h' && Tey\Kit\Features\SessionUi\UserState::get($user->id, 'timezone') === 'America/Toronto', 'PUT /me/profile/clock saves the time format and time zone ('.$status.')');
