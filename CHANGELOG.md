@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.189.1
 
 Patch release: the Telescope production filter no longer stores two-factor secrets, emailed bearer links or signed-URL tokens, and `/me/security` is never cached. No default changes.
 
