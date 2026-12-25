@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Patch release: the leave guard holds a link clicked while a save is in flight.
+
+### Fixed
+
+- **A link clicked while a save is in flight asks first.** From the submit until the save and its follow-up visits had finished, the leave guard let every Inertia visit through, so it would not hold the save's own redirect or an `onSuccess` visit. A link clicked during a slow save left at once, and any edit made after pressing Save was lost. A save in flight now counts as unsaved until it settles: a visit someone starts with a click, tap or key asks, and so does closing the tab (`beforeunload`), in `FormActions`, a Workbench `:form`, `FormCard` and `useLeaveGuard`. Back already asked where the Navigation API exists. Once the save settles, the page's dirty state decides again. The save's own follow-up still goes through, since no click or key starts it: Inertia's redirect, a `router.visit()` in `onSuccess` or one after `await form.submit()`. `confirmLeave` asks while a save is in flight too.
+  What apps do: nothing with the form frames. With `useLeaveGuard`, pass `processing` (or `ownForm`) so the guard knows a save is in flight.
+  Checked by the browser job (`leave.html`, on the real `@inertiajs/vue3`): on the invoice editor (`useLeaveGuard` with `processing`), with a held save, a link asks, Stay keeps the page, Back asks and `beforeunload` is held; once the save succeeds with no further edits, `beforeunload` isn't held and a link goes through without asking. With an edit made during the save, the link still asks once it has succeeded. FormActions' page, without the Navigation API: a link during a held save asks; after it succeeds, a link goes through. The first and third fail on v0.187.0. The existing check that an `onSuccess` visit isn't held still passes. Not covered: Back during a save in the history fallback (no Navigation API), which still isn't held, since the fallback takes its entry off for the save; and a visit an app starts from a timer while a save is in flight, which goes through as a follow-up.
+  Features affected: library components (`Kit/Form/formFrame.ts`)
+
 ## v0.187.0
 
 Minor release: the kit's session check, page-identity headers and page prop lose "kit" from their public names. A tab opened before the upgrade keeps working for this release. It also fixes thirteen findings from a UI audit: the table toolbar's Filters height, the settings landing's icons and lone cards, the Repeater's row controls, General settings' heading, the document title of the settings and account pages, the checkboxes' hit area, the contrast of global search's ⌘K hint, EmptyState's heading level, the environment edge's landmark, the working ledger's definition list, the breadcrumb trail on a phone, the h1 of a guest's public page, and the dropzone's size unit. The leave guard is public, for an editor whose unsaved state no form frame sees, and the Workbench's form frame gets Cancel. The settings sidebar is headed by its area's name at every width, and Page's eyebrow takes a slot.

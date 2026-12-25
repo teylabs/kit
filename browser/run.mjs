@@ -6924,7 +6924,7 @@ const inertiaPage = (component, url, props = {}) => ({ status: 200, contentType:
 // A fresh context on leave.html, which starts on Leave/Other (/other); `run` gets the tab on Leave/Edit (/edit), reached by an Inertia visit, so Back has a
 // same-document entry to go to. `navigation: false` deletes window.navigation before any script runs (a browser without the Navigation API). `then` is where
 // the save's onSuccess visits. `upload.release()` answers a held BulkDrop confirm.
-async function leavePage(run, { navigation = true, then = null, editor = false, viewport = { width: 1280, height: 800 } } = {}) {
+async function leavePage(run, { navigation = true, then = null, editor = false, holdSaves = false, viewport = { width: 1280, height: 800 } } = {}) {
     const context = await browser.newContext({ viewport });
     if (!navigation) await context.addInitScript(() => { delete window.navigation; });
     try {
@@ -6932,16 +6932,26 @@ async function leavePage(run, { navigation = true, then = null, editor = false, 
         const errors = [];
         tab.on('pageerror', error => errors.push(error.message));
         const upload = { held: [], release() { this.held.splice(0).forEach(answer => answer()); } };
+        const saveHeld = { held: [], release() { this.held.splice(0).forEach(answer => answer()); } };
         let saves = 0;
         await tab.route(/\/(edit|editor|other)$/, (route) => {
             const request = route.request();
             if (!request.headers()['x-inertia']) return route.continue();
             if (request.url().endsWith('/other')) return route.fulfill(inertiaPage('Leave/Other', '/other'));
-            if (request.url().endsWith('/editor')) return route.fulfill(inertiaPage('Leave/Editor', '/editor', { client: 'Acme Bakery', lines: [{ item: 'Sourdough', amount: '120.00' }, { item: 'Delivery', amount: '15.00' }] }));
+            if (request.url().endsWith('/editor')) {
+                // A save answers with the page as saved, once the test releases it (saveHeld.release()).
+                if (request.method() === 'PUT') {
+                    saves++;
+                    const { client, lines } = JSON.parse(request.postData());
+                    return new Promise((resolve) => saveHeld.held.push(() => resolve(route.fulfill(inertiaPage('Leave/Editor', '/editor', { client, lines })))));
+                }
+                return route.fulfill(inertiaPage('Leave/Editor', '/editor', { client: 'Acme Bakery', lines: [{ item: 'Sourdough', amount: '120.00' }, { item: 'Delivery', amount: '15.00' }] }));
+            }
             if (request.method() === 'PUT') {
                 saves++;
                 // Laravel's redirect back to the saved page, as Inertia receives it.
-                return route.fulfill(inertiaPage('Leave/Edit', '/edit', { title: JSON.parse(request.postData()).title, then }));
+                const answer = () => route.fulfill(inertiaPage('Leave/Edit', '/edit', { title: JSON.parse(request.postData()).title, then }));
+                return holdSaves ? new Promise((resolve) => saveHeld.held.push(() => resolve(answer()))) : answer();
             }
             return route.fulfill(inertiaPage('Leave/Edit', '/edit', { title: 'Opening', then }));
         });
@@ -6956,7 +6966,7 @@ async function leavePage(run, { navigation = true, then = null, editor = false, 
         const asking = () => tab.locator('text=Leave this page?').count();
         // Back as the browser's button does it, without waiting for a load that a held traverse never has.
         const back = async () => { await tab.goBack({ waitUntil: 'commit', timeout: 1000 }).catch(() => {}); await tab.waitForTimeout(300); };
-        await run({ tab, at, asking, back, upload, saves: () => saves });
+        await run({ tab, at, asking, back, upload, saveHeld, saves: () => saves });
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
@@ -7113,6 +7123,68 @@ test('useLeaveGuard from @kit/ui: a clean editor\'s Cancel goes at once; a Cance
         assert.equal(await asking(), 0, 'a clean editor\'s Cancel does not ask');
     }, { editor: true });
 });
+// A save in flight is unsaved until it settles: the edits made after pressing Save may not be in it. A link someone clicks, Back and closing the tab ask while
+// the save is held; once it succeeds with nothing edited since, a link goes through, and with an edit made during it, the link still asks.
+test('useLeaveGuard from @kit/ui: while a slow save is in flight a link, Back and beforeunload ask; once it succeeds with no further edits a link goes through', async () => {
+    await leavePage(async ({ tab, at, asking, back, saveHeld, saves }) => {
+        await tab.fill('#amount-1', '18.00');
+        await tab.click('[data-editor-save]');
+        await tab.waitForSelector('[data-editor-state]:has-text("Saving…")');
+        assert.equal(saves(), 1);
+        assert.equal(await unloadHeld(tab), true, 'closing the tab is held while the save is in flight');
+        await tab.click('[data-to-other]');
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.waitForTimeout(300);
+        assert.equal(await at(), 'editor', 'a link clicked during the save asks, and Stay keeps the editor');
+        await back();
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.waitForTimeout(300);
+        assert.equal(await at(), 'editor', 'Back during the save asks too');
+        saveHeld.release();
+        await tab.waitForSelector('[data-editor-state]:has-text("Saved")');
+        await tab.waitForTimeout(100);
+        assert.equal(await unloadHeld(tab), false, 'a settled save with nothing edited since lets the tab close');
+        await tab.click('[data-to-other]');
+        await tab.waitForSelector('[data-page="other"]');
+        assert.equal(await asking(), 0, 'the link goes through without asking');
+    }, { editor: true });
+});
+test('useLeaveGuard from @kit/ui: an edit made while the save is in flight still asks once the save has succeeded', async () => {
+    await leavePage(async ({ tab, at, saveHeld }) => {
+        await tab.fill('#amount-1', '18.00');
+        await tab.click('[data-editor-save]');
+        await tab.waitForSelector('[data-editor-state]:has-text("Saving…")');
+        await tab.fill('#item-1', 'Delivery (rush)');
+        saveHeld.release();
+        await tab.waitForSelector('[data-editor-state]:has-text("Unsaved changes")');
+        await tab.click('[data-to-other]');
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        assert.equal(await at(), 'editor');
+        assert.equal(await tab.inputValue('#item-1'), 'Delivery (rush)', 'the edit made during the save is kept');
+    }, { editor: true });
+});
+test('leave guard (FormActions, no Navigation API): a link clicked while a slow save is in flight asks; once the save succeeds, a link goes through', async () => {
+    await leavePage(async ({ tab, at, asking, saveHeld, saves }) => {
+        await tab.fill('#title', 'Saved title');
+        await tab.click('[data-form-submit]');
+        await tab.waitForSelector('[data-form-status][data-state="busy"]');
+        assert.equal(saves(), 1);
+        await tab.click('[data-to-other]');
+        await tab.waitForSelector('text=Leave this page?');
+        await tab.click('text=Stay');
+        await tab.waitForTimeout(300);
+        assert.equal(await at(), 'edit', 'Stay keeps the form');
+        saveHeld.release();
+        await tab.waitForSelector('[data-form-status][data-state="saved"]');
+        await tab.click('[data-to-other]');
+        await tab.waitForSelector('[data-page="other"]');
+        assert.equal(await asking(), 0, 'the link goes through without asking');
+    }, { navigation: false, holdSaves: true });
+});
+
 const editorAxe = (width) => async () => {
     await leavePage(async ({ tab }) => {
         await tab.fill('#amount-1', '18.00');

@@ -652,6 +652,28 @@ export function useSaveFailure(
     };
 }
 
+// Whether the code running now was started by someone's click, tap or key: a Link starts its visit inside the event, in the same task, while a save's follow-up
+// runs from a response, in a later one. (window.event can't tell: inside Inertia's listeners it is Inertia's own `inertia:before`.) Installed once, by the first guard.
+let gesture = false;
+let watchingGestures = false;
+function watchGestures() {
+    if (watchingGestures || typeof window === 'undefined') return;
+    watchingGestures = true;
+    for (const type of ['click', 'auxclick', 'keydown', 'keyup', 'pointerup'])
+        window.addEventListener(
+            type,
+            (event) => {
+                if (!event.isTrusted) return;
+                gesture = true;
+                setTimeout(() => {
+                    gesture = false;
+                }, 0);
+            },
+            true,
+        );
+}
+const startedByPerson = () => gesture;
+
 type NavigateEvent = Event & {
     navigationType: string;
     cancelable: boolean;
@@ -667,8 +689,10 @@ type NavigationApi = EventTarget & { traverseTo(key: string): unknown };
  *   through one extra history entry for this page while unsaved (Back lands on the entry below it with the page kept, and asks; Leave goes back once more).
  *   The entry is taken off again (history.back()) when the page is clean, when a save starts, and before a confirmed visit, so none is left behind;
  * - closing or reloading the tab, through beforeunload (the browser's own prompt).
- * The save's own follow-up goes through: from the form's submit event (or `processing` turning on) until `processing` is off and every visit started meanwhile
- * (Inertia's redirect, a visit from onSuccess or after `await form.submit()`) has finished, the guard is saving and holds no Inertia visit.
+ * A save in flight counts as unsaved until it settles (edits made after pressing Save may not be in it): from the form's submit event (or `processing` turning
+ * on) until `processing` is off and every visit started meanwhile has finished, the guard is saving, and a visit someone starts (a link clicked, a key pressed)
+ * asks, as do Back (Navigation API only) and closing the tab. The save's own follow-up goes through: Inertia's redirect, and a visit from onSuccess or after `await form.submit()`,
+ * which no click or key starts. Once the save settles, the dirty state decides again.
  * `enabled` false (warnOnLeave false on the frame, or on a useSubmitForm) registers none of it. Inside a frame that is guarding it registers nothing: one guard,
  * one dialog. `saving` is returned whatever `enabled` says: FormActions holds a second submit while it is on.
  * `confirmLeave(go)` is a Cancel of the caller's own (a button, not a link): it runs `go` at once while there is nothing to lose, else asks in the same Dialog and
@@ -691,6 +715,8 @@ export function useLeaveGuard(
     const leaving = ref(false);
     const askLeave = ref(false);
     const saving = ref(false);
+    // Unsaved, or a save still in flight (it may not hold every edit): what the guard asks about.
+    const held = () => unsaved() || saving.value;
     const mounted = ref(false);
     const navigation =
         typeof window === 'undefined'
@@ -827,7 +853,7 @@ export function useLeaveGuard(
             !active() ||
             visit.navigationType !== 'traverse' ||
             !visit.cancelable ||
-            !(unsaved() || saving.value)
+            !held()
         )
             return;
         visit.preventDefault();
@@ -837,13 +863,13 @@ export function useLeaveGuard(
     }
 
     const unload = (event: BeforeUnloadEvent) => {
-        if (unsaved() && !leaving.value) {
+        if (held() && !leaving.value) {
             event.preventDefault();
             event.returnValue = '';
         }
     };
     function confirmLeave(go: () => void) {
-        if (!active() || !unsaved() || leaving.value) return go();
+        if (!active() || !held() || leaving.value) return go();
         proceed = {
             go: () => {
                 go();
@@ -872,6 +898,7 @@ export function useLeaveGuard(
         }
     });
     onMounted(() => {
+        watchGestures();
         form = ownForm();
         form?.addEventListener('submit', onSubmit, true);
         frames.add(frame);
@@ -879,14 +906,15 @@ export function useLeaveGuard(
         offRouter = [
             router.on('before', (event) => {
                 const visit = event.detail.visit;
+                // While saving, a visit no click or key started is the save's own follow-up (a redirect, onSuccess): it goes through.
                 if (
                     leaving.value ||
-                    saving.value ||
+                    (saving.value && !startedByPerson()) ||
                     (visit.only?.length ?? 0) > 0
                 )
                     return;
                 if (
-                    unsaved() &&
+                    held() &&
                     visit.method === 'get' &&
                     visit.url.pathname !== window.location.pathname
                 ) {
@@ -920,7 +948,7 @@ export function useLeaveGuard(
         mounted.value = true;
     });
     watch(
-        () => active() && unsaved(),
+        () => active() && held(),
         (now) => {
             if (now) window.addEventListener('beforeunload', unload);
             else window.removeEventListener('beforeunload', unload);
