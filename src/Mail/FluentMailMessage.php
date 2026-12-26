@@ -41,7 +41,14 @@ class FluentMailMessage extends MailMessage
     /** Mail the reader just asked for (a sign-in code, a password reset, an address check): the footer keeps only the support address. */
     public const string REQUESTED = 'requested';
 
-    /** Who reads this mail (recipient()): ACCOUNT, GUEST or REQUESTED. It picks the footer's links, and whether a "Stop these emails" suppression applies. */
+    /**
+     * Mail the reader needs whether or not they stopped this sender (an invoice they're owed, a receipt, a notice of a change to what they bought): the mailer
+     * never skips it for a "Stop these emails" suppression. CASL 6(6) lifts only consent, so its footer keeps the support contact and "Stop these emails" (which
+     * stops the sender's other mail), and production still refuses it without the legal name, postal address and support contact. Never commercial.
+     */
+    public const string TRANSACTIONAL = 'transactional';
+
+    /** Who reads this mail (recipient()): ACCOUNT, GUEST, REQUESTED or TRANSACTIONAL. It picks the footer's links, and whether a "Stop these emails" suppression applies. */
     public string $recipient = self::ACCOUNT;
 
     /** The customer this mail is sent for (sentFor()): line 2 of the footer starts "Sent for {customer} · ". */
@@ -176,13 +183,17 @@ class FluentMailMessage extends MailMessage
     }
 
     /**
-     * Who reads this mail: ACCOUNT (the default), GUEST or REQUESTED. Mail to someone with no account must say GUEST: "Manage your account" would point at an
-     * account page they can't open, so they get "Stop these emails" instead, and the mailer skips a send they stopped.
+     * Who reads this mail: ACCOUNT (the default), GUEST, REQUESTED or TRANSACTIONAL. Mail to someone with no account must say GUEST: "Manage your account" would
+     * point at an account page they can't open, so they get "Stop these emails" instead, and the mailer skips a send they stopped. TRANSACTIONAL is mail they are
+     * owed, sent even to an address that stopped the sender; commercial mail can't be it.
      */
     public function recipient(string $type): static
     {
-        if (! in_array($type, [self::ACCOUNT, self::GUEST, self::REQUESTED], true)) {
-            throw new \InvalidArgumentException('A mail recipient is account, guest or requested, not "'.$type.'".');
+        if (! in_array($type, [self::ACCOUNT, self::GUEST, self::REQUESTED, self::TRANSACTIONAL], true)) {
+            throw new \InvalidArgumentException('A mail recipient is account, guest, requested or transactional, not "'.$type.'".');
+        }
+        if ($type === self::TRANSACTIONAL && $this->commercial) {
+            throw new \LogicException('Commercial mail is never transactional: a reader who stopped this sender must not get it.');
         }
         $this->recipient = $type;
 
@@ -219,6 +230,9 @@ class FluentMailMessage extends MailMessage
      */
     public function commercial(?string $unsubscribeUrl = null): static
     {
+        if ($this->recipient === self::TRANSACTIONAL) {
+            throw new \LogicException('Commercial mail is never transactional: a reader who stopped this sender must not get it.');
+        }
         $this->commercial = true;
         $this->unsubscribeUrl = $unsubscribeUrl;
 

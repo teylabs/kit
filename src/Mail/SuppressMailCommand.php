@@ -25,7 +25,7 @@ final class SuppressMailCommand extends Command
             return self::FAILURE;
         }
         $workspace = $this->option('workspace');
-        MailSuppressions::suppress($sender, $address, is_string($workspace) ? $workspace : null);
+        MailSuppressions::suppress($sender, $address, is_string($workspace) ? $workspace : null, MailSuppressions::SOURCE_COMMAND);
         $this->info($sender.(is_string($workspace) && $workspace !== '' ? ', for workspace '.$workspace.',' : '').' no longer sends guest or commercial mail to '.mb_strtolower($address).'.');
 
         return self::SUCCESS;

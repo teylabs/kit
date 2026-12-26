@@ -23,6 +23,7 @@ use Tey\Kit\Features\FeaturesServiceProvider;
 use Tey\Kit\Features\SessionUi\Notifications\AccountMail;
 use Tey\Kit\Mail\FluentMailMessage;
 use Tey\Kit\Mail\MailStopped;
+use Tey\Kit\Mail\MailSuppressed;
 use Tey\Kit\Mail\MailSuppressions;
 
 $loader = require $argv[1];
@@ -135,8 +136,28 @@ try {
     preg_match('~href="(https://acme\.test/mail/stop\?[^"]+)">Stop these emails</a>~', html_entity_decode((string) $mail->getHtmlBody()), $stop);
     $url = $stop[1] ?? '';
     footerCheck($line($mail, 'data-mail-links') === 'support@acme.test · Stop these emails' && $url !== '' && ! str_contains((string) $mail->getHtmlBody().$mail->getTextBody(), Brand::MAIL_STOP) && ! str_contains((string) $mail->getHtmlBody(), 'Manage your account'), 'guest mail: line 1 is the support address and "Stop these emails", its link signed at send time, never "Manage your account"');
-    footerCheck(str_contains((string) $mail->getTextBody(), 'Stop these emails: '.$url) && $mail->getHeaders()->getHeaderBody('List-Unsubscribe') === '<mailto:support@acme.test?subject=Stop%20these%20emails>, <'.$url.'>' && $mail->getHeaders()->getHeaderBody('List-Unsubscribe-Post') === 'List-Unsubscribe=One-Click', 'the text part carries the same link, and List-Unsubscribe is a mailto to the support address and the signed link, with one-click POST');
+    footerCheck(str_contains((string) $mail->getTextBody(), 'Stop these emails: '.$url) && $mail->getHeaders()->getHeaderBody('List-Unsubscribe') === '<'.$url.'>' && $mail->getHeaders()->getHeaderBody('List-Unsubscribe-Post') === 'List-Unsubscribe=One-Click', 'the text part carries the same link, and List-Unsubscribe is the signed https link alone (no mailto to the support address), with one-click POST');
     footerCheck($line($mail, 'data-mail-sender') === 'Sent for Brooks Paving Acme, by Acme Ltd. · 1 Main St' && preg_match('~<span class="footer-part footer-lead" style="[^"]*\bdisplay: block;[^"]*">Sent for Brooks Paving</span>~', (string) $mail->getHtmlBody()) === 1 && str_contains((string) $mail->getTextBody(), 'Sent for Brooks Paving · Acme, by Acme Ltd. · 1 Main St'), 'Sent for leads line 2: on a line of its own above "Acme, by Acme Ltd. · 1 Main St" in the html, "Sent for Brooks Paving · Acme, by Acme Ltd. · 1 Main St" in the text part');
+
+    // On an http app.url the signed link is no List-Unsubscribe: RFC 8058's one-click needs https. The footer link still works.
+    config(['app.url' => 'http://acme.test']);
+    $plain = $send(fn (FluentMailMessage $m) => $m->external(), 'http-only@example.test');
+    config(['app.url' => 'https://acme.test']);
+    footerCheck($plain !== null && str_contains((string) $plain->getHtmlBody(), 'http://acme.test/mail/stop?') && ! $plain->getHeaders()->has('List-Unsubscribe') && ! $plain->getHeaders()->has('List-Unsubscribe-Post'), 'on an http app.url the footer keeps its stop link, and the message has no List-Unsubscribe: it is https only');
+
+    // Transactional mail (an invoice the reader is owed): the support address and "Stop these emails" (CASL 6(6) lifts consent, not the unsubscribe mechanism).
+    $mail = $send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::TRANSACTIONAL)->sentFor('Brooks Paving'), 'owed@example.test');
+    footerCheck($line($mail, 'data-mail-links') === 'support@acme.test · Stop these emails' && str_contains((string) $mail->getTextBody(), 'Stop these emails: https://acme.test/mail/stop?') && str_starts_with((string) $mail->getHeaders()->getHeaderBody('List-Unsubscribe'), '<https://acme.test/mail/stop?') && $line($mail, 'data-mail-sender') === 'Sent for Brooks Paving Acme, by Acme Ltd. · 1 Main St', 'transactional mail: line 1 keeps the support address and a signed "Stop these emails" (with List-Unsubscribe), line 2 the legal name and address');
+    foreach ([fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::TRANSACTIONAL)->commercial(), fn (FluentMailMessage $m) => $m->commercial()->recipient(FluentMailMessage::TRANSACTIONAL)] as $order => $build) {
+        $threw = '';
+        try {
+            $build(new FluentMailMessage);
+        } catch (LogicException $error) {
+            $threw = $error->getMessage();
+        }
+        footerCheck(str_contains($threw, 'never transactional'), 'commercial mail can\'t be transactional, whichever is set first ('.$order.')');
+    }
+    footerCheck(! method_exists(FluentMailMessage::class, 'despiteStop') && str_contains((string) rescue(fn () => (new FluentMailMessage)->recipient('everyone'), fn (Throwable $e): string => $e->getMessage(), false), 'account, guest, requested or transactional'), 'there is no despiteStop() escape hatch, and an unknown recipient type is refused, naming the four');
 
     // Mail the reader asked for: only the support address.
     $mail = $send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::REQUESTED));
@@ -148,6 +169,11 @@ try {
     $mail = $send(fn (FluentMailMessage $m) => $m->commercial('https://acme.test/preferences'));
     footerCheck(str_contains((string) $mail->getHtmlBody(), 'href="https://acme.test/preferences">Unsubscribe</a>'), 'commercial mail with its own unsubscribe URL links there');
 
+
+    $recorded = [];
+    Event::listen(MailSuppressed::class, function (MailSuppressed $event) use (&$recorded): void {
+        $recorded[] = [$event->sender, $event->address, $event->workspace, $event->source];
+    });
     // The stop link: a page that asks first (a link scanner's GET stops nothing), its button records, a changed link is refused.
     $http = $app->make(HttpKernel::class);
     $response = $http->handle(Request::create($url));
@@ -159,6 +185,7 @@ try {
     footerCheck($response->getStatusCode() === 200 && str_contains((string) $response->getContent(), 'Emails stopped') && DB::table('mail_suppressions')->where(['sender' => 'updates@acme.test', 'workspace' => ''])->where('address', 'client@example.test')->count() === 1, 'POST (the page\'s button, or a client\'s one-click) records the sender and the address, with no sign-in');
     $http->handle(Request::create($url, 'POST'));
     footerCheck(DB::table('mail_suppressions')->count() === 1, 'a second POST records nothing new');
+    footerCheck($recorded === [['updates@acme.test', 'client@example.test', null, MailSuppressions::SOURCE_LINK]], 'the stop fires MailSuppressed once, with the link as its source; the repeat fires nothing (got '.json_encode($recorded).')');
 
     // The mailer honours it: that sender's guest and commercial mail to that address is skipped; asked-for and account mail still go; other senders still go.
     $stops = [];
@@ -169,7 +196,9 @@ try {
     footerCheck($stops === [['updates@acme.test', ['client@example.test'], true]], 'the skip is reported, not silent: MailStopped names the sender and the stopped address, and that nothing was sent');
     footerCheck($send(fn (FluentMailMessage $m) => $m->commercial(), 'CLIENT@example.test') === null, 'a stopped commercial send is skipped, the address matched case-insensitively');
     footerCheck($send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::REQUESTED)) !== null && $send(fn (FluentMailMessage $m) => $m) !== null, 'a sign-in code the reader asks for, and account mail, still go');
-    footerCheck(count($stops) === 2, 'neither of those reports a stop (only the commercial skip above did)');
+    $owed = $send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::TRANSACTIONAL), 'client@example.test');
+    footerCheck($owed !== null && str_contains((string) $owed->getHtmlBody(), 'Stop these emails</a>') && $owed->getHeaders()->has('List-Unsubscribe'), 'transactional mail (an invoice they\'re owed) still goes to the address that stopped its sender, and still offers the stop');
+    footerCheck(count($stops) === 2, 'none of those reports a stop (only the commercial skip above did)');
     footerCheck($send(fn (FluentMailMessage $m) => $m->external()->from('billing@acme.test', 'Acme Billing')) !== null && $send(fn (FluentMailMessage $m) => $m->external(), 'someone@example.test') !== null, 'another sender to that address, and that sender to another address, still go');
     // Several recipients: a stopped one is dropped from To and Cc, and no one gets a link that stops someone else's mail.
     $mail = $send(fn (FluentMailMessage $m) => $m->external(), ['client@example.test', 'other@example.test']);
@@ -202,6 +231,7 @@ try {
     footerCheck($send(fn (FluentMailMessage $m) => $m->external(), 'replied@example.test') === null && $send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7), 'replied@example.test') !== null, 'the mailer then skips the platform\'s guest mail to it, and a workspace\'s still goes');
     footerCheck($console->call('kit:mail:suppress', ['address' => 'replied@example.test', '--workspace' => '7']) === 0 && $send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('updates@acme.test', 'Brooks Paving'), 'replied@example.test') === null, 'with --workspace it stops that workspace\'s mail');
     footerCheck($console->call('kit:mail:suppress', ['address' => 'not an address']) === 1, 'kit:mail:suppress refuses something that is not an address');
+    footerCheck(array_slice($recorded, -2) === [['updates@acme.test', 'replied@example.test', null, MailSuppressions::SOURCE_COMMAND], ['updates@acme.test', 'replied@example.test', '7', MailSuppressions::SOURCE_COMMAND]], 'each kit:mail:suppress fires MailSuppressed with the command as its source and its scope (got '.json_encode(array_slice($recorded, -2)).')');
 
     // Nothing of the kit's own operator anywhere: every mail above and the kit's defaults.
     $defaults = implode('', array_map('file_get_contents', [dirname(__DIR__).'/config/kit.php', dirname(__DIR__).'/resources/stubs/brand.php', dirname(__DIR__).'/src/Brand.php', dirname(__DIR__).'/src/BrandConfig.php', ...glob(dirname(__DIR__).'/resources/views/mail/*/*.blade.php')]));
@@ -225,6 +255,31 @@ try {
         $message = $refused([$key => null]);
         footerCheck(str_contains($message, 'Mail refused') && str_contains($message, $problem), "production: mail with no {$key} is refused, naming it ({$problem})");
     }
+    $refusedTransactional = function (array $brand) use ($refused, $send): string {
+        $refused($brand);
+        try {
+            $send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::TRANSACTIONAL), 'owed@example.test');
+        } catch (Throwable $error) {
+            return $error->getMessage();
+        }
+
+        return '';
+    };
+    footerCheck($refusedTransactional([]) === '', 'production: complete, transactional mail sends');
+    foreach (['legal_name' => 'no legal name', 'postal_address' => 'no postal address', 'support_email' => 'no support contact'] as $key => $problem) {
+        $message = $refusedTransactional([$key => null]);
+        footerCheck(str_contains($message, 'Mail refused') && str_contains($message, $problem), "production: transactional mail with no {$key} is refused too ({$problem}); only requested mail is exempt");
+    }
+    // Without the stop route, transactional mail keeps "Manage your account"; with neither, production refuses it: it must offer a way to stop or manage email.
+    $refused([]);
+    $routes = $app['router']->getRoutes();
+    $app['router']->setRoutes(new Illuminate\Routing\RouteCollection);
+    $manage = Brand::mailFooterLines(Brand::mailBrand(), FluentMailMessage::TRANSACTIONAL);
+    $none = rescue(fn () => Brand::mailFooterLines([...Brand::mailBrand(), 'manage_url' => null], FluentMailMessage::TRANSACTIONAL), fn (Throwable $e): string => $e->getMessage(), false);
+    $guestNone = rescue(fn () => Brand::mailFooterLines([...Brand::mailBrand(), 'manage_url' => null], FluentMailMessage::GUEST), fn (Throwable $e): string => $e->getMessage(), false);
+    $app['router']->setRoutes($routes);
+    footerCheck(array_column($manage['links'], 'label') === ['support@acme.test', 'Manage your account'], 'production, no stop route: transactional mail\'s footer keeps the support address and "Manage your account" (got '.json_encode($manage['links']).')');
+    footerCheck(is_string($none) && str_contains($none, 'Mail refused') && str_contains($none, 'way to stop or manage email') && is_array($guestNone), 'production, neither the stop route nor a manage link: transactional mail is refused (guest mail keeps its old rule)');
     footerCheck($refused(['support_email' => null, 'support_url' => 'https://acme.test/help']) === '', 'production: a support URL is a contact');
     footerCheck($refused(['mail_credit' => 'Acme, baked by Acme Ltd.']) === '', 'production: a custom credit that contains the legal name sends');
     $message = $refused(['mail_credit' => 'Acme, baked with care']);

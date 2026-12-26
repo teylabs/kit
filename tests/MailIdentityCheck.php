@@ -31,7 +31,9 @@ use Illuminate\Session\SessionServiceProvider;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Tey\Kit\Mail\MailSuppressed;
 use Tey\Kit\Mail\MailSuppressions;
+use Tey\Kit\Mail\MailUnsuppressed;
 use Symfony\Component\Mime\Email;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Facade;
@@ -781,9 +783,9 @@ try {
     httpCheck($status === 200 && $body['sign_off'] === null && $body['mailing_address'] === null && $html === $beforeHtml && $text === $beforeText, 'emptied again, the mail is byte for byte what it was before either was set');
 
     // Platform mail: an operator's mailing address and credit line over kit.brand's, for the platform's mail; anyone else gets a 404.
-    $platform = function (string $who, string $method, array $input = []) use ($app, $people): array {
+    $platform = function (string $who, string $method, array $input = [], string $path = '') use ($app, $people): array {
         Auth::guard('web')->setUser($people[$who]);
-        $request = Request::create('https://kit.test/@acme/settings/platform-mail', $method, $input, server: ['HTTP_ACCEPT' => 'application/json']);
+        $request = Request::create('https://kit.test/@acme/settings/platform-mail'.$path, $method, $input, server: ['HTTP_ACCEPT' => 'application/json']);
         $request->setUserResolver(fn () => $people[$who]);
         $app->instance('request', $request);
         try {
@@ -791,6 +793,7 @@ try {
         } catch (Throwable $error) {
             $response = $app->make(ExceptionHandler::class)->render($request, $error);
         }
+
 
         return [$response->getStatusCode(), json_decode((string) $response->getContent(), true)];
     };
@@ -833,7 +836,58 @@ try {
     $send($workspace);
     [$html] = $last();
     httpCheck($status === 200 && $body['mailing_address'] === null && $body['credit_text'] === null && $platformMail() === $beforePlatform && $html === $beforeWorkspaceHtml, 'saved empty, platform and workspace mail are byte for byte what they were before');
-    DB::table('operators')->where('actor_id', $people['member']->getKey())->delete();
+    // The page's credit hint names the legal name and ends the sentence once: "Acme Ltd." already ends in its full stop. Evaluated as the stub has it, in node.
+    $stub = (string) file_get_contents(dirname(__DIR__).'/resources/features/settings/pages/Workspace/Settings/PlatformMail/Page.vue.stub');
+    $hint = preg_match('/^const creditHint = computed\(\(\) => (.+)\);$/m', $stub, $expression) === 1 ? $expression[1] : '';
+    $hints = [];
+    foreach (['Acme Ltd.', 'Acme Ltd', ''] as $legal) {
+        exec('node -e '.escapeshellarg('const props = { mail: { legal_name: '.json_encode($legal).' } }; process.stdout.write('.$hint.');').' 2>&1', $out, $exit);
+        $hints[] = $exit === 0 ? implode("\n", $out) : 'node failed: '.implode(' ', $out);
+        $out = [];
+    }
+    httpCheck($hint !== '' && $hints === ['Who sends the platform’s email. It must name Acme Ltd.', 'Who sends the platform’s email. It must name Acme Ltd.', 'Who sends the platform’s email.'], 'Platform mail\'s credit hint ends with one full stop, whether or not the legal name ends in one (got '.json_encode($hints, JSON_UNESCAPED_UNICODE).')');
+
+    // Send them again: an operator looks up an address and removes one of its stops, recorded in the audit log and fired with the staff source; nobody else can.
+    MailSuppressions::forget();
+    $events = [];
+    Event::listen(MailSuppressed::class, function (MailSuppressed $e) use (&$events): void {
+        $events[] = ['suppressed', $e->sender, $e->address, $e->workspace, $e->source, $e->actorId];
+    });
+    Event::listen(MailUnsuppressed::class, function (MailUnsuppressed $e) use (&$events): void {
+        $events[] = ['unsuppressed', $e->sender, $e->address, $e->workspace, $e->source, $e->actorId];
+    });
+    MailSuppressions::suppress('updates@kit.test', 'Asked@Example.test', null, MailSuppressions::SOURCE_PROVIDER);
+    MailSuppressions::suppress('updates@kit.test', 'asked@example.test', 7, MailSuppressions::SOURCE_LINK);
+    $member = (int) $people['member']->getKey();
+    $audits = fn (): array => DB::table('audit_events')->where('event', 'platform.mail.unsuppressed')->get(['actor_id', 'details'])->map(fn (object $row): array => [(int) $row->actor_id, json_decode((string) $row->details, true)])->all();
+    $one = ['address' => 'asked@example.test', 'sender' => 'updates@kit.test', 'workspace' => '7'];
+    [$lookStatus] = $platform('owner', 'GET', ['address' => 'asked@example.test']);
+    [$sendStatus] = $platform('owner', 'DELETE', $one, '/stops');
+    httpCheck($lookStatus === 404 && $sendStatus === 404 && MailSuppressions::suppressed('updates@kit.test', 'asked@example.test', 7) && $audits() === [], 'Send them again: a workspace owner who is not an operator can neither look an address up nor remove its stop (404), and nothing is recorded');
+    [$status, $body] = $platform('member', 'GET', ['address' => ' ASKED@example.test ']);
+    httpCheck($status === 200 && $body['address'] === 'ASKED@example.test' && array_map(fn (array $stop): array => [$stop['sender'], $stop['workspace']], $body['stops']) === [['updates@kit.test', '7'], ['updates@kit.test', null]], 'an operator looks the address up, case aside, and sees each sender it stopped, newest first, with its workspace (got '.json_encode($body).')');
+    [$status] = $platform('member', 'DELETE', $one, '/stops');
+    httpCheck($status === 200 && ! MailSuppressions::suppressed('updates@kit.test', 'asked@example.test', 7) && MailSuppressions::suppressed('updates@kit.test', 'asked@example.test'), 'an operator removes that one stop (workspace 7); the platform\'s own stop stays (got '.$status.')');
+    httpCheck($audits() === [[$member, ['sender' => 'updates@kit.test', 'address' => 'asked@example.test', 'workspace' => '7']]], 'the removal is recorded in the audit log, with the operator, the sender, the address and the workspace (got '.json_encode($audits()).')');
+    httpCheck($events === [['suppressed', 'updates@kit.test', 'asked@example.test', null, 'provider', null], ['suppressed', 'updates@kit.test', 'asked@example.test', '7', 'link', null], ['unsuppressed', 'updates@kit.test', 'asked@example.test', '7', 'staff', $member]], 'MailSuppressed fires for each new stop with its source, and MailUnsuppressed for the removal with the staff source and the operator (got '.json_encode($events).')');
+    [$status, $body] = $platform('member', 'DELETE', $one, '/stops');
+    httpCheck($status === 404 && ($body['error'] ?? null) === 'suppression_not_found' && count($audits()) === 1 && count($events) === 3, 'removing a stop that is no longer there is refused (suppression_not_found), records nothing and fires nothing');
+    [$status, $body] = $platform('member', 'DELETE', [...$one, 'workspace' => null, 'reason' => 'x'], '/stops');
+    httpCheck($status === 422 && ($body['error'] ?? null) === 'unknown_arguments' && MailSuppressions::suppressed('updates@kit.test', 'asked@example.test'), 'an argument it does not name is refused, and the stop stays');
+    [$status, $body] = $platform('member', 'DELETE', ['address' => 'not an address', 'sender' => 'updates@kit.test'], '/stops');
+    httpCheck($status === 422 && isset($body['errors']['address']), 'an address that is not one is refused');
+    [$status] = $platform('member', 'DELETE', ['address' => 'asked@example.test', 'sender' => 'updates@kit.test', 'workspace' => ''], '/stops');
+    httpCheck($status === 200 && ! MailSuppressions::suppressed('updates@kit.test', 'asked@example.test') && count($events) === 4 && MailSuppressions::stops('asked@example.test') === [], 'an empty workspace is the platform\'s own mail: its stop goes too, and the address holds none');
+    httpCheck(MailSuppressions::suppress('updates@kit.test', 'asked@example.test', null, MailSuppressions::SOURCE_STAFF, $member) && ! MailSuppressions::suppress('updates@kit.test', 'ASKED@example.test', null, MailSuppressions::SOURCE_STAFF, $member) && count($events) === 5 && ! MailSuppressions::unsuppress('nobody@kit.test', 'asked@example.test') && count($events) === 5, 'a repeated stop fires nothing more, and nor does removing a stop that was never there');
+    $threw = '';
+    try {
+        MailSuppressions::suppress('updates@kit.test', 'asked@example.test', null, '  ');
+    } catch (InvalidArgumentException $error) {
+        $threw = $error->getMessage();
+    }
+    httpCheck(str_contains($threw, 'source') && count($events) === 5, 'a stop with no source is refused: every event says where it came from');
+    DB::table('mail_suppressions')->delete();
+    DB::table('operators')->where('actor_id', $member)->delete();
     [$status] = $platform('member', 'GET');
     httpCheck($status === 404 && ! in_array('platform-mail', $visible('member'), true), 'once no longer an operator, a 404 again and no section');
 

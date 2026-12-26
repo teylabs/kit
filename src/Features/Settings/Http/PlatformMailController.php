@@ -11,13 +11,17 @@ use Tey\Kit\Features\Core\Registry;
 use Tey\Kit\Features\Core\Routing\AuthorizedBy;
 use Tey\Kit\Features\Core\Toast;
 use Tey\Kit\Features\Core\Users;
+use Tey\Kit\Features\Settings\Data\MailStopView;
 use Tey\Kit\Features\Settings\Data\PlatformMailView;
 use Tey\Kit\Features\Settings\Mail\PlatformMail;
 use Tey\Kit\Features\Settings\ViewModels\EditPlatformMailViewModel;
 use Tey\Kit\Features\Workspaces\Workspaces;
 use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 
-/** Settings › Platform mail: the mailing address and credit line at the foot of the platform's mail, for its operators. Anyone else gets a 404. */
+/**
+ * Settings › Platform mail: the mailing address and credit line at the foot of the platform's mail, and "Send them again" for an address that stopped a sender's
+ * mail and asked for it back, for its operators. Anyone else gets a 404.
+ */
 #[AuthorizedBy(PlatformMail::class)]
 class PlatformMailController
 {
@@ -33,16 +37,25 @@ class PlatformMailController
 
     public function show(Request $request, int $workspace): mixed
     {
-        $this->principal($request);
+        $principal = $this->principal($request);
         $view = PlatformMailView::of(PlatformMail::saved(), PlatformMail::defaults());
+        $lookup = mb_substr(trim((string) $request->query('address', '')), 0, 254);
+        $stops = $lookup === '' ? [] : PlatformMail::stops($principal, $lookup);
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
-            return response()->json($view);
+            return response()->json($request->has('address') ? ['address' => $lookup, 'stops' => $stops] : $view);
         }
+        $url = WorkspaceUrl::to($workspace, 'settings/platform-mail', 'settings');
+        $sendAgain = fn (array $stop): MailStopView => new MailStopView($stop['sender'], $stop['workspace'], $stop['created_at'], new Action('Send them again', WorkspaceUrl::to($workspace, 'settings/platform-mail/stops', 'settings').'?'.http_build_query(['address' => $lookup, 'sender' => $stop['sender'], 'workspace' => $stop['workspace'] ?? '']), 'delete',
+            confirm: ['title' => 'Send them again?', 'description' => $stop['sender'].' will email '.mb_strtolower($lookup).' again'.($stop['workspace'] !== null ? ' for workspace '.$stop['workspace'] : '').'. Do this only when they asked for it.', 'label' => 'Send them again'],
+            key: 'send-again', ariaLabel: 'Send them again for '.$stop['sender']));
 
         return Inertia::render('Workspace/Settings/PlatformMail/Page', new EditPlatformMailViewModel(
             app(Registry::class)->settingsSectionLabel('workspace', 'platform-mail') ?? 'Platform mail',
             $view,
-            new Action('Save', WorkspaceUrl::to($workspace, 'settings/platform-mail', 'settings'), 'put'),
+            new Action('Save', $url, 'put'),
+            $lookup,
+            array_map($sendAgain, $stops),
+            $url,
         ));
     }
 

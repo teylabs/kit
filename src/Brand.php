@@ -242,10 +242,12 @@ final class Brand
 
     /**
      * The mail footer as the views print it. Line 1, links in one colour: the support contact, then by recipient (FluentMailMessage::recipient()) "Manage your
-     * account" for an account holder, "Stop these emails" for a guest, nothing more for mail the reader asked for; commercial mail adds "Unsubscribe" (a guest's
+     * account" for an account holder, "Stop these emails" for a guest, nothing more for mail the reader asked for; transactional mail (an invoice they're owed)
+     * keeps a way to stop or manage email, as CASL asks of it too: "Stop these emails", else "Manage your account". Commercial mail adds "Unsubscribe" (a guest's
      * "Stop these emails" already is one). Line 2, plain text: "Sent for {customer}" when set, the credit and the postal address. Empty parts are left out.
-     * In production a platform mail that misses what mailProblems() names is refused: it throws, so the mail is never sent without them. Requested mail (a
-     * reset, an address check) is the exception: it goes with what the footer has, so a misconfigured app still lets people back into their accounts.
+     * In production a platform mail that misses what mailProblems() names is refused: it throws, so the mail is never sent without them, and so is
+     * transactional mail with neither link. Requested mail (a reset, an address check) is the exception: it goes with what the footer has, so a misconfigured
+     * app still lets people back into their accounts.
      *
      * @param  array<string, mixed>  $brand  `mail.brand`
      * @return array{links: list<array{label: string, url: string}>, parts: list<string>}
@@ -260,12 +262,17 @@ final class Brand
         $stop = app()->bound('router') && app('router')->has('kit.mail.stop') ? self::MAIL_STOP : null;
         $manage = filled($brand['manage_url'] ?? null) ? (string) $brand['manage_url'] : null;
         $unsubscribe = filled($unsubscribe) ? (string) $unsubscribe : ($stop ?? $manage);
+        // Transactional mail skips only the stop check at send time (CASL 6(6) lifts consent, not identification or the unsubscribe mechanism).
+        if ($recipient === 'transactional' && $stop === null && $manage === null && app()->bound('env') && app()->isProduction()) {
+            throw new RuntimeException('Mail refused: transactional mail must offer a way to stop or manage email, and its footer has neither the "Stop these emails" route (kit.mail.stop) nor kit.brand.manage_url (docs/mail.md).');
+        }
 
         return [
             'links' => array_values(array_filter([
                 is_array($brand['support'] ?? null) ? ['label' => (string) $brand['support']['label'], 'url' => (string) $brand['support']['url']] : null,
                 $recipient === 'account' && $manage !== null ? ['label' => __('Manage your account'), 'url' => $manage] : null,
                 $recipient === 'guest' && $stop !== null ? ['label' => __('Stop these emails'), 'url' => $stop] : null,
+                $recipient === 'transactional' ? ($stop !== null ? ['label' => __('Stop these emails'), 'url' => $stop] : ($manage !== null ? ['label' => __('Manage your account'), 'url' => $manage] : null)) : null,
                 $commercial && ! ($recipient === 'guest' && $stop !== null) && $unsubscribe !== null ? ['label' => __('Unsubscribe'), 'url' => $unsubscribe] : null,
             ])),
             'parts' => array_values(array_filter([

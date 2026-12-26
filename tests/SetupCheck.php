@@ -542,6 +542,8 @@ try {
     [$status, $body] = $call('owner', 'POST', '/test-mail');
     $sent = $app['mail.manager']->mailer('array')->getSymfonyTransport()->messages();
     setupCheck($status === 200 && $body['sent_to'] === 'owner@example.test' && count($sent) === 1 && $sent[0]->getEnvelope()->getRecipients()[0]->getAddress() === 'owner@example.test', 'Send a test mail sends one to the viewer (array mailer)');
+    $preheader = (new Tey\Kit\Features\Settings\Setup\SetupTestMail)->toMail(new stdClass)->preheaderText;
+    setupCheck(is_string($preheader) && $preheader !== '' && str_contains((string) $sent[0]->getOriginalMessage()->getHtmlBody(), e($preheader)) && preg_match('~<div [^>]*display: none;[^>]*>'.preg_quote(e($preheader), '~').'~', (string) $sent[0]->getOriginalMessage()->getHtmlBody()) === 1 && ! str_contains((string) $sent[0]->getOriginalMessage()->getTextBody(), $preheader), 'the test mail carries preview text, hidden in the html part and left out of the text part (got '.json_encode($preheader).')');
     [$status] = $call('member', 'POST', '/test-mail');
     setupCheck($status === 403 && count($app['mail.manager']->mailer('array')->getSymfonyTransport()->messages()) === 1, 'a member can\'t send one');
 

@@ -1,4 +1,4 @@
-{{-- `recipient`: account, guest or requested (FluentMailMessage::recipient()), which picks the footer's links. `commercial` adds "Unsubscribe" (to `unsubscribe`, else the stop link). --}}
+{{-- `recipient`: account, guest, requested or transactional (FluentMailMessage::recipient()), which picks the footer's links. `commercial` adds "Unsubscribe" (to `unsubscribe`, else the stop link). --}}
 {{-- `legal`: the workspace's line that leads the footer (its name and mailing address), or null. `sentFor`: the customer the mail is sent for, which starts the footer's legal line. --}}
 {{-- `preheader` is for inbox previews, so the text part leaves it out. --}}
 @props(['recipient' => 'account', 'commercial' => false, 'unsubscribe' => null, 'sentFor' => null, 'brand' => null, 'legal' => null, 'preheader' => null])

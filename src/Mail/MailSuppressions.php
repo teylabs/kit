@@ -18,13 +18,29 @@ use Tey\Kit\Brand;
  * (Brand::MAIL_STOP); as the message is sent, handle() swaps in a signed link for its From and its one recipient's address and adds the List-Unsubscribe headers, so a mail
  * client's own unsubscribe button does the same. The link opens a page that asks first, so a scanner that follows every link stops nothing; its button (and
  * a client's one-click POST) records the pair in `mail_suppressions`. A guest or commercial mail from that sender to that address is then skipped. Mail the
- * reader asked for (a sign-in code) and account mail are always sent.
+ * reader asked for (a sign-in code), account mail and transactional mail (an invoice they're owed) are always sent. Every new stop fires MailSuppressed and
+ * every removed one MailUnsuppressed, each with its source.
  */
 final class MailSuppressions
 {
     public const string TABLE = 'mail_suppressions';
 
     public const string ROUTE = 'kit.mail.stop';
+
+    /** The signed "Stop these emails" link, or a mail client's one-click POST to it. */
+    public const string SOURCE_LINK = 'link';
+
+    /** An operator, from Settings › Platform mail ("Send them again"). */
+    public const string SOURCE_STAFF = 'staff';
+
+    /** `kit:mail:suppress`, for a request that reached the support address. */
+    public const string SOURCE_COMMAND = 'command';
+
+    /** The mail provider: a bounce or complaint the host reports, or a provider's own list it syncs. */
+    public const string SOURCE_PROVIDER = 'provider';
+
+    /** The host's own call, when it names no source. */
+    public const string SOURCE_APP = 'app';
 
     /** Whether the table exists, remembered once it does: before migrate nothing is suppressed or recorded, and a worker started then sees the table once it is there. */
     private static bool $migrated = false;
@@ -42,10 +58,64 @@ final class MailSuppressions
         return MailUrl::to(URL::signedRoute(self::ROUTE, array_filter(['sender' => $scope['sender'], 'workspace' => $scope['workspace'], 'address' => self::normal($address)], fn (string $value): bool => $value !== ''), absolute: false));
     }
 
-    /** Stops that sender's guest and commercial mail to `$address`: the stop link's POST, and `kit:mail:suppress` for a request that reached the support address. */
-    public static function suppress(string $sender, string $address, int|string|null $workspace = null): void
+    /**
+     * Stops that sender's guest and commercial mail to `$address`: the stop link's POST, `kit:mail:suppress` for a request that reached the support address, or
+     * the host (a provider's bounce, `SOURCE_PROVIDER`). True when the stop is new, which fires MailSuppressed with `$source`; a stop already there changes nothing.
+     */
+    public static function suppress(string $sender, string $address, int|string|null $workspace = null, string $source = self::SOURCE_APP, ?int $actorId = null): bool
     {
-        DB::table(self::TABLE)->insertOrIgnore([...self::scope($sender, $workspace), 'address' => self::normal($address), 'created_at' => now()]);
+        $source = self::source($source);
+        $scope = self::scope($sender, $workspace);
+        $added = DB::table(self::TABLE)->insertOrIgnore([...$scope, 'address' => self::normal($address), 'created_at' => now()]) > 0;
+        if ($added) {
+            event(new MailSuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId));
+        }
+
+        return $added;
+    }
+
+    /**
+     * Removes that stop, so the sender's guest and commercial mail reaches `$address` again: for a person who asked to get them again (Settings › Platform
+     * mail's "Send them again"), never on the sender's own say. True when a stop was removed, which fires MailUnsuppressed with `$source`; no stop, nothing fires.
+     */
+    public static function unsuppress(string $sender, string $address, int|string|null $workspace = null, string $source = self::SOURCE_APP, ?int $actorId = null): bool
+    {
+        $source = self::source($source);
+        self::$migrated = self::$migrated || Schema::hasTable(self::TABLE);
+        $scope = self::scope($sender, $workspace);
+        $removed = self::$migrated && DB::table(self::TABLE)->where($scope)->where('address', self::normal($address))->delete() > 0;
+        if ($removed) {
+            event(new MailUnsuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId));
+        }
+
+        return $removed;
+    }
+
+    /**
+     * Every stop `$address` holds, newest first, for an operator who looks it up (Settings › Platform mail).
+     *
+     * @return list<array{id: int, sender: string, workspace: ?string, created_at: ?string}>
+     */
+    public static function stops(string $address): array
+    {
+        self::$migrated = self::$migrated || Schema::hasTable(self::TABLE);
+        if (! self::$migrated || self::normal($address) === '') {
+            return [];
+        }
+
+        return DB::table(self::TABLE)->where('address', self::normal($address))->orderByDesc('created_at')->orderByDesc('id')->get(['id', 'sender', 'workspace', 'created_at'])
+            ->map(fn (object $row): array => ['id' => (int) $row->id, 'sender' => (string) $row->sender, 'workspace' => (string) $row->workspace !== '' ? (string) $row->workspace : null, 'created_at' => $row->created_at === null ? null : (string) $row->created_at])->all();
+    }
+
+    /** A source as the events carry it: trimmed, and never empty, so every stop and every removal says where it came from. */
+    private static function source(string $source): string
+    {
+        $source = trim($source);
+        if ($source === '' || mb_strlen($source) > 64) {
+            throw new \InvalidArgumentException('A mail suppression source is a word of 1 to 64 characters, such as "'.self::SOURCE_PROVIDER.'".');
+        }
+
+        return $source;
     }
 
     /** Whether `$address` stopped that sender (the same From address and workspace, whatever its From name now). A sender that can say so checks this before sending. */
@@ -64,9 +134,10 @@ final class MailSuppressions
 
     /**
      * On MessageSending: a kit mail to a guest, or a commercial one, skips every To, Cc and Bcc address that stopped its sender, and is not sent (false cancels
-     * it) only when nobody is left. A skip is never silent: it logs a notice and fires MailStopped. Then the stop placeholder becomes a link. When the message
-     * goes to exactly one address, it is signed for that address and the message gets List-Unsubscribe (a `mailto:` to the support address when it is one, then
-     * the signed link) and List-Unsubscribe-Post. Else, so no recipient can stop another's mail, it is the support contact and there is no List-Unsubscribe.
+     * it) only when nobody is left. A skip is never silent: it logs a notice and fires MailStopped. Account, requested and transactional mail is never skipped
+     * (commercial mail is, whatever its recipient type). Then the stop placeholder becomes a link. When the message goes to exactly one address, it is signed for
+     * that address and, when it is https, the message gets List-Unsubscribe (the signed link alone) and List-Unsubscribe-Post. Else, so no recipient can stop
+     * another's mail, it is the support contact and there is no List-Unsubscribe.
      */
     public function handle(MessageSending $event): ?bool
     {
@@ -111,11 +182,10 @@ final class MailSuppressions
         }
         $url = self::url($from->getAddress(), $recipients[0]->getAddress(), $workspace);
         self::replace($message, $url);
-        if (! $message->getHeaders()->has('List-Unsubscribe')) {
-            // RFC 2369 and 8058: the support address, asked by mail, then the signed link a client POSTs to in one click.
-            $support = (string) ((is_array($event->data['kitBrand'] ?? null) ? $event->data['kitBrand'] : Brand::mailBrand())['support']['url'] ?? '');
-            $mailto = str_starts_with($support, 'mailto:') ? '<'.self::supportStop(['support' => ['url' => $support]]).'>, ' : '';
-            $message->getHeaders()->addTextHeader('List-Unsubscribe', $mailto.'<'.$url.'>');
+        if (! $message->getHeaders()->has('List-Unsubscribe') && str_starts_with($url, 'https://')) {
+            // RFC 2369 and 8058: only the signed link, which a client POSTs to in one click, and only over https. No `mailto:`: a request by mail reaches a
+            // person at the support address, not the stop, so the client's button would seem to work and stop nothing.
+            $message->getHeaders()->addTextHeader('List-Unsubscribe', '<'.$url.'>');
             $message->getHeaders()->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
         }
 
@@ -142,7 +212,7 @@ final class MailSuppressions
         [$sender, $address, $workspace] = [(string) $request->query('sender'), (string) $request->query('address'), (string) $request->query('workspace')];
         $done = $request->isMethod('POST');
         if ($done) {
-            self::suppress($sender, $address, $workspace);
+            self::suppress($sender, $address, $workspace, self::SOURCE_LINK);
         }
 
         return response()->view('kit::mail-stop', ['sender' => $sender, 'address' => $address, 'done' => $done, 'action' => $request->getRequestUri(), 'name' => Brand::name()])

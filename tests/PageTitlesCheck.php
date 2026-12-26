@@ -65,6 +65,8 @@ use Tey\Kit\Features\Core\ViewModels\PageLayouts;
 use Tey\Kit\Features\FeaturesServiceProvider;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Kit\Features\Settings\Mail\PlatformMail;
+use Tey\Kit\Mail\MailSuppressions;
+use Illuminate\Support\Facades\DB;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
 use Tey\Kit\Features\Workspaces\WorkspaceRoutes;
@@ -253,6 +255,26 @@ try {
         '/me/delete' => 'Delete account · Account · Acme · Kit',
     ];
     httpCheck(array_intersect_key($walked, $expected) == $expected, 'the walk reaches the settings landing, every kit section (General, Email sending, Platform mail, Setup, People, Delete workspace, Agent Integration), an app\'s planned and own section, and Account, Workspaces, Profile, Password, Security and Delete account, each with its title: '.json_encode(array_diff_assoc($expected, $walked)));
+    // Platform mail's "Send them again", as the page offers it: a lookup lists each stop the address holds with its confirmed action, and that action removes
+    // only its own stop and comes back to the same lookup.
+    MailSuppressions::forget();
+    MailSuppressions::suppress('updates@kit.test', 'asked@example.test', 7, MailSuppressions::SOURCE_LINK);
+    MailSuppressions::suppress('updates@kit.test', 'asked@example.test', null, MailSuppressions::SOURCE_LINK);
+    [$code, $body] = $request('owner', '/@acme/settings/platform-mail?address=asked%40example.test');
+    $action = $body['props']['stops'][0]['send_again'] ?? [];
+    httpCheck($code === 200 && ($body['props']['lookup'] ?? null) === 'asked@example.test' && ($body['props']['lookupUrl'] ?? null) === '/@acme/settings/platform-mail' && array_column($body['props']['stops'] ?? [], 'workspace') === [null, '7'] && ($action['label'] ?? null) === 'Send them again' && ($action['method'] ?? null) === 'delete' && str_contains((string) ($action['confirm']['description'] ?? ''), 'asked@example.test'), 'Platform mail lists the stops a looked-up address holds, each with a confirmed "Send them again" (got '.$code.' '.json_encode($action).')');
+    $response = (function () use ($app, $people, $action) {
+        Auth::guard('web')->setUser($people['owner']);
+        $visit = Request::create('https://kit.test'.($action['url'] ?? ''), 'DELETE', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        $visit->setUserResolver(fn () => $people['owner']);
+        $app->instance('request', $visit);
+
+        return $app['router']->dispatch($visit);
+    })();
+    httpCheck(in_array($response->getStatusCode(), [302, 303], true) && str_ends_with((string) $response->headers->get('Location'), '/@acme/settings/platform-mail?address=asked%40example.test') && array_column(MailSuppressions::stops('asked@example.test'), 'workspace') === ['7'], 'its action removes only that stop (the platform\'s own mail; workspace 7\'s stays) and returns to the same lookup (got '.$response->getStatusCode().' '.$response->headers->get('Location').')');
+    [$code, $body] = $request('owner', '/@acme/settings/platform-mail?address=nobody%40example.test');
+    httpCheck($code === 200 && ($body['props']['stops'] ?? null) === [] && ($body['props']['lookup'] ?? null) === 'nobody@example.test', 'an address that stopped nothing lists nothing');
+    DB::table('mail_suppressions')->delete();
     echo 'Walked '.count($walked).' pages: '.implode(', ', array_keys($walked))."\n";
     echo "Kit settings and account page titles on a synthetic workspace host: HTTP on SQLite memory, the layout's documentTitle. The rendered <title> under a shell with its own title off is the browser job's.\n";
 } catch (Throwable $error) {

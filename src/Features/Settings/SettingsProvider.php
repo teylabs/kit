@@ -104,6 +104,6 @@ final class SettingsProvider extends ServiceProvider implements Contributes
                     });
                 },
             )
-            ->errors(['stale_settings' => 409, 'stale_mail_identity' => 409], ['stale_settings' => 'These settings changed since you opened the form. Reload and review the current values.', 'stale_mail_identity' => 'Email sending changed since you opened the form. Reload and review the current values.']);
+            ->errors(['stale_settings' => 409, 'stale_mail_identity' => 409, 'suppression_not_found' => 404], ['suppression_not_found' => 'That address no longer stops this sender: its emails already go.', 'stale_settings' => 'These settings changed since you opened the form. Reload and review the current values.', 'stale_mail_identity' => 'Email sending changed since you opened the form. Reload and review the current values.']);
     }
 }

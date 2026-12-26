@@ -13,6 +13,7 @@ use Tey\Kit\Features\Core\Principal;
 use Tey\Kit\Features\Core\RequestMemo;
 use Tey\Kit\Features\Workspaces\AdoptableTables;
 use Tey\Kit\Features\Workspaces\Workspaces;
+use Tey\Kit\Mail\MailSuppressions;
 
 /**
  * The platform's mail footer, set by its operators (Settings › Platform mail): the mailing address and the credit line at the foot of platform mail, over
@@ -106,6 +107,53 @@ final class PlatformMail
         app(Audit::class)->write($principal->actorId, (int) Workspaces::required()->getKey(), 'platform.mail.updated', ['fields' => array_keys(array_filter($values, fn (?string $value): bool => $value !== null))]);
 
         return self::saved();
+    }
+
+    /** What sendAgain() takes. */
+    public const SEND_AGAIN_FIELDS = ['address', 'sender', 'workspace'];
+
+    /**
+     * The "Stop these emails" stops an address holds, for an operator who looks it up because the person asked to get those emails again. Refuses anyone
+     * but an operator (`permission_denied`); an address that is not one lists nothing.
+     *
+     * @return list<array{id: int, sender: string, workspace: ?string, created_at: ?string}>
+     */
+    public static function stops(Principal $principal, string $address): array
+    {
+        if (! self::allows($principal)) {
+            throw new RuntimeException('permission_denied');
+        }
+
+        return filter_var(trim($address), FILTER_VALIDATE_EMAIL) === false ? [] : MailSuppressions::stops($address);
+    }
+
+    /**
+     * "Send them again": removes one stop, so that sender's guest and commercial mail reaches the address again, for a person who asked an operator for it. Refuses
+     * anyone but an operator (`permission_denied`), and a stop that isn't there (`suppression_not_found`), so a removal is never recorded for nothing. Recorded in
+     * the audit log (`platform.mail.unsuppressed`) and fired as MailUnsuppressed with the staff source and the operator.
+     *
+     * @param  array<string, mixed>  $input  `address`, `sender` and `workspace` (null or '' for the platform's own mail), as stops() lists them
+     */
+    public function sendAgain(Principal $principal, array $input): void
+    {
+        if (array_diff(array_keys($input), self::SEND_AGAIN_FIELDS) !== []) {
+            throw new RuntimeException('unknown_arguments');
+        }
+        if (! self::allows($principal)) {
+            throw new RuntimeException('permission_denied');
+        }
+        $data = Validator::make($input, [
+            'address' => ['required', 'string', 'email', 'max:254'],
+            'sender' => ['required', 'string', 'email', 'max:254'],
+            'workspace' => ['nullable', 'string', 'max:64'],
+        ])->validate();
+        $workspace = filled($data['workspace'] ?? null) ? (string) $data['workspace'] : null;
+        DB::transaction(function () use ($principal, $data, $workspace): void {
+            if (! MailSuppressions::unsuppress($data['sender'], $data['address'], $workspace, MailSuppressions::SOURCE_STAFF, $principal->actorId)) {
+                throw new RuntimeException('suppression_not_found');
+            }
+            app(Audit::class)->write($principal->actorId, (int) Workspaces::required()->getKey(), 'platform.mail.unsuppressed', ['sender' => mb_strtolower(trim($data['sender'])), 'address' => mb_strtolower(trim($data['address'])), 'workspace' => $workspace]);
+        });
     }
 
     /**

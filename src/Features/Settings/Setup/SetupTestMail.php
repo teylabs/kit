@@ -15,6 +15,6 @@ final class SetupTestMail extends Notification
 
     public function toMail(object $notifiable): FluentMailMessage
     {
-        return (new FluentMailMessage)->subject('Test mail from '.config('app.name'))->paragraph('This is a test from '.config('app.name').'\'s setup page. If it arrived, mail works.');
+        return (new FluentMailMessage)->subject('Test mail from '.config('app.name'))->preheader('Mail from '.config('app.name').' is working.')->paragraph('This is a test from '.config('app.name').'\'s setup page. If it arrived, mail works.');
     }
 }

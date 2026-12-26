@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+Minor release, with a **behaviour change**: `List-Unsubscribe` is now only the signed https link. The `mailto:` that pointed at the support address is gone, and an http `app.url` gets no header. It adds a transactional recipient type, a staff "Send them again" for a stopped address, and events for every stop and removal.
+
+Features affected: core (`FluentMailMessage::TRANSACTIONAL`, `Brand::mailFooterLines()`, `MailSuppressions::unsuppress()`, `stops()` and the `SOURCE_*` constants, `suppress()` taking a source and returning whether the stop is new, `MailSuppressed`, `MailUnsuppressed`, the https-only `List-Unsubscribe`, the stop page's wording) and settings (re-pinned `sha256:d36bc2fe…c395559e` → `sha256:03399527…efb05a0cd`: `Workspace/Settings/PlatformMail/Page.vue` gains Stopped emails, with its lookup and Send them again, and its credit hint no longer prints two full stops; `PlatformMail::stops()` and `sendAgain()`, the `DELETE settings/platform-mail/stops` route, the `suppression_not_found` code; Setup's test mail has a preheader). `EditPlatformMailViewModel` gains `lookup`, `lookupUrl` and `stops` (`MailStopView`); no other ViewModel changes shape.
+
+API: `MailSuppressions::suppress()` returns `bool` (it returned `void`) and takes `string $source = 'app'` and `?int $actorId` after the workspace.
+
+Routes: `DELETE /@{workspace}/settings/platform-mail/stops` (with settings, operators only).
+
+### Added
+
+- **Transactional mail: `recipient(FluentMailMessage::TRANSACTIONAL)`** ([docs/mail.md](docs/mail.md#the-footer)), for mail a person needs even after they stopped its sender, such as an invoice they're owed. The mailer never skips it for a "Stop these emails" stop. That is the only thing it skips. CASL 6(6) lifts only the need for consent, so identification and an unsubscribe mechanism still apply. Its footer keeps the support contact and the signed "Stop these emails" (or "Manage your account" when the stop route isn't registered), and it carries `List-Unsubscribe`. In production it is refused without the legal name, postal address and support contact, as account and guest mail are, and also when it has neither link. Only requested mail (a reset, an address check) is exempt from the refusal. It can't be `commercial()`; either order throws. There is no `despiteStop()` or other way to send other mail past a stop.
+  Checked by `composer test:mail-footer`: its footer in both parts with Sent for and List-Unsubscribe; sent to an address that stopped its sender, with no MailStopped; commercial refused in either order; an unknown type refused, naming the four; in production refused for each missing field; without the stop route, "Manage your account"; with neither link, refused while guest mail keeps its old rule.
+  Features affected: core
+- **Send them again** ([docs/mail.md](docs/mail.md)). Settings › Platform mail gains Stopped emails: an operator looks up an address, sees each sender it stopped, and removes one stop after a confirm. Each removal writes `platform.mail.unsuppressed` to the audit log with the operator, sender, address and workspace. A stop already gone is refused (`suppression_not_found`, 404), and anyone but an operator gets a 404. In code: `MailSuppressions::unsuppress($from, $address, $workspace, $source, $actorId)` and `MailSuppressions::stops($address)`.
+  Checked by `composer test:mail-identity` (a non-operator's 404 for the lookup and the removal, the lookup's order, the audit row, unknown arguments and a bad address refused, a removed stop refused the second time), `composer test:page-titles` (the rendered page lists both stops with a confirmed action whose DELETE removes only its own and returns to the lookup) and the browser suite (the confirm, the DELETE's query, axe with contrast at 1280 and 390px, light and dark).
+  Features affected: core, settings
+- **`MailSuppressed` and `MailUnsuppressed` events**, with `sender`, `address`, `workspace`, `source` (`link`, `staff`, `command`, `provider`, `app` or the host's own word) and `actorId`, so a host can log stops or sync them with its mail provider. A repeat stop, or the removal of a stop that isn't there, fires nothing; an empty source throws.
+  Checked by `composer test:mail-footer` (the link's POST and `kit:mail:suppress`, each with its source; a second POST fires nothing) and `composer test:mail-identity` (a provider's and a link's stop, the staff removal with the operator, nothing on a repeat or a missing stop).
+  Features affected: core
+
+### Changed
+
+- **`List-Unsubscribe` is the signed https link alone.** The `mailto:` to the support address is gone: a request by mail reached a person, not the stop, so a client's unsubscribe button seemed to work and stopped nothing. An `app.url` that isn't https gets no `List-Unsubscribe` or `List-Unsubscribe-Post`, as RFC 8058 asks; the footer's link still works.
+  What apps do: nothing, unless they record stops that arrive at the support address; keep doing that with `MailSuppressions::suppress(…, MailSuppressions::SOURCE_STAFF)` or `kit:mail:suppress`.
+  Checked by `composer test:mail-footer`: the header is `<https://…/mail/stop?…>` alone, and absent on an http `app.url` while the footer link stays.
+  Features affected: core
+
+### Fixed
+
+- **Platform mail's credit hint printed two full stops** after a legal name that already ends in one ("It must name Acme Inc.."). It now ends with one.
+  Checked by `composer test:mail-identity`, which evaluates the page's hint for "Acme Ltd.", "Acme Ltd" and no legal name, and the browser suite.
+  Features affected: settings
+- **Setup's test mail had no preview text.** It now has a preheader, hidden in the html part and left out of the text part.
+  Checked by `composer test:setup`.
+  Features affected: settings
+
 ## v0.190.1
 
 Patch release: a host can hold a workspace read only for its assistants with a bindable `WriteGuard`, and `kit:preflight` checks the mail footer whenever the kit's mail views are loaded, not only with `brand_mail` on. No default changes.

@@ -15645,10 +15645,21 @@ test('Email sending, Sign-off: one over 500 characters is refused with the error
 // Platform mail, for the platform's operators (PlatformMailController): the mailing address and credit line over the app's brand settings, each empty field
 // showing what it keeps as its placeholder. The store follows PlatformMail::save(): an empty field is saved as none, and a credit line must name the legal name.
 // An invented operator (Acme Ltd.): the kit names none.
-function platformMailForm() {
+function platformMailForm({ stops = [] } = {}) {
     const store = { mailing_address: null, credit_text: null };
+    // Stopped emails: the address looked up and what it stopped, as PlatformMailController lists them; Send them again (a DELETE) removes one.
+    const lookup = { address: stops.length ? 'asked@example.test' : '', stops: [...stops] };
+    const stopUrl = '/@acme/settings/platform-mail/stops';
     return {
         store,
+        lookup,
+        check: {
+            url: stopUrl,
+            run: () => {
+                lookup.stops.shift();
+                return { errors: {}, flash: { toast: { id: `t-${Math.random()}`, type: 'success', message: 'They’ll get these emails again.', from: 'send-again', style: 'pulse', duration: 4000 } } };
+            },
+        },
         form: 'PlatformMail',
         component: 'Workspace/Settings/PlatformMail/Page',
         save: '/@acme/settings/platform-mail',
@@ -15657,6 +15668,12 @@ function platformMailForm() {
             layout: { title: 'Platform mail' },
             mail: { ...store, default_credit: 'Acme, by Acme Ltd.', default_mailing_address: '1 Main St', contact: 'support@acme.test', legal_name: 'Acme Ltd.' },
             save: { label: 'Save', url: '/@acme/settings/platform-mail', method: 'put', key: 'save' },
+            lookup: lookup.address,
+            lookupUrl: '/@acme/settings/platform-mail',
+            stops: lookup.stops.map((stop) => ({
+                ...stop,
+                send_again: { label: 'Send them again', url: `${stopUrl}?address=asked%40example.test&sender=${encodeURIComponent(stop.sender)}&workspace=${stop.workspace ?? ''}`, method: 'delete', key: 'send-again', ariaLabel: `Send them again for ${stop.sender}`, confirm: { title: 'Send them again?', description: `${stop.sender} will email asked@example.test again. Do this only when they asked for it.`, label: 'Send them again' } },
+            })),
         }),
         accept: (body) => {
             const errors = {};
@@ -15668,6 +15685,34 @@ function platformMailForm() {
         },
     };
 }
+const platformStops = [
+    { sender: 'updates@acme.test', workspace: null, stopped_at: '2026-12-20 14:02:11' },
+    { sender: 'a-very-long-sender-address-for-a-workspace@mail.harbour-operations.example', workspace: '7', stopped_at: '2026-12-19 09:15:00' },
+];
+
+test('Platform mail, Stopped emails: a looked-up address lists each sender it stopped; Send them again asks first, then sends its DELETE and the row goes', async () => {
+    const platform = platformMailForm({ stops: platformStops });
+    await formsPage(platform, async ({ tab, posts, toast }) => {
+        const deletes = [];
+        tab.on('request', (request) => { if (request.method() === 'DELETE') deletes.push(request.url()); });
+        assert.equal(await tab.inputValue('#stop-lookup'), 'asked@example.test', 'the lookup keeps the address it looked up');
+        assert.equal(await tab.locator('[data-stop]').count(), 2, 'one row per stop');
+        assert.match(await tab.locator('[data-stop]').nth(1).innerText(), /workspace 7/, 'a workspace\'s stop names its workspace');
+        await tab.getByRole('button', { name: 'Send them again for updates@acme.test' }).click();
+        const dialog = tab.getByRole('alertdialog');
+        await dialog.waitFor();
+        assert.match(await dialog.innerText(), /updates@acme\.test will email asked@example\.test again/, 'it asks first, naming the sender and the address');
+        assert.equal(posts.length, 0, 'nothing is sent before the confirm');
+        if (formsShots) await tab.screenshot({ path: `${formsShots}/platform-mail-send-again-dialog.png` });
+        await dialog.getByRole('button', { name: 'Send them again' }).click();
+        assert.equal(await toast('They’ll get these emails again.'), 1);
+        assert.equal(posts.length, 1);
+        assert.equal(posts[0].method, 'DELETE');
+        assert.deepEqual(deletes.map((url) => new URL(url).search), ['?address=asked%40example.test&sender=updates%40acme.test&workspace='], 'the DELETE names the address, the sender and the (empty) workspace');
+        assert.equal(await tab.locator('[data-stop]').count(), 1, 'the row is gone after the visit');
+    });
+});
+
 const footerText = async (tab) => (await tab.innerText('[data-platform-mail-preview] [data-footer-sender]')).trim();
 
 test('Platform mail: each empty field shows what it keeps; typed, the footer Preview follows; saved, the values come back after the redirect and a reload', async () => {
@@ -15675,7 +15720,7 @@ test('Platform mail: each empty field shows what it keeps; typed, the footer Pre
     await formsPage(platform, async ({ tab, posts, toast, reload }) => {
         assert.equal(await tab.getAttribute('#platform-mailing-address', 'placeholder'), '1 Main St');
         assert.equal(await tab.getAttribute('#credit-text', 'placeholder'), 'Acme, by Acme Ltd.');
-        assert.match(await tab.innerText('#credit-text-description'), /It must name Acme Ltd\./, 'the credit line says it must name the legal name');
+        assert.equal((await tab.innerText('#credit-text-description')).trim(), 'Who sends the platform’s email. It must name Acme Ltd.', 'the credit line says it must name the legal name, with one full stop after "Acme Ltd."');
         assert.equal(await tab.locator('#credit-url').count(), 0, 'there is no credit link: line 2 is plain text');
         assert.equal((await tab.innerText('[data-footer-links]')).trim(), 'support@acme.test · Manage your account', 'line 1: the support address and Manage your account');
         assert.equal(await footerText(tab), 'Acme, by Acme Ltd. · 1 Main St', 'nothing saved: the brand settings\' footer');
@@ -15721,6 +15766,7 @@ test('Email sending and Platform mail at 1280 and 390px, light and dark: no page
             await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Harbour Ops, run by Acme Ltd.');
         }],
         ['platform-mail-empty', platformMailForm, async () => {}],
+        ['platform-mail-stops', () => platformMailForm({ stops: platformStops }), async () => {}],
     ]) {
         for (const dark of [false, true]) {
             for (const width of [1280, 390]) {
