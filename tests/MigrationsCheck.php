@@ -614,9 +614,12 @@ try {
     migrate($withConcierge);
     require_once __DIR__.'/fixtures/host-app/app/Models/User.php';
     config(['concierge' => require __DIR__.'/../config/defaults/concierge.php', 'concierge.models.user' => App\Models\User::class]);
+    // Concierge's index names are its own (before 0.20.5 one was 75 characters), so the 64-character check below covers only the kit's.
+    $kitIndexNames = $indexNames;
     foreach (['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at', 'create_signed_in_devices_table', 'stamp_tenant_tables', 'update_tables_to_descriptive_names', 'create_concierge_tenant_invitations_table', 'update_concierge_tenant_invitations_to_owner_invitations', 'create_concierge_support_access_tables'] as $published) {
         (require __DIR__.'/../vendor/tey/concierge/database/migrations/'.$published.'.php')->up();
     }
+    $indexNames = $kitIndexNames;
     $conciergeBare = unindexed();
     Schema::table('support_grants', fn ($t) => $t->index(['user_id', 'expires_at'], 'support_grants_by_user'));
     $fkIndexes = require PACKAGE.'/workspaces/'.FK_INDEXES[0].'.php';
