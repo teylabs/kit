@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Minor release: one new core migration, `2026_12_26_000104_add_missing_foreign_key_indexes`, indexes the 33 foreign keys the kit's and Concierge's migrations declared without one. No default, ViewModel, route or config changes.
+
+Features affected: core (the migration). It indexes tables of workspaces (`tags`, `taggables`, `flag_dismissals`, spatie's `role_has_permissions`), access, deliver and mcp, and Concierge's.
+
+### Fixed
+
+- **33 foreign keys had no index**, so on PostgreSQL and SQLite each delete of the workspace, user, membership or connection they point at scanned the table that holds them. MySQL and MariaDB index every foreign key themselves, so there the migration adds nothing. The new migration adds one index per key, under Laravel's name (`<table>_<column>_index`, cut to 63 characters with a hash only when an app's adopted table name is that long):
+  - kit (11): `role_has_permissions.role_id` (the column spatie's `permission.column_names.role_pivot_key` names), `workspace_entitlements.workspace_id`, `complimentary_grants.workspace_id`, `kit_delivery_recipients.workspace_id`, `kit_delivery_events.workspace_id`, `mcp_connections.workspace_id`, `mcp_intents.connection_id`, `mcp_runs.connection_id`, `tags.workspace_id`, `taggables.workspace_id`, `flag_dismissals.workspace_id`;
+  - Concierge (22): `member_invitations` `inviter_id`, `accepted_by_id`, `accepted_membership_id`, `revoked_by_id`; `membership_scopes` `invitation_id`, `invited_by_id`, `revoked_by_id`; `owner_invitations` `workspace_id`, `inviter_id`, `accepted_by_id`, `revoked_by_id`; `support_grants` `user_id`, `revoked_by_id`; `support_sessions` `workspace_id`, `user_id`, `operator_id`; `user_statuses` `invitation_id`, `deactivated_by_id`; `workspace_memberships` `invitation_id`, `suspended_by_id`, `removed_by_id`; `workspace_ownerships.previous_membership_id`.
+
+  It is safe to rerun and to run on large tables. It skips a table or column that isn't there (a feature that is off, Concierge's support access) and a key some index already covers: one whose leading columns are the key's, a unique one on a leading part of it, or one of its own name. A domain table the app adopted under its own name (`kit.tables`, `kit.models`) is indexed there. On PostgreSQL it runs outside a transaction and builds each index with `create index concurrently`, so writes carry on and no table is rewritten; an index a cut-off build left invalid is dropped and built again. On MySQL and MariaDB a secondary index is added in place. `down()` leaves the indexes.
+  What apps do: run `php artisan migrate`. Concierge's tables are indexed only where they exist when it runs, so an app that publishes Concierge's migrations after this one has run adds those indexes in a migration of its own (Concierge's own migrations are the place to fix this for new installs). tey/standards' `perf.defaults` preflight reads only the app's own `database/migrations`, not the kit's package migrations, so it keeps naming these keys until it reads them too.
+  Checked by `composer test:migrations`, on SQLite and PostgreSQL: with every feature migrated, every one of the kit's foreign keys (33, the 11 above among them) has an index, and the check names each one that doesn't (without this migration it fails, naming the 11). On an app with Concierge's published migrations run after the kit's, each of Concierge's 22 unindexed keys gets an index under Laravel's name, none is added beside an app's own covering index, and a second run adds nothing. By hand on PostgreSQL 17: an index marked invalid is dropped and rebuilt concurrently, and a rerun issues no statement. Not covered: MySQL and MariaDB (no index is added there, since each foreign key already has one), a consumer app, and a table large enough to time the build.
+  Features affected: core
+
 ## v0.190.1
 
 Patch release: a host can hold a workspace read only for its assistants with a bindable `WriteGuard`, and `kit:preflight` checks the mail footer whenever the kit's mail views are loaded, not only with `brand_mail` on. No default changes.
