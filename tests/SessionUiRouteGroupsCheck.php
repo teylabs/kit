@@ -3,6 +3,7 @@
 // session-ui's per-group route switches and the home route's name (`kit.home_name`) (`kit.routes.session-ui.<group> => false`, SessionUiRoutes) on synthetic hosts booted through the composition root, with
 // a host routes/web.php of its own: synthetic SQLite memory, no network. Covers registration, names, the host's own invitation route and the boot-time refusal.
 use Glhd\Gretel\Registry;
+use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Auth\User;
@@ -129,6 +130,14 @@ try {
     groupsCheck(($answer['shadowed'] ?? null) === true && str_starts_with($answer['answer'], 'an HTML page (200)'), 'kit:preflight\'s probe: on that host a /{page} catch-all is shadowed, an HTML page, not a 400 ('.json_encode($answer).')');
     // TrustHosts sets Symfony's trusted hosts statically: the hosts booted after these in this process trust every host again.
     Request::setTrustedHosts([]);
+    // A catch-all throttled by the host's own named limiter (RateLimiter::for()): the probe's in-memory limiter keeps the host's named limiters, so the page
+    // answers (shadowed) rather than a 500 read as not shadowed, and the app keeps its own limiter, named limiters and all, after the probe. One request a minute: /hello answers only if the probe spent nothing of it.
+    $throttled = groupsHost([], [], "\\Illuminate\\Support\\Facades\\RateLimiter::for('pages', fn () => \\Illuminate\\Cache\\RateLimiting\\Limit::perMinute(1));\nRoute::get('hello', fn () => 'hello')->middleware('throttle:pages');\nRoute::get('{page}', fn (string \$page) => 'host page '.\$page)->middleware('throttle:pages');\n");
+    $limiter = $throttled->make(RateLimiter::class);
+    $answer = $probe($throttled);
+    groupsCheck(($answer['shadowed'] ?? null) === true && str_starts_with($answer['answer'], 'an HTML page (200)'), 'kit:preflight\'s probe: a /{page} catch-all with throttle:pages (the host\'s RateLimiter::for(\'pages\')) is shadowed, an HTML page, not a 500 ('.json_encode($answer).')');
+    $hello = $throttled->make(\Illuminate\Contracts\Http\Kernel::class)->handle(Request::create('/hello'));
+    groupsCheck($throttled->make(RateLimiter::class) === $limiter && $limiter->limiter('pages') !== null && $hello->getStatusCode() === 200 && $throttled['config']->get('session.driver') === 'array' && $throttled['config']->get('cache.stores.kit-preflight-probe') === null, 'kit:preflight\'s probe: after it the app has the same rate limiter, with its named limiter pages, GET /hello (throttle:pages) answers 200 ('.$hello->getStatusCode().'), and no probe store is left in the cache config');
     groupsCheck($probe(groupsHost(['enabled' => false])) === null, 'kit:preflight\'s probe: with session-ui\'s routes off no form asks, so there is nothing to check');
     $hostSession = groupsHost(['check_path' => '/auth/session'], [], "Route::get('session', fn () => 'host session');\n");
     groupsCheck($probe($hostSession) === null, 'kit:preflight\'s probe: with check_path /auth/session beside the host\'s own /session, the check answers');
