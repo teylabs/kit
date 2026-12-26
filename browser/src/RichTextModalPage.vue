@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import Field from '@/components/Kit/Form/Field.vue';
-import InputRichText from '@/components/Kit/Form/InputRichText.vue';
+// The barrel's InputRichText: the async one, as a page that imports it from @kit/ui gets it.
+import { InputRichText } from '@kit/ui';
 import Modal from '@/components/Kit/Overlay/Modal.vue';
 import type { RichDocument } from '@/components/Kit/Form/richText';
 

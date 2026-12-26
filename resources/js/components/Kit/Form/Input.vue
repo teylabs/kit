@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useAttrs } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useAttrs } from 'vue';
 import { Input as BaseInput } from '@/components/ui/input';
 import { useFieldAria } from './fieldAria';
 import { useLocked } from './useLocked';
@@ -25,12 +25,23 @@ const aria = useFieldAria(attrs, () => props.invalid);
 const set = (value: unknown) => value !== undefined && value !== false;
 const locked = computed(() => lock.locked && !set(attrs.disabled));
 const field = ref<{ $el?: HTMLElement } | HTMLElement | null>(null);
+// Focused once the page has painted: focus() in the mount task forces a style and layout pass in the middle of it. By then the layout is clean, so the focus
+// (and the scroll that brings the field into view) costs nothing extra. A field gone by then (an instant visit away) is left alone.
+let paint = 0;
 onMounted(() => {
     if (!props.autofocus || set(attrs.readonly) || locked.value) return;
-    const el =
-        field.value && '$el' in field.value ? field.value.$el : field.value;
-    (el as HTMLElement | null | undefined)?.focus();
+    paint = requestAnimationFrame(() =>
+        setTimeout(() => {
+            const el =
+                field.value && '$el' in field.value
+                    ? field.value.$el
+                    : field.value;
+            if ((el as HTMLElement | null | undefined)?.isConnected)
+                (el as HTMLElement).focus();
+        }),
+    );
 });
+onBeforeUnmount(() => cancelAnimationFrame(paint));
 </script>
 <template>
     <BaseInput

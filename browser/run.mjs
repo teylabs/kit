@@ -13007,6 +13007,108 @@ test('the shell bar and the trail bar have no backdrop-filter when --shell-bar-b
     }
 });
 
+// ── The shell's late parts (shell.html?notifications=empty): global search and the bell mount after the first paint, each first a blank box of its own
+// size, so the bar never moves when they arrive (the search control's and the actions' widths are recorded from the first frame on); a part whose chunk
+// fails to load is a Reload button in its place (the Toaster's reload after a deploy held off, as on a page with unsaved changes) ─────────────────────────
+test('the shell mounts global search and the bell after the first paint, in boxes of their own size, so the bar does not move at 1280 or 390px', async () => {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 800 }]) {
+        const { context, tab } = await openInbox(viewport, 'empty', '', null, () => {
+            const seen = { loading: [], search: [], actions: [] };
+            window.kitLate = seen;
+            const watched = new WeakSet();
+            const sizes = new ResizeObserver((entries) => entries.forEach((entry) => seen[entry.target.matches('[data-shell-search]') ? 'search' : 'actions'].push(Math.round(entry.borderBoxSize[0].inlineSize))));
+            new MutationObserver(() => {
+                document.querySelectorAll('[data-shell-part-loading]').forEach((el) => !seen.loading.includes(el.dataset.shellPartLoading) && seen.loading.push(el.dataset.shellPartLoading));
+                document.querySelectorAll('[data-shell-search], [data-shell-actions]').forEach((el) => { if (!watched.has(el)) { watched.add(el); sizes.observe(el, { box: 'border-box' }); } });
+            }).observe(document, { childList: true, subtree: true });
+        });
+        try {
+            await tab.waitForSelector('[data-global-search]');
+            await tab.waitForSelector('[data-shell-notifications]');
+            await tab.waitForTimeout(300);
+            const late = await tab.evaluate(() => ({ ...window.kitLate, left: document.querySelectorAll('[data-shell-part-loading]').length }));
+            assert.deepEqual(late.loading.sort(), ['notifications', 'search'], `${viewport.width}: each part's box was drawn first`);
+            assert.equal(late.left, 0, `${viewport.width}: no box is left once the parts are in`);
+            assert.equal(new Set(late.search).size, 1, `${viewport.width}: the search control kept one width (${late.search.join(', ')})`);
+            assert.equal(new Set(late.actions).size, 1, `${viewport.width}: the actions kept one width (${late.actions.join(', ')})`);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+test('a shell part whose chunk fails to load is a Reload button in its place, named for the part, and it reloads the page', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        // The Toaster's own reload after a deploy would reload this clean page first; held off, as it is on a page with unsaved changes.
+        await context.addInitScript(() => window.addEventListener('vite:preloadError', (event) => event.stopImmediatePropagation()));
+        const tab = await context.newPage();
+        await tab.route(/GlobalSearch-[\w-]+\.js$/, (route) => route.abort());
+        await tab.goto(`${authUrl}shell.html?module=1`);
+        const reload = tab.getByRole('button', { name: 'Reload to load search' });
+        await reload.waitFor();
+        assert.equal(await tab.locator('[data-shell-search] [data-shell-part-failed="search"]').count(), 1, 'in the search control\'s place');
+        assert.equal(await tab.locator('[data-shell-part-loading]').count(), 0, 'no blank box is left');
+        const navigated = tab.waitForRequest((request) => request.isNavigationRequest() && request.frame() === tab.mainFrame());
+        await reload.click();
+        await navigated;
+    } finally {
+        await context.close();
+    }
+});
+
+// ── ⌘K and / while global search's chunk is still loading (shell.html?module=1, the chunk held): the Layout takes the key (prevented) and focuses search
+// once it lands, the field from lg and the sheet's field below; a key that opens nothing is left alone ──
+test('Ctrl+K while the search chunk is delayed is prevented, and search gets focus when the chunk lands, at 1280 and 390px', async () => {
+    for (const [width, field] of [[1280, '[data-global-search] input'], [390, '[data-search-sheet] input']]) {
+        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        try {
+            const tab = await context.newPage();
+            let release = () => {};
+            const held = new Promise((resolve) => { release = resolve; });
+            await tab.route(/GlobalSearch-[\w-]+\.js$/, async (route) => { await held; await route.continue(); });
+            await tab.goto(`${authUrl}shell.html?module=1`, { waitUntil: 'domcontentloaded' });
+            await tab.waitForSelector('[data-shell-part-loading="search"]');
+            const press = (init) => tab.evaluate((init) => { const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); document.body.dispatchEvent(event); return event.defaultPrevented; }, init);
+            assert.equal(await press({ key: 'x' }), false, `${width}: a key that opens nothing is left alone`);
+            assert.equal(await press({ key: 'k', ctrlKey: true }), true, `${width}: Ctrl+K during the delay is prevented`);
+            assert.equal(await tab.locator('[data-global-search]').count(), 0, `${width}: search is still loading`);
+            release();
+            await tab.waitForFunction((selector) => document.activeElement?.matches(selector), field, { timeout: 5000 });
+            // From then on GlobalSearch answers the key itself: once, not twice.
+            await tab.evaluate(() => document.activeElement.blur());
+            if (width === 390) await tab.keyboard.press('Escape');
+            assert.equal(await press({ key: 'k', ctrlKey: true }), true, `${width}: Ctrl+K once search is in`);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+// ── Sonner's stylesheet (shell.html?toast-driver=inertiaui): it loads only where Sonner renders, never under a bridged inertiaui driver ────────────────────
+test('the Toaster loads vue-sonner\'s stylesheet under the kit driver, and not under a bridged inertiaui driver', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        const tab = await context.newPage();
+        const sonnerSheet = () => tab.evaluate(() => [...document.styleSheets].some((sheet) => { try { return [...sheet.cssRules].some((rule) => rule.cssText.includes('--toast-icon-margin-start')); } catch { return false; } }));
+        await tab.goto(`${authUrl}shell.html?module=1&toasts`);
+        await tab.waitForSelector('[data-first-card]');
+        await tab.waitForFunction(() => [...document.styleSheets].some((sheet) => { try { return [...sheet.cssRules].some((rule) => rule.cssText.includes('--toast-icon-margin-start')); } catch { return false; } }));
+        await tab.evaluate(() => window.kitToastShow({ id: 'styled', type: 'success', message: 'Booking saved', duration: null }));
+        await tab.waitForSelector('[data-sonner-toast][data-mounted="true"]');
+        assert.equal(await sonnerSheet(), true, 'the kit driver: Sonner renders, with its stylesheet');
+        await tab.goto(`${authUrl}shell.html?module=1&toasts&toast-driver=inertiaui`);
+        await tab.waitForSelector('[data-first-card]');
+        await tab.evaluate(() => window.kitToastShow({ id: 'iui', type: 'success', message: 'Booking saved', duration: null }));
+        await tab.waitForSelector('[data-toast-id="iui"]');
+        await tab.waitForTimeout(300);
+        assert.equal(await sonnerSheet(), false, 'the inertiaui driver: no Sonner stylesheet');
+        assert.equal(await tab.locator('[data-sonner-toaster]').count(), 0, 'and no Sonner list');
+    } finally {
+        await context.close();
+    }
+});
+
 // ── The shell's --shell-top (shell.html?module=1&top): the pinned stack's height on the root, live, and what kit.css keeps out from under it ──────────────
 const shellTop = async (tab) => tab.evaluate(() => ({
     variable: document.documentElement.style.getPropertyValue('--shell-top'),
@@ -16298,6 +16400,33 @@ test('Profile, Date & time: Time zone then Time format under one heading; a pers
     });
 });
 
+// ── TimezoneSelect builds its zone list when it first opens: on the page it holds only the saved zone (Intl.supportedValuesOf is never asked), then the
+// whole list, the saved zone first ──
+test('TimezoneSelect builds its zone list on first open, not on mount: the page shows the saved zone with no list built, and opening lists every zone, the saved one first', async () => {
+    const profile = profileAccount();
+    profile.init = [() => {
+        window.kitZoneLists = 0;
+        const list = Intl.supportedValuesOf.bind(Intl);
+        Intl.supportedValuesOf = (key) => { if (key === 'timeZone') window.kitZoneLists++; return list(key); };
+    }];
+    await accountPage(profile, async ({ tab }) => {
+        const field = tab.getByRole('combobox', { name: /^Time ?zone$/ });
+        await field.waitFor();
+        assert.equal(await tab.locator('[data-clock-form] input[name=timezone]').inputValue(), 'Europe/London', 'the saved zone is shown');
+        assert.equal(await tab.evaluate(() => window.kitZoneLists), 0, 'no zone list is built on mount');
+        await field.click();
+        await tab.getByRole('option').first().waitFor();
+        const options = await tab.getByRole('option').allTextContents();
+        assert.equal(await tab.evaluate(() => window.kitZoneLists), 1, 'opening builds it once');
+        assert.ok(options.length > 300, `every zone is listed (${options.length})`);
+        assert.match(options[0].trim(), /^Europe\/London/, 'the saved zone leads');
+        await tab.keyboard.press('Escape');
+        await field.click();
+        await tab.getByRole('option').first().waitFor();
+        assert.equal(await tab.evaluate(() => window.kitZoneLists), 1, 'opening again builds nothing more');
+    });
+});
+
 test('Profile: an empty name is refused with the error inline on the Name field, and nothing is saved', async () => {
     const profile = profileAccount();
     await accountPage(profile, async ({ tab, posts }) => {
@@ -19163,6 +19292,38 @@ test('InputRichText in a server-driven modal at 375px: the "Link settings" sheet
             assert.equal(await modal.isVisible(), true, `${tag}: closing the sheet leaves the modal open`);
         });
     }
+});
+
+// ── The barrel's InputRichText (Note/Modal imports it from @kit/ui): its own chunk; while that loads (held here), a box of the field's resting height (one
+// toolbar row and the editor's minimum) holds its place; then it edits as before ──
+test('the barrel\'s async InputRichText holds its place while its chunk loads, at the field\'s resting height, then edits', async () => {
+    await selectModalPage({ width: 1280 }, async ({ tab }) => {
+        let release = () => {};
+        const held = new Promise((resolve) => { release = resolve; });
+        await tab.route(/InputRichText-[\w-]+\.js$/, async (route) => { await held; await route.continue(); });
+        await tab.getByRole('link', { name: 'New note' }).click();
+        const modal = tab.getByRole('dialog', { name: 'New note' });
+        const box = modal.locator('[data-rich-text-loading]');
+        await box.waitFor();
+        // offsetHeight: the modal is still scaling in.
+        const loading = await box.evaluate((el) => el.offsetHeight);
+        assert.equal(await modal.locator('[data-input-rich-text]').count(), 0, 'the field is still loading');
+        release();
+        const editor = modal.locator('[data-rich-text-content]');
+        await editor.waitFor();
+        await modal.getByRole('toolbar').waitFor();
+        // The field's resting height with its toolbar on one row (p-1 and border-b around one row of buttons); in this narrow modal the toolbar wraps,
+        // and only its extra rows are added when the field arrives.
+        const field = await modal.locator('[data-input-rich-text]').evaluate((el) => {
+            const toolbar = el.querySelector('[data-rich-text-toolbar]');
+            return el.offsetHeight - toolbar.offsetHeight + toolbar.querySelector('button').offsetHeight + 9;
+        });
+        assert.ok(Math.abs(field - loading) <= 2, `the box (${loading}px) is the field's height with one toolbar row (${field}px)`);
+        assert.equal(await box.count(), 0, 'the box is gone');
+        await editor.click();
+        await tab.keyboard.type('Survey notes');
+        assert.match(await modal.locator('[data-test-model]').textContent(), /Survey notes/, 'typing reaches its model');
+    });
 });
 
 // ── Settings › Security, Add a passkey (auth.html?auth=Workspace/Account/Security, on the real Inertia) ─────────────────────────────────────────────────────
@@ -24374,8 +24535,10 @@ const inboxItem = (id, title, url, minutes) => ({ id, type: 'App\\Notifications\
 // `extra` adds to the query (`&live=echo`, `&page`, `&notifications-page`, `&dark`); `items` replaces the two alerts. With `&notifications-page` the test also
 // answers /me/notifications as the server's Inbox::page() would: 20 a page under the `notifications` scroll prop, the next by `cursor`, `?filter=unread` the
 // unread ones, and a reset (a tab's visit) starting the list again; the first page goes in as window.kitNotificationsFirst. `gets` records each GET path.
-const openInbox = async (viewport, query, extra = '', items = null) => {
+const openInbox = async (viewport, query, extra = '', items = null, init = null) => {
     const context = await browser.newContext({ viewport });
+    // `init`: a script of the test's own that runs before the page's.
+    if (init) await context.addInitScript(init);
     const tab = await context.newPage();
     const errors = [];
     tab.on('pageerror', (error) => errors.push(error.message));

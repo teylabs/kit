@@ -198,7 +198,7 @@ $this->get('/dashboard')->assertNoToasts();
 
 ### What the shim can't keep
 
-- **The look.** Toasts render with the package's markup and theme (through its shadcn token map), not vue-sonner's rich colours. That's a visible change.
+- **The look.** Toasts render with the package's markup and theme (through its shadcn token map), not vue-sonner's rich colours. That's a visible change. Once the package's Toaster is handed over, the shell's Toaster no longer loads vue-sonner's stylesheet; under the `kit` driver it loads it on mount.
 - **The guardrails, outside kit calls.** The kit refuses destructive actions, unknown types and more than one action only in `Toast`. A toast made with the package's own `Toast` or the browser `toast()` (`ToastAction::make('Delete')->delete()`, say) isn't checked.
 - **Named Toasters.** The package also accepts named Toasters per toast. Kit calls never set them; `Toast::position()` is the kit's way to place one toast.
 - **Timing while away.** The package's own pause (hover, focus, hidden tab, blurred window, at least one more second on resume) replaces the kit's "start the timer when they're back".

@@ -2,6 +2,10 @@
 
 The Workspace Layout (`pages/Workspace/Layout.vue`, the shell feature) pins its top stack: the environment edge outside production, the bar, any [notices](#notices) under it, and the trail bar when `breadcrumbs` is `bar`. The SubNav strip and a "Back to …" strip scroll with the page and are not part of it.
 
+## What mounts after the first paint
+
+Global search and the notification bell mount after the first paint. The first frame draws a blank box the size of each, so the bar doesn't move when they arrive. The bell's box is NotificationCentre's own, drawn only where the bell will render. Search loads as its own chunk, requested as the Layout is created; ⌘K (Ctrl+K) or `/` pressed while it loads is held, and search gets focus when it arrives (the Layout calls GlobalSearch's exposed `focus()`). If the chunk fails to load, a Reload button takes its place. On a clean page, the Toaster's reload after a deploy usually reloads first. The switcher's and the account menu's contents mount only when opened. The pages in the bar are measured once on mount and again only when a size changes.
+
 ## `--shell-top`
 
 The shell publishes the stack's height on the root element as `--shell-top`, in whole pixels. One ResizeObserver, owned by the shell, keeps it current: the trail bar coming and going, a host's bar growing at a narrow width, a theme changing the mark. It is written only when the height changes, is `0px` while nothing is pinned (a guest without `guestHeader`), and is removed when the shell unmounts. Pages read the variable instead of measuring `[data-shell-top]` themselves.

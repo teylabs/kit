@@ -20,6 +20,8 @@ export { passkeySignInSupported, signInWithPasskey } from '@/components/Kit/Feed
 export { default as AppearanceToggle } from '@/components/Kit/Appearance/AppearanceToggle.vue';
 export { default as Toaster } from '@/components/Kit/Feedback/Toaster.vue';
 export { default as NotificationCentre } from '@/components/Kit/Feedback/NotificationCentre.vue';
+// The rich-text modal's (select-modal.html): the barrel's async InputRichText.
+export { default as InputRichText } from '@/components/Kit/Form/lazyRichText';
 export { default as NotificationCentreList } from '@/components/Kit/Feedback/NotificationCentreList.vue';
 export { default as NotificationPreferences } from '@/components/Kit/Feedback/NotificationPreferences.vue';
 export { default as SettingsSection } from '@/components/Kit/Layout/SettingsSection.vue';

@@ -17,20 +17,27 @@ export type NumberOptions = {
     negative?: 'minus' | 'parentheses';
 };
 export type NumberDefaults = { locale: string; currency?: string };
+// Whether Intl formats numbers in a locale, asked once per locale for the whole page: supportedLocalesOf is slow, and every money, number and amount field
+// asks it on mount.
+const supported = new Map<string, boolean>();
+const known = (locale?: string | null): string | undefined => {
+    if (!locale) return undefined;
+    let answer = supported.get(locale);
+    if (answer === undefined) {
+        try {
+            answer = Intl.NumberFormat.supportedLocalesOf(locale).length > 0;
+        } catch {
+            answer = false;
+        }
+        supported.set(locale, answer);
+    }
+    return answer ? locale : undefined;
+};
 // The host's defaults for money and percent: `kitNumber` (config kit.currency and the app locale, shared by the kit) wins, then the browser's language, then en-CA.
 export function numberDefaults(
     shared?: { locale?: string | null; currency?: string | null } | null,
     browser?: string | null,
 ): NumberDefaults {
-    const known = (locale?: string | null) => {
-        try {
-            return locale && Intl.NumberFormat.supportedLocalesOf(locale).length
-                ? locale
-                : undefined;
-        } catch {
-            return undefined;
-        }
-    };
     return {
         locale: known(shared?.locale) ?? known(browser) ?? 'en-CA',
         currency: shared?.currency || undefined,

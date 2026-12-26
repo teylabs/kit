@@ -35,6 +35,8 @@ function keydown(event: KeyboardEvent): void {
     event.preventDefault();
     void focus();
 }
+// The Layout focuses it through this when ⌘K or `/` came while its chunk was still loading.
+defineExpose({ focus });
 const stop = router.on('navigate', () => (sheet.value = false));
 onMounted(() => {
     window.addEventListener('keydown', keydown);

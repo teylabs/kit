@@ -1,6 +1,6 @@
 # InputRichText
 
-`InputRichText` (`Kit/Form/InputRichText`, exported from `@kit/ui`) is a rich-text field on tiptap. Its value is a `RichDocument`: a strict, portable subset of ProseMirror JSON that your app stores and your server can validate by the same rules.
+`InputRichText` (`Kit/Form/InputRichText`, exported from `@kit/ui`) is a rich-text field on tiptap. The barrel exports it as an async component, so tiptap loads in its own chunk when a field first renders; until then a box of the field's resting height (one toolbar row and the editor's minimum) holds its place, and a ref's `focus()` works only once the field has loaded. Import `@/components/Kit/Form/InputRichText.vue` directly to have it in a page's first paint or to focus it on mount. Its value is a `RichDocument`: a strict, portable subset of ProseMirror JSON that your app stores and your server can validate by the same rules.
 
 ```vue
 <script setup lang="ts">

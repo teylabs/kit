@@ -11,9 +11,9 @@ import ShellNotice from '@/components/Kit/Layout/ShellNotice.vue';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
 import { focusFirstInvalid } from '@/components/Kit/Form/formFrame';
 import Layout from '@/pages/Workspace/Layout.vue';
-import { NotificationCenter, NotificationList, initNotifications } from '@inertiaui/notifications-vue';
+import { NotificationCenter, NotificationList, initNotifications, Toaster as InertiaUIToaster, toast as inertiaUIToast } from '@inertiaui/notifications-vue';
 import NotificationsPage from '@/pages/Workspace/Notifications/Page.vue';
-import { bridgeNotificationCentre } from '@/components/Kit/Feedback/inertiaui';
+import { bridgeInertiaUIToasts, bridgeNotificationCentre } from '@/components/Kit/Feedback/inertiaui';
 import inter400 from '../../resources/fonts/files/inter-latin-400-normal.woff2?url';
 import inter500 from '../../resources/fonts/files/inter-latin-500-normal.woff2?url';
 import inter600 from '../../resources/fonts/files/inter-latin-600-normal.woff2?url';
@@ -256,6 +256,9 @@ const fonts = appBar
 // Workspace/Notifications/Page.vue in the Layout at /me/notifications, its first page of the `notifications` scroll prop from window.kitNotificationsFirst
 // (run.mjs sets it as the server's Inbox::page() would, and answers the page's own visits).
 const notifications = query.get('notifications');
+// `?toast-driver=inertiaui`: kit.toasts.driver `inertiaui`, with the package's Toaster and toast() handed over as an app's app.ts does.
+const toastDriver = query.get('toast-driver');
+if (toastDriver === 'inertiaui') bridgeInertiaUIToasts({ Toaster: InertiaUIToaster, toast: inertiaUIToast as never });
 const live = query.get('live');
 const listPage = query.has('notifications-page');
 type Listener = (payload: unknown) => void;
@@ -283,7 +286,7 @@ const Shown = { render: () => h(Layout, { shell: focusShell ?? state, subNav: qu
 const layout = listPage ? { documentTitle: 'Notifications', title: 'Notifications', breadcrumbs: [], navigation: [] } : module === null ? { documentTitle: 'Shell' } : { documentTitle: title, title, breadcrumbs, navigation: query.has('no-tabs') ? [] : sidebar ? billingGroups.map(([group]) => ({ label: group, items: items.filter((item) => (item as { group?: string }).group === group), nested: false, sidebar: true })) : [{ label: record ? null : sectionLabel, items, ...(query.has('module-pills') ? { variant: 'secondary' } : {}) }, ...(child ? [{ label: child.label, items: child.items, nested: true }] : [])], width: query.get('width'), navigationHeader: breakout ? { label: 'Back to Admin', url: '/@acme/admin', trail: true } : null };
 // `&environment`: outside production, the `environment` share the server sends (EnvironmentIndicator): the shell draws its 2px edge, named for a screen reader.
 const environment = query.has('environment') ? { environment: { label: 'Staging', colour: '#d97706' } } : {};
-(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...inbox, ...environment, ...(first?.props ?? {}), ...(query.has('toast-position') ? { kitToasts: { position: query.get('toast-position') } } : {}) }, ...(first ? { scrollProps: first.scrollProps, mergeProps: first.mergeProps } : {}), url: first ? '/me/notifications' : module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
+(window as unknown as { kitInitialPage: unknown }).kitInitialPage = { component: 'Shell', props: { errors: {}, layout, ...inbox, ...environment, ...(first?.props ?? {}), ...(query.has('toast-position') || toastDriver ? { kitToasts: { ...(query.has('toast-position') ? { position: query.get('toast-position') } : {}), ...(toastDriver ? { driver: toastDriver } : {}) } } : {}) }, ...(first ? { scrollProps: first.scrollProps, mergeProps: first.mergeProps } : {}), url: first ? '/me/notifications' : module === null ? navigation[current].url : (child?.items.find((item) => item.current) ?? items.find((item) => item.current)!).url, version: null, flash: {}, clearHistory: false, encryptHistory: false };
 void fonts.then(() => createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     resolve: (name: string) => (name === 'Auth/Login' ? SignIn : Shown),

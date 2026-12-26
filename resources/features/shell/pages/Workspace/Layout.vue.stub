@@ -2,9 +2,8 @@
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { ArrowLeft } from '@lucide/vue';
 import { UserMenu, WorkspaceSwitcher } from '@kit/shell';
-import { Breadcrumbs, NotificationCentre, PasskeyOffer, ShellNotices, Toaster } from '@kit/ui';
-import { computed, onBeforeUnmount, onMounted, provide, ref, useSlots, watch } from 'vue';
-import GlobalSearch from './Partials/GlobalSearch.vue';
+import { Breadcrumbs, NotificationCentre, PasskeyOffer, ShellNotices, Toaster, opensSearch } from '@kit/ui';
+import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, provide, ref, useSlots, watch } from 'vue';
 import PrimaryNav from './Partials/PrimaryNav.vue';
 import FocusShell from './Partials/FocusShell.vue';
 import { useDocumentTitle } from './Partials/documentTitle';
@@ -41,6 +40,50 @@ const page = usePage<{ layout?: { documentTitle: string; navigationHeader?: { la
 // page, which has none, still gets `{Page} · {Product}` rather than the host's bare fallback.
 useDocumentTitle(() => (props.documentTitle ? page.props.layout?.documentTitle : undefined));
 const ssr = typeof window === 'undefined';
+// Global search (the command palette) mounts after the first paint: the first frame draws a blank box of its size, so nothing moves when it arrives. Once
+// the page has painted (a later visit that mounts the Layout again, in an app that renders it on each page) nothing waits. On the server there is no paint
+// to wait for. The bell (NotificationCentre) defers its own panel the same way; the switcher's and the account menu's contents mount only when opened.
+const afterPaint = (): Promise<void> => (ssr || performance.getEntriesByType('paint').length > 0 ? Promise.resolve() : new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+// Search is its own chunk, requested now so it loads while the page paints, and mounted after the paint. If it fails to load (a deploy replaced it), a
+// Reload button takes its place; the Toaster's reload after a deploy usually gets there first. Its box has the control's own widths: the field from lg
+// (w-56, w-72 from xl), the sheet's 40px button below.
+const searchChunk = !ssr && app.value.search ? import('./Partials/GlobalSearch.vue') : null;
+// Handled by the loader a frame later; this only keeps a failure from being reported as unhandled meanwhile.
+searchChunk?.catch(() => undefined);
+const GlobalSearch = defineAsyncComponent({
+    loader: () => afterPaint().then(() => searchChunk ?? import('./Partials/GlobalSearch.vue')),
+    loadingComponent: defineComponent({ render: () => h('div', { class: 'h-10 w-10 lg:w-56 xl:w-72', 'aria-hidden': 'true', 'data-shell-part-loading': 'search' }) }),
+    errorComponent: defineComponent({
+        render: () =>
+            h('button', { type: 'button', class: 'flex min-h-11 shrink-0 items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-shell-bar-foreground hover:bg-shell-bar-foreground/10 focus-visible:ring-2 focus-visible:ring-shell-bar-foreground focus-visible:outline-none', 'data-shell-part-failed': 'search', onClick: () => window.location.reload() }, ['Reload', h('span', { class: 'sr-only' }, ' to load search')]),
+    }),
+    delay: 0,
+});
+// ⌘K (Ctrl+K) or `/` before search has mounted is not lost: the Layout runs GlobalSearch's own test (opensSearch), takes the key and focuses search once it
+// arrives. From then on GlobalSearch listens itself. While the chunk loads the ref holds the async wrapper, which has no focus().
+const search = ref<{ focus?: () => unknown } | null>(null);
+let searchWanted = false;
+const searchKey = (event: KeyboardEvent): void => {
+    if (search.value?.focus || !app.value.search) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const typing = Boolean(target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'));
+    const overlay = [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"], [role="menu"]')].some((element) => element.dataset.state !== 'closed' && element.getClientRects().length > 0);
+    if (!opensSearch(event, typing, overlay)) return;
+    event.preventDefault();
+    searchWanted = true;
+};
+if (!ssr) window.addEventListener('keydown', searchKey);
+watch(
+    () => search.value?.focus,
+    (focusSearch) => {
+        if (!focusSearch) return;
+        window.removeEventListener('keydown', searchKey);
+        if (searchWanted) void focusSearch();
+        searchWanted = false;
+    },
+    { flush: 'post' },
+);
+onBeforeUnmount(() => window.removeEventListener('keydown', searchKey));
 // Pages in this shell render their heading (the layout's `title`) and actions inside their <Page>, so it aligns with the content column.
 provide('kit.shell', true);
 // Where the trail is drawn: by each <Page> above its heading (`page`), or here as a full-width bar under the header (`bar`), the current page included.
@@ -50,36 +93,62 @@ provide('kit.shell.subnav', computed(() => props.subNav));
 // The bar's and the trail bar's backdrop blur come from the host's `--shell-bar-blur` and `--shell-subbar-blur`. Even `blur(0px)` gives the bar its own
 // compositing layer, repainted on every scroll frame, so the blur class is applied only when the token resolves to a length other than zero (read off the
 // element itself, and again when the root's class, style or data attributes change, as a theme switch does). Unset, empty or zero: no backdrop-filter at all.
+// Reading a token costs a style read, so the root's changes are read at most once a frame, and each token's last value is remembered with its answer:
+// a plain length is read from its text, a `calc()` with Typed OM, and only what neither can settle (a `calc()` mixing font units) on a hidden probe.
 const bar = ref<HTMLElement | null>(null);
 const subbar = ref<HTMLElement | null>(null);
 const barBlur = ref(false);
 const subbarBlur = ref(false);
+const lengthOf = (element: HTMLElement, value: string): number => {
+    const plain = /^\+?(\d*\.?\d+(?:e[+-]?\d+)?)[a-z%]*$/i.exec(value);
+    if (plain) return Number.parseFloat(plain[1]);
+    try {
+        return (globalThis as { CSSNumericValue?: { parse(text: string): { to(unit: string): { value: number } } } }).CSSNumericValue!.parse(value).to('px').value;
+    } catch {
+        // No Typed OM, or units it can't convert: resolve the length on a hidden probe, so `calc(0px)` counts as zero too.
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;visibility:hidden;height:0;';
+        probe.style.width = value;
+        element.appendChild(probe);
+        const width = Number.parseFloat(getComputedStyle(probe).width);
+        probe.remove();
+        return width;
+    }
+};
+const answers = new Map<string, [string, boolean]>();
 const blurs = (element: HTMLElement | null, token: string): boolean => {
     if (!element) return false;
     const value = getComputedStyle(element).getPropertyValue(token).trim();
-    if (value === '') return false;
-    // Resolve the token as a length (a `calc()` or `var()` included) on a hidden probe, so `calc(0px)` counts as zero too.
-    const probe = document.createElement('div');
-    probe.style.cssText = 'position:absolute;visibility:hidden;height:0;';
-    probe.style.width = value;
-    element.appendChild(probe);
-    const width = Number.parseFloat(getComputedStyle(probe).width);
-    probe.remove();
-    return !Number.isNaN(width) && width > 0;
+    const known = answers.get(token);
+    if (known && known[0] === value) return known[1];
+    // Empty, or not a length at all (a width can't take it): no blur, with nothing to resolve.
+    const answer = value !== '' && CSS.supports('width', value) && lengthOf(element, value) > 0;
+    answers.set(token, [value, answer]);
+    return answer;
 };
 const readBlur = () => {
     barBlur.value = blurs(bar.value, '--shell-bar-blur');
     subbarBlur.value = blurs(subbar.value, '--shell-subbar-blur');
 };
-// The trail bar mounts and unmounts with the page, so either element appearing reads again.
+// The trail bar mounts and unmounts with the page, so either element appearing reads again (on mount too: the bar appearing is the first read).
 watch([bar, subbar], readBlur, { flush: 'post' });
 let rootObserver: MutationObserver | null = null;
+let blurFrame = 0;
+const readSoon = () => {
+    if (blurFrame) return;
+    blurFrame = requestAnimationFrame(() => {
+        blurFrame = 0;
+        readBlur();
+    });
+};
 onMounted(() => {
-    readBlur();
-    rootObserver = new MutationObserver(readBlur);
+    rootObserver = new MutationObserver(readSoon);
     rootObserver.observe(document.documentElement, { attributes: true });
 });
-onBeforeUnmount(() => rootObserver?.disconnect());
+onBeforeUnmount(() => {
+    rootObserver?.disconnect();
+    cancelAnimationFrame(blurFrame);
+});
 // The pinned top stack's height (the environment edge, the bar, any notices and the trail bar), published on the root as `--shell-top` so a page's sticky element sits
 // flush under it (`sticky top-(--shell-top)`) and kit.css keeps scroll targets out from under it. One ResizeObserver, owned here: it follows the trail bar
 // coming and going, the bar growing at a narrow width and a theme changing the mark. Written in whole pixels and only on a change; 0px with nothing pinned.
@@ -153,7 +222,7 @@ onBeforeUnmount(() => {
                     </div>
                     <!-- Global search: only when the server sends it (the viewer may search this workspace). -->
                     <div v-if="app.search" :class="['flex min-w-0 items-center *:min-w-0 *:max-w-full *:*:max-w-full lg:shrink-[10000000000] lg:min-w-[var(--shell-bar-gives-floor,0px)]', $slots.bar ? '' : 'ml-auto']" data-shell-bar-gives data-shell-search>
-                        <GlobalSearch :search="app.search" />
+                        <GlobalSearch ref="search" :search="app.search" />
                     </div>
                     <div :class="['flex shrink-0 items-center gap-2', $slots.bar || app.search ? '' : 'ml-auto']" data-shell-actions>
                         <!-- The notification centre's bell (kit.notification_centre.enabled): in the bar at every width, never in the drawer. Off, or for a guest, it renders nothing. -->

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { computed, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import {
     configureNotificationCentreLive,
     inertiaUINotificationCentre,
@@ -21,6 +21,8 @@ import {
  * (`kitNotificationCentrePage`) is the panel's "View all notifications" link, the package's own `href`.
  * On a phone (under 40rem) kit.css drops the panel from under the shell's pinned top (`--shell-top`), sized to its content, so it never covers a ShellNotice,
  * and the footer adds a labelled Close (the package's sheet has none; Escape and a tap outside also close it).
+ * The package's component mounts after the page's first paint; until then a blank 44px box holds the bell's place, and only where the bell will render
+ * (on, with an inbox, and bridged), so nothing in the bar moves when it arrives.
  */
 const page = usePage<{
     kitNotificationCentre?: boolean;
@@ -39,6 +41,12 @@ watch(
     (live) => configureNotificationCentreLive(live),
     { immediate: true },
 );
+// Painted already (a later visit that mounts it again): nothing waits past the mount.
+const painted = ref(false);
+onMounted(() => {
+    if (performance.getEntriesByType('paint').length > 0) painted.value = true;
+    else requestAnimationFrame(() => setTimeout(() => (painted.value = true)));
+});
 const classes = {
     bell: 'size-11 rounded-full text-shell-bar-foreground hover:bg-shell-bar-foreground/10 hover:text-shell-bar-foreground aria-expanded:bg-shell-bar-foreground/10 aria-expanded:text-shell-bar-foreground focus-visible:ring-shell-bar-foreground',
     badge: 'top-1 inset-e-1',
@@ -46,9 +54,15 @@ const classes = {
 };
 </script>
 <template>
+    <span
+        v-if="NotificationCenter && !painted"
+        class="size-11 shrink-0"
+        aria-hidden="true"
+        data-shell-part-loading="notifications"
+    ></span>
     <component
         :is="NotificationCenter"
-        v-if="NotificationCenter"
+        v-else-if="NotificationCenter"
         :classes="classes"
         :href="page.props.kitNotificationCentrePage"
         placement="bottom-end"

@@ -2,7 +2,7 @@
 import { Link } from '@inertiajs/vue3';
 import { ChevronDown } from '@lucide/vue';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@kit/ui';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 /*
  * The current workspace's pages, with one active mark: aria-current plus an underline on the bar's edge. The nav measures itself: the pages that don't
@@ -51,6 +51,8 @@ function release(): void {
 // The controls shrink ten thousand times as readily as the room (the Layout's flex-shrink), so the flexbox takes the pages' width from them first and from
 // the room only once they are at their minimum; then the room is short of the pages and the split below sends the rest into More. The room's own minimum is
 // `least` (the current page and More), so the switcher, which shrinks a millionth as readily as the room, gives way only once the pages can give no more.
+// Writes and reads are batched, so the claim costs one layout however many controls there are: every control is freed at once, all their widths are read
+// together, then each gets its floor.
 function claim(box: HTMLElement, ruler: HTMLElement, total: number, least: number): void {
     const room = box.closest<HTMLElement>('[data-shell-nav-room]');
     if (!room || box.getClientRects().length === 0) {
@@ -64,15 +66,18 @@ function claim(box: HTMLElement, ruler: HTMLElement, total: number, least: numbe
     for (const control of claimed.controls) if (!controls.includes(control)) control.style.removeProperty('--shell-bar-gives-floor');
     room.style.flexBasis = `${total}px`;
     room.style.minWidth = `${least}px`;
-    for (const control of controls) {
-        // Its own width, read with nothing taken from it.
-        control.style.removeProperty('--shell-bar-gives-floor');
+    // Each control's own width, read with nothing taken from it: a control that cannot shrink takes its content's width whatever the others do.
+    const shrinks = controls.map((control) => {
         const shrink = control.style.flexShrink;
+        control.style.removeProperty('--shell-bar-gives-floor');
         control.style.flexShrink = '0';
-        const natural = control.getBoundingClientRect().width;
-        control.style.flexShrink = shrink;
-        control.style.setProperty('--shell-bar-gives-floor', `${Math.min(natural, floor)}px`);
-    }
+        return shrink;
+    });
+    const naturals = controls.map((control) => control.getBoundingClientRect().width);
+    controls.forEach((control, index) => {
+        control.style.flexShrink = shrinks[index];
+        control.style.setProperty('--shell-bar-gives-floor', `${Math.min(naturals[index], floor)}px`);
+    });
     claimed = { room, controls };
 }
 
@@ -84,7 +89,9 @@ function fit(): void {
     const widths = [...ruler.querySelectorAll<HTMLElement>('[data-measure-item]')].map((el) => el.getBoundingClientRect().width);
     const moreWidth = ruler.querySelector<HTMLElement>('[data-measure-more]')?.getBoundingClientRect().width ?? 0;
     // The row's own gap, read from the ruler, so a host's spacing scale counts.
-    const gap = Number.parseFloat(getComputedStyle(ruler.firstElementChild as HTMLElement).columnGap) || 0;
+    const row = ruler.firstElementChild as HTMLElement;
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+    seen.set(row, row.getBoundingClientRect().width);
     // Every page in the bar: their widths and the gaps between them, none after the last (no More follows it).
     const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(widths.length - 1, 0);
     const current = props.navigation.findIndex((item) => item.current);
@@ -92,6 +99,7 @@ function fit(): void {
     claim(box, ruler, total, Math.min(total, (widths[Math.max(current, 0)] ?? 0) + gap + moreWidth));
     // Read after the claim, so the room counts what the controls gave up.
     const available = box.getBoundingClientRect().width;
+    seen.set(box, available);
     if (total <= available + 0.5) {
         shown.value = Number.POSITIVE_INFINITY;
 
@@ -115,12 +123,16 @@ function fit(): void {
 }
 
 // The box and the ruler exist only while there are pages (v-if), so the observer follows them: a bar that mounts with no navigation, or loses and regains
-// it, observes the elements that are there now and measures again.
+// it, observes the elements that are there now and measures again. fit() runs once on mount, from this watcher (flush 'post', so the elements are laid out).
 let observer: ResizeObserver | null = null;
+// The widths fit() last read, per observed element: the observer's first callback (every observe() reports the current size) and any callback that only
+// repeats them change nothing, so they measure nothing.
+const seen = new WeakMap<Element, number>();
 // Never written in the observer's own callback (a ResizeObserver loop): fit() writes the room's flex-basis and the controls' floor, so it runs once in the
 // next frame. The floor below lg needs no frame: the Layout applies it only under the lg media query.
 let frame = 0;
-function schedule(): void {
+function schedule(entries: ResizeObserverEntry[] = []): void {
+    if (entries.length && entries.every((entry) => seen.get(entry.target) === (entry.borderBoxSize?.[0]?.inlineSize ?? entry.target.getBoundingClientRect().width))) return;
     if (typeof requestAnimationFrame === 'undefined') return fit();
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
@@ -139,13 +151,12 @@ watch(
             return;
         }
         observer = new ResizeObserver(schedule);
-        observer.observe(box);
-        if (ruler.firstElementChild) observer.observe(ruler.firstElementChild);
+        observer.observe(box, { box: 'border-box' });
+        if (ruler.firstElementChild) observer.observe(ruler.firstElementChild, { box: 'border-box' });
         fit();
     },
     { flush: 'post' },
 );
-onMounted(() => fit());
 onBeforeUnmount(() => {
     observer?.disconnect();
     if (frame) cancelAnimationFrame(frame);

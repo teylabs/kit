@@ -11,7 +11,6 @@ import {
     watchEffect,
 } from 'vue';
 import { Toaster as Sonner, toast } from 'vue-sonner';
-import 'vue-sonner/style.css';
 import { pageUnsaved } from '@/components/Kit/Form/formFrame';
 import { shellNotices } from '@/components/Kit/Layout/shellNotices';
 import { useStickyBars } from '@/components/Kit/Layout/stickyBars';
@@ -55,6 +54,8 @@ import {
  * (handed over with bridgeInertiaUIToasts) at the same resolved position and offsets, and still meets each kit toast's trigger, finding the rendered toast by
  * its `data-toast-id`. Anchored toasts stay on the kit's `toast` key and render here as the bubble. The package times its own toasts while the tab is away.
  * Before the app calls bridgeInertiaUIToasts, it warns once and renders the kit toasts from the package's list with Sonner.
+ * Sonner's stylesheet loads only where Sonner renders (not under a bridged `inertiaui` driver), requested as the Toaster is created; a Sonner toast waits for it.
+ * The shell is measured only when a toast is placed, and again on a resize, a visit or a notice only while one shows, never on mount.
  * Screen readers hear each kit toast from the kit's own two live regions, by its politeness (toastPoliteness): aria-live polite or assertive, with no
  * role, so a page's getByRole('alert') still finds only its own alert. Under Sonner, whose one region is always polite, that region is muted so each toast is
  * said once. inertiaui/notifications announces each toast itself at the politeness the kit hands it, so under that driver the kit's regions stay empty.
@@ -177,6 +178,23 @@ function trigger(from: string | undefined): HTMLElement | null {
     );
 }
 
+// Sonner's own stylesheet, requested as the Toaster is created wherever Sonner renders, so it comes with the page's own build rather than minutes later
+// from one a deploy may have replaced. A toast shown before it arrives would be unstyled, so show() waits for it; one that fails to load (the Toaster's
+// reload after a deploy then takes over) holds no toast back.
+const sonnerStyle: Promise<unknown> =
+    iui || typeof window === 'undefined'
+        ? Promise.resolve()
+        : import('vue-sonner/style.css').catch(() => undefined);
+// A toast on screen (Sonner's, the package's, or the anchored bubble): only then does a resize, a visit or a notice move one, so only then is the shell measured.
+const showing = () =>
+    bubble.value !== null ||
+    !!document.querySelector(
+        '[data-kit-toaster] [data-sonner-toast], .iui-toast-list [data-toast-id]',
+    );
+const remeasure = () => {
+    if (showing()) measureShell();
+};
+
 // The first page's flash arrives both on the page and as the router's first `flash` event (an equal copy): one toast per server id, not two.
 const fresh = toastGate();
 async function show(value: unknown, added = false): Promise<void> {
@@ -243,6 +261,7 @@ async function show(value: unknown, added = false): Promise<void> {
         if (el && plan.pulse) pulse(el);
         return;
     }
+    await sonnerStyle;
     const action = flashed.action;
     const timing = toastTiming(flashed.duration, isAway(document));
     // The toast keeps the position it was shown at: a sticky bar that registers or leaves right after (a form that reflows on save) flips `auto`, and an
@@ -358,17 +377,16 @@ onMounted(() => {
     media = window.matchMedia('(max-width: 39.99rem)');
     onMedia();
     media.addEventListener('change', onMedia);
-    window.addEventListener('resize', measureShell, { passive: true });
+    window.addEventListener('resize', remeasure, { passive: true });
     // A new page brings its own header: measured once it has rendered, for a toast that stays across the visit.
-    stopNavigate = router.on('navigate', () => void nextTick(measureShell));
+    stopNavigate = router.on('navigate', () => void nextTick(remeasure));
     // A ShellNotice coming or going moves the shell's pinned stack (the notices sit above its breadcrumb bar): measured again once it has rendered.
     watch(
         () => shellNotices.length,
-        () => void nextTick(measureShell),
+        () => void nextTick(remeasure),
     );
     document.addEventListener('pointerdown', onActivate, true);
     document.addEventListener('keydown', onActivate, true);
-    measureShell();
     const flashed = (flash: Record<string, unknown> | undefined) => {
         show(flash?.toast);
         // The package's list (its default flash key): its own Toaster adds them; here each kit toast meets its trigger and reaches `kit:toast`.
@@ -388,7 +406,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
     window.removeEventListener('kit:toast:show', onClientToast);
     media?.removeEventListener('change', onMedia);
-    window.removeEventListener('resize', measureShell);
+    window.removeEventListener('resize', remeasure);
     stopNavigate?.();
     document.removeEventListener('pointerdown', onActivate, true);
     document.removeEventListener('keydown', onActivate, true);

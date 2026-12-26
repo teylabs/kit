@@ -23,6 +23,8 @@ export default defineConfig({
 });
 ```
 
+The folder's own `package.json` (`"type": "module"`, `"sideEffects": ["**/*.css"]`) tells Vite that importing a component runs nothing else, so a build keeps only what your pages use from `@kit/ui`, with or without `kitImports()`. A synthetic page importing `Button` and `Input` from the barrel builds to 177 KB (705 KB of JavaScript and 15 KB of CSS before 0.191.0). `InputRichText` is an async component in the barrel: tiptap and ProseMirror load in their own chunk when a rich-text field first renders.
+
 `laravel-vite-plugin` adds `@` → `resources/js` after your own aliases, so `@/components/Kit` wins over it. If you write the aliases as an array, list `@/components/Kit` before any `@` entry of your own.
 
 `kitImports()` ([kit-imports.md](kit-imports.md)) comes from the package too:
