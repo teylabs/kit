@@ -82,7 +82,7 @@ final class MailSuppressions
     private static function record(array $scope, string $address, string $source, ?int $actorId): bool
     {
         // A workspace (or the stop scope) with a stop for the address under another From address has this one: nothing is recorded and nothing fires.
-        $added = ! ($scope['workspace'] !== '' && self::match($scope, $address)->exists()) && DB::table(self::TABLE)->insertOrIgnore([...$scope, 'address' => self::normal($address), 'created_at' => now()]) > 0;
+        $added = ! ($scope['workspace'] !== '' && self::match($scope, $address, recording: true)->exists()) && DB::table(self::TABLE)->insertOrIgnore([...$scope, 'address' => self::normal($address), 'created_at' => now()]) > 0;
         if ($added) {
             // After the commit (at once outside a transaction): a listener that syncs a provider never acts on a stop that a failed write rolled back.
             $event = new MailSuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId);
@@ -156,11 +156,13 @@ final class MailSuppressions
      * The stops that match: a workspace's by the workspace and the address alone, as the From it was recorded under may have changed since. Mail with no
      * workspace matches every host-scope stop (under the scope set now or any earlier one, so unsetting or renaming `kit.mail.stop_scope` drops none), and
      * its From address's own stops; under a host scope, every stop recorded per From address before it, whatever the From, as the company is the sender
-     * (CASL). `$lifting` (unsuppress()) without a scope lifts only that From address's stop.
+     * (CASL). `$lifting` (unsuppress()) without a scope lifts only that From address's stop. `$recording` (record()) and a `scope:` label other than the
+     * scope set now count only host-scope stops, never a per-From one: a host-scope stop is recorded even beside a per-From stop, so it holds once the scope
+     * is unset, and lifting an earlier scope's label never lifts a separate per-From stop.
      *
      * @param  array{sender: string, workspace: string}  $scope
      */
-    private static function match(array $scope, string $address, bool $lifting = false): Builder
+    private static function match(array $scope, string $address, bool $lifting = false, bool $recording = false): Builder
     {
         $query = DB::table(self::TABLE)->where('address', self::normal($address));
         // The range serves the (workspace, address) index under a binary collation; the LIKE keeps the match under one that ignores punctuation (an ICU or
@@ -175,7 +177,7 @@ final class MailSuppressions
             return $query->where('workspace', $scope['workspace']);
         }
 
-        return $query->where(fn (Builder $q) => $q->where('workspace', '')->orWhere($hostScoped));
+        return $query->where(fn (Builder $q) => $q->where($hostScoped)->when(! $recording && $scope['workspace'] === self::hostScope(), fn (Builder $q) => $q->orWhere('workspace', '')));
     }
 
     /**

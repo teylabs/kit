@@ -284,6 +284,21 @@ try {
     footerCheck(MailSuppressions::unsuppress('any@acme.test', 'late@example.test', 'scope:acme-co', MailSuppressions::SOURCE_STAFF) && $send(fn (FluentMailMessage $m) => $m->external()->from('quotes@acme.test', 'Acme'), 'late@example.test') !== null, 'a host-scope stop is lifted by its label, as stops() lists it');
     $labelRefused = fn (Closure $call): string => (string) rescue(fn (): string => is_object($call()) ? 'not refused' : 'not refused', fn (Throwable $e): string => $e->getMessage(), false);
     footerCheck(str_contains($labelRefused(fn () => (new FluentMailMessage)->forWorkspace('scope:acme-co')), 'never starts with "scope:"') && str_contains($labelRefused(fn () => (new FluentMailMessage)->forWorkspace('SCOPE:x')), 'never starts with') && str_contains($labelRefused(fn () => MailSuppressions::suppress('a@acme.test', 'b@example.test', 'scope:acme-co')), 'never starts with') && str_contains($labelRefused(fn () => MailSuppressions::suppressed('a@acme.test', 'b@example.test', 'scope:x')), 'never starts with'), 'a workspace key starting with "scope:" is refused, in forWorkspace(), suppress() and suppressed(), in any case');
+    // A per-From stop never stands in for a host-scope one when a stop is recorded, nor is lifted with an earlier scope's label.
+    config(['kit.mail.stop_scope' => null]);
+    MailSuppressions::suppress('pre@acme.test', 'e1@example.test');
+    config(['kit.mail.stop_scope' => 'acme-co']);
+    $http->handle(Request::create(MailSuppressions::url('other@acme.test', 'e1@example.test'), 'POST'));
+    config(['kit.mail.stop_scope' => null]);
+    footerCheck(DB::table('mail_suppressions')->where(['workspace' => 'scope:acme-co', 'address' => 'e1@example.test'])->exists() && $send(fn (FluentMailMessage $m) => $m->external()->from('third@acme.test', 'Acme'), 'e1@example.test') === null, 'E1: a reader with a per-From stop who stops again under the scope from another From gets a host-scope stop, which holds once the scope is unset');
+    MailSuppressions::suppress('pre@acme.test', 'e2@example.test');
+    config(['kit.mail.stop_scope' => 'acme-co']);
+    $oldLink = MailSuppressions::url('x@acme.test', 'e2@example.test');
+    config(['kit.mail.stop_scope' => null]);
+    $http->handle(Request::create($oldLink, 'POST'));
+    footerCheck(DB::table('mail_suppressions')->where(['workspace' => 'scope:acme-co', 'address' => 'e2@example.test'])->exists() && $send(fn (FluentMailMessage $m) => $m->external()->from('y@acme.test', 'Acme'), 'e2@example.test') === null, 'E2: with the scope unset, an old scope link beside a per-From stop records its host-scope stop, and mail from another From is skipped');
+    DB::table('mail_suppressions')->insert([['sender' => 'pre@acme.test', 'workspace' => '', 'address' => 'e3@example.test'], ['sender' => 'x@acme.test', 'workspace' => 'scope:acme-co', 'address' => 'e3@example.test']]);
+    footerCheck(MailSuppressions::unsuppress('x@acme.test', 'e3@example.test', 'scope:acme-co', MailSuppressions::SOURCE_STAFF) && DB::table('mail_suppressions')->where(['workspace' => '', 'sender' => 'pre@acme.test', 'address' => 'e3@example.test'])->exists() && $send(fn (FluentMailMessage $m) => $m->external()->from('pre@acme.test', 'Acme'), 'e3@example.test') === null && $send(fn (FluentMailMessage $m) => $m->external()->from('y@acme.test', 'Acme'), 'e3@example.test') !== null, 'E3: with no scope, Send them again on a scope row lifts only that row: the separate per-From stop stays and still skips its From');
     config(['kit.mail.stop_scope' => str_repeat('x', 59)]);
     footerCheck(str_contains((string) rescue(fn () => MailSuppressions::suppressed('invoices@acme.test', 'scoped@example.test'), fn (Throwable $e): string => $e->getMessage(), false), 'kit.mail.stop_scope is at most 58 characters'), 'a stop scope too long to store is refused, never cut');
     config(['kit.mail.stop_scope' => null]);
