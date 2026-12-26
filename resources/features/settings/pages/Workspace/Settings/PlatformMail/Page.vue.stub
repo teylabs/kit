@@ -6,7 +6,8 @@ import { Button, Dialog, Field, FormCard, Input, List, ListRow, Page, SettingsSe
 // Platform mail, for the platform's operators: the mailing address and credit line at the foot of the platform's email, over the app's brand settings.
 // Each field shows what an empty one keeps as its placeholder; nothing saved, mail reads as before. One Inertia <Form> in a FormCard (Save is a PUT visit),
 // and a Preview of the footer that follows the form as it is typed. Stopped emails: look up an address (a GET visit) to see each sender it stopped, and send
-// one sender's emails again when the person asked for it (the server's action, a DELETE visit confirmed in a Dialog first).
+// one sender's emails again when the person asked for it (the server's action, a DELETE visit confirmed in a Dialog first, its address,
+// sender and workspace in the body so the address never sits in a URL).
 const props = defineProps<Tey.Kit.Features.Settings.ViewModels.EditPlatformMailViewModel>();
 defineExpose({ props });
 const addressInput = ref(props.mail.mailing_address ?? '');
@@ -53,6 +54,9 @@ const creditHint = computed(() => (props.mail.legal_name === '' ? 'Who sends the
                     <span v-if="stop.stopped_at" class="text-muted-foreground text-sm">Stopped {{ stop.stopped_at }}</span>
                     <template #control>
                         <Form v-slot="{ submit, processing }" :action="stop.send_again.url" method="delete" :options="{ preserveScroll: true }">
+                            <input type="hidden" name="address" :value="lookup" />
+                            <input type="hidden" name="sender" :value="stop.sender" />
+                            <input type="hidden" name="workspace" :value="stop.workspace ?? ''" />
                             <Dialog :title="stop.send_again.confirm?.title ?? 'Send them again?'" :description="stop.send_again.confirm?.description ?? ''" :confirm-label="stop.send_again.confirm?.label ?? stop.send_again.label" @confirm="submit()">
                                 <Button type="button" variant="secondary" size="sm" :disabled="processing" :aria-label="stop.send_again.ariaLabel ?? undefined" data-send-again>{{ stop.send_again.label }}</Button>
                             </Dialog>

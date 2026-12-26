@@ -141,6 +141,39 @@ class HostOperatorNote extends Illuminate\Notifications\Notification
         return (new Tey\Kit\Mail\FluentMailMessage)->subject('Your statement')->paragraph('Your statement is ready.');
     }
 }
+/** A guest's mail (an on-demand recipient), with an optional Bcc copy. */
+class HostGuestNote extends Illuminate\Notifications\Notification
+{
+    public function __construct(private readonly ?string $bcc = null) {}
+
+    public function via(object $notifiable): array
+    {
+        return ['mail'];
+    }
+
+    public function toMail(object $notifiable): Tey\Kit\Mail\FluentMailMessage
+    {
+        $mail = (new Tey\Kit\Mail\FluentMailMessage)->external()->subject('Your report')->paragraph('Your report is ready.');
+
+        return $this->bcc === null ? $mail : $mail->bcc($this->bcc);
+    }
+}
+/** A host with brand_mail off that loads the kit's mail views itself, in its provider's boot(), to send per message with as(). */
+class HostAppendsMailViews extends ServiceProvider
+{
+    public function boot(): void
+    {
+        Tey\Kit\Mail\FluentMailMessage::appendMailPath(dirname(__DIR__).'/src/Features/../../resources/views/mail');
+    }
+}
+/** The same, appended only once every provider has booted (after the kit's own boot()). */
+class HostAppendsMailViewsLate extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->booted(fn () => Tey\Kit\Mail\FluentMailMessage::appendMailPath(dirname(__DIR__).'/resources/views/mail'));
+    }
+}
 function health(Application $app): ?string
 {
     try {
@@ -339,6 +372,60 @@ try {
     check(str_contains($output, 'its footer has no legal name (kit.brand.legal_name). '.$fix), 'outside production, the same host gets the warning with the same fix');
     $app['config']->set('mail.brand', Brand::mail());
     check(($app->make('kit.mail-problems'))() === [], 'the same host with mail.brand set from its complete config/brand.php (Brand::mail()): kit:preflight names no mail footer problem');
+
+    // "Stop these emails" wherever the kit's mail views are loaded: a host with brand_mail off that appends them gets the stop link, the skip and List-Unsubscribe
+    // (the listener, the kit.mail.stop route, the kit:: page and kit:mail:suppress), each registered once; a host that doesn't load them gets none of the four.
+    $stopHost = function (array $config, array $providers): Application {
+        // Artisan keeps its commands' registrations across apps in one process: forgotten, each host lists only what it registered itself.
+        Illuminate\Console\Application::forgetBootstrappers();
+        // A core-only host registers no workspace mail identity or saved footer; an earlier host's (settings) are static, so they go too.
+        Tey\Kit\Mail\FluentMailMessage::resolveIdentityUsing(null);
+        Tey\Kit\Mail\FluentMailMessage::platformFooterUsing(null);
+        $app = host(['core'], $config, $providers, 'Acme');
+        $app['env'] = 'local';
+        $app['config']->set(['app.url' => 'https://host.test', 'mail.default' => 'array', 'mail.mailers.array' => ['transport' => 'array']]);
+        file_put_contents($app->basePath('composer.json'), json_encode(['autoload' => ['psr-4' => ['App\\' => 'app/']]]));
+        (require dirname(__DIR__).'/database/migrations/core/2026_12_25_000103_create_mail_suppressions_table.php')->up();
+        Tey\Kit\Mail\MailSuppressions::forget();
+        $app['router']->getRoutes()->refreshNameLookups();
+
+        return $app;
+    };
+    $wiring = fn (Application $app): array => [
+        count(array_filter($app['router']->getRoutes()->getRoutes(), fn ($route): bool => $route->getName() === Tey\Kit\Mail\MailSuppressions::ROUTE)),
+        count(array_filter($app['events']->getRawListeners()[Illuminate\Mail\Events\MessageSending::class] ?? [], fn (mixed $listener): bool => $listener === [Tey\Kit\Mail\MailSuppressions::class, 'handle'])),
+        array_key_exists('kit:mail:suppress', $app->make(Kernel::class)->all()),
+        $app['view']->exists('kit::mail-stop'),
+    ];
+    $guestSend = function (Application $app, string $to, ?string $bcc = null): ?Symfony\Component\Mime\Email {
+        $before = count($app['mailer']->getSymfonyTransport()->messages());
+        (new Illuminate\Notifications\AnonymousNotifiable)->route('mail', $to)->notifyNow(new HostGuestNote($bcc));
+        $messages = iterator_to_array($app['mailer']->getSymfonyTransport()->messages());
+
+        return count($messages) > $before ? end($messages)->getOriginalMessage() : null;
+    };
+    $plainHost = $stopHost(['brand_mail' => false], []);
+    check($wiring($plainHost) === [0, 0, false, false], 'brand_mail false and the kit\'s mail views not loaded: no stop listener, route, page or kit:mail:suppress (got '.json_encode($wiring($plainHost)).')');
+    foreach (['in its provider\'s boot()' => HostAppendsMailViews::class, 'once every provider has booted' => HostAppendsMailViewsLate::class] as $when => $provider) {
+        $stopApp = $stopHost(['brand_mail' => false], [$provider]);
+        check($wiring($stopApp) === [1, 1, true, true], "brand_mail false, the kit's mail views appended {$when}: the stop listener, route, page and kit:mail:suppress are each registered once (got ".json_encode($wiring($stopApp)).')');
+        $mail = $guestSend($stopApp, 'client@example.test');
+        preg_match('~href="(https://host\.test/mail/stop\?[^"]+)"~', html_entity_decode((string) $mail?->getHtmlBody()), $link);
+        check(($link[1] ?? '') !== '' && $mail->getHeaders()->getHeaderBody('List-Unsubscribe') === '<'.$link[1].'>' && $mail->getHeaders()->getHeaderBody('List-Unsubscribe-Post') === 'List-Unsubscribe=One-Click', "{$when}: a guest mail carries the signed stop link and List-Unsubscribe with one-click POST");
+        $stopped = [];
+        $stopApp['events']->listen(Tey\Kit\Mail\MailStopped::class, function (Tey\Kit\Mail\MailStopped $event) use (&$stopped): void {
+            $stopped[] = [$event->addresses, $event->cancelled];
+        });
+        Tey\Kit\Mail\MailSuppressions::suppress('host@example.test', 'client@example.test');
+        check($guestSend($stopApp, 'client@example.test') === null && $stopped === [[['client@example.test'], true]], "{$when}: once that address stopped the sender, its guest mail is skipped and MailStopped says nothing was sent");
+        // A stopped To with a Bcc copy still present: the message goes to the Bcc alone, and MailStopped says so (cancelled false), so an app that records the
+        // send must count the To as not delivered.
+        $mail = $guestSend($stopApp, 'client@example.test', 'records@host.test');
+        check($mail !== null && $mail->getTo() === [] && array_map(fn ($a) => $a->getAddress(), $mail->getBcc()) === ['records@host.test'] && end($stopped) === [['client@example.test'], false], "{$when}: a stopped To with a Bcc still goes, to the Bcc only, and MailStopped reports the To skipped with cancelled false");
+        check($stopApp->make(Kernel::class)->call('kit:mail:suppress', ['address' => 'other@example.test', '--sender' => 'host@example.test']) === 0 && Tey\Kit\Mail\MailSuppressions::suppressed('host@example.test', 'other@example.test'), "{$when}: kit:mail:suppress runs");
+    }
+    $brandedStop = $stopHost(['brand_mail' => true], [HostAppendsMailViews::class]);
+    check($wiring($brandedStop) === [1, 1, true, true], 'brand_mail true with the views also appended by the host: each of the four still registered once (got '.json_encode($wiring($brandedStop)).')');
 
     // Nothing the kit schedules runs by default, and each runs on the pace its config names (schedule:list, as an app's scheduler reads it).
     $listed = function (Application $app): array {

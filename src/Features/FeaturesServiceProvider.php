@@ -285,14 +285,8 @@ final class FeaturesServiceProvider extends ServiceProvider
     private function bootBrand(bool $core): void
     {
         Brand::applyToMail();
-        // "Stop these emails" (core migrates its table): the signed stop route, and the send-time swap of its link that skips a stopped guest or commercial send.
         if ($core) {
-            Event::listen(MessageSending::class, [MailSuppressions::class, 'handle']);
-            $this->app->make(Registry::class)->routes(dirname(__DIR__).'/Mail/routes/mail.php', null);
-            // Its page is kit::mail-stop (mcp registers the same namespace for its own page; a second path to the same views is harmless).
-            $this->loadViewsFrom(dirname(__DIR__, 2).'/resources/views', 'kit');
-            // For a stop request that reached the support address (or a client's List-Unsubscribe mailto:).
-            $this->commands([SuppressMailCommand::class]);
+            $this->bootMailStop();
         }
         // For core's deploy preflight: the host's published mail views that replace the kit's (a published footer or layout drops the kit's footer, and with it
         // the operator's lines and the stop link).
@@ -316,6 +310,28 @@ final class FeaturesServiceProvider extends ServiceProvider
         Event::listen(MessageSending::class, [InlineBrandImages::class, 'handle']);
         // Appended: a host's published resources/views/vendor/mail keeps priority over the kit's branded views.
         FluentMailMessage::appendMailPath(dirname(__DIR__, 2).'/resources/views/mail');
+    }
+
+    /** Whether bootMailStop() has run: its listener, route, view path and command are registered once, however many ways they are asked for. */
+    private bool $mailStopBooted = false;
+
+    /**
+     * "Stop these emails" (core migrates its table): the send-time swap of its link that skips a stopped guest or commercial send and adds List-Unsubscribe, the
+     * signed stop route, its page's view namespace, and kit:mail:suppress. With branded mail (bootBrand()), or wherever the kit's mail views are loaded (a host
+     * with brand_mail off that appends them with FluentMailMessage::appendMailPath()), since their footer links the stop. Once only.
+     */
+    private function bootMailStop(): void
+    {
+        if ($this->mailStopBooted) {
+            return;
+        }
+        $this->mailStopBooted = true;
+        Event::listen(MessageSending::class, [MailSuppressions::class, 'handle']);
+        $this->app->make(Registry::class)->routes(dirname(__DIR__).'/Mail/routes/mail.php', null);
+        // Its page is kit::mail-stop (mcp registers the same namespace for its own page; a second path to the same views is harmless).
+        $this->loadViewsFrom(dirname(__DIR__, 2).'/resources/views', 'kit');
+        // For a stop request that reached the support address.
+        $this->commands([SuppressMailCommand::class]);
     }
 
     public function boot(): void
@@ -386,6 +402,14 @@ final class FeaturesServiceProvider extends ServiceProvider
         });
         if ($branded) {
             $this->bootBrand(in_array('core', $features, true));
+        } elseif (in_array('core', $features, true)) {
+            // Branded mail off, but a host may load the kit's mail views itself (appendMailPath(), in any provider's boot): judged once every provider has
+            // booted, the same realpath test preflight uses, and before the kit's routes load (below), so the stop route is among them.
+            $this->app->booted(function () use ($views): void {
+                if ($views()) {
+                    $this->bootMailStop();
+                }
+            });
         }
         // The domain models (kit.models): a configured class that is not a model with its contract, or a feature adopted in part, stops the boot in local
         // and testing and is logged elsewhere, where the kit falls back to nothing: each read through that model fails on its own.

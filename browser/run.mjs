@@ -15672,7 +15672,7 @@ function platformMailForm({ stops = [] } = {}) {
             lookupUrl: '/@acme/settings/platform-mail',
             stops: lookup.stops.map((stop) => ({
                 ...stop,
-                send_again: { label: 'Send them again', url: `${stopUrl}?address=asked%40example.test&sender=${encodeURIComponent(stop.sender)}&workspace=${stop.workspace ?? ''}`, method: 'delete', key: 'send-again', ariaLabel: `Send them again for ${stop.sender}`, confirm: { title: 'Send them again?', description: `${stop.sender} will email asked@example.test again. Do this only when they asked for it.`, label: 'Send them again' } },
+                send_again: { label: 'Send them again', url: stopUrl, method: 'delete', key: 'send-again', ariaLabel: `Send them again for ${stop.sender}`, confirm: { title: 'Send them again?', description: `${stop.sender} will email asked@example.test again. Do this only when they asked for it.`, label: 'Send them again' } },
             })),
         }),
         accept: (body) => {
@@ -15708,7 +15708,8 @@ test('Platform mail, Stopped emails: a looked-up address lists each sender it st
         assert.equal(await toast('They’ll get these emails again.'), 1);
         assert.equal(posts.length, 1);
         assert.equal(posts[0].method, 'DELETE');
-        assert.deepEqual(deletes.map((url) => new URL(url).search), ['?address=asked%40example.test&sender=updates%40acme.test&workspace='], 'the DELETE names the address, the sender and the (empty) workspace');
+        assert.deepEqual(deletes.map((url) => new URL(url).pathname + new URL(url).search), ['/@acme/settings/platform-mail/stops'], 'the DELETE\'s URL holds no address');
+        assert.deepEqual({ ...posts[0].body }, { address: 'asked@example.test', sender: 'updates@acme.test', workspace: '' }, 'its body names the address, the sender and the (empty) workspace');
         assert.equal(await tab.locator('[data-stop]').count(), 1, 'the row is gone after the visit');
     });
 });

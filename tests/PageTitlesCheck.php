@@ -66,6 +66,7 @@ use Tey\Kit\Features\FeaturesServiceProvider;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Kit\Features\Settings\Mail\PlatformMail;
 use Tey\Kit\Mail\MailSuppressions;
+use Tey\Kit\Features\Settings\Http\PlatformMailStopController;
 use Illuminate\Support\Facades\DB;
 use Tey\Kit\Features\Workspaces\Concerns\HasWorkspaces;
 use Tey\Kit\Features\Workspaces\Models\Workspace;
@@ -262,16 +263,23 @@ try {
     MailSuppressions::suppress('updates@kit.test', 'asked@example.test', null, MailSuppressions::SOURCE_LINK);
     [$code, $body] = $request('owner', '/@acme/settings/platform-mail?address=asked%40example.test');
     $action = $body['props']['stops'][0]['send_again'] ?? [];
-    httpCheck($code === 200 && ($body['props']['lookup'] ?? null) === 'asked@example.test' && ($body['props']['lookupUrl'] ?? null) === '/@acme/settings/platform-mail' && array_column($body['props']['stops'] ?? [], 'workspace') === [null, '7'] && ($action['label'] ?? null) === 'Send them again' && ($action['method'] ?? null) === 'delete' && str_contains((string) ($action['confirm']['description'] ?? ''), 'asked@example.test'), 'Platform mail lists the stops a looked-up address holds, each with a confirmed "Send them again" (got '.$code.' '.json_encode($action).')');
-    $response = (function () use ($app, $people, $action) {
+    httpCheck($code === 200 && ($body['props']['lookup'] ?? null) === 'asked@example.test' && ($body['props']['lookupUrl'] ?? null) === '/@acme/settings/platform-mail' && array_column($body['props']['stops'] ?? [], 'workspace') === [null, '7'] && ($action['label'] ?? null) === 'Send them again' && ($action['method'] ?? null) === 'delete' && str_contains((string) ($action['confirm']['description'] ?? ''), 'asked@example.test') && ($action['url'] ?? null) === '/@acme/settings/platform-mail/stops' && ! str_contains((string) ($action['url'] ?? ''), 'asked'), 'Platform mail lists the stops a looked-up address holds, each with a confirmed "Send them again" whose URL holds no address or query (got '.$code.' '.json_encode($action).')');
+    $stop = $body['props']['stops'][0];
+    $response = (function () use ($app, $people, $action, $stop) {
         Auth::guard('web')->setUser($people['owner']);
-        $visit = Request::create('https://kit.test'.($action['url'] ?? ''), 'DELETE', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        // The page's hidden inputs, in the body: the looked-up address, the sender and the workspace ('' for the platform's own mail).
+        $visit = Request::create('https://kit.test'.($action['url'] ?? ''), 'DELETE', ['address' => 'asked@example.test', 'sender' => $stop['sender'], 'workspace' => $stop['workspace'] ?? ''], server: ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
         $visit->setUserResolver(fn () => $people['owner']);
+        $visit->setLaravelSession($app['session.store']);
         $app->instance('request', $visit);
 
         return $app['router']->dispatch($visit);
     })();
-    httpCheck(in_array($response->getStatusCode(), [302, 303], true) && str_ends_with((string) $response->headers->get('Location'), '/@acme/settings/platform-mail?address=asked%40example.test') && array_column(MailSuppressions::stops('asked@example.test'), 'workspace') === ['7'], 'its action removes only that stop (the platform\'s own mail; workspace 7\'s stays) and returns to the same lookup (got '.$response->getStatusCode().' '.$response->headers->get('Location').')');
+    httpCheck(in_array($response->getStatusCode(), [302, 303], true) && str_ends_with((string) $response->headers->get('Location'), '/@acme/settings/platform-mail') && $app['session.store']->get(PlatformMailStopController::LOOKUP) === 'asked@example.test' && array_column(MailSuppressions::stops('asked@example.test'), 'workspace') === ['7'], 'its action removes only that stop (the platform\'s own mail; workspace 7\'s stays) and returns to the page with no query, the address flashed for the lookup (got '.$response->getStatusCode().' '.$response->headers->get('Location').')');
+    [$code, $body] = $request('owner', '/@acme/settings/platform-mail');
+    httpCheck($code === 200 && ($body['props']['lookup'] ?? null) === 'asked@example.test' && array_column($body['props']['stops'] ?? [], 'workspace') === ['7'], 'the page it returns to reads the flashed address and lists what is left (got '.$code.' '.json_encode($body['props']['lookup'] ?? null).')');
+    [$code, $body] = $request('owner', '/@acme/settings/platform-mail');
+    httpCheck($code === 200 && ($body['props']['lookup'] ?? null) === '' && ($body['props']['stops'] ?? null) === [], 'the flash lasts one visit: the next shows no lookup');
     [$code, $body] = $request('owner', '/@acme/settings/platform-mail?address=nobody%40example.test');
     httpCheck($code === 200 && ($body['props']['stops'] ?? null) === [] && ($body['props']['lookup'] ?? null) === 'nobody@example.test', 'an address that stopped nothing lists nothing');
     DB::table('mail_suppressions')->delete();

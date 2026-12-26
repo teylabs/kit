@@ -60,7 +60,8 @@ final class MailSuppressions
 
     /**
      * Stops that sender's guest and commercial mail to `$address`: the stop link's POST, `kit:mail:suppress` for a request that reached the support address, or
-     * the host (a provider's bounce, `SOURCE_PROVIDER`). True when the stop is new, which fires MailSuppressed with `$source`; a stop already there changes nothing.
+     * the host (a provider's bounce, `SOURCE_PROVIDER`). True when the stop is new, which fires MailSuppressed with `$source` once the transaction commits (at
+     * once outside one; never when it rolls back); a stop already there changes nothing.
      */
     public static function suppress(string $sender, string $address, int|string|null $workspace = null, string $source = self::SOURCE_APP, ?int $actorId = null): bool
     {
@@ -68,7 +69,9 @@ final class MailSuppressions
         $scope = self::scope($sender, $workspace);
         $added = DB::table(self::TABLE)->insertOrIgnore([...$scope, 'address' => self::normal($address), 'created_at' => now()]) > 0;
         if ($added) {
-            event(new MailSuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId));
+            // After the commit (at once outside a transaction): a listener that syncs a provider never acts on a stop that a failed write rolled back.
+            $event = new MailSuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId);
+            DB::afterCommit(fn () => event($event));
         }
 
         return $added;
@@ -76,7 +79,8 @@ final class MailSuppressions
 
     /**
      * Removes that stop, so the sender's guest and commercial mail reaches `$address` again: for a person who asked to get them again (Settings › Platform
-     * mail's "Send them again"), never on the sender's own say. True when a stop was removed, which fires MailUnsuppressed with `$source`; no stop, nothing fires.
+     * mail's "Send them again"), never on the sender's own say. True when a stop was removed, which fires MailUnsuppressed with `$source` once the transaction
+     * commits (never when it rolls back); no stop, nothing fires.
      */
     public static function unsuppress(string $sender, string $address, int|string|null $workspace = null, string $source = self::SOURCE_APP, ?int $actorId = null): bool
     {
@@ -85,7 +89,9 @@ final class MailSuppressions
         $scope = self::scope($sender, $workspace);
         $removed = self::$migrated && DB::table(self::TABLE)->where($scope)->where('address', self::normal($address))->delete() > 0;
         if ($removed) {
-            event(new MailUnsuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId));
+            // After the commit: a removal whose audit write fails rolls back, and no listener has lifted the address at the provider by then.
+            $event = new MailUnsuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId);
+            DB::afterCommit(fn () => event($event));
         }
 
         return $removed;

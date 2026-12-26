@@ -879,13 +879,40 @@ try {
     [$status] = $platform('member', 'DELETE', ['address' => 'asked@example.test', 'sender' => 'updates@kit.test', 'workspace' => ''], '/stops');
     httpCheck($status === 200 && ! MailSuppressions::suppressed('updates@kit.test', 'asked@example.test') && count($events) === 4 && MailSuppressions::stops('asked@example.test') === [], 'an empty workspace is the platform\'s own mail: its stop goes too, and the address holds none');
     httpCheck(MailSuppressions::suppress('updates@kit.test', 'asked@example.test', null, MailSuppressions::SOURCE_STAFF, $member) && ! MailSuppressions::suppress('updates@kit.test', 'ASKED@example.test', null, MailSuppressions::SOURCE_STAFF, $member) && count($events) === 5 && ! MailSuppressions::unsuppress('nobody@kit.test', 'asked@example.test') && count($events) === 5, 'a repeated stop fires nothing more, and nor does removing a stop that was never there');
+    // The events fire after the commit: a stop or a removal that rolls back fires nothing, so no listener lifts or blocks the address at a provider for it.
+    DB::table('mail_suppressions')->delete();
+    $count = count($events);
+    DB::beginTransaction();
+    MailSuppressions::suppress('updates@kit.test', 'rolled@example.test', null, MailSuppressions::SOURCE_PROVIDER);
+    $inside = count($events);
+    DB::rollBack();
+    httpCheck($inside === $count && count($events) === $count && ! MailSuppressions::suppressed('updates@kit.test', 'rolled@example.test'), 'a stop inside a transaction that rolls back fires no MailSuppressed, neither inside it nor after');
+    MailSuppressions::suppress('updates@kit.test', 'rolled@example.test', null, MailSuppressions::SOURCE_PROVIDER);
+    DB::beginTransaction();
+    MailSuppressions::unsuppress('updates@kit.test', 'rolled@example.test', null, MailSuppressions::SOURCE_STAFF, $member);
+    $inside = count($events);
+    DB::rollBack();
+    httpCheck($inside === $count + 1 && count($events) === $count + 1 && MailSuppressions::suppressed('updates@kit.test', 'rolled@example.test'), 'a removal inside a transaction that rolls back fires no MailUnsuppressed, and the stop stays');
+    DB::beginTransaction();
+    MailSuppressions::unsuppress('updates@kit.test', 'rolled@example.test', null, MailSuppressions::SOURCE_STAFF, $member);
+    $inside = count($events);
+    DB::commit();
+    httpCheck($inside === $count + 1 && end($events) === ['unsuppressed', 'updates@kit.test', 'rolled@example.test', null, 'staff', $member], 'a removal that commits fires MailUnsuppressed once the commit is done, not before');
+    // Send them again whose audit write fails: the removal rolls back and nothing fires.
+    MailSuppressions::suppress('updates@kit.test', 'rolled@example.test', null, MailSuppressions::SOURCE_PROVIDER);
+    $count = count($events);
+    DB::statement('ALTER TABLE audit_events RENAME TO audit_events_away');
+    [$status] = $platform('member', 'DELETE', ['address' => 'rolled@example.test', 'sender' => 'updates@kit.test', 'workspace' => ''], '/stops');
+    DB::statement('ALTER TABLE audit_events_away RENAME TO audit_events');
+    httpCheck($status >= 500 && count($events) === $count && MailSuppressions::suppressed('updates@kit.test', 'rolled@example.test'), 'Send them again whose audit write fails keeps the stop and fires no MailUnsuppressed (got '.$status.')');
+    DB::table('mail_suppressions')->delete();
     $threw = '';
     try {
         MailSuppressions::suppress('updates@kit.test', 'asked@example.test', null, '  ');
     } catch (InvalidArgumentException $error) {
         $threw = $error->getMessage();
     }
-    httpCheck(str_contains($threw, 'source') && count($events) === 5, 'a stop with no source is refused: every event says where it came from');
+    httpCheck(str_contains($threw, 'source') && count($events) === $count, 'a stop with no source is refused: every event says where it came from');
     DB::table('mail_suppressions')->delete();
     DB::table('operators')->where('actor_id', $member)->delete();
     [$status] = $platform('member', 'GET');

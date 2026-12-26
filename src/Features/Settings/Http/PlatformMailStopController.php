@@ -16,7 +16,10 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 #[AuthorizedBy(PlatformMail::class)]
 class PlatformMailStopController
 {
-    /** Removes one stop (PlatformMail::sendAgain()), then back to the same lookup. */
+    /** The session key the looked-up address is flashed under for the page Send them again returns to. */
+    public const LOOKUP = 'kit.platform-mail.lookup';
+
+    /** Removes one stop (PlatformMail::sendAgain()), then back to the same lookup. The address, sender and workspace come in the form body, never the URL. */
     public function destroy(Request $request, int $workspace): mixed
     {
         $user = $request->user();
@@ -33,6 +36,6 @@ class PlatformMailStopController
         }
         Toast::success('They’ll get these emails again.')->from('send-again');
 
-        return redirect(WorkspaceUrl::to($workspace, 'settings/platform-mail', 'settings').'?'.http_build_query(['address' => (string) $request->input('address', '')]));
+        return redirect(WorkspaceUrl::to($workspace, 'settings/platform-mail', 'settings'))->with(self::LOOKUP, (string) $request->input('address', ''));
     }
 }

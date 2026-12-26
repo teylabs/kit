@@ -39,13 +39,14 @@ class PlatformMailController
     {
         $principal = $this->principal($request);
         $view = PlatformMailView::of(PlatformMail::saved(), PlatformMail::defaults());
-        $lookup = mb_substr(trim((string) $request->query('address', '')), 0, 254);
+        // The lookup's GET, or the address Send them again flashed on its way back (never in the URL it redirects to).
+        $lookup = mb_substr(trim((string) $request->query('address', $request->hasSession() ? $request->session()->get(PlatformMailStopController::LOOKUP, '') : '')), 0, 254);
         $stops = $lookup === '' ? [] : PlatformMail::stops($principal, $lookup);
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json($request->has('address') ? ['address' => $lookup, 'stops' => $stops] : $view);
         }
         $url = WorkspaceUrl::to($workspace, 'settings/platform-mail', 'settings');
-        $sendAgain = fn (array $stop): MailStopView => new MailStopView($stop['sender'], $stop['workspace'], $stop['created_at'], new Action('Send them again', WorkspaceUrl::to($workspace, 'settings/platform-mail/stops', 'settings').'?'.http_build_query(['address' => $lookup, 'sender' => $stop['sender'], 'workspace' => $stop['workspace'] ?? '']), 'delete',
+        $sendAgain = fn (array $stop): MailStopView => new MailStopView($stop['sender'], $stop['workspace'], $stop['created_at'], new Action('Send them again', WorkspaceUrl::to($workspace, 'settings/platform-mail/stops', 'settings'), 'delete',
             confirm: ['title' => 'Send them again?', 'description' => $stop['sender'].' will email '.mb_strtolower($lookup).' again'.($stop['workspace'] !== null ? ' for workspace '.$stop['workspace'] : '').'. Do this only when they asked for it.', 'label' => 'Send them again'],
             key: 'send-again', ariaLabel: 'Send them again for '.$stop['sender']));
 
