@@ -88,6 +88,7 @@ return new class extends Migration
                 $t->foreignId('workspace_id')->constrained();
                 $t->string('kind');
                 $t->timestamp('revoked_at')->nullable();
+                $t->index('workspace_id');
             });
         }
         if (! Schema::hasTable('complimentary_grants')) {
@@ -100,6 +101,7 @@ return new class extends Migration
                 $t->unsignedBigInteger('revoked_by')->nullable();
                 $t->string('revocation_reason')->nullable();
                 $t->unique(['granted_by', 'intent_key']);
+                $t->index('workspace_id');
                 $t->string('reason');
                 $t->timestamp('expires_at');
                 $t->timestamp('revoked_at')->nullable();

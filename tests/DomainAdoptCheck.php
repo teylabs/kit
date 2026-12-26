@@ -409,6 +409,17 @@ try {
         }
     }
     check($drift === [] && in_array('deliveries', array_column(Schema::getForeignKeys('delivery_recipients'), 'foreign_table'), true), 'the created tables have the kit\'s columns exactly, and their foreign keys');
+    // Every foreign key has an index (one whose leading columns are the key's, or a unique one on a leading part of it): the kit's 0.191 index
+    // migrations can run before an adopt migration dated after them creates its tables, so the adopt migration indexes its own.
+    $unindexed = [];
+    foreach (array_diff(array_column(Schema::getTables(Schema::getCurrentSchemaName()), 'name'), ['users']) as $table) {
+        foreach (Schema::getForeignKeys($table) as $key) {
+            if (array_filter(Schema::getIndexes($table), fn (array $index): bool => array_slice($index['columns'], 0, count($key['columns'])) === $key['columns'] || ($index['unique'] && array_slice($key['columns'], 0, count($index['columns'])) === $index['columns'])) === []) {
+                $unindexed[] = $table.'('.implode(', ', $key['columns']).')';
+            }
+        }
+    }
+    check($unindexed === [], 'and every foreign key on the fresh database has an index (unindexed: '.implode(', ', $unindexed).')');
     [$code] = artisan($fresh, 'migrate:rollback', ['--force' => true, '--path' => glob($rootB.'/database/migrations/*_adopt_*.php'), '--realpath' => true]);
     check($code === 0 && array_filter(PAIRS, fn (string $to): bool => Schema::hasTable($to)) === [] && Schema::hasTable('workspaces'), 'rolling the adopt migrations back on the fresh database drops the tables they created, and nothing else');
 

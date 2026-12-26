@@ -46,7 +46,11 @@ const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '
 const EARLY_ACCESS_CONTACT = ['2026_12_07_001001_add_last_contacted_at_to_early_access_requests'];
 // 0.190 (core, so in every upgraded app): the "Stop these emails" suppressions (Tey\Kit\Mail\MailSuppressions), an infrastructure table created by the package alone.
 const MAIL_SUPPRESSIONS = ['2026_12_25_000103_create_mail_suppressions_table'];
-const UPGRADE_MIGRATIONS = ['2026_11_14_000304_rename_access_tables', '2026_11_14_000506_rename_session_ui_tables', ...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS];
+// 0.191: an index for each kit and Concierge foreign key that had none, one migration per feature with such keys (workspaces' covers its tables and
+// Concierge's), the newest migrations. Deliver's is not in FEATURES, so not in an upgraded app.
+const FK_INDEXES = ['2026_12_26_000213_add_missing_foreign_key_indexes', '2026_12_26_000306_add_missing_foreign_key_indexes', '2026_12_26_000610_add_missing_foreign_key_indexes'];
+const DELIVER_FK_INDEXES = ['2026_12_26_000903_add_missing_foreign_key_indexes'];
+const UPGRADE_MIGRATIONS = ['2026_11_14_000304_rename_access_tables', '2026_11_14_000506_rename_session_ui_tables', ...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS, ...FK_INDEXES];
 // Kept as they are: the domain tables (app-owned in 0.19), app_meta and app_adoptions (kit_meta and kit_adoptions before 0.43).
 const UNTOUCHED = ['app_meta', 'app_adoptions', 'kit_security_events', 'complimentary_grants', 'workspaces'];
 
@@ -183,6 +187,29 @@ function seed(string $table): void
     });
 }
 
+/**
+ * Each foreign key on the database's tables (but the host's users) that no index covers: none whose leading columns are the key's, nor a unique one on a
+ * leading part of it. PostgreSQL and SQLite never index a foreign key themselves, so each delete of the row it points at scans the table.
+ *
+ * @return list<string> table(columns)
+ */
+function unindexed(): array
+{
+    $bare = [];
+    foreach (array_diff(array_column(Schema::getTables(Schema::getCurrentSchemaName()), 'name'), ['users']) as $table) {
+        $indexes = Schema::getIndexes($table);
+        foreach (Schema::getForeignKeys($table) as $key) {
+            $covered = array_filter($indexes, fn (array $index): bool => array_slice($index['columns'], 0, count($key['columns'])) === $key['columns'] || ($index['unique'] && array_slice($key['columns'], 0, count($index['columns'])) === $index['columns']));
+            if ($covered === []) {
+                $bare[] = $table.'('.implode(', ', $key['columns']).')';
+            }
+        }
+    }
+    sort($bare);
+
+    return $bare;
+}
+
 /** @return list<array<string, mixed>> */
 function rows(string $table): array
 {
@@ -243,9 +270,9 @@ try {
     check($stubs !== [] && $baselines === $stubs, 'every package baseline is a catalog stub at the same feature, name and bytes ('.count($stubs).')');
     $others = array_map(fn (string $path): string => basename($path, '.php'), array_keys(array_diff_key($package, $baselines)));
     sort($others);
-    $expectedOthers = [...UPGRADE_MIGRATIONS, ...EARLY_ACCESS_CONTACT];
+    $expectedOthers = [...UPGRADE_MIGRATIONS, ...EARLY_ACCESS_CONTACT, ...DELIVER_FK_INDEXES];
     sort($expectedOthers);
-    check($others === $expectedOthers, 'the package\'s only other migrations are the 0.18 renames, one per feature, 0.23\'s signed_in_devices pair, 0.51\'s renames, 0.76\'s connection workspaces, 0.100\'s early-access contact date and 0.190\'s mail suppressions');
+    check($others === $expectedOthers, 'the package\'s only other migrations are the 0.18 renames, one per feature, 0.23\'s signed_in_devices pair, 0.51\'s renames, 0.76\'s connection workspaces, 0.100\'s early-access contact date, 0.190\'s mail suppressions and 0.191\'s foreign key indexes');
 
     // A fresh app on 0.18 (no copies): the package's migrations run once each, and end at the new names.
     $fresh = host();
@@ -351,12 +378,12 @@ try {
     $newNamesOnly = fn (): bool => array_filter(RENAMES, fn (string $to, string $from): bool => Schema::hasTable($from) || ! Schema::hasTable($to), ARRAY_FILTER_USE_BOTH) === [];
     seed('mcp_runs');
     $kernel = $late->make(Kernel::class);
-    // 0.190's and 0.76's package migrations (dated after these copies) are the newest, so they roll back first, with the last late copy after them.
-    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 1 + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS)]) === 0 && ! Schema::hasTable('mail_suppressions') && ! Schema::hasTable('mcp_connection_workspaces') && ! Schema::hasTable('mcp_runs') && ! Schema::hasTable('kit_mcp_runs') && Schema::hasTable('mcp_intents'), 'rolling back the last late copy drops the table it created, under its new name, and leaves the rest renamed');
-    check(migrate($late) === ['2026_12_01_000000_000604_create_kit_mcp_runs_table', ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS] && $newNamesOnly(), 'migrating it again creates it, and the database ends with the new names only');
+    // 0.191's, 0.190's and 0.76's package migrations (dated after these copies) are the newest, so they roll back first, with the last late copy after them.
+    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 1 + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS) + count(FK_INDEXES)]) === 0 && ! Schema::hasTable('mail_suppressions') && ! Schema::hasTable('mcp_connection_workspaces') && ! Schema::hasTable('mcp_runs') && ! Schema::hasTable('kit_mcp_runs') && Schema::hasTable('mcp_intents'), 'rolling back the last late copy drops the table it created, under its new name, and leaves the rest renamed');
+    check(migrate($late) === ['2026_12_01_000000_000604_create_kit_mcp_runs_table', ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS, ...FK_INDEXES] && $newNamesOnly(), 'migrating it again creates it, and the database ends with the new names only');
     // Every late copy of the features with renames (the newest migrations here), rolled back: not migrate:reset, since on PostgreSQL the audit key
     // onto workspaces blocks dropping it (README, Rolling back).
-    $steps = count(preg_grep('#/kit/(access|session-ui|mcp)/#', array_keys(copies('2026_12_01_000000')))) + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS);
+    $steps = count(preg_grep('#/kit/(access|session-ui|mcp)/#', array_keys(copies('2026_12_01_000000')))) + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS) + count(FK_INDEXES);
     check($kernel->call('migrate:rollback', ['--force' => true, '--step' => $steps]) === 0 && array_filter([...array_keys(RENAMES), ...RENAMES], fn (string $table): bool => Schema::hasTable($table)) === [], 'rolling back every late access, session-ui and mcp copy ('.$steps.') runs each down, and leaves no renamed table under either name');
     check(count(migrate($late)) === $steps && $newNamesOnly(), 'migrating them again ends with the new names only');
 
@@ -464,8 +491,8 @@ try {
     check(Schema::getColumnListing('signed_in_devices') === ['id', 'user_id', 'session_hash', 'session_id', 'browser', 'platform', 'ip_prefix', 'country', 'remembered', 'created_at', 'last_seen_at'], 'a fresh app creates signed_in_devices with its eleven columns, and none for a full IP, a user agent or a workspace');
     check($indexes === [[['last_seen_at'], false], [['session_hash'], true], [['user_id', 'last_seen_at'], false]] && array_column(Schema::getForeignKeys('signed_in_devices'), 'foreign_table') === ['users'] && array_column(Schema::getForeignKeys('signed_in_devices'), 'on_delete') === ['cascade'], 'with the session hash unique, the list and prune indexes, and a cascading foreign key to users'.json_encode($indexes));
     $kernel = $devices->make(Kernel::class);
-    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 5 + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS)]) === 0 && ! Schema::hasTable('signed_in_devices') && ! Schema::hasTable('mcp_connection_workspaces') && ! Schema::hasTable('mail_suppressions') && Schema::hasTable('kit_mcp_runs') && Schema::hasTable('connections') && Schema::hasTable('entitlements'), 'rolling back the last ones (the mcp rename, the devices pair, 0.51\'s renames, 0.76\'s connection workspaces and 0.190\'s mail suppressions) drops signed_in_devices');
-    check(migrate($devices) === [...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS] && Schema::hasTable('signed_in_devices') && Schema::getForeignKeys('signed_in_devices') !== [], 'migrating again creates it once more, with its foreign key');
+    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 5 + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS) + count(FK_INDEXES)]) === 0 && ! Schema::hasTable('signed_in_devices') && ! Schema::hasTable('mcp_connection_workspaces') && ! Schema::hasTable('mail_suppressions') && Schema::hasTable('kit_mcp_runs') && Schema::hasTable('connections') && Schema::hasTable('entitlements'), 'rolling back the last ones (the mcp rename, the devices pair, 0.51\'s renames, 0.76\'s connection workspaces and 0.190\'s mail suppressions) drops signed_in_devices');
+    check(migrate($devices) === [...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS, ...FK_INDEXES] && Schema::hasTable('signed_in_devices') && Schema::getForeignKeys('signed_in_devices') !== [], 'migrating again creates it once more, with its foreign key');
     $own = host(['database/migrations/0001_01_01_000001_create_signed_in_devices_table.php' => "<?php\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration\n{\n    public function up(): void\n    {\n        Illuminate\\Support\\Facades\\Schema::create('signed_in_devices', function (\$t) { \$t->id(); \$t->string('push_token'); });\n    }\n};\n"]);
     $refusal = null;
     try {
@@ -492,8 +519,8 @@ try {
     check($refusal === null && array_intersect(DEVICE_MIGRATIONS, $ran) === DEVICE_MIGRATIONS, 'with Concierge\'s signed_in_devices already there, migrate runs the kit\'s devices pair ('.$refusal.')');
     check(rows('signed_in_devices') === $device && array_column(Schema::getForeignKeys('signed_in_devices'), 'columns') === [['user_id']], 'and keeps Concierge\'s table, its row and its one foreign key on user_id'.json_encode(array_column(Schema::getForeignKeys('signed_in_devices'), 'columns')));
     $kernel = $concierge->make(Kernel::class);
-    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 5 + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS)]) === 0 && ! Schema::hasTable('mcp_connection_workspaces') && rows('signed_in_devices') === $device && count(Schema::getForeignKeys('signed_in_devices')) === 1, 'rolling the kit\'s devices pair back leaves Concierge\'s table, its row and its foreign key');
-    check(migrate($concierge) === [...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS] && rows('signed_in_devices') === $device, 'and migrating again keeps them');
+    check($kernel->call('migrate:rollback', ['--force' => true, '--step' => 5 + count(CONNECTION_WORKSPACES) + count(MAIL_SUPPRESSIONS) + count(FK_INDEXES)]) === 0 && ! Schema::hasTable('mcp_connection_workspaces') && rows('signed_in_devices') === $device && count(Schema::getForeignKeys('signed_in_devices')) === 1, 'rolling the kit\'s devices pair back leaves Concierge\'s table, its row and its foreign key');
+    check(migrate($concierge) === [...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS, ...FK_INDEXES] && rows('signed_in_devices') === $device, 'and migrating again keeps them');
     // A key on user_id that is not the kit's (one that sets null on delete, alone or beside the kit's) is refused, and the table, its keys and its
     // row stay as they were.
     $otherKeys = [
@@ -541,8 +568,10 @@ try {
     // MySQL and MariaDB, which refuse a name past 64 characters (PostgreSQL cuts it to 63, SQLite keeps it, so neither run here fails on its own).
     $every = host([], ['features' => array_map('basename', glob(__DIR__.'/../resources/features/*', GLOB_ONLYDIR))]);
     $ran = migrate($every);
-    // Core's mail suppressions (0.190) are the newest migration, so they roll back with the rest.
-    $base = array_values(array_diff(['0001_01_01_000000_create_users_table', ...array_map(fn (string $file): string => basename($file, '.php'), [...listed($every, 'core'), ...listed($every, 'workspaces')])], MAIL_SUPPRESSIONS));
+    $foreignKeys = array_sum(array_map(fn (string $table): int => count(Schema::getForeignKeys($table)), array_column(Schema::getTables(Schema::getCurrentSchemaName()), 'name')));
+    check($foreignKeys > 30 && unindexed() === [], 'with every feature migrated, each of the kit\'s '.$foreignKeys.' foreign keys has an index (unindexed: '.implode(', ', unindexed()).')');
+    // Core's mail suppressions (0.190) and workspaces' foreign key indexes (0.191) are the newest migrations, so they roll back with the rest.
+    $base = array_values(array_diff(['0001_01_01_000000_create_users_table', ...array_map(fn (string $file): string => basename($file, '.php'), [...listed($every, 'core'), ...listed($every, 'workspaces')])], [...MAIL_SUPPRESSIONS, ...FK_INDEXES]));
     check($every->make(Kernel::class)->call('migrate:rollback', ['--force' => true, '--step' => count(array_diff($ran, $base))]) === 0 && $every['db']->table('migrations')->pluck('migration')->all() === array_values(array_intersect($ran, $base)), 'every feature migrates on one fresh database and rolls back to core and workspaces ('.count($ran).' migrations)');
     // What a run of finalize's 000801 on MySQL or MariaDB left before its index was named: kit_finalize_confirmations and its foreign key, no index (error
     // 1059), the migration unrecorded. migrate again adds the index under its name; a table by that name with other columns stops it, naming them.
@@ -566,6 +595,38 @@ try {
     $confirmations(['other' => 10]);
     $refused = rescue(fn () => migrate($every), fn (Throwable $error): string => $error->getMessage(), false);
     check(is_string($refused) && str_contains($refused, 'kit_finalize_confirmations already exists with the columns') && str_contains($refused, 'other') && ! Schema::hasTable('kit_finalizations'), 'a kit_finalize_confirmations of another shape stops 000801 before it creates anything, naming its columns');
+
+    // 0.191, a feature at a time: an app on core alone has every key indexed; turning on workspaces, mcp, access and deliver (with finalize, which it
+    // needs) later, their own migrations index their tables, though none of those tables existed at the first migrate.
+    $later = host([], ['features' => ['core']]);
+    migrate($later);
+    check(! Schema::hasTable('role_has_permissions') && ! Schema::hasTable('tags') && unindexed() === [], 'an app on core alone has an index on each of its foreign keys (unindexed: '.implode(', ', unindexed()).')');
+    $kitConfig = require $later->configPath('kit.php');
+    file_put_contents($later->configPath('kit.php'), '<?php return '.var_export(['features' => ['core', 'workspaces', 'mcp', 'access', 'finalize', 'deliver']] + $kitConfig, true).';');
+    $later = Application::configure($later->basePath())->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([FeaturesServiceProvider::class])->create();
+    $later->make(Kernel::class)->bootstrap();
+    $ran = migrate($later);
+    check(array_values(array_intersect($ran, [...FK_INDEXES, ...DELIVER_FK_INDEXES])) === [...FK_INDEXES, ...DELIVER_FK_INDEXES] && Schema::hasTable('tags') && Schema::hasTable('mcp_runs') && Schema::hasTable('kit_delivery_events') && unindexed() === [], 'with workspaces, mcp, access and deliver turned on later, their own migrations index their tables (unindexed: '.implode(', ', unindexed()).')');
+
+    // 0.191 on an app with Concierge's tables (its migrations as published, after the kit's, support access and owner invitations on): each of
+    // Concierge's foreign keys gets an index, but where one already covers it (an app's own, under its own name); a second run adds none.
+    $withConcierge = host();
+    migrate($withConcierge);
+    require_once __DIR__.'/fixtures/host-app/app/Models/User.php';
+    config(['concierge' => require __DIR__.'/../config/defaults/concierge.php', 'concierge.models.user' => App\Models\User::class]);
+    foreach (['create_concierge_tables', 'create_concierge_user_accounts_table', 'update_concierge_invitations_with_message', 'update_concierge_invitations_with_acceptor', 'update_concierge_invitations_with_scope', 'update_concierge_tables_to_plain_names', 'update_invitations_with_send_failed_at', 'create_signed_in_devices_table', 'stamp_tenant_tables', 'update_tables_to_descriptive_names', 'create_concierge_tenant_invitations_table', 'update_concierge_tenant_invitations_to_owner_invitations', 'create_concierge_support_access_tables'] as $published) {
+        (require __DIR__.'/../vendor/tey/concierge/database/migrations/'.$published.'.php')->up();
+    }
+    $conciergeBare = unindexed();
+    Schema::table('support_grants', fn ($t) => $t->index(['user_id', 'expires_at'], 'support_grants_by_user'));
+    $fkIndexes = require PACKAGE.'/workspaces/'.FK_INDEXES[0].'.php';
+    $fkIndexes->up();
+    $indexed = fn (): array => array_merge(...array_map(fn (string $table): array => array_column(Schema::getIndexes($table), 'columns', 'name'), array_column(Schema::getTables(Schema::getCurrentSchemaName()), 'name')));
+    $once = $indexed();
+    check(count($conciergeBare) >= 20 && in_array('member_invitations(accepted_membership_id)', $conciergeBare, true) && unindexed() === [], 'Concierge\'s '.count($conciergeBare).' unindexed foreign keys each get an index (unindexed: '.implode(', ', unindexed()).')');
+    check(isset($once['support_grants_by_user'], $once['member_invitations_accepted_membership_id_index']) && ! isset($once['support_grants_user_id_index']), 'under Laravel\'s name for it, but none beside an app\'s own index that covers the key');
+    $fkIndexes->up();
+    check($indexed() === $once, 'and a second run adds none');
 
     $tooLong = array_filter(array_keys($indexNames), fn (string $name): bool => strlen($name) > 64);
     check(count($indexNames) > 80 && $tooLong === [], 'no index or foreign key name is longer than MySQL\'s and MariaDB\'s 64 characters ('.count($indexNames).' names'.($tooLong === [] ? '' : ': '.implode(', ', array_map(fn (string $name): string => $name.' ('.$indexNames[$name].', '.strlen($name).')', $tooLong))).')');
