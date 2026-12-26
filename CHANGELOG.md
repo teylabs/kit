@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.191.0
 
 Minor release, with a **behaviour change**: `List-Unsubscribe` is now only the signed https link. The `mailto:` that pointed at the support address is gone, and an http `app.url` gets no header. It adds a transactional recipient type, a staff "Send them again" for a stopped address, and events for every stop and removal.
 
