@@ -970,6 +970,12 @@ try {
     httpCheck($guest('payer@example.test', null, ['name' => 'Acme Co']) === null && $guest('payer@example.test', $other, ['name' => 'Beta Co']) !== null, 'as() mail from the workspace to the reader who stopped it is skipped; another workspace\'s as() mail on the same From address still goes');
     $workspace->update(['name' => 'Acme']);
     DB::table('mail_suppressions')->delete();
+    // kit.mail.stop_scope is for a host without workspaces: with the feature on, mail with no workspace keeps its From address as its sender.
+    config(['kit.mail.stop_scope' => 'acme-co']);
+    MailSuppressions::suppress('updates@kit.test', 'solo@example.test');
+    httpCheck(DB::table('mail_suppressions')->where('address', 'solo@example.test')->pluck('workspace')->all() === [''] && ! MailSuppressions::suppressed('other@kit.test', 'solo@example.test'), 'with the workspaces feature on, kit.mail.stop_scope is ignored: a stop of mail with no workspace names its From address');
+    config(['kit.mail.stop_scope' => null]);
+    DB::table('mail_suppressions')->delete();
 
     // A row saved by an earlier release: its credit link (dropped) and a credit line without the legal name each get a kit:preflight warning, until the page is saved again.
     $saved()->delete();
