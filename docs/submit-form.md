@@ -239,7 +239,7 @@ A save can fail with no answer the form can show as field errors: a 500, another
 | `expired` | A 419 (the session or its CSRF token, or a save after the session ended) not retried and not known to be a sign-out: a guest page, a second 419, or a session check that can't answer | This page expired. Your changes are kept, so save again. |
 | `expired`, with Sign in | The session check answers signed out, or a 409 `session_changed` (someone else signed in in another tab) | Your session ended. Sign in, then save again. Your changes are still here. |
 | `switched` | A 409 `workspace_changed` (another workspace opened in another tab). Shows **Reload** in place of Try again, and is never sent again | You opened another workspace in another tab, so this wasn't saved. Reload the page, check the workspace, then save again. |
-| `unavailable` | Any other Inertia error page (a 403, a 404) | The page's own `message` prop |
+| `unavailable` | Any other Inertia error page (a 403, a 404). A 403 shows no Try again (`permanent`): the same save would be refused again | The page's own `message` prop: a refusal's own words when its code is listed with `Registry::shownDenials()`, else the generic copy |
 | `server` | A response that isn't Inertia's (a 500's HTML) | Something went wrong on our side. Your changes are still here. |
 | `offline` | No response, with the browser offline | You're offline. Your changes are kept, so save again when you're back. |
 | `offline` | No response, with the browser online | The connection dropped. This may already be saved, so check before you try again. |

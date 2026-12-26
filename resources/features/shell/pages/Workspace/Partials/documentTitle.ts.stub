@@ -8,8 +8,9 @@ import { onBeforeUnmount, watch } from 'vue';
  * instead, and the first client commit removes that server <title> (it is no longer a provider's), leaving this one.
  *
  * Inertia's head update does remove it, though: whenever its head holds a title (always, with an app's `title` callback), each update removes every
- * <title> it doesn't manage, about a debounce after the shell wrote this one. So while the shell holds a title, a removal by anyone else puts it back,
- * first in the head, before Inertia's own.
+ * <title> it doesn't manage and adds its own, about a debounce after the shell wrote this one. So while the shell holds a title, a removal by anyone else
+ * puts it back, and any other <title> (Inertia's own, the bare app name an error page shows with a `title` callback) goes: the head holds exactly one.
+ * Inertia adds its title again on its next update, which the shell then removes again; once the shell hands the title back, Inertia's stays.
  */
 // The title the shell holds, put back when something else removes its element; null once it hands the title back.
 let held: string | null = null;
@@ -25,7 +26,7 @@ export function writeDocumentTitle(title: string | null | undefined): void {
     }
     if (!guard && typeof MutationObserver !== 'undefined') {
         guard = new MutationObserver(() => {
-            if (held && !document.head.querySelector('title[data-kit-title]')) writeDocumentTitle(held);
+            if (held && (!document.head.querySelector('title[data-kit-title]') || document.head.querySelector('title:not([data-kit-title])'))) writeDocumentTitle(held);
         });
         guard.observe(document.head, { childList: true });
     }
@@ -34,10 +35,9 @@ export function writeDocumentTitle(title: string | null | undefined): void {
         element = document.createElement('title');
         element.setAttribute('data-kit-title', '');
     }
-    // document.title reads the first <title>: the host's static one (<title inertia>) goes, and the shell's stands before any Inertia still renders.
-    document.head.querySelectorAll('title:not([data-inertia]):not([data-kit-title])').forEach((other) => other.remove());
-    const first = document.head.querySelector('title');
-    if (first !== element) document.head.insertBefore(element, first);
+    // One <title>, the shell's: the host's static one (<title inertia>) and any Inertia renders go.
+    document.head.querySelectorAll('title:not([data-kit-title])').forEach((other) => other.remove());
+    if (!element.isConnected) document.head.appendChild(element);
     if (element.textContent !== title) element.textContent = title;
 }
 

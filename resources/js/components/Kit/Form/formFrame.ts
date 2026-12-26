@@ -244,7 +244,8 @@ export function pageUnsaved(): boolean {
  * `session_changed` (someone else signed in in another tab); `switched`: a 409 `workspace_changed` (another workspace opened in another tab), or a guest
  * page's 419 after someone signed in, fixed only by reloading, never retried; `unavailable`: any other Inertia error page (a 403, a 404), its message the page's own; `server`: a response that isn't
  * Inertia's (a 500's HTML); `offline`: no response at all (its message says whether the browser is offline). `signIn`: the session check said the page's
- * person is signed out, so the line links to sign in; never on a guest page or an unknown answer.
+ * person is signed out, so the line links to sign in; never on a guest page or an unknown answer. `permanent`: a 403, a refusal the same save would get
+ * again (a host's own wording, Registry::shownDenials()), so the line offers no Try again.
  */
 export type SaveFailureKind =
     'expired' | 'switched' | 'unavailable' | 'server' | 'offline';
@@ -252,6 +253,7 @@ export type SaveFailure = {
     kind: SaveFailureKind;
     message: string;
     signIn?: boolean;
+    permanent?: boolean;
 };
 // A frame's claim on the next visit it sends: set when its form's submit goes through (FormActions), taken by the first visit other than a GET that starts
 // in that submit's task, dropped at the end of the task (and when the frame stops saving) with no visit taken.
@@ -306,6 +308,7 @@ export function saveFailureOf(
                 typeof message === 'string' && message.trim() !== ''
                     ? message
                     : SUBMIT_GENERIC_MESSAGE,
+            ...(response.status === 403 ? { permanent: true } : {}),
         };
     }
     return dev

@@ -335,6 +335,22 @@ try {
     httpCheck($status === 403 && ($props($body)['message'] ?? null) === 'Words for code not_active.' && ($props($body)['recovery_url'] ?? null) === '/me/workspaces', 'a not_active refusal is worded on the 403 page with the recovery link');
     [$status, $body] = $request('member', 'GET', '/denied/not_member');
     httpCheck($status === 403 && ($props($body)['message'] ?? null) === $generic && ! str_contains($body, 'Words for code'), 'a refusal with any other code keeps the generic message and never shows its own');
+    // A host's own refusal (a create page refused at a plan's limit) is worded once the host lists its code with Registry::shownDenials(); core's stays listed.
+    [$status, $body] = $request('member', 'GET', '/denied/job_limit');
+    httpCheck($status === 403 && ($props($body)['message'] ?? null) === $generic, "a host's refusal code it has not listed keeps the generic message");
+    $app->make(Registry::class)->shownDenials(['job_limit']);
+    [$status, $body] = $request('member', 'GET', '/denied/job_limit');
+    httpCheck($status === 403 && ($props($body)['message'] ?? null) === 'Words for code job_limit.' && ($props($body)['recovery_url'] ?? null) === '/me/workspaces', "a host's refusal code listed with Registry::shownDenials() is worded on the 403 page with the recovery link");
+    [$status, $body] = $request('member', 'GET', '/denied/not_active');
+    [$otherStatus, $otherBody] = $request('member', 'GET', '/denied/not_member');
+    httpCheck(($props($body)['message'] ?? null) === 'Words for code not_active.' && ($props($otherBody)['message'] ?? null) === $generic, "a host's list adds to core's not_active, and leaves every other code generic");
+    $refusedCode = false;
+    try {
+        $app->make(Registry::class)->shownDenials(['Job Limit']);
+    } catch (RuntimeException) {
+        $refusedCode = true;
+    }
+    httpCheck($refusedCode, 'Registry::shownDenials() refuses a code that is not snake_case');
     // Another Concierge refusal with its own message (the owner managing themselves): the generic copy, never Concierge's words or the exception's.
     $ownMembership = (int) ConciergeModels::membership()::query()->where('user_id', $people['owner']->id)->value('id');
     [$status, $body] = $request('owner', 'PUT', '/@acme/settings/people/members/'.$ownMembership.'?role=member');

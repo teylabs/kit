@@ -258,6 +258,16 @@ try {
     // The shell names search only where the viewer may use it.
     [, $page] = $get('member', '/@acme/search?q=x');
     check(($page['props']['shell']['search'] ?? null) === ['url' => '/search', 'label' => 'Search', 'placeholder' => 'Search Acme'], 'the shell carries the search descriptor (short form for a one-workspace member) for a viewer who may search');
+    // A host page that takes the Workspace model (Route::model, bound by SubstituteBindings after ResolveWorkspace): the route's `workspace` is then the
+    // model, not ResolveWorkspace's id string, and the shell must still know it is the workspace viewed.
+    $app['router']->model('workspace', Workspace::class);
+    $app['router']->middleware('web')->group(fn () => Tey\Kit\Features\Workspaces\WorkspaceRoutes::define(function (bool $full) use ($app): void {
+        $app['router']->get('jobs', fn (Workspace $workspace) => Inertia\Inertia::render('Jobs/Index', ['workspace_name' => $workspace->name]))->name($full ? 'jobs' : 'short.jobs');
+    }, [Illuminate\Routing\Middleware\SubstituteBindings::class]));
+    $app['router']->getRoutes()->refreshNameLookups();
+    [$status, $page] = $get('member', '/@acme/jobs');
+    check($status === 200 && ($page['props']['workspace_name'] ?? null) === 'Acme' && ($page['props']['shell']['search'] ?? null) === ['url' => '/search', 'label' => 'Search', 'placeholder' => 'Search Acme'],
+        "a host page given the bound Workspace model still has the shell's search descriptor ($status)");
 
     // Opt-in: with workspace.search off the page is absent and the shell offers no search.
     $config->set('kit.capabilities', ['workspace.settings' => true, 'workspace.dashboard' => true]);

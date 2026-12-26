@@ -115,6 +115,8 @@ final class SessionUiProvider extends ServiceProvider implements Contributes
         $this->app->scoped(Onboarding::class);
         // kit:preflight's advisory: the kit's error page is the app's (no errorPages() renderer of its own) but was never scaffolded, or isn't in the build.
         $this->app->instance('kit.error-page-missing', fn (): bool => ! app(Registry::class)->hasOwnErrorPage() && ErrorPages::missing());
+        // kit:preflight's gate: GET check_path answered by a 404 or an HTML page (another route shadows the session check, so a 419 is never retried).
+        $this->app->instance('kit.session-check', fn (): ?array => SessionUiRoutes::probeCheck());
         // kit:preflight's advisory: account deletion is on with no workspace purge bound, so anyone who owns a workspace alone (every new person) is refused.
         $this->app->instance('kit.account-delete-workspace-purge-missing', fn (): bool => Kit::enabled('workspaces') && DeleteAccount::workspacePurgeMissing());
     }
