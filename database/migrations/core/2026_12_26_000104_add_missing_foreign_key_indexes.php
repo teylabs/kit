@@ -5,28 +5,25 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Tey\Kit\Features\Core\Kit;
 
-// Foreign keys the kit's and Concierge's migrations declared without an index (PostgreSQL and SQLite never index a foreign key themselves; MySQL and
-// MariaDB always do, so this adds nothing there). Each delete of a workspace, user, membership or connection then scanned the table that points at it.
+// Foreign keys the kit's and Concierge's migrations declared without an index. PostgreSQL and SQLite never index a foreign key themselves (MySQL and
+// MariaDB always do, so this adds nothing there), so each delete of a workspace, user, membership or connection scanned the table that points at it.
+// Each feature with such keys indexes its own tables in its own migration, so a feature turned on later gets its indexes when its migrations run.
 // One index per key, by its table's name today (a domain table an app adopted under its own name is found through kit.tables and kit.models), and only
 // where the table and its columns exist and no index already covers the key: one whose leading columns are the key's, or a unique one on a leading part
 // of it. A half-built index of its own name (a cut-off concurrent build) is built again. No table is rewritten: PostgreSQL builds each index
-// concurrently, outside a transaction, so writes go on meanwhile; MySQL and MariaDB add a secondary index in place. Additive: down() leaves the indexes,
-// as a table's own migration owns them on a fresh install.
+// concurrently, outside a transaction, so writes go on meanwhile (the build waits for transactions older than it to end); MySQL and MariaDB add a
+// secondary index in place. Additive: down() leaves the indexes.
 return new class extends Migration
 {
     // CREATE INDEX CONCURRENTLY refuses to run in a transaction.
     public $withinTransaction = false;
 
-    /** [kit table key or null, table, key columns]: the kit's tables (role_has_permissions is spatie/laravel-permission's, created by the kit's 000201), then Concierge's. */
+    /**
+     * [kit table key or null, table, key columns]: workspaces' tables (role_has_permissions is spatie/laravel-permission's, created by workspaces' 000201),
+     * then Concierge's, which run after the kit's (an app publishes them once it has workspaces).
+     */
     private const array KEYS = [
         [null, 'role_has_permissions', ['role_id']],
-        ['entitlement', 'workspace_entitlements', ['workspace_id']],
-        ['complimentary_grant', 'complimentary_grants', ['workspace_id']],
-        ['delivery_recipient', 'kit_delivery_recipients', ['workspace_id']],
-        ['delivery_event', 'kit_delivery_events', ['workspace_id']],
-        [null, 'mcp_connections', ['workspace_id']],
-        [null, 'mcp_intents', ['connection_id']],
-        [null, 'mcp_runs', ['connection_id']],
         [null, 'tags', ['workspace_id']],
         [null, 'taggables', ['workspace_id']],
         [null, 'flag_dismissals', ['workspace_id']],
@@ -87,7 +84,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        // Nothing: on a fresh install each table's own migration could own its index, and dropping one here could take it from a host that had it all along.
+        // Nothing: nothing records which indexes up() built, and one of the same name may be the host's own (up() keeps it), so dropping by name could take it.
     }
 
     /** A domain table under the name the app gave it (kit.tables, kit.models); the kit's own name while its feature is off. */
@@ -107,10 +104,10 @@ return new class extends Migration
         }
     }
 
-    /** Laravel's own name for the index, cut to fit MySQL's and MariaDB's 64 characters and PostgreSQL's 63 when an app's table name is long. */
+    /** Laravel's own name for the index, the connection's table prefix included, cut to fit MySQL's and MariaDB's 64 characters and PostgreSQL's 63 when the name is long. */
     private function name(string $table, array $columns): string
     {
-        $name = strtolower(str_replace(['-', '.'], '_', $table.'_'.implode('_', $columns).'_index'));
+        $name = strtolower(str_replace(['-', '.'], '_', Schema::getConnection()->getTablePrefix().$table.'_'.implode('_', $columns).'_index'));
 
         return strlen($name) <= 63 ? $name : substr($name, 0, 54).'_'.substr(sha1($name), 0, 8);
     }

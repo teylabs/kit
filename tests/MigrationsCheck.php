@@ -46,8 +46,10 @@ const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '
 const EARLY_ACCESS_CONTACT = ['2026_12_07_001001_add_last_contacted_at_to_early_access_requests'];
 // 0.190 (core, so in every upgraded app): the "Stop these emails" suppressions (Tey\Kit\Mail\MailSuppressions), an infrastructure table created by the package alone.
 const MAIL_SUPPRESSIONS = ['2026_12_25_000103_create_mail_suppressions_table'];
-// 0.191 (core): an index for each kit and Concierge foreign key that had none, the newest migration.
-const FK_INDEXES = ['2026_12_26_000104_add_missing_foreign_key_indexes'];
+// 0.191: an index for each kit and Concierge foreign key that had none, one migration per feature with such keys (core's covers workspaces' tables and
+// Concierge's), the newest migrations. Deliver's is not in FEATURES, so not in an upgraded app.
+const FK_INDEXES = ['2026_12_26_000104_add_missing_foreign_key_indexes', '2026_12_26_000306_add_missing_foreign_key_indexes', '2026_12_26_000610_add_missing_foreign_key_indexes'];
+const DELIVER_FK_INDEXES = ['2026_12_26_000903_add_missing_foreign_key_indexes'];
 const UPGRADE_MIGRATIONS = ['2026_11_14_000304_rename_access_tables', '2026_11_14_000506_rename_session_ui_tables', ...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS, ...FK_INDEXES];
 // Kept as they are: the domain tables (app-owned in 0.19), app_meta and app_adoptions (kit_meta and kit_adoptions before 0.43).
 const UNTOUCHED = ['app_meta', 'app_adoptions', 'kit_security_events', 'complimentary_grants', 'workspaces'];
@@ -268,7 +270,7 @@ try {
     check($stubs !== [] && $baselines === $stubs, 'every package baseline is a catalog stub at the same feature, name and bytes ('.count($stubs).')');
     $others = array_map(fn (string $path): string => basename($path, '.php'), array_keys(array_diff_key($package, $baselines)));
     sort($others);
-    $expectedOthers = [...UPGRADE_MIGRATIONS, ...EARLY_ACCESS_CONTACT];
+    $expectedOthers = [...UPGRADE_MIGRATIONS, ...EARLY_ACCESS_CONTACT, ...DELIVER_FK_INDEXES];
     sort($expectedOthers);
     check($others === $expectedOthers, 'the package\'s only other migrations are the 0.18 renames, one per feature, 0.23\'s signed_in_devices pair, 0.51\'s renames, 0.76\'s connection workspaces, 0.100\'s early-access contact date, 0.190\'s mail suppressions and 0.191\'s foreign key indexes');
 
@@ -593,6 +595,18 @@ try {
     $confirmations(['other' => 10]);
     $refused = rescue(fn () => migrate($every), fn (Throwable $error): string => $error->getMessage(), false);
     check(is_string($refused) && str_contains($refused, 'kit_finalize_confirmations already exists with the columns') && str_contains($refused, 'other') && ! Schema::hasTable('kit_finalizations'), 'a kit_finalize_confirmations of another shape stops 000801 before it creates anything, naming its columns');
+
+    // 0.191, a feature at a time: an app on core and workspaces has every key indexed; turning on mcp, access and deliver (with finalize, which it needs) later, their own migrations
+    // index their tables, though core's ran before those tables existed.
+    $later = host([], ['features' => ['core', 'workspaces']]);
+    migrate($later);
+    check(Schema::hasTable('role_has_permissions') && ! Schema::hasTable('mcp_runs') && unindexed() === [], 'an app on core and workspaces has an index on each of its foreign keys (unindexed: '.implode(', ', unindexed()).')');
+    $kitConfig = require $later->configPath('kit.php');
+    file_put_contents($later->configPath('kit.php'), '<?php return '.var_export(['features' => ['core', 'workspaces', 'mcp', 'access', 'finalize', 'deliver']] + $kitConfig, true).';');
+    $later = Application::configure($later->basePath())->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([FeaturesServiceProvider::class])->create();
+    $later->make(Kernel::class)->bootstrap();
+    $ran = migrate($later);
+    check(array_values(array_intersect($ran, [...FK_INDEXES, ...DELIVER_FK_INDEXES])) === [...array_slice(FK_INDEXES, 1), ...DELIVER_FK_INDEXES] && Schema::hasTable('mcp_runs') && Schema::hasTable('kit_delivery_events') && unindexed() === [], 'with mcp, access and deliver turned on later, their own migrations index their tables (unindexed: '.implode(', ', unindexed()).')');
 
     // 0.191 on an app with Concierge's tables (its migrations as published, after the kit's, support access and owner invitations on): each of
     // Concierge's foreign keys gets an index, but where one already covers it (an app's own, under its own name); a second run adds none.
