@@ -3716,6 +3716,9 @@ const pillsPage = async (scheme) => {
             assert.equal(await tab.locator('[data-pills] [data-selected]').getAttribute('data-value'), 'landscaping', 'ArrowRight skips the disabled Roofing pill');
             await tab.click('[data-pills-submit]');
             assert.deepEqual(JSON.parse(await tab.textContent('[data-pills-value]')), { trade: 'landscaping' });
+            // The pill just chosen fades from the card to the primary fill (transition-colors, 150ms). Mid-fade its text and fill pass through each other (about
+            // 2:1 in dark), and axe on a fast runner measured that frame: let every transition finish before it measures the settled colours.
+            await tab.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
             await tab.addScriptTag({ path: axeSource });
             const result = await tab.evaluate(async () => {
                 const run = await window.axe.run(document, { elementRef: true });
