@@ -241,6 +241,13 @@ return [
         'shared_domain_id' => env('KIT_MAIL_SHARED_DOMAIN_ID'),
     ],
 
+    // "Stop these emails" (docs/mail.md). `stop_scope`: one sender for all of the host's mail with no workspace, such as a single company that sends from
+    // several From addresses its operator may change. Set (a word of up to 58 characters), a stop of that mail holds for the scope whatever its From address,
+    // and stops recorded per From address before it was set still hold. Null (the default): each From address is its own sender. Workspace mail is unaffected.
+    'mail' => [
+        'stop_scope' => env('KIT_MAIL_STOP_SCOPE'),
+    ],
+
     // The kit's dashboard widgets to keep: you, activity, people and setup (docs/dashboard.md). An app registers its own with Registry::widget().
     // `aside` sizes the aside column from md: narrow (8 and 4 of 12, the default) or wide (7 and 5).
     'dashboard' => ['widgets' => ['you', 'activity', 'people', 'setup'], 'aside' => env('KIT_DASHBOARD_ASIDE', 'narrow')],

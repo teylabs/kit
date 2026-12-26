@@ -923,10 +923,13 @@ try {
     // A stop holds when the workspace is renamed: the From name follows the rename, and a stop matches the From address and the workspace, never the name.
     Event::listen(MessageSending::class, [MailSuppressions::class, 'handle']);
     MailSuppressions::forget();
-    $guest = function (string $to) use ($app, $workspace): ?Email {
+    // `$as`: a brand the mail is sent as (FluentMailMessage::as()), else the workspace mail identity.
+    $guest = function (string $to, ?Workspace $in = null, ?array $as = null) use ($app, $workspace): ?Email {
         $before = count($app['mailer']->getSymfonyTransport()->messages());
-        $workspace->execute(fn () => Notification::route('mail', $to)->notifyNow(new class extends BaseNotification
+        ($in ?? $workspace)->execute(fn () => Notification::route('mail', $to)->notifyNow(new class($as) extends BaseNotification
         {
+            public function __construct(private ?array $as) {}
+
             public function via(object $notifiable): array
             {
                 return ['mail'];
@@ -934,7 +937,9 @@ try {
 
             public function toMail(object $notifiable): FluentMailMessage
             {
-                return (new FluentMailMessage)->external()->subject('Your invoice')->paragraph('Attached.');
+                $mail = (new FluentMailMessage)->external()->subject('Your invoice')->paragraph('Attached.');
+
+                return $this->as === null ? $mail : $mail->as($this->as);
             }
         }));
         $messages = iterator_to_array($app['mailer']->getSymfonyTransport()->messages());
@@ -951,6 +956,18 @@ try {
     $after = $guest('other@example.test')?->getFrom()[0];
     httpCheck($before !== null && $after !== null && $after->getAddress() === $before->getAddress() && $after->getName() === $renamedFrom && $after->getName() !== $before->getName(), 'renaming the workspace changes its mail\'s From name, not its From address');
     httpCheck($guest('payer@example.test') === null, 'after the rename, the reader who stopped the workspace\'s mail still gets none of it');
+    // The workspace is the sender (CASL), not its From address: once it verifies its own domain, its From changes and the stop still holds.
+    $identityRow = DB::table('workspace_mail_identities')->where('workspace_id', $workspace->getKey());
+    $kept = (array) (clone $identityRow)->first(['from_mode', 'from_local', 'domain', 'domain_status']);
+    (clone $identityRow)->update(['from_mode' => 'domain', 'from_local' => 'billing', 'domain' => 'acme-dental.example', 'domain_status' => 'verified']);
+    $moved = $guest('other@example.test')?->getFrom()[0];
+    httpCheck($moved?->getAddress() === 'billing@acme-dental.example' && $guest('payer@example.test') === null, 'after the workspace verifies its own domain its From address changes, and the reader who stopped it still gets none of its mail');
+    httpCheck($guest('payer@example.test', $other) !== null, 'another workspace\'s guest mail still reaches that reader');
+    (clone $identityRow)->update($kept);
+    // Mail a workspace sends with as() (a tenant's own brand) is still that workspace's: it takes its key, so the stop holds for it and no other.
+    $built = new FluentMailMessage;
+    httpCheck($built->workspaceKey === null && $workspace->execute(fn (): ?string => $built->as(['name' => 'Acme Co'])->workspaceKey) === (string) $workspace->getKey() && (new FluentMailMessage)->as(['name' => 'Acme Co'])->workspaceKey === null, 'a mail built outside the workspace and sent as() inside it takes the workspace key; as() outside one has none');
+    httpCheck($guest('payer@example.test', null, ['name' => 'Acme Co']) === null && $guest('payer@example.test', $other, ['name' => 'Beta Co']) !== null, 'as() mail from the workspace to the reader who stopped it is skipped; another workspace\'s as() mail on the same From address still goes');
     $workspace->update(['name' => 'Acme']);
     DB::table('mail_suppressions')->delete();
 

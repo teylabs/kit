@@ -105,9 +105,10 @@ try {
     Schema::drop('mail_suppressions');
     // Exactly the kit's columns (its migration's row lost, say) is the kit's own: adopted with its rows.
     $migration->up();
-    DB::table('mail_suppressions')->insert(['sender' => 'kept@acme.test', 'address' => 'kept@example.test']);
+    DB::table('mail_suppressions')->insert([['sender' => 'kept@acme.test', 'workspace' => '', 'address' => 'kept@example.test'], ['sender' => 'old@acme.test', 'workspace' => '5', 'address' => 'kept@example.test']]);
     $console->call('migrate', ['--force' => true]);
     footerCheck(DB::table('mail_suppressions')->where('sender', 'kept@acme.test')->exists(), 'a table with exactly the kit\'s columns is adopted, with its rows');
+    footerCheck(in_array(['workspace', 'address'], array_column(Schema::getIndexes('mail_suppressions'), 'columns'), true) && MailSuppressions::suppressed('new@acme.test', 'kept@example.test', 5) && MailSuppressions::suppressed('kept@acme.test', 'kept@example.test') && ! MailSuppressions::suppressed('new@acme.test', 'kept@example.test'), 'the index migration indexes stops by workspace and address, and a stop recorded before it holds: a workspace\'s under a new From address, the platform\'s under its own');
     DB::table('mail_suppressions')->delete();
     MailSuppressions::forget();
     footerCheck(Schema::hasTable('mail_suppressions') && $app['router']->has(MailSuppressions::ROUTE), 'migrated again, and the stop route is registered with branded mail');
@@ -225,6 +226,31 @@ try {
     footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(8)->from('updates@acme.test', 'Brooks Paving'), 'payer@example.test') !== null && $send(fn (FluentMailMessage $m) => $m->external(), 'payer@example.test') !== null, 'workspace 8 under the same From, and the platform\'s own mail (an invitation), still reach that reader');
     $tampered = str_replace('workspace=7', 'workspace=8', $scoped[1] ?? '');
     footerCheck($http->handle(Request::create($tampered, 'POST'))->getStatusCode() === 403, 'a stop link changed to another workspace is refused 403');
+    // Under CASL the workspace is the sender: its stop holds when its From address changes (it verifies its own domain, its shared address follows a new slug).
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('brooks@mail.acme.test', 'Brooks Paving'), 'payer@example.test') === null && $send(fn (FluentMailMessage $m) => $m->commercial()->forWorkspace(7)->from('billing@brookspaving.test', 'Brooks Paving'), 'payer@example.test') === null && MailSuppressions::suppressed('billing@brookspaving.test', 'payer@example.test', 7), 'workspace 7\'s guest and commercial mail from a new From address (shared or its own domain) stays skipped');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(8)->from('brooks@mail.acme.test', 'Beta Paving'), 'payer@example.test') !== null && ! MailSuppressions::suppressed('updates@acme.test', 'payer@example.test', 8), 'two workspaces on the same From address stay independent: workspace 8\'s mail still reaches the reader who stopped workspace 7');
+    $count = count($recorded);
+    footerCheck(MailSuppressions::suppress('brooks@mail.acme.test', 'payer@example.test', 7) === false && DB::table('mail_suppressions')->where(['workspace' => '7', 'address' => 'payer@example.test'])->count() === 1 && count($recorded) === $count, 'a stop for the same workspace under its new From address is the stop it already has: no second row, no MailSuppressed');
+    // The platform's own mail (no workspace) is its From address: client@ stopped updates@acme.test above, and payer@ only workspace 7.
+    footerCheck(! MailSuppressions::suppressed('billing@acme.test', 'client@example.test') && $send(fn (FluentMailMessage $m) => $m->external()->from('brooks@mail.acme.test', 'Acme'), 'payer@example.test') !== null, 'platform mail still matches by From: another platform address reaches client@, and a workspace\'s stop never stops platform mail on its From address');
+    footerCheck(MailSuppressions::unsuppress('billing@brookspaving.test', 'payer@example.test', 7, MailSuppressions::SOURCE_STAFF) && $send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7), 'payer@example.test') !== null, 'Send them again under the workspace\'s new From address lifts its stop recorded under the old one');
+    // as() sets the sender itself; inside a workspace it still takes the workspace's key, so a stop scopes to that company, also for a mail built before.
+    $built = new FluentMailMessage;
+    FluentMailMessage::resolveIdentityUsing(fn (?object $sender): array => ['from' => ['address' => 'updates@acme.test', 'name' => 'Brooks Paving'], 'reply_to' => null, 'workspace' => 9]);
+    footerCheck($built->workspaceKey === null && $built->as(['name' => 'Brooks Paving'])->workspaceKey === '9', 'a mail built outside the workspace and sent as() inside it takes the workspace key');
+    FluentMailMessage::resolveIdentityUsing(fn (?object $sender): array => ['from' => ['address' => 'updates@acme.test', 'name' => 'Brooks Paving'], 'reply_to' => null, 'workspace' => 9]);
+    $branded = $send(fn (FluentMailMessage $m) => $m->external()->as(['name' => 'Brooks Paving']), 'as@example.test');
+    preg_match('~<(https://acme\.test/mail/stop\?[^>]+)>$~', (string) $branded?->getHeaders()->getHeaderBody('List-Unsubscribe'), $asLink);
+    parse_str((string) parse_url($asLink[1] ?? '', PHP_URL_QUERY), $query);
+    footerCheck(($query['workspace'] ?? null) === '9', 'as() mail inside a workspace has its stop link signed for workspace 9');
+    $http->handle(Request::create($asLink[1] ?? '', 'POST'));
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->as(['name' => 'Brooks Paving']), 'as@example.test') === null && $send(fn (FluentMailMessage $m) => $m->external()->as(['name' => 'Acme']), 'as@example.test') === null, 'its stop skips workspace 9\'s next as() mail to that reader, under any brand');
+    FluentMailMessage::resolveIdentityUsing(fn (?object $sender): array => ['from' => ['address' => 'updates@acme.test', 'name' => 'Brooks Paving'], 'reply_to' => null]);
+    $unscoped = rescue(fn (): string => (string) $send(fn (FluentMailMessage $m) => $m->external()->as(['name' => 'Brooks Paving']), 'as@example.test')?->getSubject(), fn (Throwable $e): string => $e->getMessage(), false);
+    $owedUnscoped = rescue(fn (): string => (string) $send(fn (FluentMailMessage $m) => $m->recipient(FluentMailMessage::TRANSACTIONAL)->as(['name' => 'Brooks Paving']), 'as@example.test')?->getSubject(), fn (Throwable $e): string => $e->getMessage(), false);
+    footerCheck(str_contains($unscoped, 'Mail refused') && str_contains($unscoped, 'forWorkspace()') && str_contains($owedUnscoped, 'Mail refused'), 'inside a workspace the resolver gives no key for, as() guest and transactional mail is refused: a stop would stop every company on the shared From address');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->as(['name' => 'Brooks Paving']), 'as@example.test') !== null && $send(fn (FluentMailMessage $m) => $m->external()->as(['name' => 'Brooks Paving'])->forWorkspace(10), 'as@example.test') !== null, 'its account mail still goes, and guest mail goes once forWorkspace() names the workspace');
+    FluentMailMessage::resolveIdentityUsing(null);
 
     // A request that reached the support address: kit:mail:suppress, the platform's sender by default, or a workspace's with its From and key.
     footerCheck($console->call('kit:mail:suppress', ['address' => 'Replied@Example.test']) === 0 && MailSuppressions::suppressed('updates@acme.test', 'replied@example.test'), 'kit:mail:suppress stops the platform\'s own guest mail (mail.from, no workspace) to the address, lowercased');
@@ -232,6 +258,21 @@ try {
     footerCheck($console->call('kit:mail:suppress', ['address' => 'replied@example.test', '--workspace' => '7']) === 0 && $send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('updates@acme.test', 'Brooks Paving'), 'replied@example.test') === null, 'with --workspace it stops that workspace\'s mail');
     footerCheck($console->call('kit:mail:suppress', ['address' => 'not an address']) === 1, 'kit:mail:suppress refuses something that is not an address');
     footerCheck(array_slice($recorded, -2) === [['updates@acme.test', 'replied@example.test', null, MailSuppressions::SOURCE_COMMAND], ['updates@acme.test', 'replied@example.test', '7', MailSuppressions::SOURCE_COMMAND]], 'each kit:mail:suppress fires MailSuppressed with the command as its source and its scope (got '.json_encode(array_slice($recorded, -2)).')');
+
+    // A single company with no workspaces, sending from a From address per document type: kit.mail.stop_scope makes it one sender, whatever the From.
+    config(['kit.mail.stop_scope' => 'acme-co']);
+    $invoice = $send(fn (FluentMailMessage $m) => $m->external()->from('invoices@acme.test', 'Acme Invoices'), 'scoped@example.test');
+    $scopedLink = (string) preg_replace('~^.*href="(https://acme\.test/mail/stop\?[^"]+)">Stop these emails</a>.*$~s', '$1', (string) $invoice?->getHtmlBody());
+    parse_str((string) parse_url(html_entity_decode($scopedLink), PHP_URL_QUERY), $query);
+    footerCheck(($query['workspace'] ?? null) === 'scope:acme-co' && (string) $invoice?->getHeaders()->getHeaderBody('List-Unsubscribe') === '<'.html_entity_decode($scopedLink).'>', 'with kit.mail.stop_scope set, the signed stop link and List-Unsubscribe carry the host\'s scope');
+    $http->handle(Request::create(html_entity_decode($scopedLink), 'POST'));
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->from('quotes@acme.test', 'Acme Quotes'), 'scoped@example.test') === null && $send(fn (FluentMailMessage $m) => $m->commercial()->from('invoices@acme.test', 'Acme Invoices'), 'scoped@example.test') === null && MailSuppressions::suppressed('anything@acme.test', 'scoped@example.test'), 'a stop recorded from one From address blocks the host\'s mail from another');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->from('billing@acme-renamed.test', 'Acme'), 'scoped@example.test') === null && MailSuppressions::suppress('billing@acme-renamed.test', 'scoped@example.test') === false, 'changing the From keeps the stop, and a stop under the new From is the one it already has');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external(), 'client@example.test') === null && $send(fn (FluentMailMessage $m) => $m->external()->from('billing@acme.test', 'Acme Billing'), 'client@example.test') !== null, 'a stop recorded for one From address before the scope was set still holds for that address');
+    footerCheck($send(fn (FluentMailMessage $m) => $m->external()->forWorkspace(7)->from('quotes@acme.test', 'Brooks Paving'), 'scoped@example.test') !== null, 'workspace mail keeps its own scope: the host\'s stop never stops a workspace\'s mail');
+    config(['kit.mail.stop_scope' => str_repeat('x', 59)]);
+    footerCheck(str_contains((string) rescue(fn () => MailSuppressions::suppressed('invoices@acme.test', 'scoped@example.test'), fn (Throwable $e): string => $e->getMessage(), false), 'kit.mail.stop_scope is at most 58 characters'), 'a stop scope too long to store is refused, never cut');
+    config(['kit.mail.stop_scope' => null]);
 
     // Nothing of the kit's own operator anywhere: every mail above and the kit's defaults.
     $defaults = implode('', array_map('file_get_contents', [dirname(__DIR__).'/config/kit.php', dirname(__DIR__).'/resources/stubs/brand.php', dirname(__DIR__).'/src/Brand.php', dirname(__DIR__).'/src/BrandConfig.php', ...glob(dirname(__DIR__).'/resources/views/mail/*/*.blade.php')]));

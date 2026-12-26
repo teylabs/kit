@@ -72,11 +72,14 @@ class FluentMailMessage extends MailMessage
     /** The workspace's line at the foot ("Acme Workshop, 12 Harbour Road, Halifax"), the identity resolver's `legal`; null for none. */
     public ?string $legalLine = null;
 
-    /** The workspace this mail is sent for (the identity resolver's `workspace`, or forWorkspace()): it scopes "Stop these emails" with the From address. Null for the platform's own mail. */
+    /** The workspace this mail is sent for (the identity resolver's `workspace`, as(), or forWorkspace()): "Stop these emails" stops it, whatever its From address. Null for the platform's own mail. */
     public ?string $workspaceKey = null;
 
     /** Whether as() set the sender: the identity resolver (and sentBy()) then leave it alone. */
     private bool $ownIdentity = false;
+
+    /** Whether as() ran inside a workspace (the identity resolver answered): its guest, transactional and commercial mail then needs a workspace key. */
+    private bool $inWorkspace = false;
 
     /** @var (Closure(?object): ?array{mode?: 'domain'|'shared'|'platform', from: array{address: string, name: string}, reply_to: array{address: string, name: ?string}|null, sign_off?: ?string, legal?: ?string, workspace?: int|string|null})|null */
     private static ?Closure $identity = null;
@@ -124,7 +127,9 @@ class FluentMailMessage extends MailMessage
      * This message's own identity, for mail sent on behalf of a tenant: `$brand` in `kit.brand`'s shape (`name`, `identity`, `accent`, `mail_lockup`,
      * `legal_name`, `support_email`, `mail_from_address` and the rest) over the configured brand, so the header, button, footer and inline lockup are the
      * tenant's; the sender is `$from` (else the brand's `mail_from_address`, else `mail.from`'s address, under the brand's name) and replies go to `$replyTo` (else the brand's `support_email`).
-     * Nothing global changes (not `mail.from`, `mail.brand` or `kit.brand`), so other messages in the same process keep their own identity.
+     * Nothing global changes (not `mail.from`, `mail.brand` or `kit.brand`), so other messages in the same process keep their own identity. Inside a
+     * workspace the mail keeps that workspace's key (unless forWorkspace() gave one), which scopes "Stop these emails"; when the identity resolver gives
+     * none, guest, transactional and commercial mail is refused until forWorkspace() does.
      *
      * @param  array<string, mixed>  $brand
      */
@@ -143,6 +148,10 @@ class FluentMailMessage extends MailMessage
             $this->replyTo($replyTo->getAddress(), $replyTo->getName() !== '' ? $replyTo->getName() : $name);
         }
         $this->ownIdentity = true;
+        // Inside a workspace the mail is still that workspace's: its key scopes "Stop these emails", so a stop on a shared From address never stops another's.
+        $identity = self::$identity ? (self::$identity)(null) : null;
+        $this->inWorkspace = $identity !== null;
+        $this->workspaceKey ??= filled($identity['workspace'] ?? null) ? (string) $identity['workspace'] : null;
         // A tenant's own identity has no workspace sign-off or footer line.
         $this->signOff = null;
         $this->legalLine = null;
@@ -164,8 +173,8 @@ class FluentMailMessage extends MailMessage
     }
 
     /**
-     * The workspace this mail is sent for, when the identity resolver doesn't know it (mail built outside the workspace's request). With the From address and
-     * name it scopes "Stop these emails", so stopping one workspace's mail never stops another's that shares the platform's From address.
+     * The workspace this mail is sent for, when the identity resolver doesn't know it (mail built outside the workspace's request). It scopes "Stop these
+     * emails", whatever the From address, so stopping one workspace's mail never stops another's that shares the platform's From address.
      */
     public function forWorkspace(int|string|null $workspace): static
     {
@@ -460,6 +469,10 @@ class FluentMailMessage extends MailMessage
     /** @return array<string, mixed> */
     public function data(): array
     {
+        if ($this->inWorkspace && $this->workspaceKey === null && ($this->recipient === self::GUEST || $this->recipient === self::TRANSACTIONAL || $this->commercial)) {
+            // Fail closed: with no workspace, a stop would name the From address alone, and on the platform's shared one it would stop every workspace's mail.
+            throw new \LogicException('Mail refused: a guest, transactional or commercial mail sent with as() inside a workspace has no workspace key. Call forWorkspace() with it.');
+        }
         $data = [...parent::data(), 'blocks' => $this->blocks, 'preheader' => $this->preheaderText, 'kitBrand' => $this->kitBrand, 'legal' => $this->legalLine, 'kitRecipient' => $this->recipient, 'kitCommercial' => $this->commercial, 'kitUnsubscribe' => $this->unsubscribeUrl, 'kitSentFor' => $this->sentFor, 'kitWorkspace' => $this->workspaceKey, 'actionFallback' => $this->actionFallback];
         // The sign-off as its lines, each escaped, kept on its own line: a hard break between them in the html part.
         $lines = $this->signOff === null ? [] : (preg_split('/\R/', $this->signOff) ?: []);
