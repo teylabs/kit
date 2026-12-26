@@ -29,10 +29,6 @@ return new class extends Migration
         $pgsql = Schema::getConnection()->getDriverName() === 'pgsql';
         foreach (self::KEYS as [$key, $table, $columns]) {
             $table = $this->table($key, $table);
-            if ($table === 'role_has_permissions') {
-                $table = config('permission.table_names.role_has_permissions') ?: $table;
-                $columns = [config('permission.column_names.role_pivot_key') ?: 'role_id'];
-            }
             if (! Schema::hasTable($table) || ! Schema::hasColumns($table, $columns)) {
                 continue;
             }

@@ -20,7 +20,7 @@ return new class extends Migration
 
     /**
      * [kit table key or null, table, key columns]: workspaces' tables (role_has_permissions is spatie/laravel-permission's, created by workspaces' 000201),
-     * then Concierge's, which run after the kit's (an app publishes them once it has workspaces).
+     * then Concierge's, which need workspaces and run after the kit's (an app publishes them once it has workspaces).
      */
     private const array KEYS = [
         [null, 'role_has_permissions', ['role_id']],

@@ -134,6 +134,7 @@ return new class extends Migration
                 $t->string('status', 16)->default('pending');
                 $t->timestamp('last_event_at')->nullable();
                 $t->unique(['delivery_id', 'address']);
+                $t->index('workspace_id');
             });
         }
         // Each provider event once: a webhook delivered twice is ignored by this key.
@@ -146,6 +147,7 @@ return new class extends Migration
                 $t->string('provider_event_id', 191);
                 $t->timestamp('occurred_at');
                 $t->unique(['recipient_id', 'event', 'provider_event_id']);
+                $t->index('workspace_id');
             });
         }
 

@@ -46,9 +46,9 @@ const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '
 const EARLY_ACCESS_CONTACT = ['2026_12_07_001001_add_last_contacted_at_to_early_access_requests'];
 // 0.190 (core, so in every upgraded app): the "Stop these emails" suppressions (Tey\Kit\Mail\MailSuppressions), an infrastructure table created by the package alone.
 const MAIL_SUPPRESSIONS = ['2026_12_25_000103_create_mail_suppressions_table'];
-// 0.191: an index for each kit and Concierge foreign key that had none, one migration per feature with such keys (core's covers workspaces' tables and
+// 0.191: an index for each kit and Concierge foreign key that had none, one migration per feature with such keys (workspaces' covers its tables and
 // Concierge's), the newest migrations. Deliver's is not in FEATURES, so not in an upgraded app.
-const FK_INDEXES = ['2026_12_26_000104_add_missing_foreign_key_indexes', '2026_12_26_000306_add_missing_foreign_key_indexes', '2026_12_26_000610_add_missing_foreign_key_indexes'];
+const FK_INDEXES = ['2026_12_26_000213_add_missing_foreign_key_indexes', '2026_12_26_000306_add_missing_foreign_key_indexes', '2026_12_26_000610_add_missing_foreign_key_indexes'];
 const DELIVER_FK_INDEXES = ['2026_12_26_000903_add_missing_foreign_key_indexes'];
 const UPGRADE_MIGRATIONS = ['2026_11_14_000304_rename_access_tables', '2026_11_14_000506_rename_session_ui_tables', ...DEVICE_MIGRATIONS, '2026_11_14_000605_rename_mcp_tables', ...RENAMES_051, ...CONNECTION_WORKSPACES, ...MAIL_SUPPRESSIONS, ...FK_INDEXES];
 // Kept as they are: the domain tables (app-owned in 0.19), app_meta and app_adoptions (kit_meta and kit_adoptions before 0.43).
@@ -570,7 +570,7 @@ try {
     $ran = migrate($every);
     $foreignKeys = array_sum(array_map(fn (string $table): int => count(Schema::getForeignKeys($table)), array_column(Schema::getTables(Schema::getCurrentSchemaName()), 'name')));
     check($foreignKeys > 30 && unindexed() === [], 'with every feature migrated, each of the kit\'s '.$foreignKeys.' foreign keys has an index (unindexed: '.implode(', ', unindexed()).')');
-    // Core's mail suppressions (0.190) and foreign key indexes (0.191) are the newest migrations, so they roll back with the rest.
+    // Core's mail suppressions (0.190) and workspaces' foreign key indexes (0.191) are the newest migrations, so they roll back with the rest.
     $base = array_values(array_diff(['0001_01_01_000000_create_users_table', ...array_map(fn (string $file): string => basename($file, '.php'), [...listed($every, 'core'), ...listed($every, 'workspaces')])], [...MAIL_SUPPRESSIONS, ...FK_INDEXES]));
     check($every->make(Kernel::class)->call('migrate:rollback', ['--force' => true, '--step' => count(array_diff($ran, $base))]) === 0 && $every['db']->table('migrations')->pluck('migration')->all() === array_values(array_intersect($ran, $base)), 'every feature migrates on one fresh database and rolls back to core and workspaces ('.count($ran).' migrations)');
     // What a run of finalize's 000801 on MySQL or MariaDB left before its index was named: kit_finalize_confirmations and its foreign key, no index (error
@@ -596,17 +596,17 @@ try {
     $refused = rescue(fn () => migrate($every), fn (Throwable $error): string => $error->getMessage(), false);
     check(is_string($refused) && str_contains($refused, 'kit_finalize_confirmations already exists with the columns') && str_contains($refused, 'other') && ! Schema::hasTable('kit_finalizations'), 'a kit_finalize_confirmations of another shape stops 000801 before it creates anything, naming its columns');
 
-    // 0.191, a feature at a time: an app on core and workspaces has every key indexed; turning on mcp, access and deliver (with finalize, which it needs) later, their own migrations
-    // index their tables, though core's ran before those tables existed.
-    $later = host([], ['features' => ['core', 'workspaces']]);
+    // 0.191, a feature at a time: an app on core alone has every key indexed; turning on workspaces, mcp, access and deliver (with finalize, which it
+    // needs) later, their own migrations index their tables, though none of those tables existed at the first migrate.
+    $later = host([], ['features' => ['core']]);
     migrate($later);
-    check(Schema::hasTable('role_has_permissions') && ! Schema::hasTable('mcp_runs') && unindexed() === [], 'an app on core and workspaces has an index on each of its foreign keys (unindexed: '.implode(', ', unindexed()).')');
+    check(! Schema::hasTable('role_has_permissions') && ! Schema::hasTable('tags') && unindexed() === [], 'an app on core alone has an index on each of its foreign keys (unindexed: '.implode(', ', unindexed()).')');
     $kitConfig = require $later->configPath('kit.php');
     file_put_contents($later->configPath('kit.php'), '<?php return '.var_export(['features' => ['core', 'workspaces', 'mcp', 'access', 'finalize', 'deliver']] + $kitConfig, true).';');
     $later = Application::configure($later->basePath())->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([FeaturesServiceProvider::class])->create();
     $later->make(Kernel::class)->bootstrap();
     $ran = migrate($later);
-    check(array_values(array_intersect($ran, [...FK_INDEXES, ...DELIVER_FK_INDEXES])) === [...array_slice(FK_INDEXES, 1), ...DELIVER_FK_INDEXES] && Schema::hasTable('mcp_runs') && Schema::hasTable('kit_delivery_events') && unindexed() === [], 'with mcp, access and deliver turned on later, their own migrations index their tables (unindexed: '.implode(', ', unindexed()).')');
+    check(array_values(array_intersect($ran, [...FK_INDEXES, ...DELIVER_FK_INDEXES])) === [...FK_INDEXES, ...DELIVER_FK_INDEXES] && Schema::hasTable('tags') && Schema::hasTable('mcp_runs') && Schema::hasTable('kit_delivery_events') && unindexed() === [], 'with workspaces, mcp, access and deliver turned on later, their own migrations index their tables (unindexed: '.implode(', ', unindexed()).')');
 
     // 0.191 on an app with Concierge's tables (its migrations as published, after the kit's, support access and owner invitations on): each of
     // Concierge's foreign keys gets an index, but where one already covers it (an app's own, under its own name); a second run adds none.
@@ -619,7 +619,7 @@ try {
     }
     $conciergeBare = unindexed();
     Schema::table('support_grants', fn ($t) => $t->index(['user_id', 'expires_at'], 'support_grants_by_user'));
-    $fkIndexes = require PACKAGE.'/core/'.FK_INDEXES[0].'.php';
+    $fkIndexes = require PACKAGE.'/workspaces/'.FK_INDEXES[0].'.php';
     $fkIndexes->up();
     $indexed = fn (): array => array_merge(...array_map(fn (string $table): array => array_column(Schema::getIndexes($table), 'columns', 'name'), array_column(Schema::getTables(Schema::getCurrentSchemaName()), 'name')));
     $once = $indexed();
