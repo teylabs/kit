@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.190.1
 
 Patch release: a host can hold a workspace read only for its assistants with a bindable `WriteGuard`, and `kit:preflight` checks the mail footer whenever the kit's mail views are loaded, not only with `brand_mail` on. No default changes.
 
