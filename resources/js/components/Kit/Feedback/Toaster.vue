@@ -50,7 +50,7 @@ import {
  * How long it stays is the server's (`duration`, from kit.toasts.durations; null until dismissed). Shown while the viewer is away (tab hidden, window unfocused), a timed
  * toast waits: its duration starts when they are back.
  * It also installs, once, the reload after a deploy (newVersion.ts): a lazy chunk that fails to load reloads a page with nothing unsaved; otherwise, and on
- * an Inertia version change, it shows one persistent "A new version is available." toast with Reload.
+ * an Inertia version change, it shows one persistent "A new version is available" toast with Reload.
  * With `kitToasts.driver` `inertiaui` (kit.toasts.driver), inertiaui/notifications delivers and renders the corner toasts: this mounts the package's Toaster
  * (handed over with bridgeInertiaUIToasts) at the same resolved position and offsets, and still meets each kit toast's trigger, finding the rendered toast by
  * its `data-toast-id`. Anchored toasts stay on the kit's `toast` key and render here as the bubble. The package times its own toasts while the tab is away.

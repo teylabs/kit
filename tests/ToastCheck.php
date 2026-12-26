@@ -125,3 +125,46 @@ toastCheck(is_string($first->toArray()['id']) && strlen($first->toArray()['id'])
 $styled = Toast::success('Saved');
 $id = $styled->toArray()['id'];
 toastCheck($styled->from('save')->style('anchored')->toArray()['id'] === $id && $flashed['toast']['id'] === $id, 'a toast keeps its id across its own re-flashes (from, style)');
+
+// A toast's message is a short phrase with no full stop ("Workspace settings saved"); one of two sentences keeps its punctuation. Every Toast::success/info/
+// warning/error and ->toast() call in the kit's own PHP is read token by token: a first argument that ends in a string literal ending with "." fails unless
+// its literal text holds another sentence (". " inside). A match() or a variable as the message is not read.
+$endsInFullStop = [];
+$calls = 0;
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__).'/src', FilesystemIterator::SKIP_DOTS)) as $file) {
+    if ($file->getExtension() !== 'php') {
+        continue;
+    }
+    $tokens = array_values(array_filter(token_get_all((string) file_get_contents($file->getPathname())), fn ($token) => ! is_array($token) || ! in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
+    foreach ($tokens as $i => $token) {
+        $static = is_array($token) && $token[0] === T_STRING && in_array($token[1], ['success', 'info', 'warning', 'error'], true) && ($tokens[$i - 1][0] ?? null) === T_DOUBLE_COLON && in_array($tokens[$i - 2][1] ?? '', ['Toast', 'self', 'static'], true);
+        $concern = is_array($token) && $token[0] === T_STRING && $token[1] === 'toast' && ($tokens[$i - 1][0] ?? null) === T_OBJECT_OPERATOR && ($tokens[$i - 2][1] ?? '') === '$this';
+        if ((! $static && ! $concern) || ($tokens[$i + 1] ?? null) !== '(') {
+            continue;
+        }
+        $calls++;
+        $depth = 0;
+        $argument = [];
+        for ($j = $i + 2; isset($tokens[$j]); $j++) {
+            $part = $tokens[$j];
+            if (in_array($part, ['(', '[', '{'], true) || (is_array($part) && in_array($part[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+                $depth++;
+            } elseif (in_array($part, [')', ']', '}'], true)) {
+                if ($depth === 0) {
+                    break;
+                }
+                $depth--;
+            } elseif ($part === ',' && $depth === 0) {
+                break;
+            }
+            $argument[] = $part;
+        }
+        $literals = array_map(fn ($part): string => stripcslashes(substr($part[1], 1, -1)), array_filter($argument, fn ($part) => is_array($part) && $part[0] === T_CONSTANT_ENCAPSED_STRING));
+        $last = end($argument);
+        if (is_array($last) && $last[0] === T_CONSTANT_ENCAPSED_STRING && str_ends_with(substr($last[1], 1, -1), '.') && ! str_contains(implode('', $literals), '. ')) {
+            $endsInFullStop[] = str_replace(dirname(__DIR__).'/', '', $file->getPathname()).':'.$token[2].' '.implode(' … ', $literals);
+        }
+    }
+}
+toastCheck($calls >= 10, "the message scan found the kit's toast calls ({$calls})");
+toastCheck($endsInFullStop === [], 'no kit toast ends a one-sentence message with a full stop'.($endsInFullStop === [] ? '' : ': '.implode('; ', $endsInFullStop)));

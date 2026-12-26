@@ -142170,7 +142170,7 @@
                 "database/migrations/kit/core/0001_01_02_000100_create_kit_core_tables.php": "6ebd68bba9944d628919b630ce018866e152a81e725b04a06b8d6e0b2838eebd",
                 "database/migrations/kit/core/0001_01_02_000101_create_kit_meta_table.php": "6bde147f20d309c08bbad0d703c13a4ed8fab2e17a3cf19c17eda8aadca54991",
                 "database/migrations/kit/core/0001_01_02_000102_unprefix_kit_tables.php": "3526241d66f0a3064c6da7a51ee8da0a8825de80940168f7e9ff631a6daaddbb",
-                "resources/css/kit.css": "84529f46a9290bf696326920f07ca3f56c490e02c005697893578098b2020426"
+                "resources/css/kit.css": "318a06d9a94b9a053fa55ff9bb031569f93b3ca1e16e4c20709b0eb94f16a7e0"
             },
             "workspaces": {
                 "database/migrations/kit/workspaces/0001_01_02_000200_create_kit_workspaces_table.php": "ea545bc8318275e405cd9f8b94cccbb0fffdff19f244f39ad6b79d1077750717",
@@ -142228,7 +142228,7 @@
                 "resources/js/pages/Workspace/Partials/GuestShell.vue": "74d792fb8449b165c98b6732692228381a8218fb0728ab0951dddbe6e975a993",
                 "resources/js/pages/Workspace/Partials/PrimaryNav.vue": "cab42bc871d2cbd31cf60379f7c9ebd53b7191380eddf3bf9f3afd6cb8df63c5",
                 "resources/js/pages/Workspace/Partials/PublicMeta.vue": "39b1498a977e0c661f25c0f3bb3329ceda2c10c639c736d671f6ab02dd810d14",
-                "resources/js/pages/Workspace/Partials/PublicShell.vue": "c9d21e8b3a23c1ae68c961c21999b8bb641c93306920b85c2c169ab4a5ffcb66",
+                "resources/js/pages/Workspace/Partials/PublicShell.vue": "24e167957b603bcfc0ddf8a9954ebd473dcf1b2f445aa282478e999d4cdffe30",
                 "resources/js/pages/Workspace/Partials/ShellDrawer.vue": "86623246ecab6961ea1d9568f73ff1057902a6a4db363b61eb628df55f9d6710",
                 "resources/js/pages/Workspace/Partials/SubNav.vue": "b1f6f955b9ebceaa32112209675a7b27ed688dbec4637d8ccd8b6d72ca2c99cf",
                 "resources/js/pages/Workspace/Partials/UserAvatar.vue": "f49f8ec87946d660b1d15b9893995787f7bd6b2b4b802dfa3792d1b63c9fa5ae",

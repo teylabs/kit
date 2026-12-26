@@ -218,7 +218,7 @@ export interface ButtonProps {
     external?: boolean;
     target?: string;
 }
-/** Large tappable radio choices: native radios in cards (one tab stop, arrow keys skipping disabled options), a `radiogroup` named by its Field's label or `label`. `v-model` is the value; `name` submits it; `showResults` draws each option's `result` (0–100) as a bar and percentage, or the `result` slot. The `option` slot (`{ option, checked, disabled }`) replaces a card's body; an option with an `image` (and no slot) is a lazy square image tile named by its label or its image's `alt` (one is required); a checked tile shows a ring and a check mark. `columns` (2, 3, 4, 6 or `auto`) lays the cards in a grid. `commit="click"`: arrows only move focus; Space, Enter, a click or a tap commits and emits `commit` (once; re-selecting emits nothing). */
+/** Large tappable radio choices: native radios in cards (one tab stop, arrow keys skipping disabled options), a `radiogroup` named by its Field's label or `label`. `v-model` is the value; `name` submits it; `showResults` draws each option's `result` (0–100) as a bar and percentage, or the `result` slot. The `option` slot (`{ option, checked, disabled }`) replaces a card's body; an option with an `image` (and no slot) is a lazy square image tile named by its label or its image's `alt` (one is required); a checked tile shows a ring and a check mark. `columns` (2, 3, 4, 6 or `auto`) lays the cards in a grid. `commit="click"`: arrows only move focus; Space, Enter, a click or a tap commits and emits `commit` (once; re-selecting emits nothing). `variant="pills"`: a compact wrap of rounded pills (label only; the chosen one filled with a check mark), the same radios and keys. */
 export interface RadioCardGroupProps {
     id: string;
     name?: string;
@@ -230,6 +230,7 @@ export interface RadioCardGroupProps {
     modelValue?: string | number | null;
     commit?: 'change' | 'click';
     columns?: 2 | 3 | 4 | 6 | 'auto';
+    variant?: 'cards' | 'pills';
 }
 /** Slider (docs/slider.md): a native range input; `v-model` is the number. Emits `input` live and `change` on release; `valueText` sets `aria-valuetext`; `showValue` shows it in a linked <output>. In a Field it takes the Field's `id` and is described by its description and error. Read-only in a locked LockedForm. */
 export interface SliderProps {
@@ -351,7 +352,7 @@ export interface AvatarProps {
     identity?: string | number | null;
 }
 
-/** A file chooser (`v-model`: File or null); `accept` filters the picker. `current` is the record's file (name, size, link), shown in place of the picker inside a locked LockedForm. */
+/** A file chooser (`v-model`: File or null); `accept` filters the picker (`.md` by name, `image/*` as a prefix). With `dropzone` the zone takes the Field's label, description, error and `invalid`. `current` is the record's file (name, size, link), shown in place of the picker inside a locked LockedForm. */
 export interface FileInputProps {
     dropzone?: boolean;
     maxBytes?: number;
@@ -370,6 +371,7 @@ export interface FileInputProps {
 /**
  * The bar at the foot of a form (status, Cancel, submit; right-aligned; sticky). It reads Inertia's <Form> context, or `form` (a useForm() or useSubmitForm() result). `submit` is the server's action descriptor (its label, `disabled` with a `reason` shown in the status slot, and `destructive`, which draws the destructive button); `submitLabel` is the verb
  * for the action, never "Submit"; `busyLabel` follows it. `dirtyLabel`, `errorsLabel`, `upToDateLabel`, `savedLabel` and `failedLabel` ("Not saved", after a save that failed with no answer the form can show) replace the status lines. `warnOnLeave` false registers no leave guard at all. `density` compact drops the bar's top border and padding and tightens its gap, for a bar inside something small with its own edge (a comment composer). `formErrorKeys` (default `['_form', 'lock_version', 'version']`) are the errors the bar shows on its form error line (a FormError: role="alert", `data-form-error`), before any error no Field on the form claims (`data-field-name`). Slots: `status` (slot props `{ state }`), `form-error` (`{ message, key }`, replaces the line), `actions` (before Cancel), `submit`. Cancel (without `cancelUrl`) resets the form and emits `cancel` every time, untouched or not, and the form's `reset` event fires either way. Delete never goes here.
+ * `layoutOnly` draws only the bar, for a form that isn't Inertia's: no submit gate, no leave guard and no "needs a form" warning.
  */
 export interface FormActionsProps {
     form?: object;
@@ -392,6 +394,7 @@ export interface FormActionsProps {
     warnOnLeave?: boolean;
     density?: 'default' | 'compact';
     formErrorKeys?: string[];
+    layoutOnly?: boolean;
 }
 
 /**
@@ -1115,7 +1118,7 @@ export interface PaneToggleProps {
 }
 
 /**
- * The one dropzone: drop, focused paste or browse into a hidden native file input (the form's value). Emits `files` (an empty list on a rejected selection or removing the last file); starts no upload. `accept` (MIME types) and `maxBytes` come from the server; `maxFiles` defaults to 1. `handleDrops` consumes drops, otherwise the host owns them. `compact` is overlay-only. Default slot: `{ browse }`. Exposed: `attach(files)`, `remove(index)`, `open()`.
+ * The one dropzone: drop, focused paste or browse into a hidden native file input (the form's value). Emits `files` (an empty list on a rejected selection or removing the last file); starts no upload. `accept` (MIME types, `type/*` or `.ext`, as the picker reads them; empty takes any) and `maxBytes` come from the server; `maxFiles` defaults to 1. `handleDrops` consumes drops, otherwise the host owns them. `compact` is overlay-only. Default slot: `{ browse }`. Exposed: `attach(files)`, `remove(index)`, `open()`.
  */
 export interface BulkDropProps {
     name: string;
@@ -1135,6 +1138,8 @@ export interface BulkDropProps {
     disabled?: boolean;
     compact?: boolean;
     busy?: string;
+    /** `aria-invalid` and the destructive border on the zone (a Field's error sets it too). */
+    invalid?: boolean;
 }
 
 /** A date or time for the viewer: a <time> with the machine value and the full date in its title. A calendar date (`YYYY-MM-DD`) never shifts between zones; an instant (RFC 3339 with its offset) shows in the viewer's zone (`kitTimezone`). */

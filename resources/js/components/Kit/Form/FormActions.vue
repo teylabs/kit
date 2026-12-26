@@ -57,6 +57,9 @@ import {
  * guest instead, retries once while it is, and never links to sign in; someone signed in since shows a `switched` line. A check that can't answer (no
  * session-ui routes, a 404, a host page) and a second 419 show "This page expired" with Try again and no Sign in. A browser offline says so. A 409
  * `workspace_changed` (another workspace opened in another tab) shows the `switched` line with Reload in place of Try again, and is never sent again.
+ * `layoutOnly` draws only the bar, for a form that isn't Inertia's (a passkey ceremony, a script that posts itself): no submit gate (Save is never held or
+ * disabled by the bar, and the form's submit is never swallowed), no leave guard and no "needs a form" warning. The status, Cancel, the slots and the form
+ * error line still read a `form` if one is given. It is read once, at mount.
  */
 // The submit may be the server's action descriptor (`:submit="save"`): its label is the button's, and `disabled` with a `reason` shows the reason in the status
 // slot and disables the button; a form the viewer cannot use is never a form with nothing to press. `destructive` draws it as the destructive button (a Modal
@@ -86,6 +89,7 @@ const props = withDefaults(
         canSubmit?: MaybeRefOrGetter<boolean>;
         density?: 'default' | 'compact';
         formErrorKeys?: string[];
+        layoutOnly?: boolean;
     }>(),
     {
         formErrorKeys: () => ['_form', 'lock_version', 'version'],
@@ -104,6 +108,7 @@ const props = withDefaults(
         cancel: true,
         sticky: true,
         warnOnLeave: true,
+        layoutOnly: false,
     },
 );
 defineOptions({ inheritAttrs: false });
@@ -111,7 +116,7 @@ defineOptions({ inheritAttrs: false });
 const context = useOptionalFormContext() as FormLike | undefined;
 const source = computed<FormLike | undefined>(() => props.form ?? context);
 // With no form, Save never shows processing. A dev build logs an error for each such bar; a production build warns once per page load.
-if (!props.form && !context) {
+if (!props.layoutOnly && !props.form && !context) {
     const message =
         "<FormActions> needs a form: put it inside Inertia's <Form>, or pass a useForm() or useSubmitForm() result as :form.";
     if (import.meta.env?.DEV) console.error(message);
@@ -134,11 +139,19 @@ const { processing, progress, state, dirty, statusText, statusClass } =
     });
 
 // Why Save cannot succeed now, if it cannot: the button is disabled and described by it, and the form's own submit (Enter) is stopped before it starts.
-const gate = useSubmitGate(
-    () => source.value,
-    () => props.canSubmit,
-    `${useId()}-blocked`,
-);
+// layoutOnly: no gate, so nothing on the page (an upload, a conflict, `canSubmit`) holds this bar's Save.
+const gateId = `${useId()}-blocked`;
+const gate = props.layoutOnly
+    ? {
+          blocked: computed(() => null),
+          reason: computed<string | null>(() => null),
+          describedBy: computed<string | undefined>(() => undefined),
+      }
+    : useSubmitGate(
+          () => source.value,
+          () => props.canSubmit,
+          gateId,
+      );
 const attrs = useAttrs();
 // A host's own aria-describedby on the button is kept, after the reason.
 const describedBy = computed(
@@ -285,8 +298,12 @@ function revealFocus() {
 // Leave warning (formFrame.ts): off with `warn-on-leave` false here, or `warnOnLeave: false` on a useSubmitForm.
 const { askLeave, leave, saving } = useLeaveGuard(
     () => dirty.value,
-    () => props.warnOnLeave && source.value?.warnOnLeave !== false,
-    () => bar.value?.closest('form'),
+    () =>
+        !props.layoutOnly &&
+        props.warnOnLeave &&
+        source.value?.warnOnLeave !== false,
+    // layoutOnly: the guard never sees the form's submits, so it never marks a save in flight, which would disable Save for a moment after each press.
+    () => (props.layoutOnly ? null : bar.value?.closest('form')),
     () => processing.value,
 );
 watch(saving, (now) => {
@@ -306,7 +323,7 @@ onMounted(() => {
     ownForm = form;
     readClaimed();
     // Capture on the form itself: it runs before the form's own submit handlers (Inertia's <Form>, FormCard), so a blocked save never starts.
-    form?.addEventListener('submit', holdSubmit, true);
+    if (!props.layoutOnly) form?.addEventListener('submit', holdSubmit, true);
     form?.addEventListener('focusin', revealFocus);
     form?.addEventListener('input', revealFocus);
     if (props.sticky && sentinel.value && 'IntersectionObserver' in window) {

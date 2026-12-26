@@ -128,6 +128,10 @@ const successClass =
 // The kit sets a solid hover instead, as for `success`: --color-destructive-hover, else red-700 (6.5:1 on white text), in light and dark.
 const destructiveClass =
     'hover:bg-[var(--color-destructive-hover,#b91c1c)] dark:hover:bg-[var(--color-destructive-hover,#b91c1c)] hover:text-white';
+// `primary` hover: the host button's 90% primary hover lightens a light primary under white text's 4.5:1; the kit's --primary-hover token (kit.css), the
+// same 90% fill unless the host sets it, wins over it.
+const primaryClass =
+    'hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]';
 const barClass =
     'text-[color:var(--shell-bar-foreground)] hover:bg-[color:var(--shell-bar-foreground)]/10 hover:text-[color:var(--shell-bar-foreground)]';
 const hostSize = computed(() =>
@@ -144,6 +148,7 @@ const blend = computed(() =>
               props.size === 'xl' && xlClass,
               props.variant === 'bar' && [barClass, barFocus],
               props.variant === 'success' && successClass,
+              props.variant === 'primary' && primaryClass,
               props.variant === 'destructive' && destructiveClass,
               surface.value.shape === 'pill' && pillControl,
               surface.value.tone === 'inverse' && [

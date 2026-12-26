@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Upload } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, inject, ref, useAttrs, useId } from 'vue';
 import Spinner from '@/components/ui/spinner/Spinner.vue';
 import {
     captureDrop,
@@ -11,6 +11,7 @@ import {
     sizeHint,
 } from './captureFiles';
 import { directUpload, type DirectRoutes } from './directUpload';
+import { FIELD_ARIA, useFieldAria } from './fieldAria';
 import { usePendingWork } from './pendingWork';
 import { useFileDropGuard } from './useFileDropGuard';
 
@@ -25,7 +26,12 @@ import { useFileDropGuard } from './useFileDropGuard';
  * work (pendingWork.ts): the leave-page guard asks before leaving until it ends.
  * While any dropzone is mounted, the page-wide file drop guard (fileDropGuard.ts) keeps a file released outside every zone from the browser, which would
  * otherwise open it and leave the app; while files are dragged anywhere over the page, every zone shows its active ring so the target is easy to find.
+ * `accept` reads as the picker does (captureFiles.ts's acceptsFile): `.md` by the file's name, `image/*` as a prefix, else the exact type; empty takes any file.
+ * The zone (the tab stop) is the control: caller attributes land on it, its `aria-describedby` joins a Field's description and error, and `invalid` (or a
+ * Field's error) sets `aria-invalid` and a destructive border. Named by a caller's `aria-label` or `aria-labelledby`, else, inside the Field whose id is `inputId`, by the
+ * Field's label and the prompt ("Signature, Drop, paste or browse"), else by "Add files to {label}: drop, paste or browse".
  */
+defineOptions({ inheritAttrs: false });
 const props = withDefaults(
     defineProps<{
         name: string;
@@ -50,6 +56,7 @@ const props = withDefaults(
         compact?: boolean;
         busy?: string;
         direct?: DirectRoutes;
+        invalid?: boolean;
     }>(),
     { showLimit: true },
 );
@@ -57,6 +64,26 @@ const emit = defineEmits<{
     files: [files: File[]];
     uploaded: [results: unknown[]];
 }>();
+const attrs = useAttrs();
+const aria = useFieldAria(attrs, () => props.invalid);
+const field = inject(FIELD_ARIA, null);
+const promptId = `${useId()}-prompt`;
+// A caller's aria-label or aria-labelledby wins; the compact overlay has no prompt to name it by.
+const labelledBy = computed(() => {
+    if (attrs['aria-labelledby']) return String(attrs['aria-labelledby']);
+    return !props.compact &&
+        !attrs['aria-label'] &&
+        field &&
+        props.inputId === field.id
+        ? `${field.id}-label ${promptId}`
+        : undefined;
+});
+const ariaLabel = computed(() => {
+    if (attrs['aria-label']) return String(attrs['aria-label']);
+    return props.compact || labelledBy.value
+        ? undefined
+        : `Add files to ${props.label}: drop, paste or browse`;
+});
 const uploading = ref<number | null>(null);
 const work = usePendingWork();
 const busyText = () =>
@@ -187,6 +214,7 @@ function over(event: DragEvent) {
 </script>
 <template>
     <div
+        v-bind="attrs"
         :class="
             compact
                 ? 'relative min-w-0'
@@ -196,14 +224,17 @@ function over(event: DragEvent) {
                           ? 'border-ring bg-accent/40'
                           : disabled
                             ? 'border-border bg-muted/50 cursor-not-allowed'
-                            : 'border-border bg-muted/20',
+                            : aria['aria-invalid']
+                              ? 'border-destructive bg-muted/20'
+                              : 'border-border bg-muted/20',
                       (active || pageDragging) && 'ring-ring/50 ring-2',
                   ]
         "
         :tabindex="compact ? undefined : 0"
-        :aria-label="
-            compact ? undefined : `Add files to ${label}: drop, paste or browse`
-        "
+        :aria-labelledby="labelledBy"
+        :aria-label="ariaLabel"
+        :aria-describedby="aria['aria-describedby']"
+        :aria-invalid="aria['aria-invalid']"
         :aria-disabled="compact || !disabled ? undefined : 'true'"
         data-dropzone
         :data-dragging="dragging > 0 || undefined"
@@ -235,6 +266,7 @@ function over(event: DragEvent) {
                     'text-sm font-medium',
                     disabled && !busyText() && 'text-muted-foreground',
                 ]"
+                :id="promptId"
                 data-dropzone-prompt
             >
                 <template v-if="busyText()">{{ busyText() }}</template>

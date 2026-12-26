@@ -30,7 +30,7 @@ class SetupTestMailController
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json(['sent_to' => $address]);
         }
-        Toast::success('Test mail sent to '.$address.'.');
+        Toast::success('Test mail sent to '.$address);
 
         return redirect(WorkspaceUrl::to($workspace, 'settings/setup', 'settings'));
     }

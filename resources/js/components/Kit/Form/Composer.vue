@@ -177,7 +177,7 @@ function enter(event: KeyboardEvent) {
                     type="submit"
                     :disabled="empty || busy"
                     :aria-busy="busy || undefined"
-                    class="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-ring inline-flex min-h-9 items-center rounded-md px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid disabled:opacity-50"
+                    class="bg-primary text-primary-foreground focus-visible:outline-ring inline-flex min-h-9 items-center rounded-md px-4 text-sm font-medium hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid disabled:opacity-50"
                 >
                     {{ submitLabel }}
                 </button>

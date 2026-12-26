@@ -42,6 +42,21 @@ const answer = ref<string | number | null>(null);
 - A checked image or slot tile shows the primary ring and a check mark in its corner, so the state isn't colour alone. The mark is `aria-hidden`: the radio carries the state.
 - `columns` lays the cards out in a grid: `2`, `3`, `4` or `6` (fewer on a phone), or `auto`, which fills each row with tiles at least 7rem wide. Without it the cards stack in one column.
 
+## A compact pill picker: `variant="pills"`
+
+For a short list of words to pick one from, such as a trade picker on a public home, `variant="pills"` lays the options out as a wrapped row of rounded pills:
+
+```vue
+<Field id="trade" label="Your trade" name="trade">
+    <RadioCardGroup id="trade" v-model="trade" name="trade" variant="pills" :options="trades" />
+</Field>
+```
+
+- It's the same group: native radios, one tab stop, the arrow keys, the form value under `name`, `commit="click"`, `required`, `invalid` and the Field's description and error.
+- A pill shows its `label` (an image-only option shows its `alt`). The `option` slot replaces the text. `description` stays the radio's description for a screen reader but isn't shown. `columns`, `show-results` and the `badge` slot don't apply.
+- The chosen pill takes the primary fill and a check mark, so the state isn't colour alone. Its hover is `--primary-hover`, so white text keeps its contrast on a light primary ([README › Colour tokens](../README.md)). A disabled pill is dimmed and skipped.
+- Pills are 36px tall with a 2px focus ring, and wrap at any width. The group carries `data-variant="pills"`.
+
 ## Commit on click: `commit="click"`
 
 For a live poll, where each choice is sent at once, a vote shouldn't change while someone is still arrowing through the options. `commit="click"` does that:
@@ -58,4 +73,4 @@ For a live poll, where each choice is sent at once, a vote shouldn't change whil
 
 ## Coverage
 
-`composer test:js` (`radio-emoji.test.mjs`, and `radio-commit.test.mjs` for `commit="click"`) checks the markup, the selected and disabled states, the result bar, the option slot, the image tile and the columns, and the exports, by source. The components vue-tsc job compiles a fixture using it in a Field with `v-model`. The browser job (`browser/run.mjs`, `?form-attrs`) renders it and checks that `aria-describedby`, `aria-invalid` and `required` reach the radiogroup and its radios, with axe. `?tiles` renders an `option` slot group and an image tile grid, and checks the custom content, that a disabled tile can't be chosen and ArrowRight skips it, an image tile's name from its `alt`, the check mark on the checked tile, and axe with colour contrast. Not covered: no browser takes a tap.
+`composer test:js` (`radio-emoji.test.mjs`, and `radio-commit.test.mjs` for `commit="click"`) checks the markup, the selected and disabled states, the result bar, the option slot, the image tile and the columns, and the exports, by source. The components vue-tsc job compiles a fixture using it in a Field with `v-model`. The browser job (`browser/run.mjs`, `?form-attrs`) renders it and checks that `aria-describedby`, `aria-invalid` and `required` reach the radiogroup and its radios, with axe. `?tiles` renders an `option` slot group and an image tile grid, and checks the custom content, that a disabled tile can't be chosen and ArrowRight skips it, an image tile's name from its `alt`, the check mark on the checked tile, and axe with colour contrast. `?pills` (light and dark, 1280 and 390px) renders a pill group in a Field: the chosen pill's fill and check mark, ArrowRight choosing the next and skipping a disabled pill, the wrap at 390px, the submitted value, the hover fill, and axe with contrast. Not covered: no browser takes a tap.

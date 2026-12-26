@@ -211,7 +211,7 @@ function segment(filled: boolean, first = false): string[] {
                 ? `${inverseFilled} [&+*]:border-l [&+*]:border-primary-foreground/25`
                 : inverseControl
             : filled
-              ? 'bg-primary text-primary-foreground shadow-(--kit-elevation-1) hover:bg-primary/90'
+              ? 'bg-primary text-primary-foreground shadow-(--kit-elevation-1) hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]'
               : 'border border-input bg-background shadow-(--kit-elevation-1) hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:hover:bg-input/50',
     ];
 }
@@ -223,7 +223,7 @@ const lead = (index: number) =>
     filled(index) && [
         'primary-action font-semibold!',
         props.filled &&
-            'bg-primary! text-primary-foreground! hover:bg-primary/90!',
+            'bg-primary! text-primary-foreground! hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]!',
     ];
 // A menu-only group's trigger (no inline segment) on the ButtonGroup path: 'Actions' beside the ⌄ unless the host gives `menuTriggerLabel`; null leaves the ⌄
 // alone, named "More actions" for assistive tech (ButtonGroup's menuLabel default).

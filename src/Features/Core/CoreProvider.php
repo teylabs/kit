@@ -141,7 +141,7 @@ final class CoreProvider extends ServiceProvider implements Contributes
                         $e instanceof InvalidFilterQuery => 'filter',
                         default => 'include',
                     }]);
-                    Toast::info('That sort or filter is not available, so it was cleared.');
+                    Toast::info('That sort or filter is not available, so it was cleared');
 
                     return redirect($request->url().($query === [] ? '' : '?'.http_build_query($query)), 303);
                 }

@@ -93,7 +93,7 @@ function button(filled: boolean): string[] {
                 ? inverseFilled
                 : inverseControl
             : filled
-              ? 'bg-primary text-primary-foreground shadow-(--kit-elevation-1) hover:bg-primary/90'
+              ? 'bg-primary text-primary-foreground shadow-(--kit-elevation-1) hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]'
               : 'border border-input bg-background shadow-(--kit-elevation-1) hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:hover:bg-input/50',
     ];
 }

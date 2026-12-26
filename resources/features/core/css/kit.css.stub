@@ -168,6 +168,11 @@
  * `--success-text`, `--warning-text` and `--info-text` are the same for status text and icons on a surface (FormActions' "Saved", an Alert's icon); a raw palette colour
  * such as green-600 fails AA on white (about 3.3:1). On background, card and popover they meet 5.80:1, 6.04:1 and 6.06:1 light and 11.36:1, 11.70:1 and 9.71:1 dark, and at
  * least 5.32:1 light and 7.13:1 dark on accent and muted. Inside the kit's Toaster, Sonner's own `--success-text`, `--warning-text` and `--info-text` take over (below).
+ * `--primary-hover` is a primary fill under the pointer (`hover:bg-primary-hover`: a filled button, a header action, a chosen pill). Unset, it is the primary at
+ * 90% over what is behind it, the kit's look before the token. On a light ground that lightens the fill, so on a light primary with white text it can fall under
+ * 4.5:1 (#2f73c4, 4.81:1 at rest, is 4.01:1 at 90% over white): a host with such a primary sets `--primary-hover` to a darker shade (its 600 for a 500 primary), or to
+ * `var(--primary)` for no hover change. It is read where it is used, so a primary scoped to a subtree gets its own hover. The kit's own components
+ * (loaded from vendor/) read `--primary-hover` with the same fallback in an arbitrary value, so their hover survives an older kit.css.
  */
 @theme default inline {
     --color-background: var(--background);
@@ -178,6 +183,7 @@
     --color-popover-foreground: var(--popover-foreground);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
+    --color-primary-hover: var(--primary-hover, color-mix(in oklab, var(--primary) 90%, transparent));
     --color-secondary: var(--secondary);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-muted: var(--muted);

@@ -1,12 +1,36 @@
 // The shared intake path behind BulkDrop: files from a paste, a drop or the picker all land in the one native file input.
 
-/** Files of an accepted MIME type from a paste. Ordinary text pastes are left alone. */
+/**
+ * Whether `accept` (a native input's `accept`, split on commas) takes the file, as the browser's picker reads it: `.md` matches the name's extension, `image/*`
+ * any type under `image/`, anything else the exact MIME type, all ignoring case. An empty list takes any file. A file a browser reports with no type (a `.md`
+ * or a `.csv` on many systems) is still taken by its extension.
+ */
+export function acceptsFile(
+    file: Pick<File, 'name' | 'type'>,
+    accept: readonly string[],
+): boolean {
+    const entries = accept
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean);
+    if (!entries.length) return true;
+    const name = file.name.toLowerCase();
+    const type = file.type.toLowerCase();
+    return entries.some((entry) =>
+        entry.startsWith('.')
+            ? name.endsWith(entry)
+            : entry.endsWith('/*')
+              ? type.startsWith(entry.slice(0, -1))
+              : type === entry,
+    );
+}
+
+/** Files `accept` takes (acceptsFile) from a paste. Ordinary text pastes are left alone. */
 export function capturePaste(
     event: ClipboardEvent,
     accept: readonly string[],
 ): File[] {
     const files = Array.from(event.clipboardData?.files ?? []).filter((file) =>
-        accept.includes(file.type),
+        acceptsFile(file, accept),
     );
     if (files.length) event.preventDefault();
     return files;
@@ -37,14 +61,14 @@ type SelectionLimits = {
     maxFiles?: number;
 };
 
-/** Null when a selection fits: at most `maxFiles` (one by default), every type accepted and within `maxBytes`. Otherwise the first problem. A client hint only: the server checks again. */
+/** Null when a selection fits: at most `maxFiles` (one by default), every file accepted (acceptsFile) and within `maxBytes`. Otherwise the first problem. A client hint only: the server checks again. */
 export function checkSelection(
     files: readonly Pick<File, 'name' | 'type' | 'size'>[],
     limits: SelectionLimits,
 ): SelectionProblem | null {
     if (files.length > (limits.maxFiles ?? 1)) return { kind: 'count' };
     for (const file of files) {
-        if (!limits.accept.includes(file.type))
+        if (!acceptsFile(file, limits.accept))
             return { kind: 'type', name: file.name };
         if (file.size > limits.maxBytes)
             return { kind: 'size', name: file.name };

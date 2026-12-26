@@ -4055,6 +4055,52 @@
       }
     },
     {
+      "id": "form.pill-picker",
+      "layer": "ui",
+      "group": "form",
+      "label": "One choice from a compact wrap of pills (a trade or category picker)",
+      "feature": "core",
+      "applies": "has-forms",
+      "uses": {
+        "imports": [
+          "@/components/Kit:RadioCardGroup"
+        ],
+        "components": [
+          "RadioCardGroup"
+        ]
+      },
+      "handRolled": [
+        {
+          "kind": "file-name",
+          "globs": [
+            "resources/js/**/*PillPicker*.vue",
+            "resources/js/**/*PillGroup*.vue",
+            "resources/js/**/*PillSelect*.vue",
+            "resources/js/**/*ChipPicker*.vue",
+            "app/Modules/*/resources/js/**/*PillPicker*.vue",
+            "app/Modules/*/resources/js/**/*PillGroup*.vue",
+            "app/Modules/*/resources/js/**/*PillSelect*.vue",
+            "app/Modules/*/resources/js/**/*ChipPicker*.vue"
+          ],
+          "except": [
+            "resources/js/components/Kit/**",
+            "resources/js/components/ui/**"
+          ]
+        }
+      ],
+      "docs": "docs/radio-card.md",
+      "status": "new",
+      "since": "0.190.2",
+      "replaces": {
+        "components": [
+          "*PillPicker*",
+          "*PillGroup*",
+          "*PillSelect*",
+          "*ChipPicker*"
+        ]
+      }
+    },
+    {
       "id": "calendar.timeline",
       "layer": "ui",
       "group": "data",

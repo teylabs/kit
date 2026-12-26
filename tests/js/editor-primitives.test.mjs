@@ -53,7 +53,7 @@ test('FormActions: warnOnLeave false (on the bar, or on a useSubmitForm) registe
     const shared = flat(frame);
     // The guard is the shared form frame's: FormActions has no router listener or beforeunload of its own.
     assert.doesNotMatch(bar, /router\.on\('before'|addEventListener\('beforeunload'/);
-    assert.match(bar, /useLeaveGuard\(\(\) => dirty\.value, \(\) => props\.warnOnLeave && source\.value\?\.warnOnLeave !== false, /);
+    assert.match(bar, /useLeaveGuard\(\(\) => dirty\.value, \(\) => !props\.layoutOnly && props\.warnOnLeave && source\.value\?\.warnOnLeave !== false, /);
     // The router listeners, popstate and the Navigation API's navigate sit behind `if (!active()) return;`; the only beforeunload listener is in a watcher on
     // `active() && unsaved()`, and the history fallback's entry needs `active()` too.
     assert.equal((shared.match(/router\.on\('before'/g) ?? []).length, 1);

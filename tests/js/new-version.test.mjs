@@ -58,7 +58,7 @@ test('vite:preloadError with a form unsaved: handled, no reload, one persistent 
     assert.equal(state.toasts.length, 1, 'shown once');
     const [{ message, options }] = state.toasts;
     assert.equal(message, NEW_VERSION_MESSAGE);
-    assert.equal(message, 'A new version is available.');
+    assert.equal(message, 'A new version is available');
     assert.equal(options.duration, Infinity, 'persistent');
     assert.equal(options.id, 'kit-new-version');
     assert.equal(options.action.label, 'Reload');

@@ -395,7 +395,7 @@ function choose(value: unknown): void {
                             v-if="emptyAction && navigates(emptyAction)"
                             :href="emptyAction.url"
                             :aria-label="emptyAction.ariaLabel || undefined"
-                            class="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring mt-2 inline-flex min-h-11 items-center rounded-md px-4 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+                            class="bg-primary text-primary-foreground focus-visible:ring-ring mt-2 inline-flex min-h-11 items-center rounded-md px-4 text-sm font-medium hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))] focus-visible:ring-2 focus-visible:outline-none"
                             >{{ emptyAction.label }}</Link
                         >
                         <div v-else-if="emptyAction" class="mt-2">

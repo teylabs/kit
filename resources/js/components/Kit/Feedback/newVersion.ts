@@ -6,7 +6,7 @@
  *   left as it is.
  * The notice is one quiet, persistent toast with a Reload action, shown once per page load. Pure: the Toaster passes the router, the toast and the reload.
  */
-export const NEW_VERSION_MESSAGE = 'A new version is available.';
+export const NEW_VERSION_MESSAGE = 'A new version is available';
 
 export type NewVersionHook = 'preload-error' | 'location';
 

@@ -18,7 +18,7 @@ const load = async path => {
     return import(pathToFileURL(join(dir, `${name}.ts`)).href);
 };
 const { splitStorage, splitFallbackKey } = await load('Layout/splitState');
-const { checkSelection, describeProblem, sizeHint } = await load('Form/captureFiles');
+const { checkSelection, capturePaste, describeProblem, sizeHint } = await load('Form/captureFiles');
 
 const memory = (seed = {}) => { const items = { ...seed }; return { items, getItem: key => items[key] ?? null, setItem: (key, value) => { items[key] = String(value); } }; };
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -59,6 +59,35 @@ test('blocked storage never throws', () => {
     const storage = splitStorage({ key: 'builder', scope: 'person-1', local: () => ({ getItem: blocked, setItem: blocked }) });
     assert.equal(storage.getItem('x'), null);
     assert.doesNotThrow(() => storage.setItem('x', 'v'));
+});
+
+test('accept reads like the picker: .ext by the file name, type/* as a prefix, a MIME type exactly, ignoring case; an empty list takes anything', () => {
+    const limits = (accept) => ({ accept, maxBytes: 1_000, maxFiles: 9 });
+    const notes = { name: 'Notes.MD', type: '', size: 10 };
+    const csv = { name: 'rates.csv', type: 'application/vnd.ms-excel', size: 10 };
+    const png = { name: 'shot.png', type: 'image/png', size: 10 };
+    assert.equal(checkSelection([notes], limits(['.md', '.txt'])), null, 'a .md with an empty type, by its extension');
+    assert.equal(checkSelection([csv], limits(['.csv'])), null, 'a .csv whatever type the browser reports');
+    assert.equal(checkSelection([png], limits(['image/*'])), null, 'image/* takes image/png');
+    assert.equal(checkSelection([png], limits(['IMAGE/PNG'])), null);
+    assert.equal(checkSelection([notes, csv, png], limits([])), null, 'no accept takes any file, as the native input does');
+    assert.deepEqual(checkSelection([csv], limits(['image/*', '.md'])), { kind: 'type', name: 'rates.csv' });
+    assert.deepEqual(checkSelection([{ name: 'shot.png.exe', type: 'application/x-msdownload', size: 1 }], limits(['.png'])), { kind: 'type', name: 'shot.png.exe' }, 'the extension is the end of the name');
+    assert.deepEqual(checkSelection([{ name: 'imagery.txt', type: 'imagery/x', size: 1 }], limits(['image/*'])), { kind: 'type', name: 'imagery.txt' }, 'image/* is the image/ prefix, not image');
+    assert.deepEqual(checkSelection([{ name: 'md', type: '', size: 1 }], limits(['.md'])), { kind: 'type', name: 'md' }, 'a bare name is no extension');
+});
+
+test('a paste keeps the files accept takes, by extension and wildcard too, and leaves a text paste alone', () => {
+    const paste = (files) => { let prevented = false; return { event: { clipboardData: { files }, preventDefault: () => { prevented = true; } }, prevented: () => prevented }; };
+    const md = { name: 'brief.md', type: '' };
+    const jpg = { name: 'a.jpg', type: 'image/jpeg' };
+    const exe = { name: 'x.exe', type: 'application/x-msdownload' };
+    const mixed = paste([md, jpg, exe]);
+    assert.deepEqual(capturePaste(mixed.event, ['.md', 'image/*']), [md, jpg]);
+    assert.equal(mixed.prevented(), true);
+    const text = paste([]);
+    assert.deepEqual(capturePaste(text.event, ['.md']), []);
+    assert.equal(text.prevented(), false, 'a text paste reaches the page');
 });
 
 test('a selection fits only by type, size and count (one file by default); otherwise the first problem is named', () => {

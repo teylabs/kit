@@ -60,7 +60,7 @@ class SettingsController
             return response()->json($settings);
         }
         // A save is confirmed with a toast that pulses the Save button (docs/toasts.md).
-        Toast::success('Workspace settings saved.')->from('save');
+        Toast::success('Workspace settings saved')->from('save');
 
         return redirect(WorkspaceUrl::to($workspace, 'settings/general', 'settings'));
     }

@@ -34,7 +34,7 @@ class PlatformMailStopController
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json(['removed' => true]);
         }
-        Toast::success('They’ll get these emails again.')->from('send-again');
+        Toast::success('They’ll get these emails again')->from('send-again');
 
         return redirect(WorkspaceUrl::to($workspace, 'settings/platform-mail', 'settings'))->with(self::LOOKUP, (string) $request->input('address', ''));
     }

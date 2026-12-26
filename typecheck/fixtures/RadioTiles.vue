@@ -16,6 +16,9 @@ const tiles: RadioCardOption[] = Array.from({ length: 100 }, (_, i) => ({ value:
             <span v-if="checked && !disabled">Selected</span>
         </template>
     </RadioCardGroup>
+    <RadioCardGroup id="trade" v-model="plan" name="trade" label="Trade" variant="pills" commit="click" :options="[{ value: 'plumbing', label: 'Plumbing' }, { value: 'roofing', label: 'Roofing', disabled: true }]" />
+    <!-- @vue-expect-error variant is 'cards' or 'pills' -->
+    <RadioCardGroup id="bad" v-model="plan" label="Plan" variant="chips" :options="tiles" />
     <!-- @vue-expect-error columns is 2, 3, 4, 6 or 'auto' -->
     <RadioCardGroup id="bad" v-model="plan" label="Plan" :columns="5" :options="tiles" />
     <!-- @vue-expect-error an option needs a label or an image -->

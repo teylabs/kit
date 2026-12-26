@@ -694,7 +694,7 @@ try {
     [$status, $body] = $http('member', 'GET', '/@acme/settings', inertia: true);
     check($status === 200 && ! str_contains($body, 'Closing Co') && str_contains($body, 'Acme Travel'), 'closed: the switcher on another workspace\'s page does not offer it, and still offers the others');
     [$status, $body] = $http('member', 'GET', '/@closing/settings', inertia: true);
-    check($status === 302 && str_contains($body, '/me/workspaces') && str_contains(json_encode($app['session']->driver()->get('inertia.flash_data', $app['session']->driver()->all())), 'Closing Co is being deleted.'), 'closed: a member opening its pages is sent to the workspace list with a notice that the deletion is in progress');
+    check($status === 302 && str_contains($body, '/me/workspaces') && str_contains(json_encode($app['session']->driver()->get('inertia.flash_data', $app['session']->driver()->all())), 'Closing Co is being deleted'), 'closed: a member opening its pages is sent to the workspace list with a notice that the deletion is in progress');
     check($http('owner', 'GET', '/@closing/settings/delete')[0] === 403 && $http('outsider', 'GET', '/@closing/settings')[0] === 404, 'closed: a JSON request is refused (403 workspace_deleting) and a non-member gets 404');
     $invitations = ConciergeModels::invitation()::query()->where('workspace_id', $closing->id)->count();
     check($http('owner', 'POST', '/@closing/settings/people/invitations', ['email' => 'new@example.test', 'role' => 'member'])[0] === 403 && ConciergeModels::invitation()::query()->where('workspace_id', $closing->id)->count() === $invitations, 'closed: no invitation can be sent');

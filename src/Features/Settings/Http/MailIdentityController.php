@@ -59,7 +59,7 @@ class MailIdentityController
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json($identity);
         }
-        Toast::success('Email sending saved.')->from('save');
+        Toast::success('Email sending saved')->from('save');
 
         return redirect(FixReturn::to($request, WorkspaceUrl::to($workspace, 'settings/email', 'settings')));
     }

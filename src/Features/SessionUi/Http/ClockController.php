@@ -30,7 +30,7 @@ class ClockController
             UserState::set((int) $user->getKey(), 'timezone', $zone);
             UserState::set((int) $user->getKey(), 'timezone.confirmed');
         }
-        Toast::success('Date & time saved.');
+        Toast::success('Date & time saved');
 
         // Unencrypted (session-ui leaves `tz` out of EncryptCookies) and readable by the page's script, with the attributes syncTimezoneCookie() uses.
         return $zone === null ? back() : back()->withCookie(cookie(ClientTimezone::COOKIE, $zone, 525600, '/', null, $request->isSecure(), false, false, 'lax'));

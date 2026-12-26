@@ -1,0 +1,6 @@
+{
+    "name": "fixture/pill-picker-adopted",
+    "require": {
+        "tey/kit": "^0.190"
+    }
+}

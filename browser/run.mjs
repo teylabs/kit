@@ -17,7 +17,7 @@
 // The leave-page guard (leave.html, on the real @inertiajs/vue3) must hold Back from a dirty form (Stay keeps it, Leave goes) and not a clean one, with the
 // Navigation API and with window.navigation deleted (the history fallback, leaving no entry behind), count a BulkDrop upload in flight as unsaved, and let a
 // save's onSuccess visit through.
-// After a deploy (leave.html, with the Toaster): vite:preloadError reloads a clean page and shows one "A new version is available." notice on a dirty one,
+// After a deploy (leave.html, with the Toaster): vite:preloadError reloads a clean page and shows one "A new version is available" notice on a dirty one,
 // and Inertia's version change on a background request keeps the page and shows it.
 // A SwatchPicker (?swatch, light and dark) must pick by keyboard, post an empty value for its default swatch and pass axe.
 // An ImageChoice (?image-choice, light and dark, at 1280 and 390px) must be a radiogroup its Field names and describes, choose by the arrow keys with one
@@ -3583,6 +3583,249 @@ test('BulkDrop shows its size limit by default, none with showLimit false, and a
         assert.equal(await tab.locator('[data-state="no-limit"] [data-dropzone-hint]').count(), 0, 'no empty hint element');
         assert.equal(await tab.locator('[data-state="no-limit"] [aria-describedby]').count(), 0, 'no aria-describedby left behind');
         assert.equal((await tab.textContent('[data-state="own-hint"] [data-dropzone-hint]')).trim(), 'Square images work best');
+    } finally {
+        await context.close();
+    }
+});
+
+// ── A dropzone in a Field (?bulk-drop, light and dark): the zone, the tab stop, is named by the Field's label and the prompt, described by the Field's
+// description and error and the caller's own id, aria-invalid with the destructive border; `accept` takes a .md with no type and a .csv by its extension,
+// by drop and by paste, and refuses another type. The native picker on a muted card keeps an --input edge, and a caller's `file:` classes win. ─────────────
+const rgbOf = (tab, css) => tab.evaluate((value) => {
+    const probe = document.createElement('span');
+    probe.style.color = value;
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+}, css);
+const contrastOf = (a, b) => {
+    const lum = (rgb) => {
+        const [r, g, bl] = rgb.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => v / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    };
+    const [x, y] = [lum(a), lum(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+const handTo = (tab, selector, kind, name, type) => tab.evaluate(({ selector, kind, name, type }) => {
+    const zone = document.querySelector(selector);
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['synthetic'], name, { type }));
+    zone.dispatchEvent(kind === 'drop' ? new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }) : new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+}, { selector, kind, name, type });
+const dropzoneField = async (scheme) => {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 1600 }, deviceScaleFactor: 2 });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?bulk-drop${scheme === 'dark' ? '=dark' : ''}`);
+        const zone = tab.locator('[data-state="field-zone"] [data-dropzone]');
+        await zone.waitFor();
+        const aria = await zone.evaluate((el) => ({
+            labelledby: el.getAttribute('aria-labelledby'),
+            label: el.getAttribute('aria-label'),
+            name: el.getAttribute('aria-labelledby').split(' ').map((id) => document.getElementById(id)?.textContent.replace(/\s+/g, ' ').trim()).join(' '),
+            describedby: el.getAttribute('aria-describedby').split(' '),
+            missing: el.getAttribute('aria-describedby').split(' ').filter((id) => !document.getElementById(id)),
+            invalid: el.getAttribute('aria-invalid'),
+            tabindex: el.tabIndex,
+            border: getComputedStyle(el).borderTopColor,
+        }));
+        assert.equal(aria.label, null, 'no generic aria-label once the Field names the zone');
+        assert.match(aria.labelledby, /^brief-label \S+-prompt$/);
+        assert.equal(aria.name, 'Project brief Drop, paste or browse');
+        assert.deepEqual(aria.describedby.sort(), ['brief-description', 'brief-error', 'brief-note'], 'the caller\'s id, the Field\'s description and error');
+        assert.deepEqual(aria.missing, []);
+        assert.equal(aria.invalid, 'true');
+        assert.equal(aria.tabindex, 0);
+        assert.equal(aria.border, await rgbOf(tab, 'var(--destructive)'), 'the error border is the destructive token');
+        assert.notEqual(await tab.locator('[data-state="idle"] [data-dropzone]').evaluate((el) => el.getAttribute('aria-invalid')), 'true', 'a zone outside a Field with no error stays valid');
+        assert.equal(await tab.locator('[data-state="idle"] [data-dropzone]').getAttribute('aria-label'), 'Add files to Photos: drop, paste or browse', 'outside a Field the zone keeps its own name');
+        const zoneSelector = '[data-state="field-zone"] [data-dropzone]';
+        await handTo(tab, zoneSelector, 'drop', 'brief.md', '');
+        await tab.waitForFunction(() => document.querySelector('[data-brief]').textContent === 'brief.md');
+        assert.equal(await tab.locator('[data-state="field-zone"] [data-dropzone] [role="alert"]').count(), 0, 'a .md with no type is taken by its extension');
+        await handTo(tab, zoneSelector, 'paste', 'rates.csv', 'application/vnd.ms-excel');
+        await tab.waitForFunction(() => document.querySelector('[data-brief]').textContent === 'rates.csv');
+        await handTo(tab, zoneSelector, 'drop', 'site.webp', 'image/webp');
+        await tab.waitForFunction(() => document.querySelector('[data-brief]').textContent === 'site.webp');
+        await handTo(tab, zoneSelector, 'drop', 'setup.exe', 'application/x-msdownload');
+        assert.equal((await tab.locator('[data-state="field-zone"] [data-dropzone] [role="alert"]').innerText()).trim(), 'setup.exe isn\'t an accepted type');
+        const native = await tab.evaluate(() => {
+            const button = (id) => getComputedStyle(document.getElementById(id), '::file-selector-button');
+            const card = getComputedStyle(document.querySelector('[data-state="native"]')).backgroundColor;
+            const ring = button('rates').boxShadow;
+            return { card, ring, border: ring.match(/(rgba?\([^)]*\)) 0px 0px 0px 1px inset/)?.[1], fill: button('rates').backgroundColor, own: button('rates-own').backgroundColor, ownText: button('rates-own').color };
+        });
+        assert.match(native.ring, /0px 0px 0px 1px inset/, `the picker's button has a 1px inset edge (${native.ring})`);
+        assert.equal(native.border, await rgbOf(tab, 'var(--input)'), 'the edge is the --input token');
+        assert.ok(contrastOf(native.border, native.card) >= 2.5, `its edge stands off the muted card: ${contrastOf(native.border, native.card).toFixed(2)}:1 (its fill alone is ${contrastOf(native.fill, native.card).toFixed(2)}:1)`);
+        assert.equal(native.own, await rgbOf(tab, 'var(--primary)'), 'a caller\'s file:bg-primary wins over the kit\'s file:bg-secondary');
+        assert.equal(native.ownText, await rgbOf(tab, 'var(--primary-foreground)'));
+        if (process.env.KIT_DROPZONE_SCREENSHOT) {
+            await tab.locator('[data-state="field-zone"]').screenshot({ path: `${process.env.KIT_DROPZONE_SCREENSHOT}-zone-${scheme}.png` });
+            await tab.locator('[data-state="native"]').screenshot({ path: `${process.env.KIT_DROPZONE_SCREENSHOT}-native-${scheme}.png` });
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('FileInput dropzone in a Field (light): named by the label, described and invalid on the zone, accept by extension and wildcard; the native picker on a muted card', () => dropzoneField('light'));
+test('FileInput dropzone in a Field (dark): the same under the dark tokens', () => dropzoneField('dark'));
+
+// ── RadioCardGroup variant="pills" (?pills, light and dark, 1280 and 390px): a trade picker in a Field. The chosen pill is filled with a check mark, the
+// arrow keys choose and skip the disabled pill, the pills wrap on a phone, the form submits the value, and axe passes with contrast. The primary hover
+// (HeaderActions' "Invite member" and the chosen pill) is --primary-hover: on the kit's tokens the old 90% fill, on a light primary the host's darker shade,
+// which keeps white text at 4.5:1 where the 90% fill does not. ───────────────────────────────────────────────────────────────────────────────────────────
+const pillsPage = async (scheme) => {
+    const rows = {};
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+        try {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', (error) => errors.push(error.message));
+            await tab.goto(`${url}?pills${scheme === 'dark' ? '&dark' : ''}`);
+            const group = tab.locator('[data-pills]');
+            await group.waitFor();
+            assert.equal(await group.getAttribute('data-variant'), 'pills');
+            assert.equal(await group.getAttribute('role'), 'radiogroup');
+            assert.equal(await group.getAttribute('aria-labelledby'), 'trade-label');
+            assert.equal(await group.getAttribute('aria-describedby'), 'trade-description');
+            const pills = await group.evaluate((el) => [...el.querySelectorAll('[data-radio-card]')].map((pill) => {
+                const box = pill.getBoundingClientRect();
+                const style = getComputedStyle(pill);
+                return { value: pill.dataset.value, selected: pill.hasAttribute('data-selected'), check: Boolean(pill.querySelector('[data-radio-card-check]')), top: Math.round(box.top), height: box.height, right: box.right, background: style.backgroundColor, colour: style.color, radius: parseFloat(style.borderTopLeftRadius) };
+            }));
+            const chosen = pills.find((pill) => pill.value === 'plumbing');
+            const other = pills.find((pill) => pill.value === 'painting');
+            assert.equal(chosen.selected && chosen.check, true, 'the chosen pill is selected and shows a check mark');
+            assert.equal(pills.filter((pill) => pill.check).length, 1, 'only the chosen pill has a check mark');
+            assert.equal(chosen.background, await rgbOf(tab, 'var(--primary)'), 'the chosen pill takes the primary fill');
+            assert.equal(chosen.colour, await rgbOf(tab, 'var(--primary-foreground)'));
+            assert.notEqual(other.background, chosen.background);
+            assert.ok(pills.every((pill) => pill.height >= 36 && pill.radius >= pill.height / 2 - 0.5), 'every pill is at least 36px tall and fully rounded');
+            assert.ok(pills.every((pill) => pill.right <= width), 'no pill runs off the screen');
+            rows[width] = new Set(pills.map((pill) => pill.top)).size;
+            if (width === 390) assert.ok(rows[390] > rows[1280], `the pills wrap onto more rows on a phone (${rows[390]}) than at 1280px (${rows[1280]})`);
+            assert.equal(await tab.locator('#trade-option-1-description').evaluate((el) => getComputedStyle(el).position), 'absolute', 'a description stays for the screen reader only');
+            if (process.env.KIT_PILLS_SCREENSHOT) await tab.locator('[data-pills-form]').screenshot({ path: `${process.env.KIT_PILLS_SCREENSHOT}-${scheme}-${width}.png` });
+            await tab.focus('#trade-option-0');
+            await tab.keyboard.press('ArrowRight');
+            assert.equal(await tab.locator('[data-pills] [data-selected]').getAttribute('data-value'), 'electrical');
+            await tab.keyboard.press('ArrowRight');
+            assert.equal(await tab.locator('[data-pills] [data-selected]').getAttribute('data-value'), 'landscaping', 'ArrowRight skips the disabled Roofing pill');
+            await tab.click('[data-pills-submit]');
+            assert.deepEqual(JSON.parse(await tab.textContent('[data-pills-value]')), { trade: 'landscaping' });
+            await tab.addScriptTag({ path: axeSource });
+            const result = await tab.evaluate(async () => {
+                const run = await window.axe.run(document, { elementRef: true });
+                return { violations: run.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), pills: run.passes.filter((p) => p.id === 'color-contrast').flatMap((p) => p.nodes).filter((n) => n.element.closest('[data-pills]')).length };
+            });
+            assert.deepEqual(result.violations, []);
+            assert.ok(result.pills >= 6, `axe measured the pills' contrast (${result.pills} nodes)`);
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+};
+const primaryHover = async (scheme) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${url}?pills${scheme === 'dark' ? '&dark' : ''}`);
+        const invite = (section) => tab.locator(`[data-hover="${section}"] [data-action="invite"]:visible`).first();
+        await invite('kit').waitFor();
+        // The fill as painted: the button's background composited over the page, read off a 1×1 canvas so a translucent colour resolves to sRGB.
+        const painted = (section) => invite(section).evaluate((el) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const g = canvas.getContext('2d');
+            g.fillStyle = getComputedStyle(document.querySelector('main')).backgroundColor;
+            g.fillRect(0, 0, 1, 1);
+            g.fillStyle = getComputedStyle(el).backgroundColor;
+            g.fillRect(0, 0, 1, 1);
+            const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
+            return { fill: `rgb(${r}, ${gr}, ${b})`, raw: getComputedStyle(el).backgroundColor, text: getComputedStyle(el).color };
+        });
+        const hovered = async (section) => {
+            await invite(section).hover();
+            await tab.waitForTimeout(250);
+            const state = await painted(section);
+            await tab.mouse.move(0, 0);
+            await tab.waitForTimeout(250);
+            return state;
+        };
+        const rest = await painted('kit');
+        const kit = await hovered('kit');
+        assert.notEqual(kit.fill, rest.fill, 'the kit\'s primary still changes on hover');
+        assert.match(kit.raw, /\/ 0\.9\)$/, `on the kit's tokens the hover is the primary at 90%, as before (${kit.raw})`);
+        assert.ok(contrastOf(kit.text, kit.fill) >= 4.5, `kit tokens: ${contrastOf(kit.text, kit.fill).toFixed(2)}:1 hovered`);
+        const shade = await hovered('light-primary');
+        assert.equal(shade.raw, 'rgb(36, 90, 155)', 'a host\'s --primary-hover is the hover fill');
+    const button = tab.locator('[data-hover="light-primary"] [data-kit-primary]');
+    await button.hover();
+    await tab.waitForTimeout(250);
+    assert.equal(await button.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(36, 90, 155)', 'the kit Button\'s primary takes --primary-hover over the host button\'s 90%');
+    await tab.mouse.move(0, 0);
+        assert.ok(contrastOf(shade.text, shade.fill) >= 4.5, `light primary with --primary-hover: ${contrastOf(shade.text, shade.fill).toFixed(2)}:1 hovered`);
+        const unset = await hovered('light-primary-unset');
+        assert.match(unset.raw, /\/ 0\.9\)$/, 'a primary scoped to a subtree gets its own 90% hover');
+        if (scheme === 'light') assert.ok(contrastOf(unset.text, unset.fill) < 4.5, `without --primary-hover the light primary's 90% hover is ${contrastOf(unset.text, unset.fill).toFixed(2)}:1: why the token exists`);
+        await tab.locator('[data-pills] [data-value="plumbing"]').hover();
+        await tab.waitForTimeout(250);
+        assert.match(await tab.locator('[data-pills] [data-value="plumbing"]').evaluate((el) => getComputedStyle(el).backgroundColor), /\/ 0\.9\)$/, 'the chosen pill\'s hover is --primary-hover too');
+        if (process.env.KIT_HOVER_SCREENSHOT) {
+            for (const section of ['kit', 'light-primary', 'light-primary-unset']) {
+                await invite(section).hover();
+                await tab.waitForTimeout(250);
+                await tab.locator(`[data-hover="${section}"]`).screenshot({ path: `${process.env.KIT_HOVER_SCREENSHOT}-${section}-${scheme}.png` });
+            }
+        }
+    } finally {
+        await context.close();
+    }
+};
+test('RadioCardGroup pills (light): filled and checked when chosen, arrow keys skip a disabled pill, wrap at 390px, submit, axe with contrast', () => pillsPage('light'));
+test('RadioCardGroup pills (dark): the same under the dark tokens', () => pillsPage('dark'));
+test('Primary hover (light): --primary-hover is the old 90% fill on the kit\'s tokens and the host\'s shade on a light primary, keeping 4.5:1', () => primaryHover('light'));
+test('Primary hover (dark): the same under the dark tokens', () => primaryHover('dark'));
+
+// ── FormActions `layout-only` (?layout-only): on a form that isn't Inertia's, every press of Save reaches the form's handler and Save stays enabled, and no
+// "needs a form" warning is logged; a bar without it on the same kind of form (&control) warns and disables Save for a moment after each press. ─────────────
+test('FormActions layout-only draws the bar without the submit gate, the leave guard or the needs-a-form warning', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 700 } });
+    try {
+        const tab = await context.newPage();
+        const warnings = [];
+        tab.on('console', (message) => warnings.push(message.text()));
+        await tab.goto(`${url}?layout-only`);
+        const save = tab.locator('[data-ceremony] [data-form-submit]');
+        await save.waitFor();
+        assert.equal((await save.innerText()).trim(), 'Add passkey');
+        await save.click();
+        assert.equal(await save.evaluate((el) => el.disabled), false, 'Save is not disabled right after a press');
+        assert.equal(await tab.textContent('[data-submits]'), '1');
+        await save.click();
+        assert.equal(await tab.textContent('[data-submits]'), '2');
+        await tab.fill('[data-nickname]', 'Work laptop');
+        await tab.press('[data-nickname]', 'Enter');
+        await tab.waitForFunction(() => document.querySelector('[data-submits]').textContent === '3', null, { timeout: 2000 }).catch(() => {});
+        assert.equal(await tab.textContent('[data-submits]'), '3', 'two clicks and an Enter: three submits reach the form');
+        assert.equal(await save.isDisabled(), false, 'Save is never held');
+        assert.equal(warnings.filter((text) => text.includes('needs a form')).length, 0, 'no needs-a-form warning');
+        const leaves = await tab.evaluate(() => {
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        });
+        assert.equal(leaves, false, 'nothing asks before leaving');
+        await tab.goto(`${url}?layout-only&control`);
+        const control = tab.locator('[data-control] [data-form-submit]');
+        await control.waitFor();
+        await control.click();
+        assert.equal(await control.evaluate((el) => el.disabled), true, 'without layout-only the bar disables Save right after a press, as for a save in flight');
+        assert.ok(warnings.some((text) => text.includes('needs a form')), 'without layout-only and a form, the bar warns');
     } finally {
         await context.close();
     }
@@ -7308,7 +7551,7 @@ test('Back and Forward after a save (no Navigation API, the leave guard\'s histo
 
 // ── The reload after a deploy (Feedback/newVersion.ts, installed by the Toaster on leave.html's Edit page, #1059) ──────────────────────────────────────────
 
-const notice = '[data-sonner-toast]:has-text("A new version is available.")';
+const notice = '[data-sonner-toast]:has-text("A new version is available")';
 // As Vite's preload helper dispatches it when a lazy chunk fails to load: cancelable, and the error is thrown unless its default is prevented.
 const preloadError = (tab) => tab.evaluate(() => {
     const event = new Event('vite:preloadError', { cancelable: true });
@@ -13099,7 +13342,7 @@ test('Hubcommons\' dashboard shape (PageTabs and header actions at 1440×900): a
         const tab = await context.newPage();
         const errors = [];
         tab.on('pageerror', error => errors.push(error.message));
-        await shellToast(tab, '&header-actions', viewport, 0, { id: 'kit-new-version', type: 'info', message: 'A new version is available.', duration: null });
+        await shellToast(tab, '&header-actions', viewport, 0, { id: 'kit-new-version', type: 'info', message: 'A new version is available', duration: null });
         const at = await tab.evaluate(plainNavTop);
         if (process.env.KIT_TOAST_HEADER_SCREENSHOT) await tab.screenshot({ path: `${process.env.KIT_TOAST_HEADER_SCREENSHOT}/toast-dashboard-1440.png`, clip: { x: 0, y: 0, width: 1440, height: 440 } });
         assert.ok(at.pageTabs > 0 && at.controls > at.pageTabs, `the page has PageTabs (${at.pageTabs}) and header actions (${at.controls - at.pageTabs})`);
@@ -15157,7 +15400,7 @@ function generalForm({ clock = null } = {}) {
             if (name === '' || name.length > 120) return { errors: { display_name: 'The display name field is required.' }, flash: {} };
             if ('clock' in body && (store.clock === null || !['auto', '12h', '24h'].includes(body.clock))) return { errors: { clock: 'Choose a time format.' }, flash: {} };
             Object.assign(store, { display_name: name, timezone: body.timezone, version: store.version + 1, ...('clock' in body ? { clock: body.clock } : {}) });
-            return saved('Workspace settings saved.');
+            return saved('Workspace settings saved');
         },
     };
 }
@@ -15195,7 +15438,7 @@ test('General settings: a person changes the name and timezone and presses Save;
         await tab.getByRole('textbox', { name: 'Display name', exact: true }).fill('Northwind Farms');
         await pickTimezone(tab, 'Europe/Amsterdam');
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Workspace settings saved.'), 1);
+        assert.equal(await toast('Workspace settings saved'), 1);
         assert.equal(posts.length, 1, 'one save');
         assert.equal(posts[0].method, 'PUT');
         assert.deepEqual({ ...posts[0].body }, { expected_version: '1', intent_key: 'intent-1', display_name: 'Northwind Farms', timezone: 'Europe/Amsterdam' });
@@ -15218,7 +15461,7 @@ test('General settings, Date & time with a workspace clock wired: Time zone then
         assert.deepEqual(await tab.$$eval('[data-date-time] input[name=clock]', els => els.map(el => el.value)), ['12h', '24h', 'auto']);
         await tab.locator('[data-date-time]').getByText('24-hour', { exact: true }).click();
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Workspace settings saved.'), 1);
+        assert.equal(await toast('Workspace settings saved'), 1);
         assert.equal(posts.length, 1, 'one save');
         assert.deepEqual({ ...posts[0].body }, { expected_version: '1', intent_key: 'intent-1', display_name: 'Acme Workshop', timezone: 'UTC', clock: '24h' });
         payloadFixture('general-clock', posts[0].body);
@@ -15267,7 +15510,7 @@ test('General settings on a slow server: presses during the save and right after
         await tab.waitForTimeout(300);
         assert.deepEqual(await bar(), { state: 'busy', disabled: true, status: 'Saving…' }, 'Save is disabled while it saves');
         await pressAll();
-        await toast('Workspace settings saved.');
+        await toast('Workspace settings saved');
         assert.deepEqual(await bar(), { state: 'saved', disabled: true, status: 'Saved' }, 'right after the save: Saved, with Save disabled');
         await pressAll();
         await tab.waitForTimeout(2500);
@@ -15279,7 +15522,7 @@ test('General settings on a slow server: presses during the save and right after
         // After the button's opacity transition, so the capture shows it enabled.
         if (accountShots) await tab.waitForTimeout(400).then(() => accountShot(tab, 'general-saved-edited'));
         await save.click();
-        await toast('Workspace settings saved.');
+        await toast('Workspace settings saved');
         await tab.waitForFunction(() => document.querySelector('[data-form-actions]').dataset.state === 'saved');
         assert.equal(posts.length, 2, 'the edit is saved');
         assert.deepEqual(posts.map((post) => [post.body.expected_version, post.body.display_name]), [['1', 'Northwind Farms'], ['2', 'Northwind Farm']]);
@@ -15321,7 +15564,7 @@ function emailForm({ domain = null, status = 'none', checkedAt = null, guide = f
             for (const key of ['sign_off', 'mailing_address']) if (key in body) store[key] = String(body[key]).trim() || null;
             const domain = { domain: `send.${String(body.domain).replace(/^send\./, '')}`, root: body.domain, platform: store.domain }[body.from_mode];
             Object.assign(store, { sender_name: body.sender_name || null, from_mode: body.from_mode === 'platform' ? 'platform' : 'domain', domain, from_local: body.from_local ?? store.from_local, domain_status: domain === store.domain ? store.domain_status : 'pending', reply_to_mode: body.reply_to_mode, reply_to_address: body.reply_to_mode === 'custom' ? body.reply_to_address : null, version: store.version + 1 });
-            return saved('Email sending saved.');
+            return saved('Email sending saved');
         },
         check: {
             url: '/@acme/settings/email/domain-checks',
@@ -15349,7 +15592,7 @@ test('Email sending: a person picks Your own domain (recommended), fills the dom
         await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('Another address').click();
         await tab.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('help@northwind.example');
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Email sending saved.'), 1);
+        assert.equal(await toast('Email sending saved'), 1);
         assert.equal(posts.length, 1, 'one save');
         assert.equal(posts[0].method, 'PUT');
         assert.deepEqual({ ...posts[0].body }, { expected_version: '1', sender_name: 'Northwind Support', from_mode: 'root', domain: 'northwind.example', from_local: 'news', reply_to_mode: 'custom', reply_to_address: 'help@northwind.example', sign_off: '', mailing_address: '' });
@@ -15437,7 +15680,7 @@ test('Email sending, Advanced: the send. subdomain is under a closed Advanced Co
         assert.equal(await currentText(tab), 'Until send.northwind.example is verified, mail goes from Acme Workshop <acme@mail.example.com>');
         await tab.getByRole('textbox', { name: 'Address name', exact: true }).fill('news');
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Email sending saved.'), 1);
+        assert.equal(await toast('Email sending saved'), 1);
         assert.equal(posts[0].body.from_mode, 'domain', 'saving without choosing again keeps the subdomain');
         assert.equal(existing.store.domain, 'send.northwind.example');
     });
@@ -15455,7 +15698,7 @@ test('Email sending: Advanced, the send. subdomain choice posts domain, as recor
         await tab.getByRole('radiogroup', { name: 'Replies go to' }).getByText('Another address').click();
         await tab.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('help@northwind.example');
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Email sending saved.'), 1);
+        assert.equal(await toast('Email sending saved'), 1);
         payloadFixture('email', posts[0].body);
         assert.equal(await tab.textContent('[data-domain] h2'), 'send.northwind.example');
     });
@@ -15478,7 +15721,7 @@ test('Email sending: switching back to the Platform address posts it and hides t
         await tab.getByRole('radiogroup', { name: 'Platform address' }).getByText('Platform address').click();
         assert.equal(await tab.locator('#domain').count(), 0, 'the domain fields go with the choice');
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Email sending saved.'), 1);
+        assert.equal(await toast('Email sending saved'), 1);
         assert.equal(posts[0].body.from_mode, 'platform');
         payloadFixture('email-platform', posts[0].body);
         await reload();
@@ -15607,7 +15850,7 @@ test('Email sending, Sign-off and Mailing address: empty by default with the Pre
         assert.deepEqual(await preview(), { signOff: 'Thanks,\nThe Northwind team', legal: 'Acme Workshop, 12 Harbour Road, Halifax NS B3H 1A1' }, 'the Preview follows the form as it is typed: the sign-off on its own lines, the foot line with blank lines dropped');
         assert.equal(posts.length, 0, 'nothing is posted while typing');
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Email sending saved.'), 1);
+        assert.equal(await toast('Email sending saved'), 1);
         assert.deepEqual({ ...posts[0].body }, { expected_version: '1', sender_name: '', from_mode: 'platform', reply_to_mode: 'member', sign_off: 'Thanks,\nThe Northwind team', mailing_address: '12 Harbour Road\n\nHalifax NS B3H 1A1' });
         payloadFixture('email-sign-off', posts[0].body);
         for (const when of ['after the redirect', 'after a reload']) {
@@ -15657,7 +15900,7 @@ function platformMailForm({ stops = [] } = {}) {
             url: stopUrl,
             run: () => {
                 lookup.stops.shift();
-                return { errors: {}, flash: { toast: { id: `t-${Math.random()}`, type: 'success', message: 'They’ll get these emails again.', from: 'send-again', style: 'pulse', duration: 4000 } } };
+                return { errors: {}, flash: { toast: { id: `t-${Math.random()}`, type: 'success', message: 'They’ll get these emails again', from: 'send-again', style: 'pulse', duration: 4000 } } };
             },
         },
         form: 'PlatformMail',
@@ -15681,7 +15924,7 @@ function platformMailForm({ stops = [] } = {}) {
             if (credit !== '' && !credit.includes('Acme Ltd.')) errors.credit_text = 'Name Acme Ltd. in the credit line: it is who sends the mail.';
             if (Object.keys(errors).length) return { errors, flash: {} };
             for (const key of Object.keys(store)) store[key] = String(body[key] ?? '').trim() || null;
-            return saved('Platform mail saved.');
+            return saved('Platform mail saved');
         },
     };
 }
@@ -15705,7 +15948,7 @@ test('Platform mail, Stopped emails: a looked-up address lists each sender it st
         assert.equal(posts.length, 0, 'nothing is sent before the confirm');
         if (formsShots) await tab.screenshot({ path: `${formsShots}/platform-mail-send-again-dialog.png` });
         await dialog.getByRole('button', { name: 'Send them again' }).click();
-        assert.equal(await toast('They’ll get these emails again.'), 1);
+        assert.equal(await toast('They’ll get these emails again'), 1);
         assert.equal(posts.length, 1);
         assert.equal(posts[0].method, 'DELETE');
         assert.deepEqual(deletes.map((url) => new URL(url).pathname + new URL(url).search), ['/@acme/settings/platform-mail/stops'], 'the DELETE\'s URL holds no address');
@@ -15729,7 +15972,7 @@ test('Platform mail: each empty field shows what it keeps; typed, the footer Pre
         await tab.getByRole('textbox', { name: 'Credit line', exact: true }).fill('Harbour Ops, run by Acme Ltd.');
         assert.equal(await footerText(tab), 'Harbour Ops, run by Acme Ltd. · PO Box 42, Halifax NS', 'the Preview follows the form as it is typed');
         await tab.getByRole('button', { name: 'Save' }).click();
-        assert.equal(await toast('Platform mail saved.'), 1);
+        assert.equal(await toast('Platform mail saved'), 1);
         assert.deepEqual({ ...posts[0].body }, { mailing_address: 'PO Box 42\nHalifax NS', credit_text: 'Harbour Ops, run by Acme Ltd.' });
         payloadFixture('platform-mail', posts[0].body);
         for (const when of ['after the redirect', 'after a reload']) {
@@ -15990,7 +16233,7 @@ function profileAccount() {
                 if (!['workspace', '12h', '24h'].includes(body.clock)) return { errors: { clock: 'Choose a time format.' } };
                 if ('timezone' in body && !Intl.supportedValuesOf('timeZone').includes(body.timezone)) return { errors: { timezone: 'Choose a time zone from the list.' } };
                 Object.assign(store, { clock: body.clock, timezone: body.timezone ?? store.timezone });
-                return saved('Date & time saved.');
+                return saved('Date & time saved');
             }],
         ],
     };
@@ -16041,7 +16284,7 @@ test('Profile, Date & time: Time zone then Time format under one heading; a pers
         assert.equal(posts.length, 1, 'one save');
         assert.deepEqual([posts[0].method, posts[0].url, posts[0].inertia, { ...posts[0].body }], ['PUT', '/me/profile/clock', true, { timezone: 'Europe/Amsterdam', clock: '24h' }], 'the Date & time form posts only its fields, not the name or email');
         payloadFixture('profile-clock', posts[0].body);
-        assert.equal(await toast('Date & time saved.'), 1);
+        assert.equal(await toast('Date & time saved'), 1);
         for (const when of ['after the redirect', 'after a reload']) {
             assert.equal(await chosen(), '24h', when);
             assert.equal(await tab.locator('[data-clock-form] input[name=timezone]').inputValue(), 'Europe/Amsterdam', when);
@@ -17503,7 +17746,7 @@ function peopleServe(store, method, at, body, posts) {
     const back = 'back';
     if (at.pathname === '/@northwind/settings/email' && method === 'PUT') {
         Object.assign(store.identity, { reply_to_mode: body.reply_to_mode, reply_to_address: body.reply_to_mode === 'custom' ? body.reply_to_address : null, version: store.identity.version + 1 });
-        return ok(body.return ?? back, { toast: { id: 'rt-1', type: 'success', message: 'Email sending saved.', from: 'save', style: 'pulse', duration: 4000 } });
+        return ok(body.return ?? back, { toast: { id: 'rt-1', type: 'success', message: 'Email sending saved', from: 'save', style: 'pulse', duration: 4000 } });
     }
     if ((match = at.pathname.match(/^\/@northwind\/settings\/people\/members\/(\d+)(\/suspend|\/reinstate)?$/))) {
         const m = member(match[1]);
@@ -17534,7 +17777,7 @@ function peopleServe(store, method, at, body, posts) {
         const invitation = store.invitations.find((i) => i.id === match[1]);
         if (method === 'DELETE') {
             store.invitations = store.invitations.filter((i) => i !== invitation);
-            return ok(back, { toast: { id: `revoked-${Math.random()}`, type: 'success', message: 'Invitation revoked.', style: 'plain', duration: 4000 } });
+            return ok(back, { toast: { id: `revoked-${Math.random()}`, type: 'success', message: 'Invitation revoked', style: 'plain', duration: 4000 } });
         }
         invitation.sent = '2026-11-09T10:00:00+00:00';
         store.link = `https://kit.test/invitations/resent-link-${++store.sent}`;
@@ -18083,7 +18326,7 @@ test('Settings fix, Email sending\'s reply-to: the form opens as the kit\'s Moda
         await modal.getByRole('textbox', { name: 'Reply-to address', exact: true }).fill('help@northwind.example');
         await modal.getByRole('button', { name: 'Save' }).click();
         await modal.waitFor({ state: 'detached' });
-        assert.equal(await toast('Email sending saved.'), 1);
+        assert.equal(await toast('Email sending saved'), 1);
         assert.deepEqual(posts.map(({ url, method }) => [url, method]), [['/@northwind/settings/email', 'PUT']]);
         assert.deepEqual({ ...posts[0].body }, { expected_version: '2', sender_name: 'Northwind Support', from_mode: 'root', domain: 'northwind.example', from_local: 'news', return: peopleAt(), reply_to_mode: 'custom', reply_to_address: 'help@northwind.example' }, 'the from address goes back as stored, so the save changes only the reply-to');
         payloadFixture('email-reply-to', { ...posts[0].body, return: '/@acme/requests/7' });
@@ -18279,7 +18522,7 @@ test('People, Revoke: on the Invitations tab a person picks Revoke, confirms, se
         await rowAction(tab, 'sam@example.com', 'Revoke');
         const confirm = tab.getByRole('alertdialog', { name: /Revoke the invitation to sam@example\.com\?/ });
         await confirm.getByRole('button', { name: 'Revoke invitation' }).click();
-        assert.equal(await toast('Invitation revoked.'), 1);
+        assert.equal(await toast('Invitation revoked'), 1);
         assert.deepEqual(posts.map(({ url, method }) => [url, method]), [[peopleAt('/invitations/01JC0000000000000000000001'), 'DELETE']]);
         payloadFixture('people-revoke', posts[0].body);
         assert.equal(store.invitations.length, 0);

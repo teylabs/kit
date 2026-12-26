@@ -238,5 +238,18 @@ foreach ($hatchThemes as $theme => $tokens) {
         check($ratio >= $minimum, sprintf('%s notification centre: %s (--%s) on %s (--%s) is %.2f:1 (%.1f:1)', $theme, $fg, $inbox[$fg], $bg, $inbox[$bg], $ratio, $minimum));
     }
 }
-echo "Token contrast is computed from the stub's hsl() and the sample's hex values (WCAG 2.x relative luminance); no browser.\n"
-;
+// The primary hover (--color-primary-hover, `hover:bg-primary-hover`): a host's --primary-hover, else the primary at 90% over what is behind it, the look
+// `hover:bg-primary/90` had. With the kit's own tokens the text on that fill keeps 4.5:1 over every surface a primary fill sits on, light and dark, so the
+// default changes nothing where contrast holds. A light primary (#2f73c4, 4.81:1 with white text) falls under 4.5:1 at 90% over white: the case --primary-hover exists for.
+check(str_contains($css, '--color-primary-hover: var(--primary-hover, color-mix(in oklab, var(--primary) 90%, transparent));'), 'kit.css maps --color-primary-hover to a host\'s --primary-hover, else the primary at 90% (the old hover:bg-primary/90), read where it is used');
+foreach ($hatchThemes as $theme => $tokens) {
+    foreach (['card', 'background', 'popover'] as $behind) {
+        $ratio = contrast($resolve($tokens, 'primary-foreground'), $composite($resolve($tokens, 'primary'), 0.9, hslToRgb($resolve($tokens, $behind))));
+        check($ratio >= 4.5, sprintf('%s: --primary-foreground on the default primary hover over --%s is %.2f:1 (4.5:1)', $theme, $behind, $ratio));
+    }
+}
+$lightPrimary = '#2f73c4';
+$atRest = contrast('#ffffff', $lightPrimary);
+$hovered = contrast('#ffffff', $composite($lightPrimary, 0.9, [1, 1, 1]));
+check($atRest >= 4.5 && $hovered < 4.5, sprintf('a light primary (%s) passes at rest (%.2f:1) and fails at 90%% over white (%.2f:1), so the hover is a token a host can darken', $lightPrimary, $atRest, $hovered));
+echo "Token contrast is computed from the stub's hsl() and the sample's hex values (WCAG 2.x relative luminance); no browser.\n";

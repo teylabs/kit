@@ -58,7 +58,7 @@ provide('kit.public.top', computed(() => (props.padded ? null : props.alignBars 
                 <nav v-if="$slots.nav" aria-label="Site" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-public-nav><slot name="nav" /></nav>
                 <div class="ml-auto flex shrink-0 items-center gap-2">
                     <slot name="cta">
-                        <Link v-if="cta && ctaUrl" :href="ctaUrl" :class="['inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', brand ? 'bg-primary-foreground text-primary hover:bg-primary-foreground/90' : 'bg-primary text-primary-foreground hover:bg-primary/90']" :data-public-cta="signedIn ? 'workspace' : 'sign-in'">{{ signedIn ? 'Open your workspace' : 'Sign in' }}</Link>
+                        <Link v-if="cta && ctaUrl" :href="ctaUrl" :class="['inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', brand ? 'bg-primary-foreground text-primary hover:bg-primary-foreground/90' : 'bg-primary text-primary-foreground hover:bg-primary-hover']" :data-public-cta="signedIn ? 'workspace' : 'sign-in'">{{ signedIn ? 'Open your workspace' : 'Sign in' }}</Link>
                     </slot>
                     <AppearanceToggle v-if="appearance" :class="brand ? 'text-primary-foreground' : bar ? 'text-(--shell-bar-foreground)' : 'text-foreground'" />
                 </div>

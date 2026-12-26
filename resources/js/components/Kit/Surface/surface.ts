@@ -33,7 +33,7 @@ export const pillControl =
     'rounded-full! h-9! px-3.5! py-0! text-sm! font-medium!';
 // A primary button or filled segment on an inverse surface, with hairline dividers between segments.
 export const inverseFilled =
-    'bg-primary text-primary-foreground hover:bg-primary/90 dark:bg-primary dark:hover:bg-primary/90';
+    'bg-primary text-primary-foreground hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))] dark:bg-primary dark:hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]';
 // Every other control on an inverse surface: transparent, inherited text, a current-colour hairline and wash.
 export const inverseControl =
     'bg-transparent text-current ring-1 ring-current/20 ring-inset hover:bg-current/10 dark:bg-transparent dark:hover:bg-current/10';

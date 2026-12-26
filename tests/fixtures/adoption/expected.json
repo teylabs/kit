@@ -1109,6 +1109,24 @@
       "why": "The slide editor's cover is the kit ImageChoice in a Field, beside a FileInput for a new upload."
     },
     {
+      "app": "pill-picker-hand-rolled",
+      "surface": "form.pill-picker",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "hand-rolled",
+      "why": "A public home picks a trade from its own TradePillPicker.vue, a wrap of aria-pressed rounded buttons."
+    },
+    {
+      "app": "pill-picker-adopted",
+      "surface": "form.pill-picker",
+      "facts": {
+        "has-forms": true
+      },
+      "row": "adopted",
+      "why": "The home's trade picker is the kit RadioCardGroup with variant=\"pills\" in a Field."
+    },
+    {
       "app": "calendar-schedule-not-calendar",
       "surface": "calendar.events",
       "facts": {

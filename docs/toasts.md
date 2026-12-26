@@ -38,6 +38,8 @@ Toast::success('Role changed')->from('change-role')->style('anchored');
 - **Errors: not as the only signal.** Anything the person must fix is a validation error or an inline response next to the field or row. An `error` toast can add to that, but it never replaces it.
 - **Navigation: no.** The new page is the confirmation.
 
+**A message is a short phrase with no full stop**: "Workspace settings saved", "Test mail sent to ana@example.test". A message of two sentences keeps its punctuation ("Hidden. It stays in Settings → Setup."), and a `description` is ordinary sentences. `composer test:toast` fails on a kit toast whose one-sentence message ends with a full stop.
+
 ## How long a toast stays
 
 `kit.toasts.durations` maps each type to milliseconds, or to `null` for a toast that stays until it's dismissed. The server resolves it when it flashes the toast and sends it as `duration`, so there's no `->duration()` to call.
@@ -151,7 +153,7 @@ The Toaster also installs, once, a small client setup for a page that outlived a
 - **`vite:preloadError`**: a lazy chunk the deploy removed failed to load. The error is handled (`event.preventDefault()`), then the page reloads (`window.location.reload()`), unless a form on it holds unsaved changes. Then the notice shows instead. Unsaved is the leave guard's own state (formFrame.ts's `pageUnsaved()`): a mounted `FormActions` or Workbench `:form` with warn-on-leave on whose form is dirty, or with pending work such as an upload. A form with `warn-on-leave` false, or one without a form frame, doesn't count.
 - **Inertia's `location` event with `versionChange`**: a request found the server on a new asset version. The notice shows; Inertia's own handling is unchanged. On a background (async) request, such as `router.reload()` or a poll, Inertia keeps the page. This event needs `@inertiajs/vue3` 3.6 or later. The kit's floor is `^3.0`, and below 3.6 Inertia has no `location` event and reloads the page itself.
 
-The notice is one quiet toast, "A new version is available.", with a Reload action that reloads the page. It stays until dismissed and shows once per page load, whichever hook fires first. With a form still dirty, Reload asks first through the leave guard (the browser's own prompt).
+The notice is one quiet toast, "A new version is available", with a Reload action that reloads the page. It stays until dismissed and shows once per page load, whichever hook fires first. With a form still dirty, Reload asks first through the leave guard (the browser's own prompt).
 
 The failed chunk's own request is cheap: a missing file under the build directory is a plain 404 before the session starts ([deploy.md](deploy.md#a-missing-build-file)).
 

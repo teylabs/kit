@@ -58,7 +58,7 @@ class WorkspaceDeletionController
             if ($request->expectsJson()) {
                 return response()->json(['deleted' => false, 'deleting' => true, 'workspace_id' => $workspace]);
             }
-            Toast::info($name.' is being deleted.', 'Deletion is in progress. Its pages are closed.');
+            Toast::info($name.' is being deleted', 'Deletion is in progress. Its pages are closed.');
 
             return redirect('/me/workspaces');
         }

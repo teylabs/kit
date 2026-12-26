@@ -89,7 +89,7 @@ final class PurgeWorkspace implements DefersWorkspacePurge
 - Every member's admission is refused with `workspace_deleting` (403), the owner's included. A non-member still gets `workspace_not_found`.
 - It takes no new members: `conciergeAcceptsMembers()` is false, so Concierge refuses its invitations as `workspace_unavailable`, and the kit's people operations (invite, change role, remove, transfer) refuse with `workspace_deleting`.
 - It's hidden from the switcher, the workspace list and the kit's home, because `memberOf()` leaves it out.
-- A member who opens any of its pages is sent to the workspace list with an info toast: "{name} is being deleted. Deletion is in progress." A JSON request gets 403 `workspace_deleting`.
+- A member who opens any of its pages is sent to the workspace list with an info toast, "{name} is being deleted", described "Deletion is in progress. Its pages are closed." A JSON request gets 403 `workspace_deleting`.
 - It's never reopened. A `begin()` that throws leaves it closed, so you can dispatch your job again. The kit has no reversal API.
 
 The owner who deleted it lands on the workspace list with the same notice. A JSON client gets `{"deleted": false, "deleting": true, "workspace_id": …}`.

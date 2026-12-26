@@ -63,7 +63,7 @@ class ResolveWorkspace
                 throw new RuntimeException('workspace_deleting');
             }
             $request->session()->forget('kit.workspace');
-            Toast::info((string) $workspace->name.' is being deleted.', 'Deletion is in progress. Its pages are closed.');
+            Toast::info((string) $workspace->name.' is being deleted', 'Deletion is in progress. Its pages are closed.');
 
             return redirect(WorkspaceUrl::chooser());
         }

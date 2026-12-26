@@ -19,7 +19,7 @@ defineProps<{
         :class="
             variant === 'secondary'
                 ? 'bg-secondary text-secondary-foreground hover:bg-secondary/80'
-                : 'bg-primary text-primary-foreground hover:bg-primary/90'
+                : 'bg-primary text-primary-foreground hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]'
         "
         data-setting-fix
         >{{ action.label }}</ModalLink

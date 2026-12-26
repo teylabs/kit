@@ -37,6 +37,8 @@ A file uploaded through the app (a note's attachment, an avatar) passes three li
 
 To raise a limit, raise all three. The notes cap is `KIT_NOTES_MAX_KB` in `.env` (default 10240), so it can be raised without copying the whole `kit.notes` block. `php artisan kit:preflight` warns for each kit cap that PHP or medialibrary would cut down, naming the setting and both values ("notes attachments: 10.0 MB, but PHP's upload_max_filesize allows 2.0 MB"); the cap itself still drops to the lower limit.
 
+BulkDrop's `accept` matches as the browser's picker does: `.md` by the file's name (so a file with no reported type is still taken by its extension), `image/*` as a prefix, anything else the exact type; an empty list takes any file. Its zone is the control: attributes you pass land on it, its `aria-describedby` joins a Field's description and error, and `invalid` (or the Field's error) sets `aria-invalid` and a destructive border.
+
 BulkDrop shows the size limit as its hint ("Up to 10 MB each") when no `hint` is given. Sizes count 1024² bytes to the MB, labelled plain "MB", rounded down to one decimal place where needed ("Up to 1.5 MB each"), so the hint never promises more than is accepted. Pass `:show-limit="false"` to leave it out; with no `hint` either, no hint line is rendered.
 
 On the server, `UploadLimit::message($kilobytes)` gives the same limit as a sentence: "Files can be up to 10 MB" for 10240 KB, "Files can be up to 1.5 MB" for 1536 KB. `RequestUpload`'s size refusal uses it. The wording is the `upload.limit` key in the kit's `ui` lang file (`:size` is the number of MB, of 1024² bytes); override it for the app in `lang/vendor/kit/{locale}/ui.php`:

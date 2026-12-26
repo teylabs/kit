@@ -25,6 +25,8 @@ Each way, the FormCard handles Enter and Save, sends one save for a double click
 
 A FileInput posts its file as multipart, picked or dropped: the dropzone puts a dropped or pasted file in the native input. A PasswordInput listed in `reset-on-error` is empty after a refused save.
 
+With `dropzone`, the zone is the control a keyboard or screen reader reaches, so it carries what the native input would: it's named by the Field's label and the prompt ("Document, Drop, paste or browse", or a caller's `aria-labelledby`), described by the Field's description and error (plus any `aria-describedby` you pass), and `aria-invalid` with a destructive border while the Field has an error or `invalid` is set. `accept` reads as the browser's picker does: `.md` matches the file's name, so a `.md` the browser reports with no type, or a `.csv` reported as `application/vnd.ms-excel`, is taken; `image/*` takes any `image/` type; anything else is the exact MIME type. With no `accept` any file is taken, as the native input does. Without `dropzone`, the native picker merges your `class` with its own (tailwind-merge), so a `file:` class you pass wins, and its button keeps an `--input` edge, so it stays visible on a muted card in light and dark.
+
 ### `useForm` with `@submit`
 
 Given a `useForm()` as `form` and a `@submit` handler, with no `<Form>` around it, FormCard renders the `<form novalidate>` itself. Enter and Save call the handler with the submit event (its default already prevented). The handler makes the visit, so its options stay in the page:
@@ -111,6 +113,23 @@ Cancel (without `cancel-url`) resets the form, clears its errors and emits `canc
 ```
 
 A compact bar is usually not sticky: pass `:sticky="false"` when it sits in a small box. It carries `data-density="compact"`.
+
+## Inside an Inertia Form: what the bar adds, and turning it off
+
+Inside Inertia's `<Form>` (or over a `useForm()`), the bar does two things a page may already do itself:
+
+- **It repeats an error no field claims** on its form error line ([below](#the-form-error-line)). A form that lists its errors itself turns the line off with an empty slot: `<FormActions><template #form-error /></FormActions>`.
+- **Its screen-reader status says "Unsaved changes"** while the form is dirty, in a polite live region beside the visible status. `dirty-label=""` turns both off; any other text replaces it.
+
+## A bar without a form: `layout-only`
+
+A form that isn't Inertia's, such as a passkey ceremony or a script that posts itself, can still use the bar's layout: `<FormActions layout-only>`. It draws the bar (status, Cancel, Save and the slots, sticky or compact as usual) with no submit gate, so nothing on the page holds or disables Save and the form's own submit is never swallowed, no leave guard, and no "needs a form" warning. Pass a `form` and the status, Cancel and the form error line read it as usual. Drive the busy look yourself through the `#submit` or `#status` slot. Without `layout-only`, a bar with no form still logs that it needs one.
+
+```vue
+<form @submit.prevent="ceremony.start()">
+    <FormActions layout-only :cancel="false" submit-label="Add passkey" />
+</form>
+```
 
 ## The form error line
 
@@ -223,6 +242,8 @@ Hooks: `data-slot-field`, `data-slot-field-lane`, `data-slot-field-block`, `data
 - **Browser (`?field-paths`):** Fields named `title`, `contacts[0][email]`, `contacts[0].email` and `contacts.1.name` show Laravel's dot-path errors, are `aria-invalid` and described by the error; a Field with no error is described by its description only; the default Field's classes are unchanged. A Repeater row's error shows on its row's Field and follows the row when it moves up. The default FormActions bar keeps its border, padding and gap; the compact bar has none of its own and an 8px gap. axe with contrast, light and dark.
 - **Browser (`?repeater-error`):** a Repeater's list error from the form, and one passed as `error` in the table layout, is the FormError line under the rows, describing the list's group, which is `aria-invalid`; FormActions doesn't repeat it, and the row's own errors stay on its row. A Repeater without an error stays valid. A FormFieldset's `error` is its last line and describes it beside its description. axe with contrast, light and dark, 1280 and 390px.
 - **Browser (`?form-error`, light and dark, 1280 and 390px):** each named Field carries `data-field-name`; a FormCard over useSubmitForm shows `lock_version` and then `_form` (before `version`) on one alert line, nothing for errors its Fields claim (a dot key against a bracket name too), and an unclaimed `venue_id` once; a bare FormActions with `form-error-keys` `['stale']` renders its `form-error` slot with `{ message, key }` and no default line, and treats `_form` as unclaimed. The line sits above the buttons inside the bar; axe with contrast. Fails without the change.
+- **Browser (`?layout-only`):** a FormActions with `layout-only` on a plain form: two clicks and an Enter right after them reach the form's handler three times, Save is not disabled after a press, no "needs a form" warning is logged and nothing asks before leaving; without `layout-only` the same form warns and disables Save right after a press.
+- **Browser (`?bulk-drop`, light and dark):** a FileInput dropzone in a Field with a description and an error: the zone named by the label and the prompt, described by the Field's description and error and the caller's id, `aria-invalid` with the destructive border; a dropped `.md` with no type, a pasted `.csv` and a dropped `.webp` taken under `.md,.csv,image/*`, a `.exe` refused. The native picker on a muted card has a 1px `--input` edge, and a caller's `file:bg-primary` wins. `composer test:js` (`split-drop.test.mjs`) covers the accept rules.
 - **Browser (`?slot-field`, light and dark, 1280 and 390px):** From and For bound both ways; ← and → step From and Shift with them steps For, within the day and `max-minutes`; a drag and a right-edge resize land on the step; typing in From moves the block and the view follows it; over taken or blocked time it is red, `aria-invalid` and described by the named clash; a Field's label names it and its error marks it invalid; axe with contrast. Fails on v0.132.0. `&text` binds For to a text input's string: `'90'` is 90 minutes, a step writes `'105'` back, and `'abc'` is the shortest block, never NaN, kept as typed. A 15-minute block beside blocked time and at the view's right end shows its whole time under the lane, inside it and clear of the taken labels. The hint is one line. Each in light and dark at 1280 and 390px with axe contrast; each fails on v0.135.0. vue-tsc (`typecheck/fixtures/SlotFieldFor.vue`): For binds a number or a string model, each written back as its own type, and not a boolean.
 - **Not covered:** a host's real Inertia `<Form>` (the fixture provides the context Inertia does) and a screen-reader run.
 

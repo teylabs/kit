@@ -71,7 +71,7 @@ class PlatformMailController
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json($saved);
         }
-        Toast::success('Platform mail saved.')->from('save');
+        Toast::success('Platform mail saved')->from('save');
 
         return redirect(WorkspaceUrl::to($workspace, 'settings/platform-mail', 'settings'));
     }

@@ -47,7 +47,7 @@ class PeopleInvitationController
             return response()->json(['id' => (string) $result->public_id, 'revoked' => true]);
         }
         // Plain, with no trigger to pulse: the row it came from is gone.
-        Toast::success('Invitation revoked.')->style('plain');
+        Toast::success('Invitation revoked')->style('plain');
 
         return back();
     }

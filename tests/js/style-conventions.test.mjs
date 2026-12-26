@@ -47,3 +47,20 @@ test('the check fails on a geometry or colour style and passes custom properties
 for (const stub of stubs) {
     test(`${stub} binds only custom properties in style`, () => assert.deepEqual(styleViolations(readFileSync(join(root, stub), 'utf8')), []));
 }
+
+// A primary fill's hover is the --primary-hover token (kit.css), never a fixed `hover:bg-primary/90`: that lightens the fill on a light ground, which takes
+// white text on a light primary under 4.5:1, and a host can't darken it.
+test('no kit component hardcodes the primary hover at 90%', () => {
+    const files = readdirSync(root, { recursive: true }).filter((path) => /\.(vue|vue\.stub|ts|blade\.php)$/.test(path));
+    const found = files.filter((path) => /hover:bg-primary\/\d/.test(readFileSync(join(root, path), 'utf8')));
+    assert.deepEqual(found, []);
+});
+
+// The kit's components and Blade views load from vendor/, so a host can run them against an older kit.css (composer update before kit:update) that has no
+// --color-primary-hover: there `hover:bg-primary-hover` would generate nothing. They read --primary-hover with its 90% fallback in an arbitrary value instead.
+test('vendor components read --primary-hover with its fallback, never the theme utility', () => {
+    const vendor = readdirSync(root, { recursive: true }).filter((path) => /^(js|views)\//.test(path) && /\.(vue|ts|blade\.php)$/.test(path));
+    assert.deepEqual(vendor.filter((path) => /hover:bg-primary-hover/.test(readFileSync(join(root, path), 'utf8'))), []);
+    const fallback = 'hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]';
+    for (const path of ['js/components/Kit/Action/HeaderActions.vue', 'js/components/Kit/Form/Button.vue', 'views/components/button.blade.php']) assert.ok(readFileSync(join(root, path), 'utf8').includes(fallback), path);
+});

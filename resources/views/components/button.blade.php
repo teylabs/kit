@@ -8,7 +8,7 @@
     $classes = [
         'inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50',
         'w-full' => $full,
-        'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90' => $variant === 'primary',
+        'bg-primary text-primary-foreground shadow-xs hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))]' => $variant === 'primary',
         'border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground' => $variant === 'outline',
         'hover:bg-accent hover:text-accent-foreground' => $variant === 'ghost',
         'bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90' => $variant === 'destructive',

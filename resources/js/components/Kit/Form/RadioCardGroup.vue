@@ -38,6 +38,11 @@ export type RadioCardOption =
  * in the default `change` mode, the native radios' own `required`).
  *
  * Without `name` (a `v-model`-only group) nothing is submitted: the radios are grouped under a private name and detached from any enclosing form.
+ *
+ * `variant="pills"` is the compact picker (a trade picker on a public home): the options wrap in a row as rounded pills, each a label only (an image-only
+ * option shows its alt), with the same native radios, keys, form value, `commit` and ARIA. The chosen pill fills with the primary colour and shows a check
+ * mark (aria-hidden), so the state isn't colour alone. A pill's `description` stays its radio's description, screen-reader only; `columns`, `showResults`
+ * and the `badge` slot don't apply. The `option` slot replaces a pill's text.
  */
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
@@ -51,6 +56,7 @@ const props = withDefaults(
         commit?: 'change' | 'click';
         invalid?: boolean;
         columns?: 2 | 3 | 4 | 6 | 'auto';
+        variant?: 'cards' | 'pills';
     }>(),
     {
         name: undefined,
@@ -59,6 +65,7 @@ const props = withDefaults(
         showResults: false,
         commit: 'change',
         columns: undefined,
+        variant: 'cards',
     },
 );
 const emit = defineEmits<{ commit: [value: string | number] }>();
@@ -73,7 +80,38 @@ const grids = {
     6: 'grid-cols-3 sm:grid-cols-6',
     auto: 'grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]',
 } as const;
-const tile = (option: RadioCardOption) => Boolean(slots.option || option.image);
+const pills = computed(() => props.variant === 'pills');
+const tile = (option: RadioCardOption) =>
+    !pills.value && Boolean(slots.option || option.image);
+// A pill's chosen state fills it with the primary colour; its hover is the --primary-hover token, so white text keeps 4.5:1 on a light primary.
+function optionClass(option: RadioCardOption): unknown[] {
+    const checked = model.value === option.value;
+    const off = optionDisabled(option);
+    const focus =
+        'has-[:focus-visible]:outline-ring focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2';
+    if (pills.value)
+        return [
+            'relative inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors motion-reduce:transition-none',
+            focus,
+            checked
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-input bg-card text-card-foreground',
+            off
+                ? 'cursor-not-allowed opacity-50'
+                : checked
+                  ? 'hover:bg-[color:var(--primary-hover,color-mix(in_oklab,var(--primary)_90%,transparent))] cursor-pointer'
+                  : 'hover:bg-accent cursor-pointer',
+        ];
+    return [
+        'bg-card text-card-foreground relative grid min-h-14 content-start gap-1 rounded-xl border text-left transition-colors motion-reduce:transition-none',
+        tile(option) ? 'p-2' : 'p-4',
+        focus,
+        checked ? 'border-primary ring-primary ring-2' : 'border-border',
+        off
+            ? 'cursor-not-allowed opacity-50'
+            : 'hover:bg-accent/50 cursor-pointer',
+    ];
+}
 const optionDisabled = (option: RadioCardOption) =>
     props.disabled || Boolean(option.disabled);
 if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
@@ -146,7 +184,12 @@ const percent = (option: RadioCardOption) =>
                 : (attrs['aria-required'] as 'true' | 'false' | undefined)
         "
         :aria-disabled="disabled || undefined"
-        :class="['grid gap-3', columns && grids[columns]]"
+        :class="
+            pills
+                ? 'flex flex-wrap gap-2'
+                : ['grid gap-3', columns && grids[columns]]
+        "
+        :data-variant="pills ? 'pills' : undefined"
         data-radio-card-group
     >
         <component
@@ -177,17 +220,7 @@ const percent = (option: RadioCardOption) =>
                     ? `${optionId(index)}-description`
                     : undefined
             "
-            :class="[
-                'bg-card text-card-foreground relative grid min-h-14 content-start gap-1 rounded-xl border text-left transition-colors motion-reduce:transition-none',
-                tile(option) ? 'p-2' : 'p-4',
-                'has-[:focus-visible]:outline-ring focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2',
-                model === option.value
-                    ? 'border-primary ring-primary ring-2'
-                    : 'border-border',
-                disabled || option.disabled
-                    ? 'cursor-not-allowed opacity-50'
-                    : 'hover:bg-accent/50 cursor-pointer',
-            ]"
+            :class="optionClass(option)"
             :data-selected="model === option.value || undefined"
             :data-disabled="disabled || option.disabled || undefined"
             :data-value="String(option.value)"
@@ -212,8 +245,26 @@ const percent = (option: RadioCardOption) =>
                         : undefined
                 "
             />
+            <template v-if="pills">
+                <Check
+                    v-if="model === option.value"
+                    class="-ml-1 size-4 shrink-0"
+                    aria-hidden="true"
+                    data-radio-card-check
+                />
+                <slot
+                    v-if="$slots.option"
+                    name="option"
+                    :option="option"
+                    :checked="model === option.value"
+                    :disabled="optionDisabled(option)"
+                />
+                <span v-else class="min-w-0 break-words">{{
+                    option.label ?? option.image?.alt
+                }}</span>
+            </template>
             <slot
-                v-if="$slots.option"
+                v-else-if="$slots.option"
                 name="option"
                 :option="option"
                 :checked="model === option.value"
@@ -276,14 +327,18 @@ const percent = (option: RadioCardOption) =>
             <span
                 v-if="option.description"
                 :id="`${optionId(index)}-description`"
-                :class="[
-                    'text-muted-foreground text-sm',
-                    tile(option) ? 'px-1' : 'pl-8',
-                ]"
+                :class="
+                    pills
+                        ? 'sr-only'
+                        : [
+                              'text-muted-foreground text-sm',
+                              tile(option) ? 'px-1' : 'pl-8',
+                          ]
+                "
                 >{{ option.description }}</span
             >
             <slot
-                v-if="showResults"
+                v-if="showResults && !pills"
                 name="result"
                 :option="option"
                 :selected="model === option.value"
