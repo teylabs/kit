@@ -241,9 +241,10 @@ return [
         'shared_domain_id' => env('KIT_MAIL_SHARED_DOMAIN_ID'),
     ],
 
-    // "Stop these emails" (docs/mail.md). `stop_scope`: one sender for all of the host's mail with no workspace, such as a single company that sends from
-    // several From addresses its operator may change. Set (a word of up to 58 characters), a stop of that mail holds for the scope whatever its From address,
-    // and stops recorded per From address before it was set still hold. Null (the default): each From address is its own sender. Workspace mail is unaffected.
+    // "Stop these emails" (docs/mail.md). `stop_scope`: only for a host without the workspaces feature (ignored when it is on), such as a single company
+    // that sends from several From addresses its operator may change. Set (a word of up to 58 characters), its mail is one sender: a stop holds whatever
+    // the From address, and so do the stops recorded per From address before it. Unsetting or renaming it drops no stop. Null (the default): each From
+    // address is its own sender.
     'mail' => [
         'stop_scope' => env('KIT_MAIL_STOP_SCOPE'),
     ],

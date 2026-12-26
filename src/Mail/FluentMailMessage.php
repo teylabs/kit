@@ -178,6 +178,9 @@ class FluentMailMessage extends MailMessage
      */
     public function forWorkspace(int|string|null $workspace): static
     {
+        if ($workspace !== null && MailSuppressions::isScopeLabel((string) $workspace)) {
+            throw new \InvalidArgumentException('A workspace key never starts with "'.MailSuppressions::HOST_SCOPE.'": that names the host\'s stop scope (kit.mail.stop_scope).');
+        }
         $this->workspaceKey = $workspace === null || $workspace === '' ? null : (string) $workspace;
 
         return $this;
