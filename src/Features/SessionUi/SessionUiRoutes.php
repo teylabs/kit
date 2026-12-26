@@ -2,11 +2,14 @@
 
 namespace Tey\Kit\Features\SessionUi;
 
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\RateLimiter as RateLimiterFacade;
 use InvalidArgumentException;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -117,16 +120,20 @@ final class SessionUiRoutes
         // as it answers a browser, rather than refusing localhost with a 400.
         $url = parse_url((string) config('app.url')) ?: [];
         $origin = isset($url['host']) ? ($url['scheme'] ?? 'http').'://'.$url['host'].(isset($url['port']) ? ':'.$url['port'] : '') : '';
-        // The session and the rate limiter (the route's throttle) in memory, so the probe stores nothing and spends no one's requests.
-        // The limiter's store is the probe's own, so a host whose cache config has no `array` store still gets one.
-        $config = ['session.driver' => config('session.driver'), 'cache.limiter' => config('cache.limiter'), 'cache.stores.kit-preflight-probe' => config('cache.stores.kit-preflight-probe')];
-        config(['session.driver' => 'array', 'cache.limiter' => 'kit-preflight-probe', 'cache.stores.kit-preflight-probe' => ['driver' => 'array']]);
-        app()->forgetInstance(RateLimiter::class);
+        // The session and the rate limiter (the route's throttle) in memory, so the probe stores nothing and spends no one's requests. The in-memory limiter
+        // carries the host's named limiters (RateLimiter::for()), so a route throttled by one answers as it does for a browser, not with a 500; the
+        // app's own limiter is swapped back after.
+        $driver = config('session.driver');
+        $limiter = app(RateLimiter::class);
+        $memory = new RateLimiter(new Repository(new ArrayStore));
+        (fn () => $this->limiters = (fn () => $this->limiters)->call($limiter))->call($memory);
+        config(['session.driver' => 'array']);
+        RateLimiterFacade::swap($memory);
         try {
             $response = app(HttpKernel::class)->handle(Request::create($origin.$path, 'GET', server: ['HTTP_ACCEPT' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']));
         } finally {
-            config($config);
-            app()->forgetInstance(RateLimiter::class);
+            config(['session.driver' => $driver]);
+            RateLimiterFacade::swap($limiter);
         }
         $status = $response->getStatusCode();
         $body = json_decode((string) $response->getContent(), true);
