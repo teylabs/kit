@@ -21,8 +21,8 @@ function groupsCheck(bool $ok, string $message): void
     }
     echo 'PASS '.$message."\n";
 }
-/** A booted synthetic host with every UI feature, `$routes` as its `kit.routes.session-ui`, and its own invitation route in routes/web.php. */
-function groupsHost(array $routes, array $config = [], string $hostRoutes = ''): Application
+/** A booted synthetic host (production) with every UI feature, `$routes` as its `kit.routes.session-ui`, and its own invitation route in routes/web.php; `$appConfig` joins config/app.php, `$middleware` is its withMiddleware(). */
+function groupsHost(array $routes, array $config = [], string $hostRoutes = '', array $appConfig = [], ?Closure $middleware = null): Application
 {
     $root = sys_get_temp_dir().'/kit-groups-'.bin2hex(random_bytes(8));
     foreach (['bootstrap/cache', 'storage/framework/views', 'storage/logs', 'config', 'routes'] as $dir) {
@@ -32,11 +32,11 @@ function groupsHost(array $routes, array $config = [], string $hostRoutes = ''):
     file_put_contents($root.'/config/kit.php', '<?php return '.var_export(['features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => User::class], 'routes' => ['session-ui' => $routes]] + $config, true).';');
     file_put_contents($root.'/config/database.php', "<?php return ['default' => 'sqlite', 'connections' => ['sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]];");
     file_put_contents($root.'/config/cache.php', "<?php return ['default' => 'array', 'stores' => ['array' => ['driver' => 'array']]];");
-    file_put_contents($root.'/config/app.php', '<?php return '.var_export(['key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC'], true).';');
+    file_put_contents($root.'/config/app.php', '<?php return '.var_export(['key' => 'base64:'.base64_encode(random_bytes(32)), 'cipher' => 'AES-256-CBC'] + $appConfig, true).';');
     file_put_contents($root.'/config/session.php', "<?php return ['driver' => 'array'];");
     // The host's own invitation flow, loaded before the kit's routes, at the kit's address and names.
     file_put_contents($root.'/routes/web.php', "<?php\nuse Illuminate\\Support\\Facades\\Route;\nRoute::get('invitations/{token}', fn (string \$token) => 'host invitation '.\$token)->name('invitations.show');\nRoute::post('invitations/{token}', fn () => 'host accept')->name('invitations.accept');\n".$hostRoutes);
-    $app = Application::configure($root)->withRouting(web: $root.'/routes/web.php')->withMiddleware(fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([FortifyServiceProvider::class, FeaturesServiceProvider::class])->create();
+    $app = Application::configure($root)->withRouting(web: $root.'/routes/web.php')->withMiddleware($middleware ?? fn ($m) => null)->withExceptions(fn ($e) => null)->withProviders([FortifyServiceProvider::class, Inertia\ServiceProvider::class, FeaturesServiceProvider::class])->create();
     $app->make(Kernel::class)->bootstrap();
     $app['router']->getRoutes()->refreshNameLookups();
 
@@ -108,7 +108,30 @@ try {
         $log = (string) @file_get_contents($caught->storagePath('logs/laravel.log'));
         groupsCheck(str_contains($matched($caught, 'GET', '/session'), 'Closure') && str_contains($log, 'WARNING') && str_contains($log, 'kit.routes.session-ui.check_path "/session" does not reach the kit\'s session check') && str_contains($log, '('.$uri.')'), 'a host catch-all '.$uri.' registered first boots, and logs a warning naming check_path ('.trim(substr($log, 0, 220)).')');
     }
+    // Each host is probed right after it boots: the probe asks the current application (app()), the last one booted.
+    $probe = fn (Application $app): ?array => ($app->make('kit.session-check'))();
+    groupsCheck($probe(groupsHost([])) === null, 'kit:preflight\'s probe: GET /session reaches the session check on a host with no catch-all');
+    foreach (["Route::get('{page}', fn (string \$page) => 'host page '.\$page);\n" => '/{page}', "Route::get('{any}', fn () => 'host spa')->where('any', '.*');\n" => '/{any}'] as $hostRoute => $uri) {
+        $answer = $probe(groupsHost([], [], $hostRoute));
+        groupsCheck(($answer['shadowed'] ?? null) === true && $answer['path'] === '/session' && str_starts_with($answer['answer'], 'an HTML page'), 'kit:preflight\'s probe: a host catch-all '.$uri.' answering GET /session first is shadowed, an HTML page ('.json_encode($answer).')');
+    }
+    $moving = groupsHost([]);
+    $moving['config']->set('kit.routes.session-ui.check_path', '/auth/check');
+    $answer = $probe($moving);
+    groupsCheck(($answer['shadowed'] ?? null) === true && $answer['path'] === '/auth/check' && $answer['answer'] === 'a 404', 'kit:preflight\'s probe: a check_path no route answers is shadowed, a 404 ('.json_encode($answer).')');
+    // A production host that trusts only its own hosts (trustHosts(), APP_URL with a sub-path): the probe asks at APP_URL's host, never localhost (a 400
+    // there would hide a real shadow), so the check answers, and a /{page} catch-all is still caught. The limiter's config is put back after.
+    $trusted = fn (string $hostRoutes = ''): Application => groupsHost([], [], $hostRoutes, ['url' => 'https://app.example.test:8443/portal'], fn ($m) => $m->trustHosts());
+    $host = $trusted();
+    $limiter = $host['config']->get('cache.limiter');
+    groupsCheck($probe($host) === null && $host['config']->get('cache.limiter') === $limiter && $host['config']->get('session.driver') === 'array', 'kit:preflight\'s probe: on a production host with trustHosts() and APP_URL https://app.example.test:8443/portal, GET /session at that host reaches the session check, and the config is put back');
+    $answer = $probe($trusted("Route::get('{page}', fn (string \$page) => 'host page '.\$page);\n"));
+    groupsCheck(($answer['shadowed'] ?? null) === true && str_starts_with($answer['answer'], 'an HTML page (200)'), 'kit:preflight\'s probe: on that host a /{page} catch-all is shadowed, an HTML page, not a 400 ('.json_encode($answer).')');
+    // TrustHosts sets Symfony's trusted hosts statically: the hosts booted after these in this process trust every host again.
+    Request::setTrustedHosts([]);
+    groupsCheck($probe(groupsHost(['enabled' => false])) === null, 'kit:preflight\'s probe: with session-ui\'s routes off no form asks, so there is nothing to check');
     $hostSession = groupsHost(['check_path' => '/auth/session'], [], "Route::get('session', fn () => 'host session');\n");
+    groupsCheck($probe($hostSession) === null, 'kit:preflight\'s probe: with check_path /auth/session beside the host\'s own /session, the check answers');
     groupsCheck(str_contains($matched($hostSession, 'GET', '/session'), 'Closure') && str_contains($matched($hostSession, 'GET', '/auth/session'), 'SessionStatusController'), 'with check_path /auth/session, the host keeps its own /session and the check answers at /auth/session');
     try {
         SessionUiRoutes::on('invitation');

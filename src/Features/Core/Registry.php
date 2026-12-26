@@ -132,6 +132,9 @@ final class Registry
     /** @var list<string> Domain error codes a host's MCP tools may refuse with, passed through to the assistant as they are. */
     private array $mcpRefusalCodes = [];
 
+    /** @var list<string> Refusal codes whose message the 403 error page shows (CoreProvider). */
+    private array $shownDenials = [];
+
     /** @var list<array{ability: string, label: string, suffix: string, group: string, order: int, active: string|list<string>|null, slot: string}> */
     private array $navigation = [];
 
@@ -412,6 +415,32 @@ final class Registry
     public function registeredMcpRefusalCodes(): array
     {
         return $this->mcpRefusalCodes;
+    }
+
+    /**
+     * Refusal codes whose message is written for the person refused, so the 403 error page shows it in place of its generic copy: the code of an
+     * AuthorizationException, as `Response::deny('Your plan allows 5 jobs.', 'job_limit')->authorize()` throws it from a policy, a gate or a FormRequest.
+     * Core lists Concierge's `not_active`; a host adds its own (`app(Registry::class)->shownDenials(['job_limit'])`). Any other 403 keeps the generic copy,
+     * and an exception's own message is never shown. A kit form refused this way shows the message with no Try again.
+     *
+     * @param  list<string>  $codes
+     */
+    public function shownDenials(array $codes): self
+    {
+        foreach ($codes as $code) {
+            if (! is_string($code) || preg_match('/^[a-z][a-z0-9_]*$/', $code) !== 1) {
+                throw new RuntimeException('A shown denial code is a snake_case string: '.json_encode($code));
+            }
+        }
+        $this->shownDenials = array_values(array_unique([...$this->shownDenials, ...$codes]));
+
+        return $this;
+    }
+
+    /** @return list<string> the refusal codes whose message the 403 error page shows */
+    public function registeredShownDenials(): array
+    {
+        return $this->shownDenials;
     }
 
     /**

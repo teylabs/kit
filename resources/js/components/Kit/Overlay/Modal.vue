@@ -9,7 +9,6 @@ import {
     computed,
     inject,
     onBeforeUnmount,
-    onMounted,
     provide,
     ref,
     useId,
@@ -26,7 +25,7 @@ import { provideCard, provideSurface } from '@/components/Kit/Surface/surface';
  *  - locally, anywhere, declared in the template and opened with `v-model:open`.
  * The panel is a column capped at the viewport: a fixed header (title, description, an `actions` slot, Close), a body that scrolls (the default slot) and a footer. With `submit` (the server's
  * action) it is a form: Inertia's <Form> wraps the panel and FormActions is the sticky footer, so the footer submits it and sees its state; a successful submit closes it and the page behind
- * refreshes; validation errors stay in. Without it the footer is the `footer` slot (its slot prop `close` asks before closing).
+ * refreshes, or, redirected to another page (a create landing on its new record), the modal closes onto that page at its own address; validation errors stay in. Without it the footer is the `footer` slot (its slot prop `close` asks before closing).
  *
  * Closing is explicit (Escape, Close and Cancel; the backdrop never closes). With unsaved edits (the form's, the `dirty` prop's, or a control registered with the injected `kit.modal-guard`) it
  * asks first through <Dialog> ("Keep editing" / "Discard & close"; `confirm-message` words it). `size` is sm, md, lg, xl or full; `placement` is center (the default), slideover (from the side) or drawer (a bottom sheet at every width); `as="form"` (with `submit`) makes the panel a form. On a phone sm and md are a
@@ -122,7 +121,10 @@ const panelClasses = computed(() => ({
 // Focus returns to the opener: the package does not, so once the panel is leaving and focus has fallen to the page (or still sits in the leaving modal), the
 // element focused when it opened gets it back, or with none the page's heading (pageStart). It keeps watching until the panel has left: a pointer press on
 // Close in WebKit drops focus to the page while the panel is still there, and the package's focus trap (its role=dialog panel) pulls an early return back into it.
+// A save's refresh can replace the opener (a row keyed by its version, a page that re-renders its list): the opener is then found again by a stable key
+// (refind), and only with none on the page does focus go to the heading.
 let opener: HTMLElement | null = null;
+let openerKey: (() => HTMLElement | null) | null = null;
 const remember = () => {
     focusReturns.generation++;
     opener =
@@ -130,9 +132,43 @@ const remember = () => {
         document.activeElement !== document.body
             ? document.activeElement
             : null;
+    openerKey = opener ? refind(opener) : null;
 };
 const layers =
     'dialog, [role="dialog"], .im-dialog, .im-modal-dialog, .im-modal-wrapper, .im-modal-container, .im-modal-positioner, .im-modal-content, .im-slideover-dialog, .im-slideover-wrapper, .im-slideover-container, .im-slideover-positioner, .im-slideover-content';
+// How to find the opener again once a refresh has replaced its element: its id, else its `data-modal-opener` (a host's key for an opener with no id, such as
+// a row's action), else, for a link (a ModalLink), its href and its text, so two links to one modal ("Edit", "Edit at its address") each get their own back.
+// The match is outside any modal layer and rendered (a hidden copy, such as a phone menu's, can't take focus). Null for an opener none of these names.
+function refind(element: HTMLElement): (() => HTMLElement | null) | null {
+    const first =
+        (selector: string, same: (candidate: HTMLElement) => boolean) => () =>
+            [...document.querySelectorAll<HTMLElement>(selector)].find(
+                (candidate) =>
+                    same(candidate) &&
+                    !candidate.closest(layers) &&
+                    candidate.getClientRects().length > 0,
+            ) ?? null;
+    if (element.id) return first(`#${CSS.escape(element.id)}`, () => true);
+    const key = element.dataset.modalOpener;
+    if (key)
+        return first(
+            '[data-modal-opener]',
+            (candidate) => candidate.dataset.modalOpener === key,
+        );
+    const href =
+        element instanceof HTMLAnchorElement
+            ? element.getAttribute('href')
+            : null;
+    const text = element.textContent?.trim();
+    return href
+        ? first(
+              'a[href]',
+              (candidate) =>
+                  candidate.getAttribute('href') === href &&
+                  candidate.textContent?.trim() === text,
+          )
+        : null;
+}
 // A modal opened by its URL (a server-driven modal on a direct visit) has no opener: focus goes to the page's main heading instead of falling to <body>
 // (made focusable for the move, and plain again once focus leaves it), or, with no heading, to <main> (#1057).
 function pageStart(): HTMLElement | null {
@@ -151,18 +187,18 @@ function returnFocus() {
     const leaving: Element | null = panel.value?.$el ?? null;
     // A modal opened by its URL mounted with focus already in its own dialog (the package focuses its panel first): that is no opener.
     const own = leaving?.closest('dialog, [role="dialog"], .im-dialog');
-    const target = own?.contains(opener) ? null : opener;
+    const kept = own?.contains(opener) ? null : opener;
+    const key = kept ? openerKey : null;
+    // The opener while it is on the page, else the element its key finds now (the refresh may land after the panel has gone).
+    const target = () => (kept?.isConnected ? kept : (key?.() ?? null));
     opener = null;
+    openerKey = null;
     const mine = ++focusReturns.generation;
     const started = Date.now();
     // Only once the leaving modal is gone: while any of its layers is mounted with focus inside, the package's focus trap takes focus straight back
     // from anything outside it. Then focus returns, and is checked again in case a trap still held it, until the cap.
     const settle = () => {
-        if (
-            mine !== focusReturns.generation ||
-            (target !== null && !target.isConnected) ||
-            Date.now() - started > 5000
-        )
+        if (mine !== focusReturns.generation || Date.now() - started > 5000)
             return;
         const active = document.activeElement;
         const held = Boolean(
@@ -176,12 +212,13 @@ function returnFocus() {
             !active || active === document.body || !active.isConnected;
         // Anywhere else, the viewer moved focus on purpose.
         if (!fallen) return;
-        (target ?? pageStart())?.focus({ preventScroll: true });
+        (target() ?? pageStart())?.focus({ preventScroll: true });
         setTimeout(settle, 100);
     };
     setTimeout(settle, 25);
 }
-if (server) onMounted(remember);
+// A server-driven modal remembers its opener as it is set up, before the package mounts its panel and moves focus into it: by onMounted, focus is the panel's.
+if (server && typeof document !== 'undefined') remember();
 onBeforeUnmount(() => {
     if (server) returnFocus();
 });
@@ -218,6 +255,16 @@ const close = () => {
     modal.value?.close();
 };
 defineExpose({ close });
+// A successful save closes the modal once its visit has finished, not as it succeeds. A save that redirects to another page (a create landing on the
+// record it made) is a visit the package closes the modal for itself, as it finishes, keeping that page's address; closed first, on success, the modal put
+// its base URL (the page beneath it) back in the address bar over the new page, so a reload or a copied link opened the list. One that lands back on the
+// page beneath is still open then, and closes here.
+let saved = false;
+const finished = () => {
+    if (!saved) return;
+    saved = false;
+    close();
+};
 // A modal is its own surface: buttons inside it are ordinary even when it was opened from a pill or inverse toolbar.
 provideSurface(() => ({ tone: 'default', shape: 'default' }));
 // Its panel is the card: nothing inside draws a ground card.
@@ -244,7 +291,8 @@ provideCard();
             :options="{ preserveScroll: true }"
             class="contents"
             data-form-modal
-            @success="close()"
+            @success="saved = true"
+            @finish="finished"
         >
             <ModalPanel
                 ref="panel"

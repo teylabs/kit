@@ -157,6 +157,24 @@ try {
     [$code, $out] = $run();
     preflightCheck($code === 0 && ! str_contains($out, 'account_delete'), 'an app with the workspace purge bound gets no advisory');
 
+    // The session check (session-ui's probe, run for real by test:route-groups): shadowed (a 404 or an HTML page at check_path) fails the deploy, naming
+    // check_path; another answer is a warning; a probe that throws fails closed; a check that answers is quiet.
+    $app->instance('kit.session-check', fn (): ?array => ['path' => '/session', 'answer' => 'an HTML page (200)', 'shadowed' => true]);
+    [$code, $out] = $run();
+    preflightCheck($code === 1 && str_contains($out, 'Session check: GET /session answered with an HTML page (200), not the kit\'s session check: another route shadows it') && str_contains($out, 'Set kit.routes.session-ui.check_path to a path no other route answers'), 'a shadowed session check is printed, says to set check_path, and exits non-zero though every standards check passed');
+    $app->instance('kit.session-check', fn (): ?array => ['path' => '/session', 'answer' => 'a 404', 'shadowed' => true]);
+    [$code, $out] = $run(['--ci' => true]);
+    preflightCheck($code === 1 && str_contains($out, 'GET /session answered with a 404'), 'a 404 there fails too, with --ci as well: it needs no production secret');
+    $app->instance('kit.session-check', fn (): ?array => ['path' => '/session', 'answer' => 'a 500 that is not the session check\'s answer', 'shadowed' => false]);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && str_contains($out, 'answered with a 500') && str_contains($out, 'set kit.routes.session-ui.check_path'), 'any other answer is a warning naming check_path, and the run still exits 0');
+    $app->instance('kit.session-check', fn (): ?array => throw new RuntimeException('boom'));
+    [$code, $out] = $run();
+    preflightCheck($code === 1 && str_contains($out, 'Session check: the check could not run (RuntimeException).'), 'a session check probe that throws fails closed');
+    $app->instance('kit.session-check', fn (): ?array => null);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'Session check'), 'a session check that answers is quiet');
+
     echo "Preflight exit checks passed.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

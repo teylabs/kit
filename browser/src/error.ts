@@ -15,7 +15,8 @@ import PublicShell from '@/pages/Workspace/Partials/PublicShell.vue';
 // signed-in person on a host with session-ui and no workspace-ui or workspaces (the app shell with no workspace, switcher or navigation), whose way back is
 // `kit.errors.home_url` (`&home=`, else "/") with "Go to the home page". `&unpadded` mounts the PublicShell with `padded` false, the page in the host's
 // own `px-6 pb-10` wrapper, and `&align-bars` with `align-bars` on the site measure, as a branded site does. A guest's way home is `home_url`, the server's
-// `kit.errors.guest_home_url` (`&guest-home=`, else "/"). A 404's message says the page doesn't exist; any other, the refusal's copy. Invented names only.
+// `kit.errors.guest_home_url` (`&guest-home=`, else "/"). A 404's message says the page doesn't exist; any other, the refusal's copy. `&titled` gives the app
+// a `title` callback, as Laravel's starter kit has. Invented names only.
 const query = new URLSearchParams(window.location.search);
 const kind = query.get('shell') ?? 'public';
 // `&dark` paints the dark tokens.
@@ -48,5 +49,6 @@ createInertiaApp({
     page: { component: 'Workspace/Error/Page', props, url: '/invitations/not.a.token', version: null, flash: {}, clearHistory: false, encryptHistory: false } as never,
     resolve: () => ({ ...ErrorPage, layout: (_h: unknown, page: object) => wrap(page) }),
     setup: ({ el, App, props, plugin }) => createApp({ render: () => h(App, props) }).use(plugin).mount(el),
+    ...(query.has('titled') ? { title: (title: string) => (title ? `${title} - Example Product` : 'Example Product') } : {}),
     progress: false,
 });

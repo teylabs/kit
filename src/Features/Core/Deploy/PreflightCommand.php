@@ -70,6 +70,26 @@ final class PreflightCommand extends Command
         foreach ($mail as $problem) {
             $this->error('Mail footer: '.$problem.'. '.$fix);
         }
+        // The session check a kit form asks after a 419 (session-ui's probe: GET check_path through the app). A 404 or an HTML page there means another route
+        // shadows it, so a refused save is never retried: the deploy fails, as does a probe that throws. Any other answer (a 500 from a database this run
+        // can't reach) can't be judged here: a warning.
+        try {
+            $session = $this->laravel->bound('kit.session-check') ? ($this->laravel->make('kit.session-check'))() : null;
+        } catch (\Throwable $error) {
+            $session = ['path' => null, 'answer' => 'the check could not run ('.get_class($error).')', 'shadowed' => true];
+        }
+        $sessionFix = 'Set kit.routes.session-ui.check_path to a path no other route answers, such as "/auth/session".';
+        if ($session !== null && $session['path'] === null) {
+            $this->error('Session check: '.$session['answer'].'.');
+        } elseif ($session !== null) {
+            $said = 'Session check: GET '.$session['path'].' answered with '.$session['answer'].', not the kit\'s session check';
+            if ($session['shadowed']) {
+                $this->error($said.': another route shadows it, so a kit form\'s save refused as expired (419) is never retried. '.$sessionFix);
+            } else {
+                $this->warn($said.', so this run can\'t tell whether a kit form reaches it. If another route answers it, '.lcfirst($sessionFix));
+            }
+        }
+        $sessionFailed = $session !== null && $session['shadowed'];
         // What upgrading to the operator-agnostic mail footer can leave behind, as warnings in every environment: outside production, what production would refuse (so a
         // rehearsal says so before the deploy); a Platform mail row saved by an earlier release; and published vendor mail views that replace the kit's footer.
         $mailWarnings = [];
@@ -142,8 +162,8 @@ final class PreflightCommand extends Command
             $this->line('Passport keys: '.implode(', ', array_map(fn (string $env, string $form): string => $env.' as '.$form, array_keys($forms), $forms)));
         }
 
-        // Fail closed: any problem (RLS, the database or the mail footer here, or a failed check in standards) is a non-zero exit, whatever standards returned.
-        return $rls === [] && $database === [] && $mail === [] && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
+        // Fail closed: any problem (RLS, the database, the mail footer or the session check here, or a failed check in standards) is a non-zero exit, whatever standards returned.
+        return $rls === [] && $database === [] && $mail === [] && ! $sessionFailed && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
     }
 
     /**

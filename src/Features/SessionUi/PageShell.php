@@ -3,6 +3,7 @@
 namespace Tey\Kit\Features\SessionUi;
 
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -112,7 +113,7 @@ final class PageShell implements ShellSource
             // Only the viewer's own active memberships, in one query: never every workspace. The switcher lists them by name; which page each opens on is
             // decided for the workspace the bar names (below), and for the others only when the switcher opens (landings()), so a page costs the same with any number.
             foreach (MemberWorkspaces::workspaces($user) as $workspace) {
-                $isCurrent = (string) $request->route('workspace') === (string) $workspace->id;
+                $isCurrent = self::viewedWorkspace($request) === (string) $workspace->id;
                 $choices[] = ['id' => (int) $workspace->id, 'name' => $workspace->name, 'slug' => (string) $workspace->slug, 'current' => $isCurrent];
                 if ($isCurrent) {
                     $current = ['id' => (int) $workspace->id, 'name' => $workspace->name];
@@ -265,12 +266,12 @@ final class PageShell implements ShellSource
     public function moduleTabs(Request $request): ?array
     {
         $user = $request->user('web');
-        $id = $request->route('workspace');
-        if (! Users::is($user) || $id === null || ! app(Registry::class)->adopts('workspaces') || app(Registry::class)->isFocusRoute($request->route()?->getName()) || ! RequestMemo::account($user)->isActive() || ! $user->conciergeHasVerifiedEmail()) {
+        $id = self::viewedWorkspace($request);
+        if (! Users::is($user) || $id === '' || ! app(Registry::class)->adopts('workspaces') || app(Registry::class)->isFocusRoute($request->route()?->getName()) || ! RequestMemo::account($user)->isActive() || ! $user->conciergeHasVerifiedEmail()) {
             return null;
         }
         foreach (MemberWorkspaces::workspaces($user) as $workspace) {
-            if ((string) $workspace->id !== (string) $id) {
+            if ((string) $workspace->id !== $id) {
                 continue;
             }
 
@@ -313,7 +314,7 @@ final class PageShell implements ShellSource
                 }
             }
             // The SubNav, for the workspace being viewed only: the active module's pages the viewer may open.
-            if ((string) $request->route('workspace') === (string) $workspace->id) {
+            if (self::viewedWorkspace($request) === (string) $workspace->id) {
                 $allowed['module'] = self::moduleNavigation(app(Registry::class), $primary, fn (string $ability): bool => $this->may($user, $ability), fn (array $page): string => WorkspaceUrl::to($workspace, $page['suffix'], null, $request), fn (array $page): bool => $this->active($request, $workspace, $page));
                 // A section is current whenever one of its pages is, including a page matched only through its own `active` (Admin › Settings on settings/*).
                 // A module with no primary link of its own whose row holds a primary link's page as a sibling pill (the dashboard among HC's Home pills,
@@ -330,7 +331,7 @@ final class PageShell implements ShellSource
             }
 
             // Global search, for the workspace being viewed only, while the viewer may search it (workspace.search on).
-            if ((string) $request->route('workspace') === (string) $workspace->id && $this->may($user, Searches::ABILITY)) {
+            if (self::viewedWorkspace($request) === (string) $workspace->id && $this->may($user, Searches::ABILITY)) {
                 $allowed['search'] = ['url' => WorkspaceUrl::to($workspace, 'search', 'session-ui', $request), 'label' => 'Search', 'placeholder' => 'Search '.$workspace->name];
             }
 
@@ -445,10 +446,21 @@ final class PageShell implements ShellSource
         return new Action('Leave workspace', '/me/workspaces/'.$workspace->slug.'/membership', 'delete', confirm: ['title' => 'Leave '.$name.'?', 'description' => 'You lose access straight away. An admin can invite you again.', 'label' => 'Leave workspace']);
     }
 
+    /**
+     * The id of the workspace the page is in, '' outside one. ResolveWorkspace sets the route's `workspace` to the id; a host that binds the Workspace model
+     * (Route::model, SubstituteBindings after it) makes it the model, whose string is its JSON, so the model gives its key.
+     */
+    private static function viewedWorkspace(Request $request): string
+    {
+        $workspace = $request->route('workspace');
+
+        return (string) ($workspace instanceof Model ? $workspace->getKey() : $workspace);
+    }
+
     /** @param array{suffix: string, active: string|list<string>|null} $link */
     private function active(Request $request, Workspace $workspace, array $link): bool
     {
-        if ((string) $request->route('workspace') !== (string) $workspace->id) {
+        if (self::viewedWorkspace($request) !== (string) $workspace->id) {
             return false;
         }
         // The page's path under the workspace: past the `@slug` segment in the full form, as is in the short form.

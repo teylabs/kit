@@ -56,7 +56,8 @@ import {
  * someone else (a 409 `session_changed` too), the line links to sign in (a new tab). A guest page (a public form) asks whether the browser is still a
  * guest instead, retries once while it is, and never links to sign in; someone signed in since shows a `switched` line. A check that can't answer (no
  * session-ui routes, a 404, a host page) and a second 419 show "This page expired" with Try again and no Sign in. A browser offline says so. A 409
- * `workspace_changed` (another workspace opened in another tab) shows the `switched` line with Reload in place of Try again, and is never sent again.
+ * `workspace_changed` (another workspace opened in another tab) shows the `switched` line with Reload in place of Try again, and is never sent again. A 403
+ * shows its page's message with no Try again: the same save would be refused again.
  * `layoutOnly` draws only the bar, for a form that isn't Inertia's (a passkey ceremony, a script that posts itself): no submit gate (Save is never held or
  * disabled by the bar, and the form's submit is never swallowed), no leave guard and no "needs a form" warning. The status, Cancel, the slots and the form
  * error line still read a `form` if one is given. It is read once, at mount.
@@ -405,7 +406,7 @@ onBeforeUnmount(() => {
                 >Reload</Button
             >
             <Button
-                v-else
+                v-else-if="!failure.permanent"
                 variant="secondary"
                 size="sm"
                 type="button"

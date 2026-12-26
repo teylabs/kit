@@ -7,9 +7,10 @@ import { Stack, Page, SectionIcon, SettingsFrame, Input, EmptyState, recentSetti
 // matches the same way: every word in the label, description, group or search words), the sections recently opened on this device, and the app's shortcuts. On a phone the
 // sidebar folds behind "All sections", so the search and shortcuts come first.
 const props = defineProps<Tey.Kit.Features.SessionUi.ViewModels.SectionsViewModel>();
-// A landing with one group named like the page (Admin's Admin) doesn't repeat the title as its group heading.
+// A landing whose first group is named like the page (Account's Account, above its Danger zone; Admin's Admin) doesn't repeat the title as that group's
+// heading: the page's h1 heads it. The groups after it keep theirs.
 const title = usePage<{ layout?: { title?: string } }>().props.layout?.title;
-const headed = computed(() => !(props.groups.length === 1 && props.groups[0].label === title));
+const headed = (index: number) => !(index === 0 && props.groups[0].label === title);
 
 type Section = (typeof props.groups)[number]['sections'][number] & { group: string };
 const sections = computed<Section[]>(() => props.groups.flatMap((group) => group.sections.map((section) => ({ ...section, group: group.label }))));
@@ -95,8 +96,8 @@ function span(index: number, count: number): string {
     <Page v-else md>
         <Stack class="gap-8">
         <p v-if="!groups.length" class="text-sm text-muted-foreground">There is nothing to set up here yet.</p>
-        <Stack v-for="group in groups" :key="group.label" as="section" class="gap-3" :aria-label="group.label">
-            <h2 v-if="headed" class="text-sm font-medium text-muted-foreground" data-section-group-heading>{{ group.label }}</h2>
+        <Stack v-for="(group, groupIndex) in groups" :key="group.label" as="section" class="gap-3" :aria-label="group.label">
+            <h2 v-if="headed(groupIndex)" class="text-sm font-medium text-muted-foreground" data-section-group-heading>{{ group.label }}</h2>
             <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
                 <li v-for="(section, index) in group.sections" :key="section.url" :class="span(index, group.sections.length)" :data-section="section.key">
                     <Link :href="section.url" class="flex h-full gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground transition-colors hover:border-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-settings-card>

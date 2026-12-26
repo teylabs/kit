@@ -7920,18 +7920,26 @@ test('a save that fails offline keeps the form: an alert within 1s saying the br
     });
 });
 
-test('a save refused with another error page (403) keeps the form: no page swap, the page\'s message inline, the typed value kept', async () => {
-    await failurePage({}, async ({ tab, answers }) => {
+// A 403 is a refusal sending the same save again won't change (a host's Registry::shownDenials() wording, such as a plan's limit): no Try again. A 404 keeps it.
+test('a save refused with another error page (403) keeps the form: no page swap, the page\'s message inline, the typed value kept, and no Try again', async () => {
+    await failurePage({}, async ({ tab, answers, saves }) => {
         const card = '[data-notes]';
-        answers['/notes'] = [inertiaErrorPage(403, 'Not allowed', 'This request is unavailable. Your access or the resource may have changed.')];
+        answers['/notes'] = [inertiaErrorPage(403, 'Not allowed', 'Your plan allows 5 notes. Upgrade to add more.'), inertiaErrorPage(404, 'Page not found', 'This page doesn’t exist. It may have moved, or the link may be wrong.')];
         await tab.fill('#note', 'Back at noon');
         await tab.click(`${card} [data-form-submit]`);
         const alert = tab.locator(`${card} [data-form-failure]`);
         await alert.waitFor({ timeout: 2000 });
         assert.equal(await alert.getAttribute('data-form-failure'), 'unavailable');
-        assert.equal((await alert.locator('[data-form-failure-message]').textContent()).trim(), 'This request is unavailable. Your access or the resource may have changed.', 'the message is the error page\'s own');
+        assert.equal((await alert.locator('[data-form-failure-message]').textContent()).trim(), 'Your plan allows 5 notes. Upgrade to add more.', 'the message is the error page\'s own');
+        assert.equal(await alert.locator('[data-form-retry]').count(), 0, 'a 403 offers no Try again: the same save would be refused the same way');
         assert.equal(await tab.locator('[data-error-page]').count(), 0, 'the error page did not replace the form');
         assert.equal(await tab.inputValue('#note'), 'Back at noon');
+        // Saved again by hand (an edit first, as the failure clears on one): a 404 still offers Try again.
+        await tab.fill('#note', 'Back at one');
+        await tab.click(`${card} [data-form-submit]`);
+        await alert.locator('[data-form-failure-message]', { hasText: 'doesn’t exist' }).waitFor({ timeout: 2000 });
+        assert.equal(await alert.locator('[data-form-retry]').count(), 1, 'a 404 keeps Try again');
+        assert.equal(saves('/notes').length, 2);
     });
 });
 
@@ -14078,6 +14086,33 @@ test('the error page has exactly one h1, its title, in the public, guest and app
     }
 });
 
+// A signed-in error page (the app shell, with and without workspace-ui) in an app with a `title` callback, as Laravel's starter kit has (`&titled`): Inertia's
+// head update adds its own <title> (the bare app name, as the error page has no <Head>) beside the shell's. The head must end with one <title>, the error's.
+test('a signed-in 404 has exactly one <title>, the error\'s, after Inertia\'s head update in an app with a title callback', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+        for (const shell of ['app', 'app-solo']) {
+            const tab = await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.message));
+            await tab.addInitScript(() => new MutationObserver((records) => {
+                if (records.some((record) => [...record.addedNodes].some((node) => node.nodeName === 'TITLE' && node.hasAttribute('data-inertia')))) window.kitInertiaTitles = (window.kitInertiaTitles ?? 0) + 1;
+            }).observe(document, { subtree: true, childList: true }));
+            await tab.goto(`${authUrl}error.html?shell=${shell}&titled`);
+            await tab.getByRole('alert').waitFor();
+            await tab.waitForFunction(() => window.kitInertiaTitles > 0);
+            await tab.waitForTimeout(150);
+            const titles = await tab.evaluate(() => [...document.querySelectorAll('title')].map((title) => title.textContent));
+            assert.deepEqual(titles, ['Page not found'], `${shell}: one <title>, the error's`);
+            assert.equal(await tab.title(), 'Page not found');
+            assert.deepEqual(errors, [], shell);
+            await tab.close();
+        }
+    } finally {
+        await context.close();
+    }
+});
+
 // The lockup's wordmark on a phone (error.html with `&lockup=<name>`): the PublicShell's and the GuestShell's headers show the product name beside the mark at
 // 320 and 390px (and 1280), and a long name truncates instead of overflowing; the signed-in bar still hides it below sm. `KIT_WORDMARK_SCREENSHOT=<path prefix>` saves each.
 test('the public and guest headers show the lockup\'s wordmark at 320 and 390px without overflow; the signed-in bar keeps it from sm up', async () => {
@@ -14628,7 +14663,7 @@ test('a sidebar module as HC has Billing (grouped, no primary link, with-trail b
     } finally { await context.close(); }
 });
 
-test('a module sidebar draws an item\'s own icon and none without one, never the gear; a one-group section landing named like the page has no group heading', async () => {
+test('a module sidebar draws an item\'s own icon and none without one, never the gear; a section landing\'s first group named like the page has no group heading', async () => {
     const { context, tab, errors } = await openShell('sidebar&breakout', 1280);
     try {
         const icons = await tab.$$eval('[data-settings-sidebar] li', items => items.map(li => [li.textContent.trim(), li.querySelector('svg')?.getAttribute('class')?.match(/lucide-[a-z-]+/g)?.find(name => name !== 'lucide-icon') ?? null]));
@@ -14649,7 +14684,10 @@ test('a module sidebar draws an item\'s own icon and none without one, never the
         } finally { await context.close(); }
     };
     assert.deepEqual(await landing('one'), { headings: [], cards: 2 }, 'one group labelled like the page: no group heading, the cards stay');
-    assert.deepEqual(await landing(null), { headings: ['Admin', 'Billing'], cards: 3 }, 'several groups keep their headings');
+    // The account landing's shape (Account, then Danger zone): the first group named like the page isn't headed a second time; the next keeps its heading.
+    assert.deepEqual(await landing(null), { headings: ['Billing'], cards: 3 }, 'a first group labelled like the page has no heading of its own; the next group keeps its heading');
+    // Named like the page but not first, it keeps its heading: without one its cards would read as the group above's.
+    assert.deepEqual(await landing('after'), { headings: ['Billing', 'Admin'], cards: 3 }, 'a group labelled like the page after another keeps its heading');
 });
 
 // ── The settings landing (auth.html?auth=Workspace/Sections/Index): no card sits alone on its row, whatever the count. `&cards=1` to `7`: every row's cards
@@ -16465,8 +16503,8 @@ test('Account sections in the shell: Back and Forward restore the document title
 });
 
 // A visit that changes the persistent layouts, from [Shell] (the notes wall) to [Shell, AccountLayout] (Account › Profile) and back, and a full load of each:
-// the tab ends on the new page's kit title, in the shell's one <title data-kit-title>, read after Inertia's head update has run. `&titled` gives the app a
-// title callback, so Inertia's head manager holds a <title data-inertia> and each update removes every other <title>. `&overlap` puts a <Suspense> boundary
+// the tab ends on the new page's kit title, in the shell's <title data-kit-title>, the head's only <title>, read after Inertia's head update has run. `&titled`
+// gives the app a title callback, so each Inertia head update adds a <title data-inertia> and removes every other <title>. `&overlap` puts a <Suspense> boundary
 // outermost and the notes wall in another wrapper, so Suspense mounts the new Workspace Layout (it writes the title) before the old one unmounts: that unmount
 // must leave the new title alone. `&async` adds an async component inside each, so the old one stays mounted across a flush and its watcher sees the new
 // page: it must not take the title back.
@@ -16480,11 +16518,19 @@ test('Shell title: a visit from [Shell] to [Shell, AccountLayout] and a full loa
     const pages = { Notes: framed('Notes', notes.pages.Notes), Profile: framed('Profile', profile.pages.Profile) };
     for (const query of ['&shell', '&shell&titled', '&shell&overlap&titled', '&shell&overlap&async&titled']) {
         await accountPage({ start: 'Notes', query, routes: [], pages }, async ({ tab }) => {
-            const kitTitle = () => tab.evaluate(() => [document.title, document.head.querySelector('title[data-kit-title]')?.textContent ?? null, document.head.querySelectorAll('title[data-kit-title]').length]);
+            // Every load from here records each <title data-inertia> Inertia's head update adds (the shell then removes it).
+            await tab.addInitScript(() => new MutationObserver((records) => {
+                if (records.some((record) => [...record.addedNodes].some((node) => node.nodeName === 'TITLE' && node.hasAttribute('data-inertia')))) window.kitInertiaTitles = (window.kitInertiaTitles ?? 0) + 1;
+            }).observe(document, { subtree: true, childList: true }));
+            const kitTitle = () => tab.evaluate(() => [document.title, document.head.querySelector('title[data-kit-title]')?.textContent ?? null, document.head.querySelectorAll('title').length]);
             const titled = (name) => [`${name} · Example Product`, `${name} · Example Product`, 1];
-            // Inertia's head update runs on a debounce after each render: with a title callback, its own <title> is there once it has.
+            // Inertia's head update runs on a debounce after each render: with a title callback, it has added its own <title> once it has, and the head
+            // still holds one <title>, the shell's.
             const settled = async () => {
-                if (query.includes('titled')) await tab.waitForFunction(() => document.head.querySelector('title[data-inertia]') !== null);
+                if (query.includes('titled')) {
+                    await tab.waitForFunction(() => window.kitInertiaTitles > 0);
+                    await tab.evaluate(() => { window.kitInertiaTitles = 0; });
+                }
                 await tab.waitForTimeout(150);
             };
             const load = async (name) => {
@@ -18839,16 +18885,17 @@ test('People\'s modals on the real @inertiaui/modal-vue: each is the package\'s 
 // stopped the event there, so the modal never asked: Back after a save closed it, edits and all. Back from the kit Modal with unsaved edits must ask (the
 // kit's Discard dialog) whether or not a write made the entry it goes to stale; Keep editing keeps the modal and its entry; Discard & close goes back, read
 // again from the server when that entry is from before the write. The test is the server: it keeps the record's title, which a save (PUT) or another tab changes.
-async function historyModalPage(run) {
+async function historyModalPage(run, start = 'record') {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
         const tab = await context.newPage();
         const pageErrors = [];
         tab.on('pageerror', (error) => pageErrors.push(error.message));
         const html = readFileSync(path.join(here, 'dist-people/history-modal.html'), 'utf8');
-        const server = { title: 'Opening', gets: [], puts: 0 };
+        const server = { title: 'Opening', gets: [], puts: 0, created: [] };
         const pageObject = (component, props, url) => ({ component, props: { ...props, errors: {} }, url, version: null, flash: {}, clearHistory: false, encryptHistory: false });
         const record = () => pageObject('Record/Show', { title: server.title }, '/@acme/records/1');
+        const created = (id) => pageObject('Record/Show', { title: server.created[id - 2] }, `/@acme/records/${id}`);
         await tab.route((u) => u.pathname.startsWith('/@acme/'), async (route) => {
             const request = route.request();
             const at = new URL(request.url());
@@ -18861,15 +18908,26 @@ async function historyModalPage(run) {
                 server.title = title;
                 return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(record()) });
             }
+            // New record's save: Laravel's redirect to the record it created, followed, so the answer is that record's page at its own address.
+            if (request.method() === 'POST' && at.pathname === '/@acme/records') {
+                server.created.push(request.postDataJSON().title);
+                return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(created(server.created.length + 1)) });
+            }
             server.gets.push(at.pathname);
             if (at.pathname === '/@acme/records') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Record/Show', { title: server.title, list: true }, at.pathname)) });
+            if (at.pathname === '/@acme/records/new') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Record/Edit', { title: '', submit: { label: 'Save', url: '/@acme/records', method: 'post' }, _inertiaui_modal: { baseUrl: '/@acme/records', replace: false } }, at.pathname)) });
+            const made = at.pathname.match(/^\/@acme\/records\/(\d+)$/);
+            if (made && Number(made[1]) > 1) return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(created(Number(made[1]))) });
             if (at.pathname === '/@acme/records/1/edit') return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(pageObject('Record/Edit', { title: server.title, submit: { label: 'Save', url: '/@acme/records/1', method: 'put' }, _inertiaui_modal: { baseUrl: '/@acme/records/1', replace: false } }, at.pathname)) });
             return route.fulfill({ status: 200, headers: formsInertia, body: JSON.stringify(record()) });
         });
-        await tab.goto(`${peopleUrl}/@acme/records`);
-        await tab.waitForSelector('[data-page="list"]');
-        await tab.click('[data-to-record]');
-        await tab.waitForSelector('[data-page="record"]');
+        // `start`: the record, reached from the list (the default); the list; or New record's own address, a direct visit (a reload, a shared link).
+        await tab.goto(`${peopleUrl}${start === 'new' ? '/@acme/records/new' : '/@acme/records'}`);
+        if (start === 'record') {
+            await tab.waitForSelector('[data-page="list"]');
+            await tab.click('[data-to-record]');
+            await tab.waitForSelector('[data-page="record"]');
+        }
         const modal = tab.getByRole('dialog', { name: 'Edit record' });
         const field = modal.getByRole('textbox', { name: 'Title' });
         const ask = tab.getByRole('alertdialog', { name: 'Discard your changes?' });
@@ -18948,6 +19006,65 @@ test('Back from a modal at its own address with unsaved edits after a refused sa
 test('Back from a modal in place with unsaved edits after a refused save: it asks first; Keep editing stays; Discard & close goes to the list, read again', backFromModal('refused', false));
 test('Back from a modal at its own address with unsaved edits, no save: it asks first; Keep editing stays; Discard & close restores the record, with no request', backFromModal('none', true));
 test('Back from a modal in place with unsaved edits, no save: it asks first; Keep editing stays; Discard & close goes to the list, with no request', backFromModal('none', false));
+
+// Focus returns to the opener after a save whose refresh replaced it (the record's links are keyed by its title, as a table's rows are by their version): up
+// to 0.190.1 the Modal kept the old element, gone from the page, and focus fell to the page heading. It finds the opener again by its id, its
+// `data-modal-opener` or, as here, a link's href and text: the two Edit links share an href, so each must get focus back, not the other, and never the
+// hidden copy of Edit record before them.
+const focusAfterRefresh = (name) => async () => {
+    await historyModalPage(async ({ tab, server, modal, field }) => {
+        const link = tab.getByRole('link', { name, exact: true });
+        await link.focus();
+        await link.evaluate((element) => { element.dataset.replaced = 'not yet'; });
+        await tab.keyboard.press('Enter');
+        await modal.waitFor();
+        await tab.waitForSelector('[data-inertiaui-modal-entered="true"]');
+        await field.fill('Saved title');
+        await modal.getByRole('button', { name: 'Save' }).click();
+        await modal.waitFor({ state: 'detached' });
+        await tab.waitForSelector('[data-title]:has-text("Saved title")');
+        await tab.waitForFunction((name) => document.activeElement?.textContent?.trim() === name, name, { timeout: 3000 }).catch(() => {});
+        await tab.waitForTimeout(300);
+        const active = await tab.evaluate(() => ({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent?.trim(), old: document.activeElement?.dataset.replaced ?? null, hidden: document.activeElement?.hasAttribute('data-hidden-copy') ?? false }));
+        assert.equal(server.puts, 1);
+        assert.equal(await tab.locator('[data-replaced]').count(), 0, 'the save\'s refresh replaced the opener');
+        assert.deepEqual(active, { tag: 'A', text: name, old: null, hidden: false }, 'focus is on the new opener, not the page heading or a hidden copy');
+    });
+};
+test('a server-driven kit Modal saved from a link its refresh replaces returns focus to the new link, found by href and text, not the page heading', focusAfterRefresh('Edit record'));
+test('a server-driven kit Modal at its own address saved from a link its refresh replaces returns focus to the new link, not the other one with its href', focusAfterRefresh('Edit record at its address'));
+
+// A create in a server-driven kit Modal whose save redirects to the record it made (New record on the list, then Save): the modal closes onto that record, at
+// its own address, so a reload or a copied link opens it. Up to 0.190.1 the Modal's close put the modal's base URL (the list) back in the address bar over
+// the new record's page. Opened in place, at its own address (`navigate`), by a plain visit to its address, and by a direct load of it (its base page loads
+// beneath it).
+const createInModal = (how) => async () => {
+    await historyModalPage(async ({ tab, server, modal, field }) => {
+        if (how !== 'direct') {
+            await tab.getByRole('link', { name: { navigate: 'New record at its address', visit: 'New record by a visit' }[how] ?? 'New record', exact: true }).click();
+            await modal.waitFor();
+        }
+        await tab.waitForSelector('[data-inertiaui-modal-entered="true"]');
+        if (how === 'direct') await tab.waitForSelector('[data-page="list"]');
+        await field.fill('Fresh record');
+        await modal.getByRole('button', { name: 'Save' }).click();
+        await modal.waitFor({ state: 'detached' });
+        await tab.waitForSelector('[data-title]:has-text("Fresh record")');
+        await tab.waitForTimeout(400);
+        assert.deepEqual(server.created, ['Fresh record'], 'one record is created');
+        assert.equal(new URL(tab.url()).pathname, '/@acme/records/2', 'the address bar follows the redirect to the new record');
+        assert.equal(await tab.getAttribute('[data-page]', 'data-page'), 'record', 'showing the new record');
+        // A reload opens the record, not the list.
+        await tab.reload();
+        await tab.waitForSelector('[data-title]:has-text("Fresh record")');
+        assert.equal(new URL(tab.url()).pathname, '/@acme/records/2', 'a reload opens the new record');
+        assert.equal(await tab.getAttribute('[data-page]', 'data-page'), 'record');
+    }, how === 'direct' ? 'new' : 'list');
+};
+test('a create in a kit Modal opened in place whose save redirects to the new record: the address bar is the new record\'s, and a reload opens it', createInModal('in place'));
+test('a create in a kit Modal at its own address whose save redirects to the new record: the address bar is the new record\'s, and a reload opens it', createInModal('navigate'));
+test('a create in a kit Modal reached by a visit to its address (a plain link) whose save redirects to the new record: the address bar is the new record\'s, and a reload opens it', createInModal('visit'));
+test('a create in a kit Modal opened by its address whose save redirects to the new record: the address bar is the new record\'s, and a reload opens it', createInModal('direct'));
 
 // ── InputSelect beside an Input and in a server-driven modal (select-modal.html, on the real @inertiajs/vue3 and @inertiaui/modal-vue, #1048) ────────────────
 // The test is the server: the base page, the ModalLink's modal, the remote search (contacts whose name contains the query) and the modal's Save.
