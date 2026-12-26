@@ -45,7 +45,7 @@ const DEVICE_MIGRATIONS = ['2026_11_14_000507_create_signed_in_devices_table', '
 // 0.100 (early-access only, so not in an upgraded app without it): when the kit last contacted an early-access requester (the retention prune counts from it).
 const EARLY_ACCESS_CONTACT = ['2026_12_07_001001_add_last_contacted_at_to_early_access_requests'];
 // 0.190 (core, so in every upgraded app): the "Stop these emails" suppressions (Tey\Kit\Mail\MailSuppressions), an infrastructure table created by the package alone.
-const MAIL_SUPPRESSIONS = ['2026_12_25_000103_create_mail_suppressions_table'];
+const MAIL_SUPPRESSIONS = ['2026_12_25_000103_create_mail_suppressions_table', '2026_12_26_000104_index_mail_suppressions_by_workspace'];
 // 0.191: an index for each kit and Concierge foreign key that had none, one migration per feature with such keys (workspaces' covers its tables and
 // Concierge's), the newest migrations. Deliver's is not in FEATURES, so not in an upgraded app.
 const FK_INDEXES = ['2026_12_26_000213_add_missing_foreign_key_indexes', '2026_12_26_000306_add_missing_foreign_key_indexes', '2026_12_26_000610_add_missing_foreign_key_indexes'];

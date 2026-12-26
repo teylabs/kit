@@ -2,6 +2,7 @@
 
 namespace Tey\Kit\Mail;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\DB;
@@ -13,9 +14,11 @@ use Symfony\Component\Mime\Email;
 use Tey\Kit\Brand;
 
 /**
- * "Stop these emails": a reader with no account stops one sender's mail to their address, without signing in. A sender is the From address and the workspace
- * the mail is sent for (FluentMailMessage::forWorkspace(), or the workspace mail identity), never the From name, so a stop holds when a workspace is renamed. The footer links the `kit-stop:` placeholder
- * (Brand::MAIL_STOP); as the message is sent, handle() swaps in a signed link for its From and its one recipient's address and adds the List-Unsubscribe headers, so a mail
+ * "Stop these emails": a reader with no account stops one sender's mail to their address, without signing in. A sender is the workspace the mail is sent for
+ * (FluentMailMessage::forWorkspace(), or the workspace mail identity), whatever its From address and name: under CASL the workspace (the company) is the
+ * sender, so a stop holds when it is renamed, verifies or loses its own domain, or its shared address changes. The platform's own mail, with no workspace,
+ * is the host's stop scope (`kit.mail.stop_scope`, for a single company that sends from several From addresses) when it set one, else its From address.
+ * The footer links the `kit-stop:` placeholder (Brand::MAIL_STOP); as the message is sent, handle() swaps in a signed link for its From and its one recipient's address and adds the List-Unsubscribe headers, so a mail
  * client's own unsubscribe button does the same. The link opens a page that asks first, so a scanner that follows every link stops nothing; its button (and
  * a client's one-click POST) records the pair in `mail_suppressions`. A guest or commercial mail from that sender to that address is then skipped. Mail the
  * reader asked for (a sign-in code), account mail and transactional mail (an invoice they're owed) are always sent. Every new stop fires MailSuppressed and
@@ -42,14 +45,17 @@ final class MailSuppressions
     /** The host's own call, when it names no source. */
     public const string SOURCE_APP = 'app';
 
+    /** What `kit.mail.stop_scope` is stored as: a scope label of its own, so it never names a workspace's key. */
+    private const string HOST_SCOPE = 'scope:';
+
     /** Whether the table exists, remembered once it does: before migrate nothing is suppressed or recorded, and a worker started then sees the table once it is there. */
     private static bool $migrated = false;
 
     /**
-     * The signed link that stops one sender's mail to `$address`, on app.url. A sender is its From address and the workspace the mail is sent for (null for the
-     * platform's own mail), so on the platform's shared From address one workspace's stop never stops another's, nor the kit's own mail. The From name is no
-     * part of it: renaming a workspace or the product changes the name, and a stop must hold (CASL, CAN-SPAM). Signed relative to the host, so a proxy's
-     * scheme or host can't break it.
+     * The signed link that stops one sender's mail to `$address`, on app.url. A sender is the workspace the mail is sent for (null for the platform's own
+     * mail: the host's stop scope, else its From address), so on the platform's shared From address one workspace's stop never stops another's, nor the
+     * kit's own mail. The From name is no part of it, nor, for a workspace or a stop scope, the From address: a rename or a new domain changes them, and a
+     * stop must hold (CASL, CAN-SPAM). Signed relative to the host, so a proxy's scheme or host can't break it.
      */
     public static function url(string $sender, string $address, int|string|null $workspace = null): string
     {
@@ -59,15 +65,17 @@ final class MailSuppressions
     }
 
     /**
-     * Stops that sender's guest and commercial mail to `$address`: the stop link's POST, `kit:mail:suppress` for a request that reached the support address, or
-     * the host (a provider's bounce, `SOURCE_PROVIDER`). True when the stop is new, which fires MailSuppressed with `$source` once the transaction commits (at
-     * once outside one; never when it rolls back); a stop already there changes nothing.
+     * Stops that sender's guest and commercial mail to `$address` (a workspace's or the stop scope's under any From address; else the platform's for that
+     * From address): the stop link's POST, `kit:mail:suppress` for a request that reached the support address, or the host (a provider's bounce,
+     * `SOURCE_PROVIDER`). True when the stop is new, which fires MailSuppressed with `$source` once the transaction commits (at once outside one; never when
+     * it rolls back); a stop already there changes nothing.
      */
     public static function suppress(string $sender, string $address, int|string|null $workspace = null, string $source = self::SOURCE_APP, ?int $actorId = null): bool
     {
         $source = self::source($source);
         $scope = self::scope($sender, $workspace);
-        $added = DB::table(self::TABLE)->insertOrIgnore([...$scope, 'address' => self::normal($address), 'created_at' => now()]) > 0;
+        // A workspace (or the stop scope) with a stop for the address under another From address has this one: nothing is recorded and nothing fires.
+        $added = ! ($scope['workspace'] !== '' && self::match($scope, $address)->exists()) && DB::table(self::TABLE)->insertOrIgnore([...$scope, 'address' => self::normal($address), 'created_at' => now()]) > 0;
         if ($added) {
             // After the commit (at once outside a transaction): a listener that syncs a provider never acts on a stop that a failed write rolled back.
             $event = new MailSuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId);
@@ -78,16 +86,16 @@ final class MailSuppressions
     }
 
     /**
-     * Removes that stop, so the sender's guest and commercial mail reaches `$address` again: for a person who asked to get them again (Settings › Platform
-     * mail's "Send them again"), never on the sender's own say. True when a stop was removed, which fires MailUnsuppressed with `$source` once the transaction
-     * commits (never when it rolls back); no stop, nothing fires.
+     * Removes that stop (a workspace's under every From address it was recorded for), so the sender's guest and commercial mail reaches `$address` again:
+     * for a person who asked to get them again (Settings › Platform mail's "Send them again"), never on the sender's own say. True when a stop was removed,
+     * which fires MailUnsuppressed with `$source` once the transaction commits (never when it rolls back); no stop, nothing fires.
      */
     public static function unsuppress(string $sender, string $address, int|string|null $workspace = null, string $source = self::SOURCE_APP, ?int $actorId = null): bool
     {
         $source = self::source($source);
         self::$migrated = self::$migrated || Schema::hasTable(self::TABLE);
         $scope = self::scope($sender, $workspace);
-        $removed = self::$migrated && DB::table(self::TABLE)->where($scope)->where('address', self::normal($address))->delete() > 0;
+        $removed = self::$migrated && self::match($scope, $address)->delete() > 0;
         if ($removed) {
             // After the commit: a removal whose audit write fails rolls back, and no listener has lifted the address at the provider by then.
             $event = new MailUnsuppressed($scope['sender'], self::normal($address), $scope['workspace'] !== '' ? $scope['workspace'] : null, $source, $actorId);
@@ -124,18 +132,60 @@ final class MailSuppressions
         return $source;
     }
 
-    /** Whether `$address` stopped that sender (the same From address and workspace, whatever its From name now). A sender that can say so checks this before sending. */
+    /**
+     * Whether `$address` stopped that sender: the same workspace, whatever its From address and name now; with no workspace, the host's stop scope, else
+     * the same From address. A sender that can say so checks this before sending.
+     */
     public static function suppressed(string $sender, string $address, int|string|null $workspace = null): bool
     {
         self::$migrated = self::$migrated || Schema::hasTable(self::TABLE);
 
-        return self::$migrated && DB::table(self::TABLE)->where(self::scope($sender, $workspace))->where('address', self::normal($address))->exists();
+        return self::$migrated && self::match(self::scope($sender, $workspace), $address)->exists();
     }
 
-    /** @return array{sender: string, workspace: string} */
+    /**
+     * The stops that match: a workspace's (or the stop scope's) by it and the address alone, as the From it was recorded under may have changed since; the
+     * platform's own by its From address and the address.
+     *
+     * @param  array{sender: string, workspace: string}  $scope
+     */
+    private static function match(array $scope, string $address): Builder
+    {
+        $query = DB::table(self::TABLE)->where('address', self::normal($address));
+        if ($scope['workspace'] === '') {
+            return $query->where('workspace', '')->where('sender', $scope['sender']);
+        }
+        if ($scope['workspace'] !== self::hostScope()) {
+            return $query->where('workspace', $scope['workspace']);
+        }
+
+        // The host's scope also keeps each stop recorded for this From address before the host set it.
+        return $query->where(fn (Builder $q) => $q->where('workspace', $scope['workspace'])->orWhere(fn (Builder $q) => $q->where('workspace', '')->where('sender', $scope['sender'])));
+    }
+
+    /**
+     * The host's stop scope as stored, from `kit.mail.stop_scope`: one sender for all of a host's mail with no workspace (a single company that sends from
+     * several From addresses, which its operator may change). Null when unset. Refuses one that can't be stored whole.
+     */
+    private static function hostScope(): ?string
+    {
+        $scope = trim((string) config('kit.mail.stop_scope'));
+        if ($scope === '') {
+            return null;
+        }
+        if (mb_strlen(self::HOST_SCOPE.$scope) > 64) {
+            throw new \InvalidArgumentException('kit.mail.stop_scope is at most '.(64 - strlen(self::HOST_SCOPE)).' characters.');
+        }
+
+        return self::HOST_SCOPE.$scope;
+    }
+
+    /** @return array{sender: string, workspace: string} the From address and the workspace; with no workspace, the host's stop scope when it set one */
     private static function scope(string $sender, int|string|null $workspace): array
     {
-        return ['sender' => self::normal($sender), 'workspace' => trim((string) $workspace)];
+        $workspace = trim((string) $workspace);
+
+        return ['sender' => self::normal($sender), 'workspace' => $workspace !== '' ? $workspace : (self::hostScope() ?? '')];
     }
 
     /**
