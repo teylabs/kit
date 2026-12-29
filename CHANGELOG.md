@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.193.2
 
 ### Fixed
 
