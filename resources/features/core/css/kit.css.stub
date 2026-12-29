@@ -232,7 +232,7 @@
     --kit-ground: tinted;
 }
 /* A subtree that stays light under .dark (the PublicShell's theme="light": a page with no dark styling yet). It restates the neutral surface tokens with their light
-   values, not the brand's primary, so a host's own brand colours stand. */
+   values, not the brand's primary, so a host's own brand colours stand. The destructive reds are restated too: the dark red-400 is 2.63:1 on the light page. */
 .kit-theme-light {
     color-scheme: light;
     --background: #fafafa;
@@ -245,6 +245,10 @@
     --muted-foreground: #5f5850;
     --accent: #f2f2f3;
     --accent-foreground: #28231f;
+    --destructive: hsl(0 74% 42%);
+    --destructive-foreground: hsl(0 0% 98%);
+    --destructive-text: hsl(0 72% 42%);
+    --kit-destructive-text: hsl(0 72% 42%);
     --border: #e5e1d9;
     --input: #8f8f8c;
     --kit-elevation-1: 0 1px 2px rgb(28 25 23 / 0.06), 0 1px 3px rgb(28 25 23 / 0.1);
