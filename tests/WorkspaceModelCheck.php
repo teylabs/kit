@@ -465,6 +465,41 @@ try {
     $asked = 0;
     $ask();
     check($asked > 0 && $fact('|bare_workspaces|admitted') === false, 'and the same request asks the database again after it: its own answers are forgotten too ('.$asked.' queries)');
+    // On the database store every cache read and write is a query. A query listener that asks about the same column again (a request memo building a workspace)
+    // must not recurse on a cold cache: the call made meanwhile answers from the schema and writes nothing. Capped, so a regression fails rather than hangs.
+    Schema::create('cache', function (Illuminate\Database\Schema\Blueprint $table): void {
+        $table->string('key')->primary();
+        $table->mediumText('value');
+        $table->integer('expiration');
+    });
+    $config->set('cache.stores.database', ['driver' => 'database', 'table' => 'cache', 'connection' => null, 'lock_connection' => null]);
+    Illuminate\Support\Facades\Cache::setDefaultDriver('database');
+    $columns = new WorkspaceColumns;
+    [$level, $deepest, $nested, $writes, $armed, $column] = [0, 0, [], [], true, 'admitted'];
+    DB::listen(function () use (&$level, &$deepest, &$nested, &$armed, &$columns, &$column): void {
+        if (! $armed || $level >= 20) {
+            return;
+        }
+        $level++;
+        $deepest = max($deepest, $level);
+        $nested[] = $columns->has(null, 'bare_workspaces', $column);
+        $level--;
+    });
+    $app['events']->listen(Illuminate\Cache\Events\KeyWritten::class, function (Illuminate\Cache\Events\KeyWritten $event) use (&$writes): void {
+        $writes[] = $event->key;
+    });
+    $answer = $columns->has(null, 'bare_workspaces', 'admitted');
+    $armed = false;
+    $stored = Illuminate\Support\Facades\Cache::get(WorkspaceColumns::KEY.':|bare_workspaces|admitted');
+    $written = count(array_filter($writes, fn (string $key): bool => $key === WorkspaceColumns::KEY.':|bare_workspaces|admitted'));
+    check($answer === false && $deepest < 20 && $written === 1 && is_array($stored) && $stored[0] === Illuminate\Support\Facades\Cache::get(WorkspaceColumns::KEY) && $stored[1] === false && ! in_array(true, $nested, true),
+        'on a cold database cache store, a query listener asking about the same column again does not recurse: the column is answered and written once ('.json_encode($answer).', '.$deepest.' deep, '.$written.' writes)');
+    [$writes, $armed, $deepest, $column] = [[], true, 0, 'name'];
+    $columns = new WorkspaceColumns;
+    $named = $columns->has(null, 'bare_workspaces', 'name');
+    $armed = false;
+    check($named === true && $deepest < 20 && $writes !== [] && count($writes) === count(array_unique($writes)), 'and a column the table has is answered true, each key written once ('.json_encode($named).', '.$deepest.' deep)');
+    Illuminate\Support\Facades\Cache::setDefaultDriver('array');
     echo "Workspace model concerns on ".(DB::connection()->getDriverName() === 'pgsql' ? 'PostgreSQL' : 'SQLite memory')." with real Concierge and multitenancy. The database-level foreign key and any check constraints are the app's migration's; this checks the model layer.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error."\n");

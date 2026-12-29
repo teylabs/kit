@@ -15,7 +15,9 @@ use Illuminate\Support\Str;
  * round trip (one query on the database store), the first time it asks about that table; only a request that finds no generation or no answer (after a
  * `migrate`, once a day) writes them, as before. `migrate` forgets the generation, so an answer learned under another
  * one is asked again and a column a migration adds is seen at once; one added any other way is seen within the day. A table that is not there yet caches
- * nothing: it is asked again, so its columns are seen as soon as it is created.
+ * nothing: it is asked again, so its columns are seen as soon as it is created. A call made while another is in progress on this instance (from a query or
+ * cache listener: on the database store every cache read and write is a query) never touches the cache, so it can't recurse: it answers from this request's
+ * answers or the schema, and one made from inside that schema lookup answers false, unremembered.
  */
 final class WorkspaceColumns
 {
@@ -36,12 +38,19 @@ final class WorkspaceColumns
 
     private ?string $generation = null;
 
+    /** How many has() calls on this instance are in progress: 1 for the outer one, 2 while a call made during it asks the schema. */
+    private int $depth = 0;
+
     public function has(?string $connection, string $table, string $column): bool
     {
         $name = ($connection ?? '').'|'.$table.'|'.$column;
         if (array_key_exists($name, $this->known)) {
             return $this->known[$name];
         }
+        if ($this->depth > 0) {
+            return $this->depth > 1 ? false : $this->schema($connection, $table, $column, $name);
+        }
+        $this->depth++;
         try {
             $key = self::KEY.':'.$name;
             if (! array_key_exists($key, $this->shared)) {
@@ -55,13 +64,37 @@ final class WorkspaceColumns
                 if (! $fact && ! $schema->hasTable($table)) {
                     return false;
                 }
-                Cache::put($key, [$this->generation(), $fact], self::TTL);
-                $this->shared[$key] = [$this->generation(), $fact];
+                // Remembered before the write, so nothing the write sets off asks or writes again.
+                $entry = [$this->generation(), $fact];
+                $this->known[$name] = $fact;
+                $this->shared[$key] = $entry;
+                Cache::put($key, $entry, self::TTL);
             }
 
             return $this->known[$name] = $fact;
         } catch (\Throwable) {
             return false;
+        } finally {
+            $this->depth--;
+        }
+    }
+
+    /** A call made while has() is in progress: the schema alone, never the cache. */
+    private function schema(?string $connection, string $table, string $column, string $name): bool
+    {
+        $this->depth++;
+        try {
+            $schema = Schema::connection($connection);
+            $fact = $schema->hasColumn($table, $column);
+            if ($fact || $schema->hasTable($table)) {
+                $this->known[$name] = $fact;
+            }
+
+            return $fact;
+        } catch (\Throwable) {
+            return false;
+        } finally {
+            $this->depth--;
         }
     }
 
@@ -93,8 +126,17 @@ final class WorkspaceColumns
         if ($this->generation !== null) {
             return $this->generation;
         }
-        $generation = Str::random(16);
+        // Remembered before add() and get(), so nothing they set off makes another; forgotten again if they fail.
+        $this->generation = $generation = Str::random(16);
+        try {
+            if (! Cache::add(self::KEY, $generation, self::TTL)) {
+                $this->generation = (string) (Cache::get(self::KEY) ?? $generation);
+            }
+        } catch (\Throwable $error) {
+            $this->generation = null;
+            throw $error;
+        }
 
-        return $this->generation = Cache::add(self::KEY, $generation, self::TTL) ? $generation : (string) (Cache::get(self::KEY) ?? $generation);
+        return $this->generation;
     }
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Patch release: the first sign-in on a cold workspace column cache no longer hangs on the database cache store. No default, ViewModel, route, config or migration changes.
+
+Features affected: workspaces (`WorkspaceColumns`); pins unchanged.
+
+### Fixed
+
+- **The first sign-in hung on `CACHE_STORE=database` with a cold column cache** (after `migrate`, a cache clear or the daily expiry). On the database store every cache read and write is a query, and `WorkspaceColumns::has()` read and wrote the cache before it remembered its answer. A query listener that builds a workspace, such as a request memo, asked about the same column again, found nothing remembered, and read and wrote again, forever. `has()` now remembers its answer and the generation before it writes. A call made while another is in progress on the same instance never touches the cache: it answers from the request's answers or the schema, and one made from inside that schema lookup answers false without remembering it.
+  Checked by `composer test:workspace-models`: on a cold database cache store, with a query listener that asks about the same column on every query (capped at 20 deep), a missing column answers false and a present one true, each key is written once, and the nesting stops at 2. Without the fix the check fails at the cap with 21 writes. Not covered: Redis or Memcached stores, and a real sign-in.
+  Features affected: workspaces
+
 ## v0.191.0
 
 Minor release, with a **behaviour change**: `List-Unsubscribe` is now only the signed https link. The `mailto:` that pointed at the support address is gone, and an http `app.url` gets no header. It adds a transactional recipient type, a staff "Send them again" for a stopped address, and events for every stop and removal.
