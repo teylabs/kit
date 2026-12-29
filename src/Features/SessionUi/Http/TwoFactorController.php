@@ -17,14 +17,29 @@ use Tey\Kit\Features\SessionUi\Account\PasswordConfirmation;
  */
 class TwoFactorController
 {
-    /** Start: a secret and its QR code, waiting for a code. */
+    /** The session key Turn on stamps, so Security shows the new secret for `auth.password_timeout`. The kit's own: never Laravel's or Fortify's password confirmation. */
+    public const SHOWN_AT = 'kit.two_factor.shown_at';
+
+    /** Start: a secret and its QR code, waiting for a code. Never over a confirmed one: a new secret would no longer match the person's app. */
     public function store(Request $request, EnableTwoFactorAuthentication $enable): mixed
     {
         $user = $this->user($request);
         PasswordConfirmation::require($request, $user);
+        if ($user->two_factor_confirmed_at !== null) {
+            return $request->expectsJson() ? response()->json(['state' => 'on'], 409) : back();
+        }
         $enable($user, true);
+        $request->session()->put(self::SHOWN_AT, time());
 
         return $request->expectsJson() ? response()->json(['state' => 'pending'], 201) : back();
+    }
+
+    /** Whether Turn on ran with the password within `auth.password_timeout` seconds (Laravel's default, 10800) in this session; no stamp, false. */
+    public static function revealed(Request $request): bool
+    {
+        $at = $request->hasSession() ? (int) $request->session()->get(self::SHOWN_AT, 0) : 0;
+
+        return $at > 0 && time() - $at <= (int) config('auth.password_timeout', 10800);
     }
 
     /** Confirm: the password again, and the code proves the app is set up; then it is on, and the recovery codes are shown. */

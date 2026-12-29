@@ -6,6 +6,7 @@
 use Illuminate\Auth\AuthServiceProvider;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
+use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Auth\Passwords\PasswordResetServiceProvider;
 use Illuminate\Bus\BusServiceProvider;
 use Illuminate\Cache\CacheServiceProvider;
@@ -109,7 +110,7 @@ try {
     }
     $app->make(Illuminate\Contracts\Http\Kernel::class)->setMiddlewareGroups(['web' => [StartSession::class, HandleInertiaRequests::class]]);
     $app->boot();
-    foreach (['auth' => Authenticate::class, 'throttle' => ThrottleRequests::class, 'guest' => RedirectIfAuthenticated::class] as $alias => $middleware) {
+    foreach (['auth' => Authenticate::class, 'throttle' => ThrottleRequests::class, 'guest' => RedirectIfAuthenticated::class, 'password.confirm' => RequirePassword::class] as $alias => $middleware) {
         $app['router']->aliasMiddleware($alias, $middleware);
     }
     $app['translator']->addNamespace('kit', dirname(__DIR__).'/lang');
@@ -194,9 +195,9 @@ try {
     [$status, , $page] = $send($ada, 'GET', '/me/security', as: 'page');
     $secret = Fortify::currentEncrypter()->decrypt($ada->two_factor_secret);
     check($status === 200 && ($page['props']['two_factor']['state'] ?? null) === 'pending' && str_contains((string) ($page['props']['two_factor']['qr_svg'] ?? ''), '<svg') && ($page['props']['two_factor']['secret_key'] ?? null) === $secret, 'right after Turn on (the password just confirmed), the page shows the QR code and the setup key');
-    // A session alone (a stolen one) never reads the secret: with no recent password confirmation, or one older than auth.password_timeout, the page is
-    // pending with no QR code or key, in the Inertia props and as JSON.
-    $confirmedAt = $app['session']->driver()->get('auth.password_confirmed_at');
+    // A session alone (a stolen one) never reads the secret: with no Turn on stamp (kit.two_factor.shown_at), or one older than auth.password_timeout, the
+    // page is pending with no QR code or key, in the Inertia props and as JSON.
+    $shownAt = $app['session']->driver()->get('kit.two_factor.shown_at');
     $hidden = function (string $when) use ($send, $ada): void {
         foreach (['page', 'json'] as $as) {
             [$status, , $body] = $send($ada, 'GET', '/me/security', as: $as);
@@ -204,10 +205,10 @@ try {
             check($status === 200 && ($two['state'] ?? null) === 'pending' && array_key_exists('qr_svg', $two) && $two['qr_svg'] === null && $two['secret_key'] === null, $when.', GET /me/security ('.$as.') is pending with no qr_svg or secret_key ('.json_encode($two).')');
         }
     };
-    check(is_int($confirmedAt) && abs(time() - $confirmedAt) <= 5, 'Turn on records the password confirmation (auth.password_confirmed_at)');
-    $app['session']->driver()->forget('auth.password_confirmed_at');
-    $hidden('with no password confirmation');
-    $app['session']->driver()->put('auth.password_confirmed_at', time() - config('auth.password_timeout', 10800) - 1);
+    check(is_int($shownAt) && abs(time() - $shownAt) <= 5 && ! $app['session']->driver()->has('auth.password_confirmed_at'), 'Turn on stamps the kit\'s own kit.two_factor.shown_at, never Laravel\'s auth.password_confirmed_at');
+    $app['session']->driver()->forget('kit.two_factor.shown_at');
+    $hidden('with no Turn on stamp');
+    $app['session']->driver()->put('kit.two_factor.shown_at', time() - config('auth.password_timeout', 10800) - 1);
     $hidden('with one older than auth.password_timeout');
     check(array_slice($send($ada, 'GET', '/reports', as: 'browser'), 0, 2) === [302, 'https://kit.test/me/security'], 'on: while it only waits for a code, app pages still redirect');
     // Confirming asks for the password too, so a session with a code can't turn it on: refused before the code is read, and it stays unconfirmed.
@@ -222,10 +223,26 @@ try {
     check($status === 200 && ($body['state'] ?? null) === 'on' && count($body['recovery_codes'] ?? []) === 8, 'on: confirming passes through, and the eight recovery codes are shown');
     $ada->refresh();
     check($ada->two_factor_confirmed_at !== null, 'the authenticator is confirmed');
+    // Turn on again, password and all, never replaces a confirmed secret (the person's app would stop matching): 409, nothing rotated.
+    [$secretBefore, $codesBefore, $confirmedBefore] = [Fortify::currentEncrypter()->decrypt($ada->two_factor_secret), $ada->recoveryCodes(), (string) $ada->two_factor_confirmed_at];
+    [$status, , $body] = $send($ada, 'POST', '/me/security/two-factor', ['password' => $password]);
+    $ada->refresh();
+    check($status === 409 && ($body['state'] ?? null) === 'on' && Fortify::currentEncrypter()->decrypt($ada->two_factor_secret) === $secretBefore && $ada->recoveryCodes() === $codesBefore && (string) $ada->two_factor_confirmed_at === $confirmedBefore, 'Turn on over a confirmed authenticator is refused (409 { state: on }); the secret, recovery codes and confirmation are unchanged ('.$status.')');
+    $status = $send($ada, 'POST', '/me/security/two-factor', ['password' => $password], as: 'page')[0];
+    $ada->refresh();
+    check($status === 302 && Fortify::currentEncrypter()->decrypt($ada->two_factor_secret) === $secretBefore, 'and from the page it goes back with the secret unchanged ('.$status.')');
     check($send($ada, 'GET', '/reports', as: 'browser')[0] === 200 && $send($ada, 'GET', '/reports')[0] === 200 && $send($ada, 'POST', '/reports', as: 'page')[0] === 200, 'on: once confirmed, app pages open and post');
     $before = $ada->recoveryCodes();
     [$status, , $body] = $send($ada, 'POST', '/me/security/recovery-codes', ['password' => $password]);
     check($status === 201 && count($body['recovery_codes'] ?? []) === 8 && array_intersect($before, $body['recovery_codes']) === [], 'new recovery codes replace the old ones');
+    // A password typed on Security is that action's alone: it never stands in for Laravel's password confirmation, so Fortify's own password.confirm
+    // routes (and anything else reading auth.password_confirmed_at) still ask. Without the password, Fortify's DELETE is refused and two-factor stays on.
+    $fortifyOff = $app['router']->getRoutes()->match(Request::create('https://kit.test/user/two-factor-authentication', 'DELETE'));
+    check(in_array('password.confirm', $fortifyOff->gatherMiddleware(), true), 'Fortify\'s DELETE /user/two-factor-authentication is behind password.confirm here ('.json_encode($fortifyOff->gatherMiddleware()).')');
+    check(! $app['session']->driver()->has('auth.password_confirmed_at'), 'after Turn on, Confirm and Regenerate with the password, the session holds no auth.password_confirmed_at');
+    [$status] = $send($ada, 'DELETE', '/user/two-factor-authentication');
+    check($status === 423 && $ada->fresh()->two_factor_secret !== null && $ada->fresh()->two_factor_confirmed_at !== null, 'so Fortify\'s DELETE /user/two-factor-authentication without the password is refused (423 Password confirmation required) and two-factor stays on ('.$status.')');
+    check(array_slice($send($ada, 'DELETE', '/user/two-factor-authentication', as: 'browser'), 0, 2) === [302, 'https://kit.test/user/confirm-password'] && $ada->fresh()->two_factor_confirmed_at !== null, 'and a plain visit is sent to confirm the password, two-factor still on');
     [, , $page] = $send($ada, 'GET', '/me/security', as: 'page');
     check(($page['props']['two_factor']['state'] ?? null) === 'on' && ($page['props']['two_factor']['codes_left'] ?? null) === 8, 'Security shows two-factor on, with eight recovery codes left');
 

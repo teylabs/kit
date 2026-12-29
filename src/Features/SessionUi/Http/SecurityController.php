@@ -9,7 +9,6 @@ use Laravel\Fortify\Fortify;
 use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\Account\OtherSessions;
-use Tey\Kit\Features\SessionUi\Account\PasswordConfirmation;
 use Tey\Kit\Features\SessionUi\Account\SecurityLog;
 use Tey\Kit\Features\SessionUi\Contracts\SecurityEvent;
 use Tey\Kit\Features\SessionUi\PasskeyOffer;
@@ -69,8 +68,8 @@ class SecurityController
         }
         $pending = $user->two_factor_secret !== null && $user->two_factor_confirmed_at === null;
         $on = $user->two_factor_secret !== null && $user->two_factor_confirmed_at !== null;
-        // The secret only while the password was confirmed recently (Turn on has just asked for it): a session alone never reads it.
-        $shown = $pending && PasswordConfirmation::recent($request);
+        // The secret only while Turn on, which asks for the password, ran recently in this session: a session alone never reads it.
+        $shown = $pending && TwoFactorController::revealed($request);
 
         return [
             'state' => $on ? 'on' : ($pending ? 'pending' : 'off'),
