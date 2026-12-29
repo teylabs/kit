@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Minor release, a **changed default**: the kit's dark `--destructive` is now red-400, the red its dark `--destructive-text` already was, with the kit's ink on it as `--destructive-foreground`. Light mode is unchanged. No ViewModel, route, config or migration changes.
+
+Features affected: core (re-pinned `sha256:20560ac5…46593141` → `sha256:980cdafe…25265c16`: `kit.css`)
+
+### Fixed
+
+- **Destructive text failed WCAG AA in dark mode.** A host's shadcn-vue menu item paints `text-destructive`, and the kit's dark `--destructive` (red-600, `hsl(0 72% 51%)`) was 3.75:1 on the page and 3.38:1 on a card, menu or dialog, under 4.5:1, so a recipe had to override it with red-400. Dark `--destructive` is now `hsl(0 91% 71%)` (red-400): 6.55:1 on the page and 5.89:1 on a card, menu and dialog. A red light enough to read on a dark surface is too light for white, so dark `--destructive-foreground` is now the kit's ink, `#28231f` (5.66:1; white was 4.59:1 on the old red). Anything filled `bg-destructive text-destructive-foreground` in dark (the notification centre's count badge, ResourceTimeline's now marker) now has dark text on a lighter red. shadcn-vue's own button (`dark:bg-destructive/60 text-white`) keeps its white label at 5.46:1 over a card or menu (it was 8.36:1), and the kit Button's solid red-700 hover is unchanged. The kit's own destructive menu rows use `--destructive-text` and look the same.
+  What apps do: run `kit:update plan|apply` for `core` to take the new `css/kit.css`. A host theme that sets its own dark `--destructive` keeps it; check that it reaches 4.5:1 on your dark surfaces if a menu item draws it as text.
+  Checked by `composer test:token-contrast`: in light, `.kit-theme-light` and dark, `--destructive` and `--destructive-text` reach 4.5:1 as text and 3:1 as an edge or icon on the page, card, menu (popover) and the Dialog's panel (its surface read from `Dialog.vue`), `--destructive-foreground` reaches 4.5:1 on `--destructive`, and in dark a white label on `bg-destructive/60` reaches 4.5:1 over each surface. On v0.192.0 it fails at dark `--destructive` on the page, 3.75:1. The browser job passes, and axe with contrast on `?datatable=people`'s row menu, with a row drawn in `var(--destructive)` beside Remove, and its danger Dialog passes light and dark; with v0.192.0's dark values that row fails at 3.37:1. Not covered: a `.kit-theme-light` subtree under `.dark`, which inherits the dark destructive reds on its light surfaces (as it does the dark status text colours), and shadcn-vue's focused destructive row (`focus:bg-destructive/20`, 3.80:1 in dark), which is the host's class.
+  Features affected: core (re-pinned `sha256:20560ac5…46593141` → `sha256:980cdafe…25265c16`: `kit.css`)
+
 ## v0.192.0
 
 Minor release, a **security fix with a behaviour change**: a pending two-factor setup can no longer be read or finished from a signed-in session alone. Confirming two-factor now asks for the password, `/me/security` sends the setup secret only right after Turn on, and Turn on no longer replaces a confirmed secret. No ViewModel shape, route, config or migration changes.

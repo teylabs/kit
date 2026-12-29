@@ -164,6 +164,9 @@
  * `--destructive` as text fails WCAG AA on white (3.76:1), so the kit's own value is darker in light mode and lighter in dark, and meets 4.5:1 on background, card and
  * popover (6.48:1 light, 7.20:1 dark), on accent, a focused menu item (5.94:1, 5.51:1), and on muted (5.94:1, 5.29:1). A host theme that leaves `--destructive-text`
  * unset (or sets it to `initial`) still gets those two values: `text-destructive-text` falls back to `--kit-destructive-text`, never to the inherited foreground.
+ * `--destructive` itself is drawn as text too (a host's shadcn menu item is `text-destructive`) and as an edge or icon, so it also meets 4.5:1 on background, card,
+ * popover and the dialog's card (6.14:1 light, 5.89:1 dark). In dark it is the same red-400 as the text, with the kit's ink on it (5.66:1): the old red-600 was 3.38:1
+ * on the popover, and a red that reads as text on a dark surface is too light for white. shadcn's own `dark:bg-destructive/60` button keeps its white label at 5.46:1.
  * (Not light-dark(): Tailwind compiles it to a polyfill that reads only an explicit `color-scheme: light`, so light mode would fall through.)
  * `--success-text`, `--warning-text` and `--info-text` are the same for status text and icons on a surface (FormActions' "Saved", an Alert's icon); a raw palette colour
  * such as green-600 fails AA on white (about 3.3:1). On background, card and popover they meet 5.80:1, 6.04:1 and 6.06:1 light and 11.36:1, 11.70:1 and 9.71:1 dark, and at
@@ -266,8 +269,8 @@
     --muted-foreground: #b3a99c;
     --accent: #2e2923;
     --accent-foreground: #faf6ef;
-    --destructive: hsl(0 72% 51%);
-    --destructive-foreground: hsl(0 0% 98%);
+    --destructive: hsl(0 91% 71%);
+    --destructive-foreground: #28231f;
     --destructive-text: hsl(0 91% 71%);
     --kit-destructive-text: hsl(0 91% 71%);
     --success-text: hsl(142 69% 58%);

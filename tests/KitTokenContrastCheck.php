@@ -76,6 +76,26 @@ foreach ($themes as $theme => $tokens) {
         check($ratio >= 4.5, sprintf('%s: --%s on --%s is %.2f:1 (AA 4.5:1)', $theme, $text, $surface, $ratio));
     }
 }
+// Destructive on every surface it is drawn on: the page, a card, a menu (the popover) and the Dialog's panel, whose surface is read from Dialog.vue. Both
+// --destructive (a host's shadcn `text-destructive` menu item, an invalid field's edge, a filled button's edge) and --destructive-text are text there, so each
+// needs 4.5:1, and 3:1 as an edge or icon (WCAG 1.4.11). The filled button's label is --destructive-foreground on --destructive (above), and shadcn-vue's own
+// dark button, `dark:bg-destructive/60 text-white`, keeps its white label at 4.5:1 on that fill over each surface.
+check(preg_match('/<AlertDialogContent[^>]*?class="[^"]*\bbg-(background|card|popover)\b/s', (string) file_get_contents(__DIR__.'/../resources/js/components/Kit/Overlay/Dialog.vue'), $dialog) === 1, 'Dialog.vue paints its panel on a kit surface token');
+$destructiveSurfaces = ['page' => 'background', 'card' => 'card', 'menu' => 'popover', 'dialog' => $dialog[1]];
+foreach ($themes as $theme => $tokens) {
+    foreach ($destructiveSurfaces as $place => $surface) {
+        foreach (['destructive', 'destructive-text'] as $token) {
+            $ratio = contrast($tokens[$token], $tokens[$surface]);
+            check($ratio >= 4.5, sprintf('%s: --%s as text on the %s (--%s) is %.2f:1 (4.5:1)', $theme, $token, $place, $surface, $ratio));
+            check($ratio >= 3.0, sprintf('%s: --%s as an edge or icon on the %s (--%s) is %.2f:1 (3:1)', $theme, $token, $place, $surface, $ratio));
+        }
+        if ($theme === 'dark') {
+            $fill = sprintf('#%02x%02x%02x', ...array_map(fn (float $d, float $s): int => (int) round(($d * 0.6 + $s * 0.4) * 255), hslToRgb($tokens['destructive']), hslToRgb($tokens[$surface])));
+            $ratio = contrast('#ffffff', $fill);
+            check($ratio >= 4.5, sprintf('dark: shadcn-vue\'s white label on bg-destructive/60 over the %s (--%s) is %.2f:1 (4.5:1)', $place, $surface, $ratio));
+        }
+    }
+}
 // Native controls follow the theme: .dark declares color-scheme: dark (a checkbox under .dark was a white box on the dark card), .kit-theme-light sets it back.
 check(preg_match('/\n\.dark \{[^}]*\bcolor-scheme: dark;/', $css) === 1, '.dark declares color-scheme: dark, so native checkboxes, radios, selects and scrollbars paint dark');
 check(preg_match('/\n\.kit-theme-light \{[^}]*\bcolor-scheme: light;/', $css) === 1, '.kit-theme-light declares color-scheme: light, so its subtree\'s native controls stay light under .dark');
