@@ -7084,10 +7084,10 @@ test('RadioCardGroup tiles: the option slot renders custom content around kit ra
     });
 });
 
-// ── RadioCardGroup `:columns="3"` (?tiles, 1280 and 390px): three across from sm up, one column on a phone, so no card (the clock group's "Automatic")
+// ── RadioCardGroup `:columns="3"` (?tiles, 1280, 640 and 390px): three across from sm (640px) up, one column on a phone, so no card (the clock group's "Automatic")
 // sits alone on a second row; `KIT_RADIO_COLUMNS_SCREENSHOT=<path prefix>` saves the plan and clock groups at each width. ─────────────────────────────────
-test('RadioCardGroup columns 3: three across at 1280px, one column at 390px, every card the group\'s full width on a phone', async () => {
-    for (const width of [1280, 390]) {
+test('RadioCardGroup columns 3: three across at 1280 and 640px, one column at 390px, every card the group\'s full width on a phone', async () => {
+    for (const width of [1280, 640, 390]) {
         const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
         try {
             const tab = await context.newPage();
@@ -7100,9 +7100,9 @@ test('RadioCardGroup columns 3: three across at 1280px, one column at 390px, eve
                     cards: [...el.querySelectorAll('[data-radio-card]')].map((card) => { const box = card.getBoundingClientRect(); return { top: Math.round(box.top), width: box.width }; }),
                 }));
                 const rows = new Set(layout.cards.map((card) => card.top)).size;
-                if (width === 1280) {
-                    assert.equal(layout.columns, 3, `${group}: three columns at 1280px`);
-                    assert.equal(rows, 1, `${group}: the three cards share one row at 1280px`);
+                if (width >= 640) {
+                    assert.equal(layout.columns, 3, `${group}: three columns at ${width}px`);
+                    assert.equal(rows, 1, `${group}: the three cards share one row at ${width}px`);
                 } else {
                     assert.equal(layout.columns, 1, `${group}: one column at 390px`);
                     assert.equal(rows, 3, `${group}: one card per row at 390px`);
