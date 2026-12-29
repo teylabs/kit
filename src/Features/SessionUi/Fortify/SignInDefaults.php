@@ -2,9 +2,11 @@
 
 namespace Tey\Kit\Features\SessionUi\Fortify;
 
+use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
@@ -20,6 +22,10 @@ use Tey\Kit\Features\SessionUi\Http\Middleware\NoIndex;
  *   (5 a minute for login and two-factor, 10 for passkeys), sign-in keyed by the typed email alone. An app's own limiter name, or its own RateLimiter::for()
  *   of that name, wins. Fortify's own LoginRateLimiter, which still counts failed sign-ins, is keyed the same way (LoginRateLimiter), unless the app binds its own.
  * - Fortify's routes send `X-Robots-Tag: noindex, nofollow` (NoIndex, appended to fortify.middleware), unless the response already has one.
+ * - With two-factor on, Fortify's own setup routes (turn on and off, confirm, the QR code, the secret key, recovery codes) ask for a fresh password
+ *   (`password.confirm`): fortify-options.two-factor-authentication.confirmPassword is true whatever the app's Features::twoFactorAuthentication() passed,
+ *   an explicit false included. Those routes do what the Security page does behind a password since 0.192.0, so a stolen session must not reach them on
+ *   sign-in alone. kit:preflight fails in production on any of them still without it (unconfirmedTwoFactorRoutes(): an app's own copies of the routes).
  *
  * Settled as the app boots (session-ui's provider), after every provider has registered and before Fortify defines its routes in its boot.
  */
@@ -30,6 +36,10 @@ final class SignInDefaults
         $config = $app->make('config');
         if (! in_array(Features::registration(), self::ownFeatures($app), true)) {
             $config->set('fortify.features', array_values(array_filter((array) $config->get('fortify.features', []), fn (mixed $feature): bool => $feature !== Features::registration())));
+        }
+        // After ownFeatures(), whose require of the app's file runs its Features::twoFactorAuthentication($options) again and so rewrites fortify-options.
+        if (Features::enabled(Features::twoFactorAuthentication())) {
+            $config->set('fortify-options.two-factor-authentication.confirmPassword', true);
         }
         foreach (['login', 'two-factor', 'passkeys'] as $name) {
             if (! $config->get('fortify.limiters.'.$name)) {
@@ -91,6 +101,21 @@ final class SignInDefaults
         $id = $request->hasSession() ? $request->session()->get('login.id') : null;
 
         return is_scalar($id) && (string) $id !== '' ? 'login:'.$id : 'ip:'.($request->ip() ?: 'unknown');
+    }
+
+    /** @return list<string> Fortify's two-factor setup routes (by name, wherever they are defined) that take no `password.confirm`, as "METHOD /uri". */
+    public static function unconfirmedTwoFactorRoutes(Router $router): array
+    {
+        $names = ['two-factor.enable', 'two-factor.confirm', 'two-factor.disable', 'two-factor.qr-code', 'two-factor.secret-key', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes'];
+        $unconfirmed = [];
+        foreach ($router->getRoutes()->getRoutes() as $route) {
+            $confirmed = array_filter($route->gatherMiddleware(), fn (mixed $middleware): bool => is_string($middleware) && in_array(explode(':', $middleware)[0], ['password.confirm', RequirePassword::class], true));
+            if (in_array($route->getName(), $names, true) && $confirmed === []) {
+                $unconfirmed[] = implode('|', array_diff($route->methods(), ['HEAD'])).' /'.ltrim($route->uri(), '/');
+            }
+        }
+
+        return $unconfirmed;
     }
 
     /** @return list<mixed> The `features` the app's own config/fortify.php lists (none without the file or the key). */

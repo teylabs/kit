@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Patch release, a **security fix**: Fortify's own two-factor routes ask for a fresh password whatever the app's config/fortify.php says. No ViewModel, route, config or migration changes.
+
+Features affected: core (`PreflightCommand`) and session-ui (`SignInDefaults`, `SessionUiProvider`); pins unchanged.
+
+### Fixed
+
+- **A stolen session could turn two-factor off, or read and replace its secret and recovery codes, through Fortify's own routes.** The kit's Fortify defaults set two-factor's `confirmPassword`, but they are skipped whole when the app has its own config/fortify.php. One that lists `Features::twoFactorAuthentication(['confirm' => true])` without `confirmPassword`, or only `middleware`, left `POST` and `DELETE /user/two-factor-authentication`, `POST /user/confirmed-two-factor-authentication`, `GET /user/two-factor-qr-code`, `GET /user/two-factor-secret-key` and `GET` and `POST /user/two-factor-recovery-codes` behind sign-in alone: what v0.192.0 closed on the Security page. With two-factor on, `fortify-options.two-factor-authentication.confirmPassword` is now true before Fortify defines its routes, so each takes `password.confirm`. **An explicit `'confirmPassword' => false` is not honoured**: Fortify's install stub ships it true, so false is an edit that leaves the same bypass open, and failing closed keeps those routes in step with the Security page. `kit:preflight` now fails in production on any of those routes (by name, wherever the app defines them, as after `Fortify::ignoreRoutes()`) without `password.confirm`, naming each, a probe that throws included; elsewhere it warns.
+  What apps do: `composer update tey/kit`. A client of Fortify's two-factor routes (a SPA, an API caller) confirms the password first (`POST /user/confirm-password`) or gets a 423 as JSON, and a plain visit is sent to confirm the password. An app with its own copies of those routes adds `password.confirm` to them.
+  Checked by `composer test:sign-in-defaults`: on five synthetic hosts (no config/fortify.php, one with only `middleware`, the app's own with `Features::twoFactorAuthentication()`, one with `['confirm' => true]` and one with `confirmPassword` false, each loaded as an app loads it), a signed-in session with no password confirmed, or one confirmed over 3 hours ago, gets a 423 from each of the seven routes and two-factor is unchanged; with the password just confirmed each answers and `DELETE` turns two-factor off; and the preflight probe finds none unconfirmed, then names an app's own `two-factor.disable` without it. On v0.193.0 every host but the one with no config/fortify.php fails: each route answers the stolen session (200, `DELETE` turns two-factor off). `composer test:preflight-exit`: such a route fails the run in production and names it, a probe that throws fails closed, none is quiet, and outside production it is a warning that exits 0. Not covered: a real host, a browser, and passkeys' own `confirmPassword` (Fortify's default is on; an app's explicit false is still honoured).
+  Features affected: core, session-ui
+
 ## v0.193.0
 
 Minor release, a **changed default**: the kit's dark `--destructive` is now red-400, the red its dark `--destructive-text` already was, with the kit's ink on it as `--destructive-foreground`. Light mode is unchanged, and a `.kit-theme-light` subtree now restates the light destructive reds. No ViewModel, route, config or migration changes.

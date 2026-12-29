@@ -90,6 +90,19 @@ final class PreflightCommand extends Command
             }
         }
         $sessionFailed = $session !== null && $session['shadowed'];
+        // Fortify's two-factor setup routes without a fresh password (session-ui's probe): a stolen session could turn two-factor off, or read and replace the
+        // secret and recovery codes, on sign-in alone. SignInDefaults asks for it on Fortify's own routes, so this is an app's own copy. Fails in production
+        // (a probe that throws too), a warning elsewhere.
+        try {
+            $twoFactor = $this->laravel->bound('kit.two-factor-unconfirmed') ? ($this->laravel->make('kit.two-factor-unconfirmed'))() : [];
+            $said = 'Two-factor: '.implode(', ', $twoFactor).' answers a signed-in session without asking for the password again. Add the `password.confirm` middleware to it.';
+        } catch (\Throwable $error) {
+            $twoFactor = [$said = 'Two-factor: the check for password confirmation on Fortify\'s two-factor routes could not run ('.get_class($error).').'];
+        }
+        $twoFactorFailed = $twoFactor !== [] && $this->laravel->isProduction();
+        if ($twoFactor !== []) {
+            $twoFactorFailed ? $this->error($said) : $this->warn($said.' Production fails on this.');
+        }
         // What upgrading to the operator-agnostic mail footer can leave behind, as warnings in every environment: outside production, what production would refuse (so a
         // rehearsal says so before the deploy); a Platform mail row saved by an earlier release; and published vendor mail views that replace the kit's footer.
         $mailWarnings = [];
@@ -162,8 +175,8 @@ final class PreflightCommand extends Command
             $this->line('Passport keys: '.implode(', ', array_map(fn (string $env, string $form): string => $env.' as '.$form, array_keys($forms), $forms)));
         }
 
-        // Fail closed: any problem (RLS, the database, the mail footer or the session check here, or a failed check in standards) is a non-zero exit, whatever standards returned.
-        return $rls === [] && $database === [] && $mail === [] && ! $sessionFailed && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
+        // Fail closed: any problem (RLS, the database, the mail footer, the session check or two-factor here, or a failed check in standards) is a non-zero exit, whatever standards returned.
+        return $rls === [] && $database === [] && $mail === [] && ! $sessionFailed && ! $twoFactorFailed && $exit === self::SUCCESS ? self::SUCCESS : self::FAILURE;
     }
 
     /**

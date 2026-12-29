@@ -175,6 +175,23 @@ try {
     [$code, $out] = $run();
     preflightCheck($code === 0 && ! str_contains($out, 'Session check'), 'a session check that answers is quiet');
 
+    // Fortify's two-factor setup routes without password.confirm (session-ui's probe, run for real by test:sign-in-defaults): production fails, naming each
+    // route; elsewhere a warning; a probe that throws fails closed in production; none is quiet.
+    $app->instance('kit.two-factor-unconfirmed', fn (): array => ['DELETE /user/two-factor-authentication', 'GET /user/two-factor-secret-key']);
+    $app->instance('env', 'production');
+    [$code, $out] = $run();
+    preflightCheck($code === 1 && str_contains($out, 'Two-factor: DELETE /user/two-factor-authentication, GET /user/two-factor-secret-key answers a signed-in session without asking for the password again. Add the `password.confirm` middleware to it.'), 'in production, a two-factor setup route without password.confirm is printed and exits non-zero though every standards check passed');
+    $app->instance('kit.two-factor-unconfirmed', fn (): array => throw new RuntimeException('boom'));
+    [$code, $out] = $run();
+    preflightCheck($code === 1 && str_contains($out, 'Two-factor: the check for password confirmation on Fortify\'s two-factor routes could not run (RuntimeException).'), 'in production, a two-factor probe that throws fails closed');
+    $app->instance('kit.two-factor-unconfirmed', fn (): array => []);
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && ! str_contains($out, 'Two-factor'), 'in production, every two-factor setup route behind password.confirm is quiet');
+    $app->instance('kit.two-factor-unconfirmed', fn (): array => ['DELETE /user/two-factor-authentication']);
+    $app->instance('env', 'local');
+    [$code, $out] = $run();
+    preflightCheck($code === 0 && str_contains($out, 'Two-factor: DELETE /user/two-factor-authentication answers') && str_contains($out, 'Production fails on this.'), 'outside production it is a warning, and the run still exits 0');
+
     echo "Preflight exit checks passed.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

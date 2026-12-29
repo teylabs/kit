@@ -3,9 +3,13 @@
 // The sign-in's defaults on a core, shell and session-ui host, whatever Fortify config it has: registration off unless the app's own config/fortify.php lists it,
 // the 6th sign-in and the 6th two-factor attempt in a minute refused with a 429, and noindex on the sign-in pages. Each host boots in its own process:
 // `none` (no config/fortify.php), `partial` (a config/fortify.php with only `middleware`, which left every other key to Fortify's defaults before 0.138.1), and
-// `own` (the app opts in to registration, names its own login limiter, defines its own `two-factor` one and sends its own X-Robots-Tag: each is kept).
+// `own` (the app opts in to registration, names its own login limiter, defines its own `two-factor` one and sends its own X-Robots-Tag: each is kept),
+// `confirm` (Features::twoFactorAuthentication(['confirm' => true]) without confirmPassword) and `opt-out` (confirmPassword false). On every host with
+// two-factor on, Fortify's own two-factor setup routes refuse a stolen session (signed in, no fresh password) with a 423; on v0.193.0 `own`, `confirm`
+// and `opt-out` answered it, and kit:preflight's probe names an app's own copy of one without `password.confirm`.
 // Fortify registers before the kit, as package discovery orders them. SQLite memory, real Fortify and Inertia, synthetic users; no network, no browser.
 use Illuminate\Auth\AuthServiceProvider;
+use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
 use Illuminate\Auth\Passwords\PasswordResetServiceProvider;
@@ -51,6 +55,7 @@ use PragmaRX\Google2FA\Google2FA;
 use Spatie\LaravelData\LaravelDataServiceProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tey\Kit\Features\FeaturesServiceProvider;
+use Tey\Kit\Features\SessionUi\Fortify\SignInDefaults;
 use Tey\Kit\Features\SessionUi\Http\Middleware\HandleInertiaRequests;
 use Tey\Mod\ModServiceProvider;
 
@@ -67,14 +72,14 @@ function check(bool $ok, string $message): void
 
 // The runner: each host in its own process, so no Fortify, facade or rate limiter state crosses from one host to the next.
 if (! isset($argv[2])) {
-    foreach (['none', 'partial', 'own'] as $host) {
+    foreach (['none', 'partial', 'own', 'confirm', 'opt-out'] as $host) {
         passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($argv[1]).' '.$host, $status);
         if ($status !== 0) {
             fwrite(STDERR, 'FAIL the '.$host." host\n");
             exit(1);
         }
     }
-    echo "Sign-in defaults: three synthetic hosts (no Fortify config, a partial one, the app's own), HTTP on SQLite memory with real Fortify and Inertia. No browser or consumer acceptance.\n";
+    echo "Sign-in defaults: five synthetic hosts (no Fortify config, a partial one, the app's own, two-factor without confirmPassword, and with it false), HTTP on SQLite memory with real Fortify and Inertia. No browser or consumer acceptance.\n";
     exit(0);
 }
 
@@ -115,9 +120,19 @@ try {
         'none' => null,
         'partial' => ['middleware' => ['web']],
         'own' => ['middleware' => ['web', AppRobots::class], 'limiters' => ['login' => 'app-login', 'two-factor' => 'two-factor'], 'features' => [Features::registration(), Features::twoFactorAuthentication()]],
+        'confirm', 'opt-out' => null,
     };
     if ($fortify !== null) {
         file_put_contents($root.'/config/fortify.php', '<?php return '.var_export($fortify, true).';');
+    }
+    // `confirm` and `opt-out` write theirs as an app does: Features::twoFactorAuthentication($options) records the options in fortify-options as the file loads.
+    $twoFactorOptions = match ($host) {
+        'confirm' => "['confirm' => true]",
+        'opt-out' => "['confirm' => true, 'confirmPassword' => false]",
+        default => null,
+    };
+    if ($twoFactorOptions !== null) {
+        file_put_contents($root.'/config/fortify.php', '<?php use Laravel\\Fortify\\Features; return [\'middleware\' => [\'web\'], \'features\' => [Features::resetPasswords(), Features::updatePasswords(), Features::twoFactorAuthentication('.$twoFactorOptions.')]];');
     }
 
     $app = new Application($root);
@@ -138,6 +153,9 @@ try {
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
         ...($fortify === null ? [] : ['fortify' => $fortify]),
     ]));
+    if ($twoFactorOptions !== null) {
+        $app['config']->set('fortify', require $root.'/config/fortify.php');
+    }
     $app->instance('request', Request::create('https://kit.test'));
     Facade::clearResolvedInstances();
     Facade::setFacadeApplication($app);
@@ -168,7 +186,7 @@ try {
         });
     }
     $app->boot();
-    foreach (['auth' => Authenticate::class, 'throttle' => ThrottleRequests::class, 'guest' => RedirectIfAuthenticated::class] as $alias => $middleware) {
+    foreach (['auth' => Authenticate::class, 'throttle' => ThrottleRequests::class, 'guest' => RedirectIfAuthenticated::class, 'password.confirm' => RequirePassword::class] as $alias => $middleware) {
         $app['router']->aliasMiddleware($alias, $middleware);
     }
     $app['translator']->addNamespace('kit', dirname(__DIR__).'/lang');
@@ -205,12 +223,12 @@ try {
     $user = SignInUser::create(['name' => 'Ada Example', 'email' => 'ada@example.test', 'email_verified_at' => now(), 'password' => Hash::make('a long passphrase'), 'two_factor_secret' => encrypt((new Google2FA)->generateSecretKey()), 'two_factor_confirmed_at' => now()]);
 
     $session = $app['session']->driver();
-    $dispatch = function (string $method, string $uri, array $data = [], array $put = [], string $ip = '127.0.0.1') use ($app, $session): Response {
+    $dispatch = function (string $method, string $uri, array $data = [], array $put = [], string $ip = '127.0.0.1', array $server = []) use ($app, $session): Response {
         $session->flush();
         foreach ($put as $key => $value) {
             $session->put($key, $value);
         }
-        $request = Request::create('https://kit.test'.$uri, $method, $data, server: ['REMOTE_ADDR' => $ip] + ($method === 'GET' ? ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : []));
+        $request = Request::create('https://kit.test'.$uri, $method, $data, server: $server + ['REMOTE_ADDR' => $ip] + ($method === 'GET' && $server === [] ? ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : []));
         $request->setLaravelSession($session);
         $app->instance('request', $request);
         try {
@@ -231,6 +249,30 @@ try {
     $wrongPassword = ['email' => 'ada@example.test', 'password' => 'not the passphrase'];
     $wrongCode = ['code' => '000000'];
     $challenged = ['login.id' => $user->id, 'login.remember' => false];
+
+    // A stolen session: signed in, with no password confirmed in it, or one confirmed longer ago than the 3-hour timeout. Every Fortify two-factor setup
+    // route answers it with a 423 (JSON) and changes nothing; with a fresh confirmation each answers, and turning two-factor off works.
+    check(Features::enabled(Features::twoFactorAuthentication()), $host.': two-factor is on');
+    $app['auth']->forgetGuards();
+    $signedIn = [auth('web')->getName() => $user->id];
+    $json = ['HTTP_ACCEPT' => 'application/json'];
+    $setup = [['GET', '/user/two-factor-qr-code'], ['GET', '/user/two-factor-secret-key'], ['GET', '/user/two-factor-recovery-codes'], ['POST', '/user/two-factor-recovery-codes'], ['POST', '/user/confirmed-two-factor-authentication'], ['POST', '/user/two-factor-authentication'], ['DELETE', '/user/two-factor-authentication']];
+    $before = $user->fresh()->only(['two_factor_secret', 'two_factor_recovery_codes', 'two_factor_confirmed_at']);
+    foreach (['none' => $signedIn, 'stale' => $signedIn + ['auth.password_confirmed_at' => time() - 3 * 3600 - 60]] as $confirmed => $put) {
+        $statuses = array_map(fn (array $route): int => $dispatch($route[0], $route[1], ['code' => '000000'], $put, '127.0.0.1', $json)->getStatusCode(), $setup);
+        check($statuses === array_fill(0, count($setup), 423) && $user->fresh()->only(array_keys($before)) == $before, $host.': a stolen session with '.($confirmed === 'none' ? 'no password confirmed' : 'a password confirmed over 3 hours ago').' gets a 423 from each of Fortify\'s two-factor setup routes, and two-factor is unchanged ('.json_encode($statuses).')');
+    }
+    $fresh = array_map(fn (array $route): int => $dispatch($route[0], $route[1], ['code' => '000000'], $signedIn + ['auth.password_confirmed_at' => time()], '127.0.0.1', $json)->getStatusCode(), $setup);
+    check(array_filter($fresh, fn (int $status): bool => $status === 423 || $status >= 500) === [] && $user->fresh()->two_factor_secret === null, $host.': with the password just confirmed each answers, and DELETE turns two-factor off ('.json_encode($fresh).')');
+    SignInUser::query()->whereKey($user->id)->update($before);
+    $app['auth']->forgetGuards();
+    $probe = $app->make('kit.two-factor-unconfirmed');
+    check($probe() === [] && SignInDefaults::unconfirmedTwoFactorRoutes($app['router']) === [], $host.': kit:preflight\'s probe finds every two-factor setup route behind password.confirm');
+    $app['router']->delete('/account/two-factor', fn () => 'off')->middleware('auth:web')->name('two-factor.disable');
+    check($probe() === ['DELETE /account/two-factor'], $host.': and names an app\'s own copy of one without it ('.json_encode($probe()).')');
+    if ($host === 'confirm' || $host === 'opt-out') {
+        exit(0);
+    }
 
     if ($host === 'own') {
         check(Features::enabled(Features::registration()) && $dispatch('GET', '/register')->getStatusCode() === 200, 'an app that lists registration in its own config/fortify.php keeps /register (200)');
