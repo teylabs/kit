@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.192.0
 
 Minor release, a **security fix with a behaviour change**: a pending two-factor setup can no longer be read or finished from a signed-in session alone. Confirming two-factor now asks for the password, `/me/security` sends the setup secret only right after Turn on, and Turn on no longer replaces a confirmed secret. No ViewModel shape, route, config or migration changes.
 
