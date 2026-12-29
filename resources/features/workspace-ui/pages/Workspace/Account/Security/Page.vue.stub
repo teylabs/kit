@@ -4,7 +4,7 @@ import { KeyRound } from '@lucide/vue';
 import { onMounted, ref } from 'vue';
 import { Alert, Button, CollectionCard, DateTime, Dialog, EmptyState, Field, FormCard, Input, List, ListRow, Modal, Page, PasswordInput, ScriptForm, Section, SettingsSection, confirmPasskeyPassword, passkeyName, passkeysSupported, registerPasskey } from '@kit/ui';
 
-// Security: passkeys, two-factor authentication (Fortify's actions; the password is asked for again, and a code from the authenticator app turns it on), the devices
+// Security: passkeys, two-factor authentication (Fortify's actions; the password is asked for again, and with it a code from the authenticator app turns it on), the devices
 // you are signed in on (each but this one signed out on its own, with the password), and your own security log. Turning two-factor off, regenerating the
 // recovery codes, signing out a device and signing out other sessions each ask first. The buttons on the page are quiet (secondary); the destructive one is only
 // the dialog's or the modal's confirm. Passkeys and devices are SettingsSections of List rows: a row's Rename, Remove and Sign out open a Modal that holds the
@@ -72,12 +72,19 @@ const signOutOpen = ref(false);
             </Form>
 
             <template v-else-if="two_factor.state === 'pending'">
+                <!-- The QR code and key come only while the password was confirmed recently; after that, the password shows a new one (Turn on again). -->
+                <Form v-if="!two_factor.secret_key" :action="two_factor_url" method="post" :options="{ preserveScroll: true }" reset-on-success>
+                    <FormCard title="Show the QR code again" description="The QR code and setup key are hidden until you enter your password. You get a new one: scan it again." submit-label="Show a new QR code" busy-label="Showing…" :cancel="false" :sticky="false">
+                        <Field id="two-factor-show-password" name="password" label="Your password" :span="3"><PasswordInput id="two-factor-show-password" name="password" required autocomplete="current-password" /></Field>
+                    </FormCard>
+                </Form>
                 <Form :action="two_factor_url" method="put" :options="{ preserveScroll: true }" reset-on-success>
-                    <FormCard title="Finish setting up two-factor authentication" description="Scan the QR code with an authenticator app, or enter the key by hand, then type the code the app shows." submit-label="Confirm and turn on" busy-label="Confirming…" :cancel="false" :sticky="false">
-                        <div class="col-span-6 grid gap-3">
+                    <FormCard title="Finish setting up two-factor authentication" :description="two_factor.secret_key ? 'Scan the QR code with an authenticator app, or enter the key by hand, then type the code the app shows.' : 'Already added it to your authenticator app? Type the code the app shows.'" submit-label="Confirm and turn on" busy-label="Confirming…" :cancel="false" :sticky="false">
+                        <div v-if="two_factor.secret_key" class="col-span-6 grid gap-3">
                             <div v-if="two_factor.qr_svg" class="w-48 rounded-md bg-white p-2" aria-label="QR code for your authenticator app" role="img" data-two-factor-qr v-html="two_factor.qr_svg" />
                             <p class="text-sm text-muted-foreground">Setup key: <code class="font-mono text-foreground" data-two-factor-key>{{ two_factor.secret_key }}</code></p>
                         </div>
+                        <Field id="two-factor-confirm-password" name="password" label="Your password" :span="3"><PasswordInput id="two-factor-confirm-password" name="password" required autocomplete="current-password" /></Field>
                         <Field id="two-factor-code" name="code" label="Code from the app" :span="3"><Input id="two-factor-code" name="code" required inputmode="numeric" autocomplete="one-time-code" /></Field>
                     </FormCard>
                 </Form>

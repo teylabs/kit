@@ -16606,13 +16606,13 @@ test('Account sections in the shell under load: ten rounds of click, Back and Fo
 
 // Account › Security: TwoFactorController, RecoveryCodesController, PasskeysController (and Fortify's passkey registration), SessionsController.
 const TOTP = '492039';
-function securityAccount({ twoFactor = 'off', passkeys = [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }], events = [] } = {}) {
+function securityAccount({ twoFactor = 'off', revealed = true, passkeys = [{ id: 7, name: 'MacBook passkey', created: '2026-10-01T09:00:00+00:00', last_used: null }], events = [] } = {}) {
     // The other signed-in devices, as OtherSessions::list sends them: each with its sign-out url (DevicesController).
     const devices = [
         { agent: 'Safari on iOS', ip: '198.51.100.0/24', last_active: '2026-11-08T18:00:00+00:00', current: false, id: 2, signed_in_at: '2026-11-02T08:00:00+00:00', country: 'CA', remembered: true, url: '/me/security/devices/2' },
         { agent: 'Firefox on Windows', ip: '2001:db8:abcd::/48', last_active: '2026-11-07T18:00:00+00:00', current: false, id: 3, signed_in_at: '2026-11-03T08:00:00+00:00', country: null, remembered: false, url: '/me/security/devices/3' },
     ];
-    const store = { twoFactor, codes: twoFactor === 'on' ? ['aaaa-1111', 'bbbb-2222'] : [], shown: [], passkeys, nextPasskey: 8, sessions: 2, devices, notice: null };
+    const store = { twoFactor, revealed, codes: twoFactor === 'on' ? ['aaaa-1111', 'bbbb-2222'] : [], shown: [], passkeys, nextPasskey: 8, sessions: 2, devices, notice: null };
     const make = (n) => Array.from({ length: 8 }, (_, i) => `code${n}-${String(i + 1).padStart(4, '0')}`);
     let generation = 0;
     return {
@@ -16627,7 +16627,7 @@ function securityAccount({ twoFactor = 'off', passkeys = [{ id: 7, name: 'MacBoo
                     component: 'Workspace/Account/Security/Page',
                     props: {
                         ...titled('Security'),
-                        two_factor: { state: store.twoFactor, qr_svg: store.twoFactor === 'pending' ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="2" height="2"/></svg>' : null, secret_key: store.twoFactor === 'pending' ? 'JBSWY3DPEHPK3PXP' : null, codes_left: store.twoFactor === 'on' ? store.codes.length : 0, recovery_codes: shown },
+                        two_factor: { state: store.twoFactor, qr_svg: store.twoFactor === 'pending' && store.revealed ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="2" height="2"/></svg>' : null, secret_key: store.twoFactor === 'pending' && store.revealed ? 'JBSWY3DPEHPK3PXP' : null, codes_left: store.twoFactor === 'on' ? store.codes.length : 0, recovery_codes: shown },
                         sessions: { supported: true, items: [{ agent: 'Chrome on macOS', ip: '203.0.113.0/24', last_active: '2026-11-09T09:00:00+00:00', current: true, id: 1, signed_in_at: '2026-11-01T08:00:00+00:00', country: null, remembered: false, url: null }, ...store.devices.slice(0, store.sessions - 1)] },
                         events,
                         log: { title: 'Security log', description: 'Your recent sign-ins and security changes. Only you can see this.', state: events.length ? 'ready' : 'empty', empty: { variant: 'first-use', title: 'Nothing yet', description: 'Your sign-ins and security changes show up here.', action: null }, error: null, actions: [], segments: [], sortBy: null, seeAll: null, maxHeight: null },
@@ -16644,10 +16644,13 @@ function securityAccount({ twoFactor = 'off', passkeys = [{ id: 7, name: 'MacBoo
             ['POST', '/me/security/two-factor', (body) => {
                 const refused = passwordError(body);
                 if (refused) return { errors: refused };
-                store.twoFactor = 'pending';
+                // Turn on confirms the password, so the page shows the QR code and key (SecurityController, PasswordConfirmation::recent).
+                Object.assign(store, { twoFactor: 'pending', revealed: true });
                 return {};
             }],
             ['PUT', '/me/security/two-factor', (body) => {
+                const refused = passwordError(body);
+                if (refused) return { errors: refused };
                 if (String(body.code ?? '').replace(/ /g, '') !== TOTP) return { errors: { code: 'The provided two factor authentication code was invalid.' } };
                 store.twoFactor = 'on';
                 store.codes = make(++generation);
@@ -16932,15 +16935,16 @@ test('Two-factor: a wrong password on Turn on is refused inline on the password 
     });
 });
 
-test('Two-factor: the code from the app (typed with a space) confirms it; it is on, the recovery codes show once, and after a reload it is still on with the codes gone', async () => {
+test('Two-factor: the password and the code from the app (typed with a space) confirm it; it is on, the recovery codes show once, and after a reload it is still on with the codes gone', async () => {
     const security = securityAccount({ twoFactor: 'pending' });
     await accountPage(security, async ({ tab, posts, reload, settle }) => {
+        await tab.fill('#two-factor-confirm-password', PASSWORD);
         await tab.fill('#two-factor-code', '492 039');
         await tab.getByRole('button', { name: 'Confirm and turn on', exact: true }).click();
         await settle(1);
         await tab.waitForSelector('[data-recovery-codes]');
         assert.deepEqual([posts.length, posts[0].method, posts[0].url], [1, 'PUT', '/me/security/two-factor']);
-        assert.deepEqual({ ...posts[0].body }, { code: '492 039' });
+        assert.deepEqual({ ...posts[0].body }, { password: PASSWORD, code: '492 039' });
         payloadFixture('two-factor-confirm', posts[0].body);
         assert.equal(await tab.locator('[data-recovery-codes] li').count(), 8);
         assert.equal(await tab.getByText('Two-factor authentication is on', { exact: true }).count(), 1);
@@ -16953,6 +16957,7 @@ test('Two-factor: the code from the app (typed with a space) confirms it; it is 
 test('Two-factor: a wrong code is refused inline on the code field, and it stays waiting', async () => {
     const security = securityAccount({ twoFactor: 'pending' });
     await accountPage(security, async ({ tab, posts }) => {
+        await tab.fill('#two-factor-confirm-password', PASSWORD);
         await tab.fill('#two-factor-code', '000000');
         await tab.getByRole('button', { name: 'Confirm and turn on', exact: true }).click();
         await tab.waitForSelector('#two-factor-code-error');
@@ -16960,6 +16965,38 @@ test('Two-factor: a wrong code is refused inline on the code field, and it stays
         assert.equal(await tab.textContent('#two-factor-code-error'), 'The provided two factor authentication code was invalid.');
         assert.equal(await tab.locator('[data-two-factor-qr]').count(), 1, 'the QR code is still there');
         assert.equal(security.store.twoFactor, 'pending');
+    });
+});
+
+test('Two-factor: a wrong password on Confirm and turn on is refused inline on its password field, even with the right code, and it stays waiting', async () => {
+    const security = securityAccount({ twoFactor: 'pending' });
+    await accountPage(security, async ({ tab, posts }) => {
+        await tab.fill('#two-factor-confirm-password', 'not it at all');
+        await tab.fill('#two-factor-code', '492 039');
+        await tab.getByRole('button', { name: 'Confirm and turn on', exact: true }).click();
+        await tab.waitForSelector('#two-factor-confirm-password-error');
+        assert.deepEqual([posts.length, posts[0].method], [1, 'PUT']);
+        assert.equal(await tab.textContent('#two-factor-confirm-password-error'), 'That password is not right.');
+        assert.equal(await tab.locator('#two-factor-code-error').count(), 0, 'the code is not the field refused');
+        assert.equal(security.store.twoFactor, 'pending');
+    });
+});
+
+test('Two-factor: waiting with no recent password, the QR code and key are hidden; the password shows a new one, and the code still confirms without it', async () => {
+    const security = securityAccount({ twoFactor: 'pending', revealed: false });
+    await accountPage(security, async ({ tab, posts, settle }) => {
+        assert.equal(await tab.locator('[data-two-factor-qr]').count(), 0, 'no QR code');
+        assert.equal(await tab.locator('[data-two-factor-key]').count(), 0, 'no setup key');
+        assert.equal(await tab.getByText('Already added it to your authenticator app? Type the code the app shows.', { exact: true }).count(), 1);
+        assert.equal(await tab.getByRole('button', { name: 'Confirm and turn on', exact: true }).count(), 1, 'the code can still be confirmed');
+        await tab.fill('#two-factor-show-password', PASSWORD);
+        await tab.getByRole('button', { name: 'Show a new QR code', exact: true }).click();
+        await settle(1);
+        await tab.waitForSelector('[data-two-factor-qr]');
+        assert.deepEqual([posts.length, posts[0].method, posts[0].url], [1, 'POST', '/me/security/two-factor']);
+        assert.deepEqual({ ...posts[0].body }, { password: PASSWORD });
+        assert.equal(await tab.textContent('[data-two-factor-key]'), 'JBSWY3DPEHPK3PXP');
+        assert.equal(await tab.getByRole('button', { name: 'Show a new QR code', exact: true }).count(), 0, 'the show card is gone once it shows');
     });
 });
 

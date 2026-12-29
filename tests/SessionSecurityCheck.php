@@ -192,12 +192,33 @@ try {
     $ada->refresh();
     check($ada->two_factor_secret !== null && $ada->two_factor_confirmed_at === null, 'a secret is stored, waiting for a code');
     [$status, , $page] = $send($ada, 'GET', '/me/security', as: 'page');
-    check($status === 200 && ($page['props']['two_factor']['state'] ?? null) === 'pending' && str_contains((string) ($page['props']['two_factor']['qr_svg'] ?? ''), '<svg'), 'the page shows the QR code to scan');
+    $secret = Fortify::currentEncrypter()->decrypt($ada->two_factor_secret);
+    check($status === 200 && ($page['props']['two_factor']['state'] ?? null) === 'pending' && str_contains((string) ($page['props']['two_factor']['qr_svg'] ?? ''), '<svg') && ($page['props']['two_factor']['secret_key'] ?? null) === $secret, 'right after Turn on (the password just confirmed), the page shows the QR code and the setup key');
+    // A session alone (a stolen one) never reads the secret: with no recent password confirmation, or one older than auth.password_timeout, the page is
+    // pending with no QR code or key, in the Inertia props and as JSON.
+    $confirmedAt = $app['session']->driver()->get('auth.password_confirmed_at');
+    $hidden = function (string $when) use ($send, $ada): void {
+        foreach (['page', 'json'] as $as) {
+            [$status, , $body] = $send($ada, 'GET', '/me/security', as: $as);
+            $two = $as === 'page' ? ($body['props']['two_factor'] ?? null) : ($body['two_factor'] ?? null);
+            check($status === 200 && ($two['state'] ?? null) === 'pending' && array_key_exists('qr_svg', $two) && $two['qr_svg'] === null && $two['secret_key'] === null, $when.', GET /me/security ('.$as.') is pending with no qr_svg or secret_key ('.json_encode($two).')');
+        }
+    };
+    check(is_int($confirmedAt) && abs(time() - $confirmedAt) <= 5, 'Turn on records the password confirmation (auth.password_confirmed_at)');
+    $app['session']->driver()->forget('auth.password_confirmed_at');
+    $hidden('with no password confirmation');
+    $app['session']->driver()->put('auth.password_confirmed_at', time() - config('auth.password_timeout', 10800) - 1);
+    $hidden('with one older than auth.password_timeout');
     check(array_slice($send($ada, 'GET', '/reports', as: 'browser'), 0, 2) === [302, 'https://kit.test/me/security'], 'on: while it only waits for a code, app pages still redirect');
-    check($send($ada, 'PUT', '/me/security/two-factor', ['code' => 'abcdef'])[0] === 422 && $ada->fresh()->two_factor_confirmed_at === null, 'a wrong code (never a TOTP: not digits) is refused (422) and does not confirm it');
-    check($send($ada, 'GET', '/reports', as: 'browser')[0] === 302, 'and app pages still redirect after a wrong code');
+    // Confirming asks for the password too, so a session with a code can't turn it on: refused before the code is read, and it stays unconfirmed.
     $typed = $code($ada);
-    [$status, , $body] = $send($ada, 'PUT', '/me/security/two-factor', ['code' => substr($typed, 0, 3).' '.substr($typed, 3)]);
+    [$status, , $body] = $send($ada, 'PUT', '/me/security/two-factor', ['code' => $typed]);
+    check($status === 422 && isset($body['errors']['password']) && $ada->fresh()->two_factor_confirmed_at === null, 'confirming without the password, even with the right code, is refused (422 on password) and does not confirm it ('.$status.')');
+    [$status, , $body] = $send($ada, 'PUT', '/me/security/two-factor', ['password' => 'not the passphrase', 'code' => $typed]);
+    check($status === 422 && isset($body['errors']['password']) && $ada->fresh()->two_factor_confirmed_at === null, 'confirming with a wrong password, even with the right code, is refused (422 on password) and does not confirm it ('.$status.')');
+    check($send($ada, 'PUT', '/me/security/two-factor', ['password' => $password, 'code' => 'abcdef'])[0] === 422 && $ada->fresh()->two_factor_confirmed_at === null, 'a wrong code (never a TOTP: not digits) is refused (422) and does not confirm it');
+    check($send($ada, 'GET', '/reports', as: 'browser')[0] === 302, 'and app pages still redirect after a wrong code');
+    [$status, , $body] = $send($ada, 'PUT', '/me/security/two-factor', ['password' => $password, 'code' => substr($typed, 0, 3).' '.substr($typed, 3)]);
     check($status === 200 && ($body['state'] ?? null) === 'on' && count($body['recovery_codes'] ?? []) === 8, 'on: confirming passes through, and the eight recovery codes are shown');
     $ada->refresh();
     check($ada->two_factor_confirmed_at !== null, 'the authenticator is confirmed');

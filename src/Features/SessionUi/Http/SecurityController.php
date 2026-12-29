@@ -9,6 +9,7 @@ use Laravel\Fortify\Fortify;
 use Tey\Kit\Features\Core\Kit;
 use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\Account\OtherSessions;
+use Tey\Kit\Features\SessionUi\Account\PasswordConfirmation;
 use Tey\Kit\Features\SessionUi\Account\SecurityLog;
 use Tey\Kit\Features\SessionUi\Contracts\SecurityEvent;
 use Tey\Kit\Features\SessionUi\PasskeyOffer;
@@ -68,11 +69,13 @@ class SecurityController
         }
         $pending = $user->two_factor_secret !== null && $user->two_factor_confirmed_at === null;
         $on = $user->two_factor_secret !== null && $user->two_factor_confirmed_at !== null;
+        // The secret only while the password was confirmed recently (Turn on has just asked for it): a session alone never reads it.
+        $shown = $pending && PasswordConfirmation::recent($request);
 
         return [
             'state' => $on ? 'on' : ($pending ? 'pending' : 'off'),
-            'qr_svg' => $pending ? $user->twoFactorQrCodeSvg() : null,
-            'secret_key' => $pending ? Fortify::currentEncrypter()->decrypt($user->two_factor_secret) : null,
+            'qr_svg' => $shown ? $user->twoFactorQrCodeSvg() : null,
+            'secret_key' => $shown ? Fortify::currentEncrypter()->decrypt($user->two_factor_secret) : null,
             'codes_left' => $on ? count($user->recoveryCodes()) : 0,
             // Recovery codes are shown once, right after they are made.
             'recovery_codes' => array_values((array) $request->session()->get('recovery_codes', [])),

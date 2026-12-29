@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Minor release, a **security fix with a behaviour change**: a pending two-factor setup can no longer be read or finished from a signed-in session alone. Confirming two-factor now asks for the password, and `/me/security` sends the setup secret only while the password was confirmed recently. No ViewModel shape, route, config or migration changes.
+
+Form payload: breaking. The two-factor confirm form now submits `password` with `code` (`two-factor-confirm: added password`), and `PUT /me/security/two-factor` without it, or with a wrong one, is refused (422 on `password`). The form-payload check passes an added field, but a JSON caller that sends only `code` now fails, so this is a minor.
+
+Features affected: session-ui (`TwoFactorController::update()`, `SecurityController`, `PasswordConfirmation::recent()`, and `PasswordConfirmation::require()` now records `auth.password_confirmed_at`) and workspace-ui (re-pinned `sha256:7c628dce…b2cf6d27` → `sha256:b4f2199e…8271b410`: `Workspace/Account/Security/Page.vue` asks for the password in Confirm and turn on, and shows "Show the QR code again" while the secret is hidden).
+
+### Fixed
+
+- **A stolen session could read a pending two-factor secret, confirm it and lock the owner out.** Turning two-factor on and off asked for the password, but confirming it (`PUT /me/security/two-factor`) did not, and `GET /me/security` sent `qr_svg` and `secret_key` whenever a setup was pending. Confirming now calls `PasswordConfirmation::require()` like the other two, before the code is read. The page sends the QR code and key only while `auth.password_confirmed_at` is within `auth.password_timeout` (Laravel's default, 3 hours); otherwise both are null. Every `PasswordConfirmation::require()` that passes now records that time, as Laravel's own password confirmation does, so the QR code still shows right after Turn on. A side effect: a password typed on Security (recovery codes, signing out sessions, a passkey) now also satisfies Laravel's `password.confirm` middleware for the rest of the timeout. With the secret hidden, the page shows "Show the QR code again", which takes the password and makes a new secret (Turn on again), and Confirm and turn on still works for someone who already scanned it.
+  What apps do: take the Security page (`php artisan kit:scaffold workspace-ui --diff --only=resources/js/pages/Workspace/Account/Security/Page.vue`, or `--force` it if never edited), or add a `password` field to your own confirm form and handle a null `secret_key` while pending. A JSON client of `PUT /me/security/two-factor` must send `password` with `code`.
+  Checked by `composer test:session-security`: confirming without the password, or with a wrong one, is refused even with the right code, and two-factor stays unconfirmed; with the password it confirms; with no confirmation recorded, or one older than `auth.password_timeout`, `GET /me/security` (Inertia and JSON) is pending with null `qr_svg` and `secret_key`; right after Turn on it shows both. Each fails on v0.191.1. `composer test:account-form-payloads` posts the recorded confirm payload (`password`, `code`). The browser job: the password and code confirm it, a wrong password is refused inline on its own field, and with the secret hidden there is no QR code or key until the password shows a new one. Not covered: a real host's own Security page, and a real authenticator app.
+  Features affected: session-ui, workspace-ui
+
 ## v0.191.1
 
 Patch release: the first sign-in on a cold workspace column cache no longer hangs on the database cache store. No default, ViewModel, route, config or migration changes.

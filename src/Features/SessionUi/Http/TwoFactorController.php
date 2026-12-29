@@ -12,8 +12,8 @@ use Tey\Kit\Features\Core\Users;
 use Tey\Kit\Features\SessionUi\Account\PasswordConfirmation;
 
 /**
- * Two-factor authentication on /me/security, through Fortify's own actions. Turning it on and off asks for the password again; the code from the
- * authenticator app turns it on for real (until then it is only waiting), and the recovery codes are shown once.
+ * Two-factor authentication on /me/security, through Fortify's own actions. Turning it on, confirming it and turning it off each ask for the password
+ * again; the code from the authenticator app turns it on for real (until then it is only waiting), and the recovery codes are shown once.
  */
 class TwoFactorController
 {
@@ -27,10 +27,11 @@ class TwoFactorController
         return $request->expectsJson() ? response()->json(['state' => 'pending'], 201) : back();
     }
 
-    /** Confirm: the code proves the app is set up; then it is on, and the recovery codes are shown. */
+    /** Confirm: the password again, and the code proves the app is set up; then it is on, and the recovery codes are shown. */
     public function update(Request $request, ConfirmTwoFactorAuthentication $confirm): mixed
     {
         $user = $this->user($request);
+        PasswordConfirmation::require($request, $user);
         $request->validate(['code' => ['required', 'string', 'max:20']]);
         try {
             $confirm($user, str_replace(' ', '', (string) $request->input('code')));

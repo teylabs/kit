@@ -339,16 +339,16 @@ try {
     DB::table('users')->where('id', $people['robin']->id)->update(['password' => Hash::make($password)]);
     $people['robin']->refresh();
 
-    // Security › two-factor: on (the password), confirmed (the app's code), recovery codes regenerated, then off.
+    // Security › two-factor: on (the password), confirmed (the password and the app's code), recovery codes regenerated, then off.
     $result = $send('robin', 'POST', '/me/security/two-factor', $fixture('two-factor-enable'));
     httpCheck($redirected($result), 'Two-factor, Turn on: the recorded payload saves, redirecting back with no errors'.$describe($result));
     $people['robin']->refresh();
     httpCheck($people['robin']->two_factor_secret !== null && $people['robin']->two_factor_confirmed_at === null, 'Two-factor, Turn on: a secret is stored, waiting for a code');
     $confirm = $fixture('two-factor-confirm');
-    httpCheck(array_keys($confirm) === ['code'], 'Two-factor, Confirm: the page posts the code alone');
+    httpCheck(array_keys($confirm) === ['password', 'code'], 'Two-factor, Confirm: the page posts the password and the code');
     // The one server-issued value: the app's code for the stored secret, typed as the person did (with a space), in place of the recorded one.
     $code = app(Google2FA::class)->getCurrentOtp(Fortify::currentEncrypter()->decrypt($people['robin']->two_factor_secret));
-    $result = $send('robin', 'PUT', '/me/security/two-factor', ['code' => substr($code, 0, 3).' '.substr($code, 3)]);
+    $result = $send('robin', 'PUT', '/me/security/two-factor', ['code' => substr($code, 0, 3).' '.substr($code, 3)] + $confirm);
     httpCheck($redirected($result), 'Two-factor, Confirm: the recorded payload, with the current code, confirms it'.$describe($result));
     $people['robin']->refresh();
     $codes = $people['robin']->recoveryCodes();

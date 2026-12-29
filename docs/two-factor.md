@@ -15,8 +15,8 @@ Both features load the same routes (`SecurityRoutes`) and the same controllers, 
 
 The routes:
 
-- `GET /me/security`: the page.
-- `POST`, `PUT` and `DELETE /me/security/two-factor`: turn it on (the password again), confirm it (the app's code), turn it off (the password again).
+- `GET /me/security`: the page. While setup waits for a code, it carries the QR code and setup key (`qr_svg`, `secret_key`) only while the password was confirmed within `auth.password_timeout` (Laravel's `auth.password_confirmed_at`, which turning it on sets); otherwise both are null and the page asks for the password to show a new one. A signed-in session alone never reads the secret.
+- `POST`, `PUT` and `DELETE /me/security/two-factor`: turn it on (the password again), confirm it (the password again and the app's code), turn it off (the password again).
 - `POST /me/security/recovery-codes`: new codes in place of the old ones (the password again). They are shown once.
 - `DELETE /me/security/sessions` and `DELETE /me/security/devices/{device}`: sign out every other device, or one ([signed-in-devices.md](signed-in-devices.md)). Neither needs Concierge.
 - `PATCH` and `DELETE /me/security/passkeys/{key}`: rename or remove a passkey (a 404 without Fortify's passkeys feature).
