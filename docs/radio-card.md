@@ -40,7 +40,7 @@ const answer = ref<string | number | null>(null);
 - To pick one of the images a page already has from a compact wrap of 56 or 64px thumbnails, with an optional "none", use [ImageChoice](image-choice.md).
 - Every option needs a `label` or an image `alt`. The option type requires one, and in development the component warns about an option with neither.
 - A checked image or slot tile shows the primary ring and a check mark in its corner, so the state isn't colour alone. The mark is `aria-hidden`: the radio carries the state.
-- `columns` lays the cards out in a grid: `2`, `3`, `4` or `6` (fewer on a phone), or `auto`, which fills each row with tiles at least 7rem wide. Without it the cards stack in one column.
+- `columns` lays the cards out in a grid: `2`, `3`, `4` or `6` (on a phone, `2` and `3` stack in one column, `4` is two and `6` is three), or `auto`, which fills each row with tiles at least 7rem wide. Without it the cards stack in one column.
 
 ## A compact pill picker: `variant="pills"`
 

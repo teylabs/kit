@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A three-column RadioCardGroup left its third card alone on a phone.** `:columns="3"` was two columns below `sm`, so at 390px the third card (the settings pages' "Automatic" clock choice) sat by itself on a second row. It is now one column below `sm`, as `:columns="2"` is, and three across from `sm` up as before. `columns` 4, 6 and `auto`, and `variant="pills"`, are unchanged.
+  What apps do: `composer update tey/kit`. Nothing to change in a page.
+  Checked by the browser job: on `?tiles` at 390px the option-slot plan group and the clock group are one column, one card per row, each the group's full width; at 1280px each is three across in one row. On v0.193.1 the 390px run fails at two columns. Not covered: a real host.
+  Features affected: core (`RadioCardGroup`); pins unchanged.
+
 ## v0.193.1
 
 Patch release, a **security fix**: Fortify's own two-factor routes ask for a fresh password whatever the app's config/fortify.php says. No ViewModel, route, config or migration changes.

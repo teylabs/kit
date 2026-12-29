@@ -7084,6 +7084,38 @@ test('RadioCardGroup tiles: the option slot renders custom content around kit ra
     });
 });
 
+// ── RadioCardGroup `:columns="3"` (?tiles, 1280 and 390px): three across from sm up, one column on a phone, so no card (the clock group's "Automatic")
+// sits alone on a second row; `KIT_RADIO_COLUMNS_SCREENSHOT=<path prefix>` saves the plan and clock groups at each width. ─────────────────────────────────
+test('RadioCardGroup columns 3: three across at 1280px, one column at 390px, every card the group\'s full width on a phone', async () => {
+    for (const width of [1280, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(`${url}?tiles`);
+            await tab.waitForSelector('[data-tiles="clock"]');
+            for (const group of ['plan', 'clock']) {
+                const layout = await tab.locator(`[data-tiles="${group}"]`).evaluate((el) => ({
+                    columns: getComputedStyle(el).gridTemplateColumns.split(' ').length,
+                    width: el.getBoundingClientRect().width,
+                    cards: [...el.querySelectorAll('[data-radio-card]')].map((card) => { const box = card.getBoundingClientRect(); return { top: Math.round(box.top), width: box.width }; }),
+                }));
+                const rows = new Set(layout.cards.map((card) => card.top)).size;
+                if (width === 1280) {
+                    assert.equal(layout.columns, 3, `${group}: three columns at 1280px`);
+                    assert.equal(rows, 1, `${group}: the three cards share one row at 1280px`);
+                } else {
+                    assert.equal(layout.columns, 1, `${group}: one column at 390px`);
+                    assert.equal(rows, 3, `${group}: one card per row at 390px`);
+                    assert.ok(layout.cards.every((card) => Math.abs(card.width - layout.width) < 1), `${group}: every card spans the group at 390px`);
+                }
+            }
+            if (process.env.KIT_RADIO_COLUMNS_SCREENSHOT) await tab.locator('main').screenshot({ path: `${process.env.KIT_RADIO_COLUMNS_SCREENSHOT}-${width}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 test('DoneState: a page-size EmptyState with a success tick, the page h1, the next-step line, an info Alert notice and one secondary action; axe clean, light and dark; a plain EmptyState is unchanged', async () => {
     for (const query of ['done-state', 'done-state&dark', 'done-state=plain']) {
         await scenario(query, '[data-done-state]', async tab => {
