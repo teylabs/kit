@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.191.1
 
 Patch release: the first sign-in on a cold workspace column cache no longer hangs on the database cache store. No default, ViewModel, route, config or migration changes.
 
