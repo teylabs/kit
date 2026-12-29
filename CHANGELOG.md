@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.193.0
 
 Minor release, a **changed default**: the kit's dark `--destructive` is now red-400, the red its dark `--destructive-text` already was, with the kit's ink on it as `--destructive-foreground`. Light mode is unchanged, and a `.kit-theme-light` subtree now restates the light destructive reds. No ViewModel, route, config or migration changes.
 
