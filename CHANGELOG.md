@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.193.1
 
 Patch release, a **security fix**: Fortify's own two-factor routes ask for a fresh password whatever the app's config/fortify.php says. No ViewModel, route, config or migration changes.
 
