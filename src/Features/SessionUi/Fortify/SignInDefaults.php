@@ -109,7 +109,8 @@ final class SignInDefaults
         $names = ['two-factor.enable', 'two-factor.confirm', 'two-factor.disable', 'two-factor.qr-code', 'two-factor.secret-key', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes'];
         $unconfirmed = [];
         foreach ($router->getRoutes()->getRoutes() as $route) {
-            $confirmed = array_filter($route->gatherMiddleware(), fn (mixed $middleware): bool => is_string($middleware) && in_array(explode(':', $middleware)[0], ['password.confirm', RequirePassword::class], true));
+            // As the router runs it: groups expanded, aliases resolved, withoutMiddleware() taken out (gatherMiddleware() keeps what that removes).
+            $confirmed = array_filter($router->gatherRouteMiddleware($route), fn (mixed $middleware): bool => is_string($middleware) && in_array(explode(':', $middleware)[0], ['password.confirm', RequirePassword::class], true));
             if (in_array($route->getName(), $names, true) && $confirmed === []) {
                 $unconfirmed[] = implode('|', array_diff($route->methods(), ['HEAD'])).' /'.ltrim($route->uri(), '/');
             }

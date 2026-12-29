@@ -5,13 +5,13 @@
 // `none` (no config/fortify.php), `partial` (a config/fortify.php with only `middleware`, which left every other key to Fortify's defaults before 0.138.1), and
 // `own` (the app opts in to registration, names its own login limiter, defines its own `two-factor` one and sends its own X-Robots-Tag: each is kept),
 // `confirm` (Features::twoFactorAuthentication(['confirm' => true]) without confirmPassword) and `opt-out` (confirmPassword false). On every host with
-// two-factor on, Fortify's own two-factor setup routes refuse a stolen session (signed in, no fresh password) with a 423; on v0.193.0 `own`, `confirm`
-// and `opt-out` answered it, and kit:preflight's probe names an app's own copy of one without `password.confirm`.
+// two-factor on, Fortify's own two-factor setup routes refuse a stolen session (signed in, no fresh password) with a 423; on v0.193.0 every host but `none`
+// answered it, and kit:preflight's probe names an app's own copy of one without `password.confirm`, or with it taken off by withoutMiddleware().
 // Fortify registers before the kit, as package discovery orders them. SQLite memory, real Fortify and Inertia, synthetic users; no network, no browser.
 use Illuminate\Auth\AuthServiceProvider;
-use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
+use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Auth\Passwords\PasswordResetServiceProvider;
 use Illuminate\Bus\BusServiceProvider;
 use Illuminate\Cache\CacheServiceProvider;
@@ -270,6 +270,8 @@ try {
     check($probe() === [] && SignInDefaults::unconfirmedTwoFactorRoutes($app['router']) === [], $host.': kit:preflight\'s probe finds every two-factor setup route behind password.confirm');
     $app['router']->delete('/account/two-factor', fn () => 'off')->middleware('auth:web')->name('two-factor.disable');
     check($probe() === ['DELETE /account/two-factor'], $host.': and names an app\'s own copy of one without it ('.json_encode($probe()).')');
+    $app['router']->get('/account/two-factor-secret', fn () => 'secret')->middleware(['auth:web', 'password.confirm'])->withoutMiddleware('password.confirm')->name('two-factor.secret-key');
+    check($probe() === ['DELETE /account/two-factor', 'GET /account/two-factor-secret'], $host.': and one that lists password.confirm but takes it off with withoutMiddleware() ('.json_encode($probe()).')');
     if ($host === 'confirm' || $host === 'opt-out') {
         exit(0);
     }
