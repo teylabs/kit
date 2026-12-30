@@ -13693,7 +13693,7 @@ test('DataTable toolbar: at 1280 and 390 every control on a row is the same heig
     }
 });
 
-// ── A long workspace name (shell.html?name=…, #1177): from lg the name gives way last, so a very long one ellipsizes only at the switcher's cap (`--shell-switcher-max-width`, 288px unset),
+// ── A long workspace name (shell.html?name=…, #1177): from lg the name gives way last, so a very long one ellipsizes only at the switcher's cap (`--shell-switcher-max-width`, 192px unset),
 // its full name in title; below lg it takes what the bar leaves. Search never goes below its floor and nothing overflows ──
 for (const scheme of ['light', 'dark'])
     test(`the shell bar with a long workspace name (${scheme}): the name ellipsizes at the switcher's cap, search keeps its floor, no overflow, no axe target-size failure`, async () => {
@@ -13718,7 +13718,7 @@ for (const scheme of ['light', 'dark'])
                 assert.equal(box.title, name, `${width}: the full name is in title`);
                 assert.ok(box.overflow <= 0, `${width}: nothing overflows (${box.overflow}px)`);
                 if (width >= 1024) {
-                    assert.ok(Math.abs(box.switcher - 288) < 0.6, `${width}: the name ellipsizes only at the switcher's cap (${box.switcher}px of 288)`);
+                    assert.ok(Math.abs(box.switcher - 192) < 0.6, `${width}: the name ellipsizes only at the switcher's cap (${box.switcher}px of 192)`);
                     assert.ok(await searchWidth(tab) >= 160, `${width}: search keeps at least its 10rem floor (${await searchWidth(tab)}px)`);
                 } else {
                     assert.equal(await searchWidth(tab), await searchWidth(short), `${width}: search keeps the width it has with a short name`);
@@ -13732,20 +13732,24 @@ for (const scheme of ['light', 'dark'])
         }
     });
 
-// ── The switcher's cap is the host's `--shell-switcher-max-width` (shell.html?switcher-max=…): unset it is 288px, as before; set, the name ellipsizes at it,
-// a narrower or a wider cap alike, its full name still in title, and squeezed it still stops at min-w-24. KIT_SWITCHER_SCREENSHOT=<path prefix> saves the
-// 1280px bar with six pages, search, Ask, the gear, the bell and the initials, at the default and at 180px ──
+// ── The switcher's cap is the host's `--shell-switcher-max-width` (shell.html?switcher-max=…): unset it is 192px (it was 288px, which `18rem` keeps);
+// set, the name ellipsizes at it, a narrower or a wider cap alike, its full name still in title, and squeezed it still stops at min-w-24.
+// KIT_SWITCHER_SCREENSHOT=<path prefix> saves the 1280px bar with six pages, search, Ask, the gear, the bell and the initials, at the default (a 25-character
+// and a 36-character name), at 18rem and at 180px ──
 const switcherShot = process.env.KIT_SWITCHER_SCREENSHOT;
-test("the workspace switcher's cap follows --shell-switcher-max-width: 288px unset, the host's width when set, the name in title, min-w-24 kept", async () => {
+test("the workspace switcher's cap follows --shell-switcher-max-width: 192px unset, the host's width when set, the name in title, min-w-24 kept", async () => {
     const unread = { items: [], nextCursor: null, counts: { unread: 2, unseen: 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
     const short = 'Riverside Handmade Fences';
     const long = '10C Shared Space Long Workspace Name';
     const pages = {};
-    // [width, name, switcher-max, the switcher's expected width (null: its own, under the cap), whether the name ellipsizes, screenshot suffix]
-    for (const [width, name, max, expected, truncated, shot] of [
-        [1280, short, null, null, false, 'default'],
+    // [width, name, switcher-max, the cap, whether the name ellipsizes (at the cap) or shows whole (under it), screenshot suffix]
+    for (const [width, name, max, cap, truncated, shot] of [
+        [1280, 'Riverside Fences', null, 192, false, null],
+        [1280, short, null, 192, true, 'default'],
+        [1280, long, null, 192, true, 'long'],
+        [1280, short, '18rem', 288, false, '18rem'],
         [1280, short, '180px', 180, true, '180'],
-        [1440, long, null, 288, true, null],
+        [1440, long, null, 192, true, null],
         [1440, long, '20rem', 320, true, null],
         [1440, long, '11.25rem', 180, true, null],
     ]) {
@@ -13767,9 +13771,9 @@ test("the workspace switcher's cap follows --shell-switcher-max-width: 288px uns
             assert.equal(box.title, name, `${label}: the full name is in title`);
             assert.equal(box.truncated, truncated, `${label}: the name ${truncated ? 'ellipsizes' : 'shows whole'} (${JSON.stringify(box)})`);
             assert.ok(box.overflow <= 0, `${label}: nothing overflows (${box.overflow}px)`);
-            if (expected === null) assert.ok(box.switcher < 288, `${label}: a name under the cap takes its own width (${box.switcher}px)`);
-            else assert.ok(Math.abs(box.switcher - expected) < 0.6, `${label}: the name ellipsizes at the switcher's cap (${box.switcher}px of ${expected})`);
-            if (width === 1280) pages[shot] = box.pages;
+            if (truncated) assert.ok(Math.abs(box.switcher - cap) < 0.6, `${label}: the name ellipsizes at the switcher's cap (${box.switcher}px of ${cap})`);
+            else assert.ok(box.switcher < cap, `${label}: a name under the cap takes its own width (${box.switcher}px of ${cap})`);
+            if (width === 1280 && shot) pages[shot] = box.pages;
             if (switcherShot && shot) await tab.locator('[data-shell-top]').screenshot({ path: `${switcherShot}-${shot}.png` });
         } finally {
             await context.close();
@@ -13840,7 +13844,8 @@ test('global search\'s ⌘K hint does not overlap the placeholder with a long wo
 // without the bell, search and module tabs, light and dark: the name shows in full with its title, every page is in the bar or under More, nothing
 // overflows, the bar's controls are 44px targets with their names, and axe (WCAG 2.2 AA, contrast included) passes on the bar. Then the last resort: a
 // mark wide enough to leave no room makes the name ellipsize (down to min-w-24), the pages at their floor, still with nothing overflowing.
-// `KIT_SWITCHER_SCREENSHOT=<path prefix>` saves the bar with the bell and search at each width and scheme. ──
+// The cap is set to 18rem (`switcher-max`), wider than the name: under the 12rem default a 24-character name ellipsizes at the cap by design, which the cap's
+// own test reads. `KIT_SWITCHER_SCREENSHOT=<path prefix>` saves the bar with the bell and search at each width and scheme. ──
 test('the switcher\'s name has priority from lg: a 24-character name is not clipped at 1024, 1280 and 1440 with the bell, search and module tabs on or off, light and dark; it ellipsizes only as the last resort', async () => {
     const name = "Ray's Handy Services Ltd";
     assert.equal(name.length, 24);
@@ -13874,7 +13879,7 @@ test('the switcher\'s name has priority from lg: a 24-character name is not clip
             tab.on('pageerror', (error) => errors.push(error.message));
             await tab.route(/\/_inertia-notifications(\/|\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
             for (const [variant, query] of [['bell and search', 'notifications'], ['bell, no search', 'notifications&no-search'], ['search, no bell', ''], ['bell, search and module tabs', 'notifications&module=1']]) {
-                await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}${query ? `&${query}` : ''}${scheme === 'dark' ? '&dark' : ''}`);
+                await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}&switcher-max=18rem${query ? `&${query}` : ''}${scheme === 'dark' ? '&dark' : ''}`);
                 if (query.startsWith('notifications')) await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
                 // 1280 first: the width Fleet #8764 reported.
                 for (const width of [1280, 1024, 1440]) {
@@ -13901,7 +13906,7 @@ test('the switcher\'s name has priority from lg: a 24-character name is not clip
             }
             // The last resort: a mark that leaves the row too little room. The pages stop at their floor (the current page and More) and the name ellipsizes, down to
             // min-w-24 and never past it, with nothing overflowing.
-            await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}&notifications&current=9${scheme === 'dark' ? '&dark' : ''}`);
+            await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(name)}&switcher-max=18rem&notifications&current=9${scheme === 'dark' ? '&dark' : ''}`);
             await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
             await tab.setViewportSize({ width: 1024, height: 700 });
             await tab.waitForSelector('[data-shell-nav] a');

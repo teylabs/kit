@@ -142220,7 +142220,7 @@
             },
             "shell": {
                 "resources/js/pages/Public/Markdown/Page.vue": "e69233e2e68896afeed58ce40bdac4f1ac838482d53cab088b01334978677529",
-                "resources/js/pages/Workspace/Layout.vue": "195ab5940f208e5e772144f5b1770cfd39133ead4e29cd3f83fa506c9b59ac63",
+                "resources/js/pages/Workspace/Layout.vue": "4349da68683eaeaa9297b3350322e1f30eedd48266315cfb0babc055720381bc",
                 "resources/js/pages/Workspace/Notifications/Page.vue": "62ea49f5785ba19ab85b6ce4f9063118214a41bbf7f09b4b298d971c096d9bc9",
                 "resources/js/pages/Workspace/Partials/Breadcrumbs.vue": "260cebb033875998fefca59e11860f14447e31e01a8005e67df663b6eb9440d1",
                 "resources/js/pages/Workspace/Partials/FocusShell.vue": "068e1c614621f68f0ee21bfb7abd4f9ee6503299ad3374270dfa8db4d0b601ee",

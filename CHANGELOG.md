@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Minor, a **changed default**: every app's workspace switcher gets narrower on upgrade, from 288px to 192px. No ViewModel, route, config or migration changes.
+
+Features affected: shell (re-pinned `sha256:fe6016c8…27db3ad868` → `sha256:e067cdbe…0ddf364867`: `Workspace/Layout.vue`).
+
+### Changed
+
+- **The workspace switcher's default cap is 12rem (192px), down from 18rem (288px).** Unset, `--shell-switcher-max-width` now falls back to 12rem, so from `lg` every app's switcher is narrower after it takes the new `Workspace/Layout.vue`: a name wider than 192px ellipsizes there, its full name in `title`, and the room goes to the pages and search. An app that sets `--shell-switcher-max-width` keeps its own value. The name still gives way last and still stops at `min-w-24` when squeezed.
+  What apps do: `kit:update plan|apply` for `shell` to take the new `Workspace/Layout.vue`. To keep the old width, set `--shell-switcher-max-width: 18rem;` in your `resources/css/app.css` `:root`. A layout with its own `workspace-switcher` slot gets the new class in its `class` prop.
+  Checked by the browser job: at 1280px with six pages, search, Ask, a settings gear, the bell and the initials, unset, "Riverside Fences" shows whole under 192px, "Riverside Handmade Fences" and "10C Shared Space Long Workspace Name" ellipsize at 192px with all six pages in the bar (four and More under the old cap, in Chromium here; the count depends on the fonts), and at `18rem` "Riverside Handmade Fences" shows whole again; at 1440px and 1024px a long name ellipsizes at 192px unset, and 320px at `20rem` and 180px at `11.25rem` are unchanged; the full name is in `title` each time and nothing overflows. The check that a 24-character name gives way last now runs under an `18rem` cap, since under the default that name ellipsizes at the cap. On v0.194.0 the unset runs fail (the name is 288px wide at 1440, and "Riverside Handmade Fences" is not cut at 1280). Not covered: a real host.
+  Features affected: shell
+
 ## v0.194.0
 
 Minor release, a **changed default**: the breadcrumb trail shows its root once, so the dashboard has no trail and a page under it reads home icon › the page. Also a setting that names the dashboard, and a visibility callback on navigation links. Config: `kit.dashboard.label` (new). No ViewModel shape, route or migration changes.
