@@ -117,9 +117,15 @@ try {
     ] as $provider) {
         $app->register($provider);
     }
+    [$hideReports, $askedIn] = [false, []];
     // Two pages an app adds to the primary navigation, Reports before Projects; Reports and the dashboard are for owners and admins, Reports for owners only.
     $app->make(Registry::class)->capabilities(['workspace.reports', 'workspace.projects'])->abilities(['reports.read' => 'workspace.reports', 'projects.read' => 'workspace.projects'])
-        ->navigation('reports.read', 'Reports', 'reports', order: 5)->placeholder('workspaces.reports.index', 'reports', 'reports.read', 'Reports', 'Reports on the workspace.')
+        // Reports carries a `visible` callback, off until a check turns it on for the owner: landing skips a link the bar hides.
+        ->navigation('reports.read', 'Reports', 'reports', order: 5, visible: function (object $user, Tey\Concierge\Contracts\Workspace $in) use (&$hideReports, &$askedIn): bool {
+            $askedIn[] = (int) $in->id;
+
+            return ! ($hideReports && $user->email === 'owner@example.test');
+        })->placeholder('workspaces.reports.index', 'reports', 'reports.read', 'Reports', 'Reports on the workspace.')
         ->navigation('projects.read', 'Projects', 'projects', order: 10)->placeholder('workspaces.projects.index', 'projects', 'projects.read', 'Projects', 'The workspace\'s projects.')
         ->permission('reports.view', ['owner'], 'workspace.reports', ['reports.read'])
         ->permission('dashboard.view', ['owner', 'admin'], 'workspace.dashboard', ['dashboard.read']);
@@ -224,6 +230,10 @@ try {
         httpCheck(($seen = $request('owner', '/@acme')) === [302, 'https://kit.test/reports'], 'dashboard off: the root opens the first primary navigation page ('.json_encode($seen).')');
         httpCheck(($seen = $request('admin', '/@acme')) === [302, 'https://kit.test/@acme/projects'], 'dashboard off: a viewer who may not open the first page goes to the first one they may open, in the full form for someone in two workspaces ('.json_encode($seen).')');
         httpCheck(($seen = $request('owner', '/@acme/reports'))[0] === 200, 'the page the root opens answers ('.json_encode($seen).')');
+        // The bar hides Reports from the owner through its `visible` callback, so the root opens the next page instead, as the bar and the switcher would.
+        [$hideReports, $askedIn] = [true, []];
+        httpCheck(($seen = $request('owner', '/@acme')) === [302, 'https://kit.test/projects'] && $askedIn !== [] && array_unique($askedIn) === [(int) $workspace->id], 'dashboard off: a first page whose `visible` callback hides it from the viewer is skipped, the callback asked in this workspace ('.json_encode([$seen, $askedIn]).')');
+        $hideReports = false;
         httpCheck(($seen = $request('member', '/@acme'))[0] === 403, 'dashboard off: a viewer whose role lacks dashboard.read is still refused, not redirected ('.json_encode($seen).')');
         httpCheck(($seen = $request('outsider', '/@acme'))[0] === 404, 'dashboard off: a non-member is still refused ('.json_encode($seen).')');
         httpCheck(($seen = $request('owner', '/@acme', json: true))[0] === 404, 'dashboard off: a JSON client is refused as before, not redirected ('.json_encode($seen).')');

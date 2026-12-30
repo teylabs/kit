@@ -67,6 +67,20 @@ Browser checks: `browser/run.mjs` (`shell.html?module=1&toasts&notices`, light a
 
 **Module width.** `Registry::moduleWidth('billing', 'lg')` declares a module's page width once. Each of its tab pages' `<Page>` takes it (from `layout.width`) unless the page sets a width prop, which wins. Sibling tabs therefore line up without each repeating the width. A nested module's width applies on its pages; otherwise the section's applies. With none declared, nothing changes.
 
+## Navigation links
+
+`Registry::navigation($ability, $label, $suffix, …)` adds a link to the bar (`slot: 'primary'`) or the account menu (`'user-menu'`), shown to whoever holds the ability in the workspace being drawn. Capabilities and abilities are per workspace, so they cannot hide a link from owners while crew keep it. `visible` can:
+
+```php
+$registry->navigation('shifts.read', 'My shifts', 'shifts', visible: fn (User $user, Workspace $workspace): bool => ! $user->hasRole('owner'));
+```
+
+The callback runs on every request, inside each workspace the link is drawn for (its tenant and permission team, so a role check reads that workspace's role), and only after the ability passes: a viewer without the ability is never asked. Anything but `true` hides the link, and without a callback the link shows, as before. Where landing in a workspace goes when the dashboard is off (its first navigation page) and the switcher's links skip a link it hides, so all three agree. On a host without workspaces there is no workspace to ask it with, so a link with a callback is hidden there (fail closed). It decides the menu only: the page still answers anyone who holds its ability. A callback that throws breaks the shell's render for that request (the page errors, it isn't hidden), so keep it to a role or flag check. `composer test:module-tabs`, `test:workspace-root` and `test:session-ui-core` cover it.
+
+## The trail's root
+
+Every trail starts at the home icon, which opens the workspace's dashboard. The root shows once: the dashboard itself has no trail (it is top level), nor has a host's own page at `/` that is its trail's only crumb, and a page parented on the dashboard reads home icon › the page, with no "Dashboard" crumb after the icon. A crumb that points at the same address as the icon is left out of `layout.breadcrumbs`; with `breadcrumbs="bar"` the dashboard has no bar trail. Document titles and the "Back to …" strip are unchanged ("Billing · Dashboard · Acme"). `composer test:module-tabs` covers it.
+
 ## Breakout pages
 
 A breakout page (a route's `->defaults('kit.breakout', true)`, or a ViewModel's `breaksOut()`) shows a banded "Back to <parent>" strip, derived from its breadcrumb parent, in place of the trail. With `'with-trail'` instead of `true` (from the route default or `breaksOut()`), it keeps the whole trail as well, with the strip under it, so a deep page can still go straight to any ancestor.

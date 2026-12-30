@@ -23,6 +23,17 @@ use Tey\Kit\Features\Workspaces\WorkspaceUrl;
 /** A workspace's home: where sign-in lands. The registered widgets the viewer may see, or an empty state when there are none. */
 class DashboardController
 {
+    /** What the dashboard is called: its navigation link, its breadcrumb (and so its document title) and its eyebrow. `kit.dashboard.label`, "Dashboard" by default. */
+    public static function label(): string
+    {
+        $label = config('kit.dashboard.label', 'Dashboard');
+        if (! is_string($label) || trim($label) === '') {
+            throw new RuntimeException('kit.dashboard.label must be a non-empty string, '.get_debug_type($label).' given.');
+        }
+
+        return trim($label);
+    }
+
     public function show(Request $request, int $workspace): mixed
     {
         $user = $request->user();
@@ -64,7 +75,7 @@ class DashboardController
 
         $actions = app(Registry::class)->dashboardActions();
         // Rendered here, inside the tenant context: a list's deferred rows load in the partial request that asks for them, and must see this workspace.
-        return Inertia::render($component, new DashboardViewModel('Dashboard', (string) Workspaces::required()->name, 'Open settings', WorkspaceUrl::to($workspace, 'settings', 'session-ui', $request), $this->greeting($request, $user), $resolved['widgets'], $resolved['lists'], (string) config('kit.dashboard.aside', 'narrow'), mergeWidgets: $only !== null, actions: $actions !== null ? $actions($request) : []))->toResponse($request);
+        return Inertia::render($component, new DashboardViewModel(self::label(), (string) Workspaces::required()->name, 'Open settings', WorkspaceUrl::to($workspace, 'settings', 'session-ui', $request), $this->greeting($request, $user), $resolved['widgets'], $resolved['lists'], (string) config('kit.dashboard.aside', 'narrow'), mergeWidgets: $only !== null, actions: $actions !== null ? $actions($request) : []))->toResponse($request);
     }
 
     /**

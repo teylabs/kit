@@ -449,17 +449,20 @@ final class Registry
      * that lists the registered settings sections. `group` and `order` sort links
      * within a slot (lower first, then registration order). `active` marks the link current: a pattern on the path under the workspace
      * (`cases*`), or a list of them for a module that spans several prefixes; an entry `route:<name pattern>` (`route:trips.entries.*`)
-     * matches the current route's name instead. It defaults to the suffix and everything below it.
+     * matches the current route's name instead. It defaults to the suffix and everything below it. `visible` hides the link from some of those who hold
+     * the ability: asked per request, inside each workspace the link is drawn for, with the viewer and that workspace (`fn (User $user, Workspace $workspace):
+     * bool`, so it can read their role there); anything but true hides it. It decides the menu only, not access: the page still answers whoever holds the ability.
      *
      * @param  string|list<string>|null  $active
+     * @param  ?Closure(object, \Tey\Concierge\Contracts\Workspace): bool  $visible
      */
-    public function navigation(string $ability, string $label, string $suffix, string $slot = 'primary', string $group = 'workspace', int $order = 0, string|array|null $active = null): self
+    public function navigation(string $ability, string $label, string $suffix, string $slot = 'primary', string $group = 'workspace', int $order = 0, string|array|null $active = null, ?Closure $visible = null): self
     {
         self::validateActive($active);
         if (! in_array($slot, ['primary', 'user-menu'], true)) {
             throw new RuntimeException('Unknown navigation slot: '.$slot);
         }
-        $this->navigation[] = ['ability' => $ability, 'label' => $label, 'suffix' => $suffix, 'group' => $group, 'order' => $order, 'active' => $active, 'slot' => $slot];
+        $this->navigation[] = ['ability' => $ability, 'label' => $label, 'suffix' => $suffix, 'group' => $group, 'order' => $order, 'active' => $active, 'slot' => $slot, 'visible' => $visible];
 
         return $this;
     }
@@ -1544,7 +1547,7 @@ final class Registry
         return array_column($indexed, 1);
     }
 
-    /** @return list<array{ability: string, label: string, suffix: string, group: string, order: int, active: string|list<string>|null, slot: string}> Sorted by order, then registration. */
+    /** @return list<array{ability: string, label: string, suffix: string, group: string, order: int, active: string|list<string>|null, slot: string, visible: ?Closure}> Sorted by order, then registration. */
     public function navigationLinks(): array
     {
         $indexed = array_map(null, array_keys($this->navigation), $this->navigation);

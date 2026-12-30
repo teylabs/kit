@@ -594,7 +594,9 @@ try {
             [$status, $body] = $send($ada, 'GET', str_replace('{workspace}', 'northwind', $path), ['kit' => ['workspace' => $northwind->id]]);
             if ($status === 200 && isset($body['component'])) {
                 $rendered[] = $route->uri();
-                centreCheck(($body['props']['layout']['breadcrumbs'][0]['home'] ?? false) === true, 'live: '.$path.' ('.$body['component'].') has a trail that starts at home ('.json_encode($crumbs($body)).')');
+                // The workspace's root (the dashboard) is top level: no trail. Every other page's starts at home.
+                $root = Tey\Kit\Features\SessionUi\SessionUiPageLayouts::isHome($path);
+                centreCheck($root ? ($body['props']['layout']['breadcrumbs'] ?? null) === [] : ($body['props']['layout']['breadcrumbs'][0]['home'] ?? false) === true, 'live: '.$path.' ('.$body['component'].') has '.($root ? 'no trail, as the root' : 'a trail that starts at home').' ('.json_encode($crumbs($body)).')');
 
                 continue;
             }

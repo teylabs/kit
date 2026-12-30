@@ -117,7 +117,7 @@ try {
         'session' => ['driver' => 'array', 'lifetime' => 120, 'cookie' => 's', 'path' => '/', 'domain' => null, 'secure' => false, 'http_only' => true, 'same_site' => 'lax', 'partitioned' => false, 'lottery' => [0, 100], 'expire_on_close' => false, 'encrypt' => false, 'files' => $base.'/storage'],
         'view' => ['paths' => [], 'compiled' => $base.'/storage/framework/views'],
         'database' => ['default' => 'testing', 'connections' => ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]],
-        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.search' => true]],
+        'kit' => ['app_id' => null, 'features' => ['core', 'workspaces', 'access', 'settings', 'session-ui', 'workspace-ui'], 'models' => ['user' => HttpUser::class], 'capabilities' => ['workspace.settings' => true, 'workspace.dashboard' => true, 'workspace.search' => true], 'dashboard' => ['label' => 'Overview']],
         'concierge' => ['invitations' => ['deliver' => true]], 'queue' => ['default' => 'sync', 'connections' => ['sync' => ['driver' => 'sync']]], 'mail' => ['default' => 'array', 'mailers' => ['array' => ['transport' => 'array']], 'from' => ['address' => 'kit@example.test', 'name' => 'Kit']],
         'logging' => ['default' => 'null', 'channels' => ['null' => ['driver' => 'monolog', 'handler' => NullHandler::class]]],
     ]));
@@ -360,12 +360,27 @@ try {
         return [$status, count($queries), $page['props']['shell'] ?? []];
     };
     [$status, $one, $shell] = $shellPage();
-    httpCheck($status === 200 && array_column($shell['navigation'] ?? [], 'label') === ['People', 'Dashboard', 'Settings'], 'one workspace: her direct grant shows People, then Dashboard and Settings ('.json_encode(array_column($shell['navigation'] ?? [], 'label')).')');
-    // The dashboard's eyebrow, the small label above its greeting, is the word the menu names the page by: the shell's current link on the dashboard.
+    httpCheck($status === 200 && array_column($shell['navigation'] ?? [], 'label') === ['People', 'Overview', 'Settings'], 'one workspace: her direct grant shows People, then the dashboard (kit.dashboard.label "Overview") and Settings ('.json_encode(array_column($shell['navigation'] ?? [], 'label')).')');
+    // kit.dashboard.label names the dashboard everywhere: its menu link (the shell's current link on it), its eyebrow (the stub binds it to `title`) and
+    // its breadcrumb, which the document title reads.
     [, $dashboard] = $send($sam, '/@switch-home');
-    preg_match('/<Page\b[^>]*\seyebrow="([^"]*)"/', (string) file_get_contents(dirname(__DIR__).'/resources/features/workspace-ui/pages/Workspace/Dashboard/Page.vue.stub'), $eyebrow);
+    $stub = (string) file_get_contents(dirname(__DIR__).'/resources/features/workspace-ui/pages/Workspace/Dashboard/Page.vue.stub');
     $menu = array_column(array_filter($dashboard['props']['shell']['navigation'] ?? [], fn (array $link): bool => $link['current']), 'label');
-    httpCheck(($dashboard['component'] ?? null) === 'Workspace/Dashboard/Page' && $menu === ['Dashboard'] && ($eyebrow[1] ?? null) === $menu[0], 'the dashboard\'s eyebrow above its greeting is the menu\'s label for it ('.json_encode([$eyebrow[1] ?? null, $menu]).')');
+    $named = [$menu, $dashboard['props']['title'] ?? null, $dashboard['props']['layout']['documentTitle'] ?? null];
+    httpCheck(($dashboard['component'] ?? null) === 'Workspace/Dashboard/Page' && $menu === ['Overview'] && ($named[1] ?? null) === 'Overview' && preg_match('/<Page\b[^>]*\s:eyebrow="title"/', $stub) === 1 && ! str_contains($stub, 'eyebrow="Dashboard"') && str_starts_with((string) $named[2], 'Overview · '), 'kit.dashboard.label is the dashboard\'s menu link, its eyebrow (the stub\'s `:eyebrow="title"`) and its document title ('.json_encode($named).')');
+    $refused = function (mixed $label) use ($config): bool {
+        $config->set('kit.dashboard.label', $label);
+        try {
+            Tey\Kit\Features\SessionUi\Http\DashboardController::label();
+
+            return false;
+        } catch (RuntimeException $exception) {
+            return str_contains($exception->getMessage(), 'kit.dashboard.label');
+        } finally {
+            $config->set('kit.dashboard.label', 'Overview');
+        }
+    };
+    httpCheck($refused('  ') && $refused(['Overview']) && $refused(null), 'a blank or non-string kit.dashboard.label fails, naming the key, rather than drawing an empty link');
     httpCheck(($shell['switcher']['choices'] ?? null) === [['id' => (int) $home->id, 'name' => 'Switch Home', 'slug' => 'switch-home', 'current' => true]] && ($shell['switcher']['landings'] ?? null) === '/me/switcher' && ($shell['workspace']['url'] ?? null) === '/people', 'one workspace: the switcher lists it by id, name and slug, with no link; the bar names it with its first page ('.json_encode([$shell['switcher'] ?? null, $shell['workspace']['url'] ?? null]).')');
     // An admin, on the plan: People first. A member, on the plan: no People (Home's grant is Home's alone). A member off the plan: no Dashboard, so Settings.
     // An admin on the plan, with the workspace's settings capability off and the dashboard off for her alone: nothing to open, so unavailable.
@@ -437,7 +452,7 @@ try {
     $unmemoized = collect(app(PageShell::class)->landings($request))->mapWithKeys(fn (?string $url, int $id): array => [$names[$id] => $url])->all();
     httpCheck($status === 200 && $loaded === 200 && $opened === ['Grant Mixed' => '/@grant-mixed/audit', 'Grant Global' => '/@grant-global/audit', 'Grant Direct' => '/@grant-direct/billing', 'Grant Scoped' => '/@grant-scoped/reports', 'Grant Role' => '/@grant-role/files'], 'a global role, a direct permission, a workspace\'s own role and a role grant each open their workspace\'s first page; another workspace\'s role does not ('.json_encode($opened).')');
     httpCheck($opened === $unmemoized, 'the switcher\'s links match the shell read without the request memo, workspace by workspace ('.json_encode($unmemoized).')');
-    httpCheck(array_column($page['props']['shell']['navigation'], 'label') === ['Audit', 'Billing', 'Reports', 'Files', 'Dashboard', 'Settings'] && ($page['props']['shell']['workspace']['url'] ?? null) === '/@grant-mixed/audit', 'Grant Mixed\'s own navigation holds every kind at once ('.json_encode(array_column($page['props']['shell']['navigation'], 'label')).')');
+    httpCheck(array_column($page['props']['shell']['navigation'], 'label') === ['Audit', 'Billing', 'Reports', 'Files', 'Overview', 'Settings'] && ($page['props']['shell']['workspace']['url'] ?? null) === '/@grant-mixed/audit', 'Grant Mixed\'s own navigation holds every kind at once ('.json_encode(array_column($page['props']['shell']['navigation'], 'label')).')');
 
     // A role or grant written mid-request empties the request's permission sets, under whatever names the tables carry: spatie's configured names (also
     // schema-qualified), with the connection's table prefix, as each grammar writes them. (a) Every write form each grammar compiles for each of spatie's

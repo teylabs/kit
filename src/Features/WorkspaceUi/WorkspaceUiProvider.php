@@ -22,6 +22,7 @@ use Tey\Kit\Features\SessionUi\Dashboard\PeopleWidget;
 use Tey\Kit\Features\SessionUi\Dashboard\SetupWidget;
 use Tey\Kit\Features\SessionUi\Dashboard\YouWidget;
 use Tey\Kit\Features\SessionUi\HiddenGrants;
+use Tey\Kit\Features\SessionUi\Http\DashboardController;
 use Tey\Kit\Features\SessionUi\Notifications\ReplaceConciergeInvitation;
 use Tey\Kit\Features\SessionUi\PageShell;
 use Tey\Kit\Features\SessionUi\PlaceholderRoutes;
@@ -47,7 +48,7 @@ final class WorkspaceUiProvider extends ServiceProvider implements Contributes
         // The invitation link is a focus page, as it was under session-ui.
         $registry->focusRoutes('invitations.*');
         $registry->routes(__DIR__.'/routes/workspace.php', 'web', $routes)
-            ->navigation('dashboard.read', 'Dashboard', '', order: -10, active: '')
+            ->navigation('dashboard.read', DashboardController::label(), '', order: -10, active: '')
             ->abilities(['dashboard.read' => 'workspace.dashboard', 'members.manage' => 'workspace.settings', Searches::ABILITY => 'workspace.search'])
             // Global search is opt-in: workspace.search is off until `kit.capabilities` (or an operator, per workspace) switches it on.
             // members.manage is gated on workspace.settings, so workspace-ui declares it too: a host without the settings feature still has People.

@@ -406,6 +406,52 @@ try {
     }
     check($threw !== null && str_contains($threw, "'secondary'"), 'moduleVariant() refuses anything but secondary, naming it');
 
+    // The root shows once: the home icon already opens the dashboard, so the dashboard has no trail of its own (it is top level) and a page under it is the
+    // icon › the page, with no "Dashboard" crumb between. The document titles still name the dashboard as before.
+    $trail = fn (string $path): array => array_map(fn (array $crumb): array => [$crumb['label'], $crumb['home'], $crumb['current']], $billing('owner', $path)['layout']['breadcrumbs'] ?? [['missing', false, false]]);
+    check($trail('') === [], 'the dashboard has no trail (got '.json_encode($trail('')).')');
+    check($trail('billing') === [['Kit', true, false], ['Billing', false, true]], 'a page under the dashboard is the home icon › the page, no Dashboard crumb (got '.json_encode($trail('billing')).')');
+    check($trail('billing/invoices') === [['Kit', true, false], ['Billing', false, false], ['Invoices', false, true]], 'a deeper page keeps its own ancestors, still no Dashboard crumb (got '.json_encode($trail('billing/invoices')).')');
+    check($trail('settings') === [['Kit', true, false], ['Settings', false, true]], 'a page whose parent is the home is unchanged (got '.json_encode($trail('settings')).')');
+    // A root that is its trail's only crumb: the kit's own "/" always redirects, so this is a host's landing at "/" that roots its own trail (kit.home moved).
+    // It is the current page at the root, so it shows no trail either.
+    $app['router']->middleware('web')->get('/', fn () => Inertia\Inertia::render('Landing', ['layout' => (new class extends Tey\Kit\Features\Core\ViewModels\PageViewModel {
+        public function title(): string { return 'Welcome'; }
+    })->layout()]))->name('app.landing')->breadcrumb('Welcome');
+    $app['router']->getRoutes()->refreshNameLookups();
+    Auth::guard('web')->setUser($people['owner']);
+    $landing = Request::create('https://kit.test/', 'GET', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+    $landing->setUserResolver(fn () => $people['owner']);
+    $app->instance('request', $landing);
+    $landed = json_decode((string) $app['router']->dispatch($landing)->getContent(), true)['props']['layout'] ?? null;
+    check(($landed['breadcrumbs'] ?? null) === [], 'a page at "/" that is its own trail\'s only crumb, the current root, has no trail (got '.json_encode($landed['breadcrumbs'] ?? null).')');
+    $titles = [$billing('owner', '')['layout']['documentTitle'] ?? null, $billing('owner', 'billing')['layout']['documentTitle'] ?? null];
+    check($titles === ['Dashboard · Kit', 'Billing · Dashboard · Kit'], 'the document titles are unchanged (got '.json_encode($titles).')');
+
+    // A navigation link's `visible` callback: asked per request, inside the workspace, with the viewer and that workspace, so an app can hide a link from
+    // owners that crew keep, though both hold its ability. Anything but true hides it; the page itself still opens.
+    $asked = [];
+    $app->make(Registry::class)->navigation('dashboard.read', 'Rota', 'billing', order: 5, visible: function (object $user, Tey\Concierge\Contracts\Workspace $in) use (&$asked): bool {
+        $asked[] = [$user->email, (int) $in->id];
+
+        return ! $user->hasRole('owner');
+    })->navigation('dashboard.read', 'Truthy', 'accounts', order: 6, visible: fn (): string => 'yes');
+    $labels = fn (string $who): array => array_column(json_decode($page($who, 'billing')[1], true)['props']['shell']['navigation'] ?? [], 'label');
+    check(! in_array('Rota', $labels('owner'), true) && in_array('Rota', $labels('admin'), true) && in_array('Rota', $labels('member'), true), 'a link whose callback says no is gone from the owner\'s menu; the admin and member, holding the same ability, keep it (owner '.json_encode($labels('owner')).')');
+    check($asked !== [] && array_unique(array_column($asked, 1)) === [(int) $workspace->id], 'the callback is given the viewer and the workspace the link is drawn in (got '.json_encode($asked).')');
+    check(! in_array('Truthy', $labels('member'), true), 'a callback that returns anything but true hides the link');
+    check($page('owner', 'billing')[0] === 200, 'hiding a link hides only the link: the owner still opens the page');
+    // The ability comes first: a link behind members.manage never asks its callback for a member, who lacks it.
+    $managers = [];
+    $app->make(Registry::class)->navigation('members.manage', 'Roster', 'accounts', order: 7, visible: function (object $user) use (&$managers): bool {
+        $managers[] = $user->email;
+
+        return true;
+    });
+    $memberLabels = $labels('member');
+    check(! in_array('Roster', $memberLabels, true) && ! in_array('member@example.test', $managers, true), 'a member without members.manage gets no Roster link, and its callback is never asked for them (asked for '.json_encode($managers).')');
+    check(in_array('Roster', $labels('admin'), true) && in_array('admin@example.test', $managers, true), 'an admin, who holds members.manage, is asked and keeps it');
+
     echo "Module tab checks on SQLite memory with real Concierge, spatie teams and Pennant; Inertia JSON through router dispatch without the global middleware stack. No browser here: <Page> drawing the tabs is browser/run.mjs's.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'FAIL '.$error->getMessage()."\n".$error->getTraceAsString()."\n");

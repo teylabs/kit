@@ -62,7 +62,7 @@ WorkspaceRoutes::define(function (bool $full) use ($home): void {
     // The full form only: the short form's root is "/", the home route, which serves the dashboard for a user with one workspace.
     if ($full) {
         Route::controller(DashboardController::class)->group(function () use ($full, $home): void {
-            WorkspaceRoutes::page(Route::get('', 'show'), $full, 'session-ui', 'workspaces.dashboard.index', 'Dashboard', $home);
+            WorkspaceRoutes::page(Route::get('', 'show'), $full, 'session-ui', 'workspaces.dashboard.index', fn (): string => DashboardController::label(), $home);
         });
     }
     // A dashboard widget's Sort by choice, kept per person, workspace and widget (WidgetSortController); the card's own order key is checked against the widget.

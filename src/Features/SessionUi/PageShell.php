@@ -278,7 +278,7 @@ final class PageShell implements ShellSource
             $module = Workspaces::run($workspace, function () use ($workspace, $user, $request): ?array {
                 $primary = [];
                 foreach (app(Registry::class)->navigationLinks() as $link) {
-                    if ($link['slot'] === 'primary' && $this->may($user, $link['ability'])) {
+                    if ($link['slot'] === 'primary' && $this->shows($user, $workspace, $link)) {
                         $primary[] = ['label' => $link['label'], 'suffix' => $link['suffix'], 'current' => $this->active($request, $workspace, $link)];
                     }
                 }
@@ -305,7 +305,7 @@ final class PageShell implements ShellSource
             $allowed = ['primary' => [], 'user-menu' => [], 'settings' => null, 'module' => null, 'search' => null];
             $primary = [];
             foreach (app(Registry::class)->navigationLinks() as $link) {
-                if ($this->may($user, $link['ability'])) {
+                if ($this->shows($user, $workspace, $link)) {
                     $url = WorkspaceUrl::to($workspace, $link['suffix'], null, $request);
                     $allowed[$link['slot']][] = ['label' => $link['label'], 'url' => $url, 'current' => $this->active($request, $workspace, $link), 'group' => $link['group']];
                     if ($link['slot'] === 'primary') {
@@ -381,6 +381,16 @@ final class PageShell implements ShellSource
         return app(Registry::class)->adopts('workspaces') && RequestMemo::account($user)->isActive() && $user->conciergeHasVerifiedEmail();
     }
 
+    /**
+     * Whether a navigation link is in the viewer's menu here: they hold its ability, and its `visible` callback, if any, returns true for them and this workspace.
+     *
+     * @param  array{ability: string, visible: ?Closure}  $link
+     */
+    private function shows(object $user, Workspace $workspace, array $link): bool
+    {
+        return $this->may($user, $link['ability']) && ($link['visible'] === null || ($link['visible'])($user, $workspace) === true);
+    }
+
     /** Whether the viewer holds the ability here; the refusals a navigation link can meet hide it, anything else is an error. */
     private function may(object $user, string $ability): bool
     {
@@ -416,7 +426,8 @@ final class PageShell implements ShellSource
         $slots = ['primary' => [], 'user-menu' => []];
         $path = trim($request->decodedPath(), '/');
         foreach (app(Registry::class)->navigationLinks() as $link) {
-            if (! Gate::forUser($user)->allows($link['ability'])) {
+            // A `visible` callback is asked with a workspace, and there is none here: the link is hidden (fail closed).
+            if ($link['visible'] !== null || ! Gate::forUser($user)->allows($link['ability'])) {
                 continue;
             }
             $slots[$link['slot']][] = ['label' => $link['label'], 'url' => '/'.ltrim($link['suffix'], '/'), 'current' => self::matches($link, $path, $request->route()?->getName()), 'group' => $link['group']];

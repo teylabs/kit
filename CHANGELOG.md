@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Minor release, a **changed default**: the breadcrumb trail shows its root once, so the dashboard has no trail and a page under it reads home icon › the page. Also a setting that names the dashboard, and a visibility callback on navigation links. Config: `kit.dashboard.label` (new). No ViewModel shape, route or migration changes.
+
+Features affected: core (`Registry::navigation()`), workspaces (`FirstPage`), session-ui (`SessionUiPageLayouts`, `PageShell`, `DashboardController`) and workspace-ui (re-pinned `sha256:b4f2199e…8271b410` → `sha256:340ca4b3…c95f7a`: `Workspace/Dashboard/Page.vue` takes its eyebrow from `title`).
+
+### Changed
+
+- **The trail's root no longer shows twice.** The home icon opens the workspace's dashboard, and the dashboard's own crumb sat right after it, so a page parented on the dashboard read home icon › Dashboard › the page, and the dashboard itself showed the icon (with `breadcrumbs="bar"`, icon › Dashboard). A crumb at the same address as a home root is now left out of `layout.breadcrumbs`, and on the root itself (the dashboard, or a host's own page at `/` that is its trail's only crumb; the kit's `/` always redirects) the trail is empty: top level, no trail. A page parented on the dashboard reads home icon › the page; deeper pages keep their own ancestors. Document titles ("Billing · Dashboard · Acme") and the "Back to …" strip are unchanged.
+  What apps do: `composer update tey/kit`. Nothing to change in a page. A browser test that expects a "Dashboard" crumb, or the home icon on the dashboard, now finds neither; the dashboard keeps its 20px spacer, so its heading sits where it did.
+  Checked by `composer test:module-tabs`: the dashboard's trail is empty, `/billing` (parented on the dashboard) is home › Billing, `/billing/invoices` is home › Billing › Invoices, Settings (parented on home) is unchanged, a host page at `/` rooting its own trail has none, and the dashboard's and Billing's document titles are as before. On v0.193.2 the dashboard's trail is `[home]` and Billing's is home › Dashboard › Billing. Not covered: a real host's own trails.
+  Features affected: session-ui
+
+### Added
+
+- **`kit.dashboard.label` names the dashboard.** "Dashboard" was written in three places: the navigation link, the route's breadcrumb (and so the document title) and the page's eyebrow. One setting now covers all three, "Dashboard" by default. A blank or non-string value fails at boot, naming the key.
+  What apps do: set `'dashboard' => [..., 'label' => 'Overview']` in `config/kit.php` to rename it. An app with its own copy of the dashboard page takes it again (`php artisan kit:scaffold workspace-ui --diff --only=resources/js/pages/Workspace/Dashboard/Page.vue`, or `--force` it if never edited), or changes `eyebrow="Dashboard"` to `:eyebrow="title"`; without that its eyebrow keeps saying "Dashboard".
+  Checked by `composer test:workspace-chooser`: on a host with the label "Overview", the shell's links read People, Overview, Settings, the dashboard's current link, `title` prop and document title ("Overview · Kit") say Overview, the stub binds `:eyebrow="title"`, and a blank, array or null label fails naming `kit.dashboard.label`. On v0.193.2 the links read Dashboard. Not covered: translations (the label is one string, not per locale).
+  Features affected: session-ui, workspace-ui
+- **Navigation links can be hidden per viewer.** Capabilities and abilities are per workspace, so an app couldn't hide a link from owners while crew keep it. `Registry::navigation()` takes `visible: fn (User $user, Workspace $workspace): bool`, asked on every request inside each workspace the link is drawn for (its tenant and permission team, so a role check reads that workspace's role), only after the ability passes (a viewer without it is never asked); anything but `true` hides it. Without it the link shows, as before. The bar, the switcher's links and a workspace's first page (where `/@workspace` goes with the dashboard off) all skip a hidden link. On a host without workspaces there is no workspace to ask with, so a link with a callback is hidden there (fail closed). It decides the menu only: the page still answers whoever holds the ability. A callback that throws breaks the shell's render for that request.
+  What apps do: nothing, unless you want it. A test that compares `navigationLinks()` entries whole now finds a `visible` key (null).
+  Checked by `composer test:module-tabs`: a link whose callback says no to owners is gone from the owner's bar and kept by the admin and the member, who hold the same ability; the callback gets the viewer and the workspace it is drawn in; a callback returning `'yes'` hides its link; the owner still opens the page; and a link behind `members.manage` never asks its callback for a member, only for the admin. `composer test:workspace-root`: with the dashboard off, `/@acme` skips a first page whose callback hides it and opens the next, the callback asked in that workspace. `composer test:session-ui-core`: on a host without workspaces a link with a callback is in neither the bar nor the account menu. On v0.193.2 `visible:` is an unknown named argument. Not covered: the user menu slot in a browser.
+  Features affected: core, session-ui, workspaces
+
 ## v0.193.3
 
 Patch release: the workspace switcher's cap is a theme token. Its default is unchanged, so nothing moves on upgrade. No ViewModel, route, config or migration changes.

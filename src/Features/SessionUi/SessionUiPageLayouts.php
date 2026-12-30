@@ -38,9 +38,11 @@ final class SessionUiPageLayouts implements PageLayouts
 
     public function layout(string $title, ?string $section, ?NavigationHeader $navigationHeader = null): PageLayout
     {
-        $breadcrumbs = $this->breadcrumbs();
-        // A page with no trail (a guest page, an error, an ad-hoc page) names itself: its title is the document title's page label.
-        if ($breadcrumbs === [] && $title !== '' && ! is_string($this->request->attributes->get('kit.page_title'))) {
+        $crumbs = $this->crumbs();
+        $breadcrumbs = $this->breadcrumbs($crumbs);
+        // A page with no trail (a guest page, an error, an ad-hoc page) names itself: its title is the document title's page label. The home page has a
+        // trail and shows none, so it keeps its crumb's label.
+        if ($crumbs === [] && $title !== '' && ! is_string($this->request->attributes->get('kit.page_title'))) {
             PageTitle::name($title, $this->request);
         }
 
@@ -87,15 +89,34 @@ final class SessionUiPageLayouts implements PageLayouts
         return [new NavGroup($module['label'], $items($module['items']), variant: $module['variant'] ?? null), ...(isset($module['child']) ? [new NavGroup($module['child']['label'], $items($module['child']['items']), true)] : [])];
     }
 
-    /** @return list<Breadcrumb> an error page's is empty: its route's models may never have bound (ErrorPage) */
-    private function breadcrumbs(): array
+    /** @return list<array<string, mixed>> gretel's trail for the page; an error page's is empty: its route's models may never have bound (ErrorPage) */
+    private function crumbs(): array
     {
         $route = $this->request->route();
         if ($route === null || ErrorPage::is($this->request) || $route->getName() === null || ! Route::hasMacro('breadcrumbs')) {
             return [];
         }
 
-        $crumbs = array_values($route->breadcrumbs()->jsonSerialize());
+        return array_values($route->breadcrumbs()->jsonSerialize());
+    }
+
+    /**
+     * The trail as the page shows it. The root shows once: a home root (the icon) already opens the workspace's root, so a later crumb at that same address (the
+     * dashboard under it) is left out, and on the root itself (the dashboard, or the home route that serves it) there is no trail at all, since it is top level.
+     *
+     * @param  list<array<string, mixed>>  $crumbs
+     * @return list<Breadcrumb>
+     */
+    private function breadcrumbs(array $crumbs): array
+    {
+        if ($crumbs !== [] && self::isHome((string) $crumbs[0]['url'])) {
+            $root = self::path((string) $crumbs[0]['url']);
+            $again = array_filter(array_slice($crumbs, 1), fn (array $crumb): bool => self::path((string) $crumb['url']) === $root);
+            if (array_filter(count($crumbs) === 1 ? $crumbs : $again, fn (array $crumb): bool => (bool) $crumb['is_current_page']) !== []) {
+                return [];
+            }
+            $crumbs = [$crumbs[0], ...array_values(array_diff_key(array_slice($crumbs, 1), $again))];
+        }
 
         return array_values(array_map(function (array $crumb, int $index): Breadcrumb {
             $breadcrumb = new Breadcrumb((string) $crumb['title'], $crumb['url'], (bool) $crumb['is_current_page'], $index === 0 && self::isHome((string) $crumb['url']));
@@ -111,9 +132,14 @@ final class SessionUiPageLayouts implements PageLayouts
     /** Whether a crumb's URL is the app's or a workspace's root (`/`, `/@slug`): by path, since gretel's URLs are absolute (`https://host/@slug`). */
     public static function isHome(string $url): bool
     {
-        $path = parse_url($url, PHP_URL_PATH);
-        $path = is_string($path) && $path !== '' ? $path : '/';
+        return preg_match('#^/(@[^/]+)?$#', self::path($url)) === 1;
+    }
 
-        return preg_match('#^/(@[^/]+)?/?$#', $path) === 1;
+    /** A crumb URL's path, without a trailing slash ("/" for the app's root). */
+    private static function path(string $url): string
+    {
+        $path = rtrim((string) parse_url($url, PHP_URL_PATH), '/');
+
+        return $path === '' ? '/' : $path;
     }
 }

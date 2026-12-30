@@ -108,6 +108,16 @@ app(Registry::class)->widget('app.setup', SetupWidget::class, order: 100); // la
 
 `span()` and `WidgetSpanData` no longer drive the layout. Widgets that still override `span()` keep compiling and it is still sent in the frame, but it is ignored. Migrate by dropping `span()` and setting `region()`: a wide widget (`lg: 8` or more) usually belongs in `main`, a narrow one (`lg: 4`) in `aside`.
 
+## The dashboard's name
+
+`kit.dashboard.label` (in `config/kit.php`, "Dashboard" by default) is what the dashboard is called, in one place: its navigation link, its breadcrumb (and so its document title, "Overview · Acme"), and the eyebrow over its greeting (the page's `title` prop). A blank or non-string value fails when the kit boots, naming the key.
+
+```php
+'dashboard' => ['widgets' => ['you', 'activity', 'people', 'setup'], 'aside' => 'narrow', 'label' => 'Overview'],
+```
+
+An app with its own copy of `pages/Workspace/Dashboard/Page.vue` from before 0.194 has `eyebrow="Dashboard"` written in it: change it to `:eyebrow="title"`, or take the page again with `kit:scaffold workspace-ui --diff --only=resources/js/pages/Workspace/Dashboard/Page.vue`. `composer test:workspace-chooser` covers it.
+
 ## Without a dashboard
 
 An app that turns the dashboard off (`workspace.dashboard`, in `kit.capabilities` or for one workspace): the workspace root opens its first navigation link. `/@{workspace}`, and `/` in the short form, redirect (302) to the first primary navigation page the viewer may open, in navigation order, or to `/me/workspaces` when there is none. Give your page `order` < -10 to make it first (the dashboard's own link is -10):
@@ -299,7 +309,7 @@ A hidden member is absent by URL too: their Change role and Transfer ownership p
 
 ## Frontend
 
-`pages/Workspace/Dashboard/Page.vue` renders the greeting as its heading, under a small "Dashboard" eyebrow (`<Page eyebrow>`, the menu's word for the page, a `<p>` and not a heading), then `Partials/WidgetGrid.vue`, or the empty state when the viewer has no widgets. The grid is a PageGrid `main-aside` (or `main-aside-wide`, from the `aside` prop) with a Stack of cards in each column (see Layout). `Partials/WidgetCard.vue` is the card shell: a [CollectionCard](collection-section.md) built from the widget's frame, with the title, the header actions, then the body, the empty state or the error with Retry, then the see-all footer. An app's widget body is a component in `resources/js/widgets/` that takes a `widget` prop, typed as `WidgetFrame` from `Partials/types.ts` plus its own props.
+`pages/Workspace/Dashboard/Page.vue` renders the greeting as its heading, under a small eyebrow (`<Page :eyebrow="title">`, the menu's word for the page, `kit.dashboard.label`; a `<p>` and not a heading), then `Partials/WidgetGrid.vue`, or the empty state when the viewer has no widgets. The grid is a PageGrid `main-aside` (or `main-aside-wide`, from the `aside` prop) with a Stack of cards in each column (see Layout). `Partials/WidgetCard.vue` is the card shell: a [CollectionCard](collection-section.md) built from the widget's frame, with the title, the header actions, then the body, the empty state or the error with Retry, then the see-all footer. An app's widget body is a component in `resources/js/widgets/` that takes a `widget` prop, typed as `WidgetFrame` from `Partials/types.ts` plus its own props.
 
 An app that still registers its own dashboard component (`Registry::dashboardComponent()`) gets `widgets` and any list props too, and can render `<WidgetGrid>` itself.
 

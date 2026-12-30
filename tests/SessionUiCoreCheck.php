@@ -226,15 +226,17 @@ try {
     Gate::define('app.dashboard', fn () => true);
     Gate::define('app.settings', fn () => true);
     Gate::define('app.admin', fn () => false);
-    $registry->navigation('app.dashboard', 'Dashboard', 'dashboard')->navigation('app.admin', 'Admin', 'admin')->navigation('app.undefined', 'Hidden', 'hidden')->navigation('app.settings', 'Settings', 'settings', 'user-menu');
+    $registry->navigation('app.dashboard', 'Dashboard', 'dashboard')->navigation('app.admin', 'Admin', 'admin')->navigation('app.undefined', 'Hidden', 'hidden')->navigation('app.settings', 'Settings', 'settings', 'user-menu')
+        // A `visible` callback is asked with a workspace; without workspaces there is none, so the link is hidden, even one whose callback would say yes.
+        ->navigation('app.dashboard', 'Crew', 'crew', visible: fn (): bool => true)->navigation('app.settings', 'Crew menu', 'crew-menu', 'user-menu', visible: fn (): bool => true);
     $request = Request::create('https://kit.test/dashboard', 'GET', server: $inertia);
     $request->setUserResolver(fn () => $user);
     $app->instance('request', $request);
     $app['router']->get('dashboard', fn () => 'ok')->name('app.dashboard.page');
     $request->setRouteResolver(fn () => $app['router']->getRoutes()->match($request));
     $navigated = (new PageShell)->forRequest($request)->toArray();
-    check($navigated['navigation'] === [['label' => 'Dashboard', 'url' => '/dashboard', 'current' => true, 'group' => 'workspace']], 'without workspaces the shell lists the registered pages the Gate allows, root-relative and current by path; a denied or undefined ability is absent');
-    check(array_column($navigated['user']['items'], 'label')[0] === 'Settings' && $navigated['user']['items'][0]['url'] === '/settings', 'a registered user-menu link (Settings) joins the account menu');
+    check($navigated['navigation'] === [['label' => 'Dashboard', 'url' => '/dashboard', 'current' => true, 'group' => 'workspace']], 'without workspaces the shell lists the registered pages the Gate allows, root-relative and current by path; a denied or undefined ability is absent, and so is a link with a `visible` callback (fail closed)');
+    check(array_column($navigated['user']['items'], 'label')[0] === 'Settings' && $navigated['user']['items'][0]['url'] === '/settings' && ! in_array('Crew menu', array_column($navigated['user']['items'], 'label'), true), 'a registered user-menu link (Settings) joins the account menu; one with a `visible` callback does not');
 
     // kit.brand.lockup (set in config/brand.php): a path (it has a slash) is the full lockup image, on in both shell sources; `true` and `false` keep their meaning with no image.
     $lockupBefore = getenv('KIT_BRAND_LOCKUP');
