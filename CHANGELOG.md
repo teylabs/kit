@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.194.0
 
 Minor release, a **changed default**: the breadcrumb trail shows its root once, so the dashboard has no trail and a page under it reads home icon › the page. Also a setting that names the dashboard, and a visibility callback on navigation links. Config: `kit.dashboard.label` (new). No ViewModel shape, route or migration changes.
 
