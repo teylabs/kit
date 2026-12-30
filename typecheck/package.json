@@ -44,7 +44,7 @@
   },
   "overrides": {
     "@vue/language-core@2.2.12": {
-      "minimatch": "11.0.12"
+      "minimatch": "11.0.31"
     }
   }
 }
