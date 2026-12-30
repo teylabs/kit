@@ -1,5 +1,6 @@
 import { createInertiaApp } from '@inertiajs/vue3';
 import { createApp, defineComponent, h, reactive, ref } from 'vue';
+import { Settings, Sparkles } from '@lucide/vue';
 import './shell.css';
 import AppearanceToggle from '@/components/Kit/Appearance/AppearanceToggle.vue';
 import Page from '@/components/Kit/Layout/Page.vue';
@@ -36,8 +37,10 @@ if (query.has('dark')) document.documentElement.classList.add('dark');
 if (query.has('bar')) document.documentElement.style.setProperty('--shell-bar', query.get('bar') ?? '');
 if (query.has('blur')) document.documentElement.style.setProperty('--shell-bar-blur', query.get('blur') ?? '');
 if (query.has('subblur')) document.documentElement.style.setProperty('--shell-subbar-blur', query.get('subblur') ?? '');
+// `&switcher-max=<length>` sets the host's `--shell-switcher-max-width`, the workspace name's cap from lg.
+if (query.has('switcher-max')) document.documentElement.style.setProperty('--shell-switcher-max-width', query.get('switcher-max') ?? '');
 const ten = ['Overview', 'Projects', 'Schedules', 'Contacts', 'Invoices', 'Documents', 'Inventory', 'Reports', 'Automations', 'Integrations'];
-const labels = query.get('pages') === 'four' ? ['Dashboard', 'Assignments', 'Notes', 'Settings'] : ten;
+const labels = query.get('pages') === 'four' ? ['Dashboard', 'Assignments', 'Notes', 'Settings'] : query.get('pages') === 'six' ? ['Dashboard', 'Jobs', 'Quotes', 'Customers', 'Invoices', 'Schedule'] : ten;
 const module = query.get('module');
 // `?switch`: two more workspaces in the switcher, whose pages it loads from `landings` (the test answers /me/switcher) when it opens, or on hover or focus.
 const switching = query.has('switch');
@@ -218,7 +221,8 @@ if (appBar) shell.workspace.name = shell.switcher.current.name = shell.switcher.
 // `&no-search`: the viewer may not search this workspace, so the server sends no `shell.search`.
 if (ownBar || query.has('no-search')) shell.search = null;
 const slots = {
-    actions: () => (ownBar ? [h(AppearanceToggle), h('button', { type: 'button', class: 'size-10 rounded-md', 'aria-label': 'Notifications' })] : h(AppearanceToggle)),
+    // `&ask`: an app's Ask button and a settings gear as the actions, in place of the appearance toggle.
+    actions: () => (ownBar ? [h(AppearanceToggle), h('button', { type: 'button', class: 'size-10 rounded-md', 'aria-label': 'Notifications' })] : query.has('ask') ? [h('button', { type: 'button', class: 'flex h-9 items-center gap-1.5 rounded-md border border-current/20 px-3 text-sm font-medium', 'data-shell-ask': '' }, [h(Sparkles, { class: 'size-4', 'aria-hidden': 'true' }), 'Ask']), h('a', { href: '/@acme/settings', class: 'flex size-10 items-center justify-center rounded-md', 'aria-label': 'Settings' }, h(Settings, { class: 'size-5', 'aria-hidden': 'true' }))] : h(AppearanceToggle)),
     ...(appBar
         ? {
               mark: () => h('img', { src: tile, alt: '', class: 'h-full w-auto' }),

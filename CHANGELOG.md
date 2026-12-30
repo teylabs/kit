@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Patch release: the workspace switcher's cap is a theme token. Its default is unchanged, so nothing moves on upgrade. No ViewModel, route, config or migration changes.
+
+### Added
+
+- **An app can set how wide the workspace name grows in the bar.** From `lg` the switcher capped at a fixed `max-w-72` (288px), so on a bar with six or more pages a long workspace name took room the pages and search needed. The cap is now the host's `--shell-switcher-max-width`, unset 18rem (288px) as before. The name still ellipsizes at the cap with its full name in `title`, still gives way last, and still stops at `min-w-24` when squeezed.
+  What apps do: `kit:update plan|apply` for `shell` to take the new `Workspace/Layout.vue`. To change the cap, set `--shell-switcher-max-width` in your `resources/css/app.css` `:root` (for example `11.25rem`, 180px). A layout with its own `workspace-switcher` slot gets the new class in its `class` prop.
+  Checked by the browser job: at 1280px with six pages, search, Ask, a settings gear, the bell and the initials, "Riverside Handmade Fences" shows whole under the default cap and ellipsizes at 180px with `--shell-switcher-max-width: 180px`, with no fewer pages in the bar (four and More at the default, all six at 180px in Chromium here; the count depends on the fonts); at 1440px a longer name ellipsizes at 288px unset, 320px at `20rem` and 180px at `11.25rem`; the full name is in `title` each time, nothing overflows, and squeezed at 1024px under a `30rem` cap the switcher stops at 96px. On v0.193.2 the 180px run fails (the name is not cut). Not covered: a real host.
+  Features affected: shell (re-pinned `sha256:b443f860…82a2feb54` → `sha256:fe6016c8…27db3ad868`: `Workspace/Layout.vue`)
+
 ## v0.193.2
 
 ### Fixed

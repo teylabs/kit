@@ -13693,7 +13693,7 @@ test('DataTable toolbar: at 1280 and 390 every control on a row is the same heig
     }
 });
 
-// ── A long workspace name (shell.html?name=…, #1177): from lg the name gives way last, so a very long one ellipsizes only at the switcher's cap (max-w-72),
+// ── A long workspace name (shell.html?name=…, #1177): from lg the name gives way last, so a very long one ellipsizes only at the switcher's cap (`--shell-switcher-max-width`, 288px unset),
 // its full name in title; below lg it takes what the bar leaves. Search never goes below its floor and nothing overflows ──
 for (const scheme of ['light', 'dark'])
     test(`the shell bar with a long workspace name (${scheme}): the name ellipsizes at the switcher's cap, search keeps its floor, no overflow, no axe target-size failure`, async () => {
@@ -13731,6 +13731,66 @@ for (const scheme of ['light', 'dark'])
             }
         }
     });
+
+// ── The switcher's cap is the host's `--shell-switcher-max-width` (shell.html?switcher-max=…): unset it is 288px, as before; set, the name ellipsizes at it,
+// a narrower or a wider cap alike, its full name still in title, and squeezed it still stops at min-w-24. KIT_SWITCHER_SCREENSHOT=<path prefix> saves the
+// 1280px bar with six pages, search, Ask, the gear, the bell and the initials, at the default and at 180px ──
+const switcherShot = process.env.KIT_SWITCHER_SCREENSHOT;
+test("the workspace switcher's cap follows --shell-switcher-max-width: 288px unset, the host's width when set, the name in title, min-w-24 kept", async () => {
+    const unread = { items: [], nextCursor: null, counts: { unread: 2, unseen: 2, categories: [], latest: null, latestIds: [], revision: 1, context: 'acme' } };
+    const short = 'Riverside Handmade Fences';
+    const long = '10C Shared Space Long Workspace Name';
+    const pages = {};
+    // [width, name, switcher-max, the switcher's expected width (null: its own, under the cap), whether the name ellipsizes, screenshot suffix]
+    for (const [width, name, max, expected, truncated, shot] of [
+        [1280, short, null, null, false, 'default'],
+        [1280, short, '180px', 180, true, '180'],
+        [1440, long, null, 288, true, null],
+        [1440, long, '20rem', 320, true, null],
+        [1440, long, '11.25rem', 180, true, null],
+    ]) {
+        const context = await browser.newContext({ viewport: { width, height: 700 } });
+        try {
+            const tab = await context.newPage();
+            await tab.route(/\/_inertia-notifications(\/|\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
+            await tab.goto(`${authUrl}shell.html?pages=six&ask&notifications&name=${encodeURIComponent(name)}${max ? `&switcher-max=${encodeURIComponent(max)}` : ''}`);
+            await tab.waitForSelector('[data-shell-notifications] [data-inbox-bell]');
+            await tab.waitForSelector('[data-global-search]');
+            await tab.evaluate(() => document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+            const box = await tab.evaluate(() => {
+                const span = document.querySelector('[data-shell-workspace]');
+                const group = document.querySelector('[data-shell-switcher-group]');
+                const row = document.querySelector('[data-shell-bar] > div');
+                return { switcher: group.getBoundingClientRect().width, maxWidth: getComputedStyle(group).maxWidth, truncated: span.scrollWidth > span.clientWidth, title: span.closest('[data-shell-home]').getAttribute('title'), pages: document.querySelectorAll('[data-shell-nav] a').length, overflow: Math.max(document.documentElement.scrollWidth - innerWidth, row.scrollWidth - row.clientWidth) };
+            });
+            const label = `${width}px, ${max ?? 'unset'}`;
+            assert.equal(box.title, name, `${label}: the full name is in title`);
+            assert.equal(box.truncated, truncated, `${label}: the name ${truncated ? 'ellipsizes' : 'shows whole'} (${JSON.stringify(box)})`);
+            assert.ok(box.overflow <= 0, `${label}: nothing overflows (${box.overflow}px)`);
+            if (expected === null) assert.ok(box.switcher < 288, `${label}: a name under the cap takes its own width (${box.switcher}px)`);
+            else assert.ok(Math.abs(box.switcher - expected) < 0.6, `${label}: the name ellipsizes at the switcher's cap (${box.switcher}px of ${expected})`);
+            if (width === 1280) pages[shot] = box.pages;
+            if (switcherShot && shot) await tab.locator('[data-shell-top]').screenshot({ path: `${switcherShot}-${shot}.png` });
+        } finally {
+            await context.close();
+        }
+    }
+    // The room a narrower cap gives back goes to the pages: no fewer stay in the bar at 180px than at the default.
+    assert.ok(pages['180'] >= pages.default, `the 180px cap leaves at least as many pages in the bar (${JSON.stringify(pages)})`);
+    // Squeezed by a wide mark at 1024, a cap above the name still gives way only down to min-w-24 (96px).
+    const context = await browser.newContext({ viewport: { width: 1024, height: 700 } });
+    try {
+        const tab = await context.newPage();
+        await tab.goto(`${authUrl}shell.html?name=${encodeURIComponent(long)}&switcher-max=30rem&current=9`);
+        await tab.waitForSelector('[data-shell-nav] a');
+        await tab.evaluate(() => { document.querySelector('[data-shell-wordmark]').style.marginRight = '600px'; });
+        await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+        const switcher = await tab.evaluate(() => document.querySelector('[data-shell-switcher-group]').getBoundingClientRect().width);
+        assert.ok(Math.abs(switcher - 96) < 0.6, `squeezed, the switcher stops at min-w-24 (${switcher}px)`);
+    } finally {
+        await context.close();
+    }
+});
 
 // ── The ⌘K hint never sits over search's placeholder (shell.html?name=…): at 1280 a long workspace name leaves the field about 198px, and the hint (from xl)
 // covered the end of "Search <name>" with a clipped letter showing past it. While the hint shows, the field's text stops short of it; where the field is

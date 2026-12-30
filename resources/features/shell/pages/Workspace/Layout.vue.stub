@@ -131,10 +131,11 @@ onBeforeUnmount(() => {
                     <span v-if="!app.workspace && !app.switcher" :class="app.product.lockup || (!app.product.logomark && !app.product.logomark_bar && !$slots.mark) ? 'sr-only' : 'min-w-0 flex-1 truncate text-sm font-medium lg:flex-none'" data-shell-product-name>{{ app.product.name }}</span>
                     <!-- The workspace switcher is always there: with one workspace its menu is just Workspace settings (when the server sends it), with two or more it lists them too. -->
                     <!-- The `workspace-switcher` slot replaces it; its props are the switcher's own, plus the bar's sizing `class`. From lg the name has priority: it gives way
-                         last, after search has shrunk and the pages have gone into More, and then only down to min-w-24; a name wider than max-w-72 ellipsizes, its full name in `title`. -->
+                         last, after search has shrunk and the pages have gone into More, and then only down to min-w-24; a name wider than the host's `--shell-switcher-max-width`
+                         (unset: 18rem, 288px) ellipsizes, its full name in `title`. -->
                     <template v-if="app.workspace || app.switcher">
-                        <slot name="workspace-switcher" :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-72', $slots.bar ? 'min-w-24' : 'min-w-0 lg:min-w-24', 'lg:flex-[0_1_auto]']">
-                            <WorkspaceSwitcher :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-72', $slots.bar ? 'min-w-24' : 'min-w-0 lg:min-w-24', 'lg:flex-[0_1_auto]']" />
+                        <slot name="workspace-switcher" :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-[var(--shell-switcher-max-width,18rem)]', $slots.bar ? 'min-w-24' : 'min-w-0 lg:min-w-24', 'lg:flex-[0_1_auto]']">
+                            <WorkspaceSwitcher :workspace="app.workspace" :switcher="app.switcher" :account="app.account" :class="['flex-1 lg:max-w-[var(--shell-switcher-max-width,18rem)]', $slots.bar ? 'min-w-24' : 'min-w-0 lg:min-w-24', 'lg:flex-[0_1_auto]']" />
                         </slot>
                     </template>
                     <!-- The nav slot replaces PrimaryNav at every width (an app's own module switcher): one live copy, and the drawer then lists no pages. -->
