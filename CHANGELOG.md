@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.193.3
 
 Patch release: the workspace switcher's cap is a theme token. Its default is unchanged, so nothing moves on upgrade. No ViewModel, route, config or migration changes.
 
