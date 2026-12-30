@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.195.0
 
 Minor, a **changed default**: every app's workspace switcher gets narrower on upgrade, from 288px to 192px. No ViewModel, route, config or migration changes.
 
