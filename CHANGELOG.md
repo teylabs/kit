@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.196.0
 
 Minor, a **changed default**: kit fields stop inviting password managers. Outside a new `credential` mode, every kit text field renders `autocomplete="off"` (or its own non-login token) with `data-1p-ignore`, `data-lpignore="true"` and `data-bwignore`, and `PasswordInput secret` is no longer a password field. Also an audit apps run in their gates. No ViewModel, route, config or migration changes.
 
