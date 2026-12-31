@@ -921,7 +921,7 @@ const barClass = (bar: Bar) => [
         </p>
         <section
             :class="[
-                'bg-card border-border isolate rounded-xl border text-sm shadow-xs',
+                'bg-card border-border isolate rounded-xl border text-sm shadow-xs [--avatar-ring:var(--card)]',
                 switchAt.grid,
             ]"
             :aria-label="caption"

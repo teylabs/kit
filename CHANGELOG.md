@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Patch. No ViewModel, route, config or migration changes.
+
+Features affected: shell (re-pinned `sha256:e067cdbe…0ddf364867` → `sha256:d596f9ae…a62c8bae2`: `Workspace/Partials/GuestShell.vue`).
+
+### Fixed
+
+- **LineItems' sticky first column is the card's colour on every kit card.** The column paints `--avatar-ring`, the colour a surface sets for what sits on it, and falls back to the page ground. Form/Section drew `bg-card` without setting it, so inside a Section the first column (header and rows) showed the page ground: grey on a white card, darker on a dark one. Section and the other kit parts that draw `bg-card` around content now set `--avatar-ring` to `--card`: FormCard, the ground card (`groundCard`: PageSection, Widget, DataTable and EmptyState with `surface`), Widget, SettingsSection, DetailSection, ConnectionCard, List (outside a card), StickyBar (`surface`), DataTable's card and empty boxes, Repeater's cards, SortableList's items, ComputedValue's working box, EarlyAccessForm's two cards, PasskeyOffer, Calendar, ResourceTimeline, ResourceBoard (and its phone cards), ResourceWeek, and the GuestShell card. An Avatar's gap ring on these cards now matches the card too.
+  What apps do: `composer update tey/kit`; `kit:update plan|apply` for `shell` to take the new `Workspace/Partials/GuestShell.vue`.
+  Checked by the browser job (`?line-items-card`): in a Section, a FormCard and a DetailSection, the sticky header cell and both row cells are the card colour, light and dark; on v0.195.0 the Section's are the page ground (`#fafafa` on `#ffffff` light, `#1a1612` on `#24201b` dark). Not covered: the other parts listed have no browser check of their own, and popover surfaces that draw `bg-popover` without setting `--avatar-ring` (SearchBox's results, Dropdown, DropdownMenu, Select, ButtonGroup and ButtonDropdown menus, the date and select pickers, the calendar's more-events popover) are unchanged.
+  Features affected: shell
+
 ## v0.195.0
 
 Minor, a **changed default**: every app's workspace switcher gets narrower on upgrade, from 288px to 192px. No ViewModel, route, config or migration changes.

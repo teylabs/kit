@@ -130,9 +130,9 @@ const itemClass = computed(() =>
     props.gripInSlot
         ? 'min-w-0'
         : {
-              list: 'flex min-w-0 items-center gap-2 rounded-md bg-card',
-              grid: 'flex min-w-0 flex-col gap-2 rounded-md bg-card p-2',
-              row: 'flex w-40 shrink-0 flex-col gap-2 rounded-md bg-card p-2',
+              list: 'flex min-w-0 items-center gap-2 rounded-md bg-card [--avatar-ring:var(--card)]',
+              grid: 'flex min-w-0 flex-col gap-2 rounded-md bg-card p-2 [--avatar-ring:var(--card)]',
+              row: 'flex w-40 shrink-0 flex-col gap-2 rounded-md bg-card p-2 [--avatar-ring:var(--card)]',
           }[props.layout],
 );
 const cutClass = computed(() =>

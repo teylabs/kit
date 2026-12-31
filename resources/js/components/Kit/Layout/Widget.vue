@@ -59,7 +59,7 @@ const surface = useGroundSurface(() => !props.bare);
             bare
                 ? 'gap-3'
                 : [
-                      'bg-card text-card-foreground border-border overflow-clip rounded-xl border',
+                      'bg-card text-card-foreground border-border overflow-clip rounded-xl border [--avatar-ring:var(--card)]',
                       state === 'planned' && 'border-dashed',
                   ],
             surface && !bare && groundCard,

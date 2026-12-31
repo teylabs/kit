@@ -30,7 +30,7 @@ provide('kit.heading-level', () => props.level);
 <template>
     <section
         :aria-label="title"
-        class="bg-card text-card-foreground divide-border rounded-xl border shadow-(--kit-card-shadow) [&>:not(:last-child)]:border-b-[length:var(--kit-card-rule,1px)]"
+        class="bg-card text-card-foreground divide-border rounded-xl border shadow-(--kit-card-shadow) [--avatar-ring:var(--card)] [&>:not(:last-child)]:border-b-[length:var(--kit-card-rule,1px)]"
         :data-card-variant="variant ?? undefined"
         data-settings-section
     >

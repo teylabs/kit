@@ -196,7 +196,7 @@ const otherResources = (event: BoardEvent<Extra>) =>
             {{ refusal }}
         </p>
         <div
-            class="bg-card border-border overflow-x-auto rounded-xl border shadow-xs max-md:hidden"
+            class="bg-card border-border overflow-x-auto rounded-xl border shadow-xs [--avatar-ring:var(--card)] max-md:hidden"
         >
             <table
                 class="w-full min-w-[60rem] table-fixed border-collapse text-sm"
@@ -360,7 +360,7 @@ const otherResources = (event: BoardEvent<Extra>) =>
                         v-for="{ event, resource } in day.events"
                         :key="event.id"
                         :class="[
-                            'bg-card border-border rounded-lg border shadow-xs',
+                            'bg-card border-border rounded-lg border shadow-xs [--avatar-ring:var(--card)]',
                             edged && 'border-l-4 border-l-(--row)',
                         ]"
                         :style="

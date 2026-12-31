@@ -56,7 +56,7 @@ const badge = computed(
     <section
         :aria-label="title"
         :aria-busy="status === 'checking' || undefined"
-        class="bg-card text-card-foreground divide-border divide-y rounded-xl border shadow-(--kit-card-shadow)"
+        class="bg-card text-card-foreground divide-border divide-y rounded-xl border shadow-(--kit-card-shadow) [--avatar-ring:var(--card)]"
         :data-connection="status"
     >
         <div

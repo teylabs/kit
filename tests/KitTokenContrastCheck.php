@@ -109,7 +109,7 @@ check(($light['kit-ground'] ?? null) === 'tinted' && $light['background'] === '#
 check(($tintedLight['kit-ground'] ?? null) === 'tinted', 'the sample theme declares --kit-ground: tinted');
 check($tintedLight['background'] === '#f3f5e7', 'the sample tinted ground is #f3f5e7');
 $surface = file_get_contents(__DIR__.'/../resources/js/components/Kit/Surface/surface.ts');
-check(preg_match("/export const groundCard =\s*'bg-card text-card-foreground rounded-xl border shadow-\\(--kit-card-shadow\\)';/", $surface) === 1, 'the ground card is bg-card text-card-foreground rounded-xl border with --kit-card-shadow: a --border edge, as a dashboard widget, and the theme\'s shadow');
+check(preg_match("/export const groundCard =\s*'bg-card text-card-foreground rounded-xl border shadow-\\(--kit-card-shadow\\) \\[--avatar-ring:var\\(--card\\)\\]';/", $surface) === 1, 'the ground card is bg-card text-card-foreground rounded-xl border with --kit-card-shadow: a --border edge, as a dashboard widget, and the theme\'s shadow, and sets --avatar-ring to the card');
 check(($light['kit-card-shadow'] ?? null) === null && str_contains($css, '--kit-card-shadow: var(--kit-elevation-1);'), 'kit.css defaults --kit-card-shadow to shadow-xs on :root, not on the :where(:root) tokens, so only a theme\'s own value counts as lifting its cards');
 $nearWhite = [...$light, ...block(file_get_contents(__DIR__.'/fixtures/near-white-ground-theme.css'), ':root')];
 $grounds['near-white sample (lifted)'] = $nearWhite;

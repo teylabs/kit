@@ -1305,6 +1305,56 @@ test('LineItems sections: rowgroup headings over their lines, sorted within each
     }
 });
 
+// ── LineItems on a card (?line-items-card, `=dark`): the sticky first column paints the card's colour in a Form/Section, a FormCard and a DetailSection ─────
+// The column takes --avatar-ring, the colour each kit surface sets for what sits on it; a card that never set it showed the page ground (#fafafa on #ffffff)
+// under its header and first cells. Light and dark; KIT_LINE_ITEMS_CARD_SCREENSHOT=<path prefix> saves each scheme.
+test('LineItems on a card: the sticky first column (header and rows) is the card colour in a Section, a FormCard and a DetailSection, light and dark', async () => {
+    for (const scheme of ['light', 'dark']) {
+        const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+        try {
+            await tab.goto(`${url}?line-items-card${scheme === 'dark' ? '=dark' : ''}`);
+            await tab.waitForSelector('[data-card="detail-section"] table');
+            const shots = process.env.KIT_LINE_ITEMS_CARD_SCREENSHOT;
+            if (shots) await tab.locator('[data-card="section"]').screenshot({ path: `${shots}-${scheme}.png` });
+            const read = await tab.evaluate(() => {
+                const probe = (token) => {
+                    const el = document.createElement('div');
+                    el.style.background = `var(${token})`;
+                    document.body.append(el);
+                    const colour = getComputedStyle(el).backgroundColor;
+                    el.remove();
+                    return colour;
+                };
+                return {
+                    card: probe('--card'),
+                    ground: probe('--background'),
+                    cards: [...document.querySelectorAll('[data-card]')].map((card) => ({
+                        card: card.dataset.card,
+                        // The nearest painted box around the table: the card itself, or the card a wrapper holds (DetailSection's).
+                        surface: (() => {
+                            for (let el = card.querySelector('table').parentElement; el; el = el.parentElement) {
+                                const colour = getComputedStyle(el).backgroundColor;
+                                if (colour !== 'rgba(0, 0, 0, 0)') return colour;
+                            }
+                            return null;
+                        })(),
+                        sticky: [...card.querySelectorAll('tr > :first-child')].map((cell) => getComputedStyle(cell).backgroundColor),
+                    })),
+                };
+            });
+            assert.notEqual(read.card, read.ground, `${scheme}: the card and the page ground differ, so a wrong colour shows`);
+            assert.deepEqual(read.cards.map((c) => c.card), ['section', 'form-card', 'detail-section']);
+            for (const c of read.cards) {
+                assert.equal(c.surface, read.card, `${scheme} ${c.card}: the card draws --card`);
+                assert.equal(c.sticky.length, 3, `${scheme} ${c.card}: the header and two rows`);
+                assert.deepEqual([...new Set(c.sticky)], [read.card], `${scheme} ${c.card}: the sticky first column is the card colour, not the page ground ${read.ground}`);
+            }
+        } finally {
+            await tab.close();
+        }
+    }
+});
+
 // ── LineItems as a report: percent, empty cells, per-row currency, the empty slot, client-side sort (aria-sort, numeric, empty last, keyboard) ───────────
 const reportPage = async (run) => {
     const tab = await browser.newPage({ locale: 'en-CA', viewport: { width: 1280, height: 900 } });

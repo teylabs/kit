@@ -292,7 +292,7 @@ const hasToolbar = computed(
             <slot name="actions" />
         </div>
         <div
-            class="bg-card text-card-foreground border-border overflow-hidden rounded-xl border text-sm"
+            class="bg-card text-card-foreground border-border overflow-hidden rounded-xl border text-sm [--avatar-ring:var(--card)]"
             data-calendar-grid
         >
             <component

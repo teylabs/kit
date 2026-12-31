@@ -57,7 +57,7 @@ const emit = defineEmits<{
                     <div
                         v-if="state.open"
                         v-bind="state.panelAttrs"
-                        class="border-border bg-card text-card-foreground mt-2 grid gap-3 rounded-lg border p-4"
+                        class="border-border bg-card text-card-foreground mt-2 grid gap-3 rounded-lg border p-4 [--avatar-ring:var(--card)]"
                     >
                         <WorkingPanel
                             :node="node!"

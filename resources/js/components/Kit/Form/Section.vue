@@ -10,7 +10,7 @@ provideCard();
 </script>
 <template>
     <section
-        class="bg-card text-card-foreground rounded-xl border shadow-(--kit-card-shadow)"
+        class="bg-card text-card-foreground rounded-xl border shadow-(--kit-card-shadow) [--avatar-ring:var(--card)]"
     >
         <div v-if="title" :class="['px-6 py-4', $slots.default && 'border-b']">
             <SectionHeader :title="title" :description="description" />

@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
             'z-30 flex flex-wrap items-center gap-3 border-t px-4 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] transition-colors',
             sticky && 'sticky bottom-0',
             surface
-                ? 'border-border bg-card shadow-[0_-4px_12px_-6px_rgb(0_0_0/0.18)]'
+                ? 'border-border bg-card shadow-[0_-4px_12px_-6px_rgb(0_0_0/0.18)] [--avatar-ring:var(--card)]'
                 : pinned
                   ? 'border-border bg-background/95 shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.15)] backdrop-blur'
                   : 'border-transparent',

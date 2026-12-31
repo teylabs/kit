@@ -477,7 +477,7 @@ const showToolbar = computed(
             :class="
                 surface || onCard
                     ? 'grid justify-items-start gap-2 p-2'
-                    : 'bg-card text-card-foreground ring-border grid justify-items-start gap-2 rounded-lg p-6 ring-1'
+                    : 'bg-card text-card-foreground ring-border grid justify-items-start gap-2 rounded-lg p-6 ring-1 [--avatar-ring:var(--card)]'
             "
             data-empty="first-use"
         >
@@ -497,7 +497,7 @@ const showToolbar = computed(
             :class="
                 surface || onCard
                     ? 'grid justify-items-start gap-2 p-2'
-                    : 'bg-card text-card-foreground ring-border grid justify-items-start gap-2 rounded-lg p-6 ring-1'
+                    : 'bg-card text-card-foreground ring-border grid justify-items-start gap-2 rounded-lg p-6 ring-1 [--avatar-ring:var(--card)]'
             "
             data-empty="no-results"
         >
@@ -534,7 +534,7 @@ const showToolbar = computed(
                     ? '-mx-4 -mb-4 overflow-clip border-t first:-mt-4 first:border-t-0'
                     : onCard
                       ? 'overflow-clip'
-                      : 'bg-card text-card-foreground ring-border overflow-clip rounded-lg ring-1',
+                      : 'bg-card text-card-foreground ring-border overflow-clip rounded-lg ring-1 [--avatar-ring:var(--card)]',
                 busy && !local ? 'opacity-60' : '',
             ]"
             data-table-card

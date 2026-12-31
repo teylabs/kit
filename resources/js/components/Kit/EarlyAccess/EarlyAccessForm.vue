@@ -78,7 +78,7 @@ function submit() {
 <template>
     <div
         v-if="sent"
-        class="border-border bg-card text-card-foreground grid content-start gap-2 rounded-xl border p-6 shadow-sm"
+        class="border-border bg-card text-card-foreground grid content-start gap-2 rounded-xl border p-6 shadow-sm [--avatar-ring:var(--card)]"
         role="status"
         data-early-access-sent
     >
@@ -89,7 +89,7 @@ function submit() {
     </div>
     <form
         v-else
-        class="border-border bg-card text-card-foreground grid gap-5 rounded-xl border p-6 shadow-sm sm:grid-cols-6"
+        class="border-border bg-card text-card-foreground grid gap-5 rounded-xl border p-6 shadow-sm [--avatar-ring:var(--card)] sm:grid-cols-6"
         novalidate
         data-early-access-form
         @submit.prevent="submit"

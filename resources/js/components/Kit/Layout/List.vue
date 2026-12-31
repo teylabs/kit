@@ -11,7 +11,8 @@ const inCard = useInCard();
         :aria-label="label"
         :class="[
             'divide-border divide-y',
-            !inCard && 'bg-card text-card-foreground rounded-xl border',
+            !inCard &&
+                'bg-card text-card-foreground rounded-xl border [--avatar-ring:var(--card)]',
         ]"
         :data-list="inCard ? 'in-card' : 'surface'"
     >

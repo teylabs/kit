@@ -123,7 +123,7 @@ provideCard();
         ref="card"
         :novalidate="own || undefined"
         :class="[
-            'bg-card text-card-foreground rounded-xl border shadow-(--kit-card-shadow)',
+            'bg-card text-card-foreground rounded-xl border shadow-(--kit-card-shadow) [--avatar-ring:var(--card)]',
             tone === 'danger' && 'border-destructive/50',
         ]"
         data-form-card
