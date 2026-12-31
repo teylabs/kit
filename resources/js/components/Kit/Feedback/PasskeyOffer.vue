@@ -135,7 +135,7 @@ async function add(): Promise<void> {
                         v-model="password"
                         name="password"
                         required
-                        autocomplete="current-password"
+                        credential="current-password"
                 /></Field>
                 <Button type="submit" :disabled="busy" data-passkey-add>{{
                     busy ? 'Adding…' : 'Add a passkey'

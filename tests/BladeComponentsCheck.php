@@ -65,7 +65,7 @@ $pages = [
     'sign-in' => bladePage($app, 'Sign in', <<<'BLADE'
         <x-kit::form-card as="main" class="max-w-md" title="Sign in" description="Fern Kitchen takes orders by invitation. Not invited yet? Ask them." action="https://kit.test/sign-in">
             <x-kit::field label="Email" name="email" description="We email you a link; no password.">
-                <x-kit::input name="email" type="email" required autocomplete="email" described-by="email-description" />
+                <x-kit::input name="email" type="email" required credential="username" described-by="email-description" />
             </x-kit::field>
             <x-slot:actions><x-kit::button full>Email me a sign-in link</x-kit::button></x-slot:actions>
         </x-kit::form-card>
@@ -118,7 +118,7 @@ bladeCheck(str_contains($signIn, '<input type="hidden" name="_token" value="blad
 bladeCheck(! str_contains($signIn, 'name="_method"'), 'sign-in: a POST is not spoofed');
 bladeCheck(str_contains($signIn, '<label id="email-label" for="email"'), 'sign-in: the label names the input');
 preg_match('/<input [^>]*id="email"[^>]*>/', $signIn, $input);
-foreach (['type="email"', 'name="email"', 'value="fern@"', 'aria-invalid="true"', 'aria-describedby="email-description email-error"', 'required', 'autocomplete="email"'] as $attribute) {
+foreach (['type="email"', 'name="email"', 'value="fern@"', 'aria-invalid="true"', 'aria-describedby="email-description email-error"', 'required', 'autocomplete="username"'] as $attribute) {
     bladeCheck(str_contains($input[0] ?? '', ' '.$attribute), "sign-in: the input has {$attribute}");
 }
 bladeCheck(str_contains($signIn, '<p id="email-error" role="alert" class="text-sm text-destructive-text">Enter an email address like name@example.com.</p>'), 'sign-in: the error is an alert with the id the input names');
@@ -171,6 +171,17 @@ bladeCheck(str_contains($bracket, '>Name it.</p>') && str_contains($bracket, 'id
 $card = Blade::render('<x-kit::form-card title="Delete" action="/x" method="delete"><x-kit::button variant="destructive">Delete</x-kit::button></x-kit::form-card>');
 bladeCheck(str_contains($card, 'value="DELETE"') && str_contains($card, 'data-kit-button="destructive"'), 'a DELETE form is spoofed, with a destructive button');
 $get = Blade::render('<x-kit::form-card title="Search" action="/s" method="get"><x-kit::input name="q" /></x-kit::form-card>');
+// Password managers (docs/password-managers.md): a plain input opts out of each, keeping a caller's non-credential token; a login or card token renders
+// "off"; only `credential` invites them, with its token and none of the opt-outs.
+$ignores = fn (string $html): bool => str_contains($html, 'data-1p-ignore') && str_contains($html, 'data-lpignore="true"') && str_contains($html, 'data-bwignore');
+$plainInput = Blade::render('<x-kit::input name="api_key" />');
+bladeCheck(str_contains($plainInput, 'autocomplete="off"') && $ignores($plainInput), 'a plain input has autocomplete off and the 1Password, LastPass and Bitwarden opt-outs');
+$named = Blade::render('<x-kit::input name="city" autocomplete="address-level2" />');
+bladeCheck(str_contains($named, 'autocomplete="address-level2"') && $ignores($named), "a caller's address token stays, with the opt-outs");
+$stray = Blade::render('<x-kit::input name="password" type="password" autocomplete="current-password" />');
+bladeCheck(str_contains($stray, 'autocomplete="off"') && ! str_contains($stray, 'current-password') && $ignores($stray), 'a login token without credential renders off');
+$login = Blade::render('<x-kit::input name="email" type="email" credential="username" />');
+bladeCheck(str_contains($login, 'autocomplete="username"') && str_contains($login, 'data-kit-credential="username"') && ! str_contains($login, 'data-1p-ignore') && substr_count($login, 'autocomplete=') === 1, 'credential="username" invites password managers, once');
 bladeCheck(str_contains($get, 'method="get"') && ! str_contains($get, '_token'), 'a GET form carries no token');
 
 // An app's root view while its JavaScript loads (0.186): <x-kit::brand> in the head and Inertia's root as @inertia writes it, empty until Vue mounts. The

@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useAttrs } from 'vue';
+import { computed, onMounted, ref, useAttrs, type PropType } from 'vue';
 import { Input as BaseInput } from '@/components/ui/input';
 import { useFieldAria } from './fieldAria';
+import {
+    autofillAttrs,
+    isCredential,
+    type Credential,
+} from './passwordManagers';
 import { useLocked } from './useLocked';
 
 // The text input; `invalid` marks it for the error state, `autofocus` focuses it when the page arrives (an Inertia visit does not trigger the browser's own autofocus; a read-only input is never focused), and the other attributes pass through. A read-only input (the native `readonly`, so it stays focusable, selectable and
@@ -11,12 +16,24 @@ import { useLocked } from './useLocked';
 // border to the ring and draws a 3px ring at half strength; the classes here replace both.
 // `v-model` may hold null (a stored null): the input shows empty and the model stays null until the person types. It emits only what the input holds, never null.
 // The app's own base input (shadcn-vue's, `modelValue?: string | number`) never sees null: it is handed '' instead, and an unbound model stays undefined.
+// It does not invite password managers (docs/password-managers.md): autocomplete="off", or the caller's own token (name, tel, street-address), never a login
+// or card token, plus data-1p-ignore, data-lpignore and data-bwignore. `credential` (username, current-password, new-password, one-time-code) is the only
+// way in, for the sign-in, register, reset, confirm-password and two-factor fields: the credential's token and none of the opt-outs.
 defineOptions({ inheritAttrs: false });
-const props = defineProps<{
-    invalid?: boolean;
-    autofocus?: boolean;
-    modelValue?: string | number | null;
-}>();
+// Declared at runtime so `credential` has a validator (an unknown one warns in development and opts nothing in).
+const props = defineProps({
+    invalid: Boolean,
+    autofocus: Boolean,
+    modelValue: {
+        type: [String, Number, null] as PropType<string | number | null>,
+        default: undefined,
+    },
+    credential: {
+        type: String as PropType<Credential>,
+        default: undefined,
+        validator: isCredential,
+    },
+});
 const emit = defineEmits<{ 'update:modelValue': [value: string | number] }>();
 const attrs = useAttrs();
 const lock = useLocked();
@@ -24,6 +41,9 @@ const lock = useLocked();
 const aria = useFieldAria(attrs, () => props.invalid);
 const set = (value: unknown) => value !== undefined && value !== false;
 const locked = computed(() => lock.locked && !set(attrs.disabled));
+const autofill = computed(() =>
+    autofillAttrs(props.credential, attrs.autocomplete),
+);
 const field = ref<{ $el?: HTMLElement } | HTMLElement | null>(null);
 onMounted(() => {
     if (!props.autofocus || set(attrs.readonly) || locked.value) return;
@@ -35,7 +55,7 @@ onMounted(() => {
 <template>
     <BaseInput
         ref="field"
-        v-bind="$attrs"
+        v-bind="{ ...$attrs, ...autofill }"
         :model-value="modelValue === null ? '' : modelValue"
         @update:model-value="emit('update:modelValue', $event)"
         :readonly="locked || (attrs.readonly as boolean | undefined)"

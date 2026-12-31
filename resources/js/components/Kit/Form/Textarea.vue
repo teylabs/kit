@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useAttrs, useModel } from 'vue';
 import { useFieldAria } from './fieldAria';
+import { autofillAttrs } from './passwordManagers';
 import { useLocked } from './useLocked';
 
 // The multi-line input, styled as Input is; `invalid` marks it for the error state, and the other attributes pass through.
@@ -8,6 +9,7 @@ import { useLocked } from './useLocked';
 // two lines up to the locked maximum, then scrolls. `focus()` is exposed. `v-model` may hold null (a stored null): it shows empty, stays null until the person types, and
 // `defaultValue` fills only an unbound model, never a null one. Bound one way (`:model-value` with no update listener) it keeps the person's text, as defineModel does,
 // until the parent passes a new value.
+// Like Input, it invites no password manager: autocomplete="off" (or the caller's own token) and data-1p-ignore, data-lpignore and data-bwignore.
 // Inside a locked LockedForm it is read-only through the context (the LockedForm spec): native `readonly`, sized to its content up to its maximum, then scrolling; the `muted` fill, the value at full contrast and the default arrow pointer. A caller's own `disabled` still wins.
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{
@@ -36,11 +38,12 @@ const locked = computed(
         lock.locked &&
         (attrs.disabled === undefined || attrs.disabled === false),
 );
+const autofill = computed(() => autofillAttrs(undefined, attrs.autocomplete));
 </script>
 <template>
     <textarea
         ref="field"
-        v-bind="$attrs"
+        v-bind="{ ...$attrs, ...autofill }"
         v-model="model"
         :readonly="locked || (attrs.readonly as boolean | undefined)"
         :aria-describedby="aria['aria-describedby']"

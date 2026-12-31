@@ -159,6 +159,9 @@ provideCard();
                                     spellcheck="false"
                                     :aria-describedby="`${inputId}-hint`"
                                     data-confirm-text-input
+                                    data-1p-ignore
+                                    data-lpignore="true"
+                                    data-bwignore
                                 />
                                 <p
                                     :id="`${inputId}-hint`"

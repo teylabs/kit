@@ -181,6 +181,10 @@ function drop(target: string): void {
             :aria-label="filterLabel"
             :placeholder="`${filterLabel}…`"
             class="border-input bg-background focus-visible:ring-ring h-8 w-full shrink-0 rounded-md border px-2 text-sm focus-visible:ring-2 focus-visible:outline-none"
+            autocomplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             data-workbench-filter
             @keydown.enter.prevent
         />

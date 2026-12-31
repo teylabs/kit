@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useAttrs } from 'vue';
 import { customProperties } from './inputSelect';
+import { autofillAttrs } from './passwordManagers';
 
 /*
  * A seamless composer (docs/composer.md): one quiet field on the page, no card title and no boxed textarea inside a card. Closed it is a single line, with
@@ -57,7 +58,7 @@ const fieldAttrs = computed(() => {
     const rest: Record<string, unknown> = { ...attrs };
     delete rest.class;
     delete rest.style;
-    return rest;
+    return { ...rest, ...autofillAttrs(undefined, attrs.autocomplete) };
 });
 const emit = defineEmits<{ submit: [body: string]; cancel: []; stop: [] }>();
 const focused = ref(props.open);

@@ -48,6 +48,7 @@ import {
     type DateFormat,
 } from './dateInput';
 import { rowErrorsKey } from './repeaterState';
+import { ignoreFieldsIn } from './passwordManagers';
 import { useLocked } from './useLocked';
 
 // A calendar date as a plain `YYYY-MM-DD`: typed segment by segment or chosen from a calendar (the APG date picker dialog: arrows move a day or a week, PageUp/PageDown a month, Home/End the week).
@@ -124,7 +125,11 @@ const reset = () =>
         if (canonical.value !== fromModel(props.modelValue))
             emit('update:modelValue', canonical.value);
     });
-onMounted(() => root.value?.closest('form')?.addEventListener('reset', reset));
+onMounted(() => {
+    root.value?.closest('form')?.addEventListener('reset', reset);
+    // Reka's hidden input carries the field's id and label: it invites no password manager either.
+    ignoreFieldsIn(root.value);
+});
 onBeforeUnmount(() =>
     root.value?.closest('form')?.removeEventListener('reset', reset),
 );

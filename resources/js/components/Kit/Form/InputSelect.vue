@@ -796,6 +796,9 @@ const layerTarget = useLayerTarget();
                         placeholderShown && !readOnly ? placeholder : undefined
                     "
                     autocomplete="off"
+                    data-1p-ignore
+                    data-lpignore="true"
+                    data-bwignore
                     :inputmode="selectOnly ? 'none' : undefined"
                     :data-select-only="selectOnly || undefined"
                     :class="[

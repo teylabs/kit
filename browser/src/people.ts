@@ -3,6 +3,7 @@ import { ModalRoot } from '@inertiaui/modal-vue';
 import { createApp, h } from 'vue';
 import './app.css';
 import Toaster from '@/components/Kit/Feedback/Toaster.vue';
+import { auditPasswordManagerFields } from '@/components/Kit/Form/passwordManagers';
 import People from '@/pages/Workspace/Settings/People/Page.vue';
 import ChangeRole from '@/pages/Workspace/Settings/People/ChangeRole/Page.vue';
 import Invite from '@/pages/Workspace/Settings/People/Invite/Page.vue';
@@ -31,6 +32,8 @@ const pages: Record<string, object> = {
 };
 const response = await fetch(window.location.href, { headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' } });
 const initial = await response.json();
+// window.kitAuditPasswordManagers: the kit's password-manager audit (docs/password-managers.md), for run.mjs to run over the rendered page.
+(window as unknown as { kitAuditPasswordManagers: typeof auditPasswordManagerFields }).kitAuditPasswordManagers = auditPasswordManagerFields;
 createInertiaApp({
     page: initial,
     resolve: (component: string) => pages[component],

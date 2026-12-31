@@ -48,6 +48,7 @@ import {
     type NullableDateRange,
 } from './dateInput';
 import { rowErrorsKey } from './repeaterState';
+import { ignoreFieldsIn } from './passwordManagers';
 import { useLocked } from './useLocked';
 
 // A span of calendar dates as two plain `YYYY-MM-DD` values, submitted as `name[start]` and `name[end]`: typed segment by segment or chosen as two clicks on one calendar
@@ -148,7 +149,11 @@ const reset = () =>
         if (!same(canonical.value, fromModel(props.modelValue)))
             emit('update:modelValue', canonical.value);
     });
-onMounted(() => root.value?.closest('form')?.addEventListener('reset', reset));
+onMounted(() => {
+    root.value?.closest('form')?.addEventListener('reset', reset);
+    // Reka's hidden input carries the field's id and label: it invites no password manager either.
+    ignoreFieldsIn(root.value);
+});
 onBeforeUnmount(() =>
     root.value?.closest('form')?.removeEventListener('reset', reset),
 );
@@ -377,6 +382,10 @@ const segment =
             type="text"
             tabindex="-1"
             aria-hidden="true"
+            autocomplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             class="sr-only"
             :name="`${name}[start]`"
             :value="canonical.start"

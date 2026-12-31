@@ -23465,12 +23465,20 @@ test('TagList shows flags before tags, reads a flag\'s reason and links it, wrap
 test('PasswordInput secret tells password managers to leave it alone, autofill that keeps the loaded value leaves the form saved, and a save clears unsaved', async () => {
     await onPage('secret-field', async (tab) => {
         const key = tab.locator('[data-secret-key]');
-        const attrs = (locator) => locator.evaluate((input) => Object.fromEntries(['autocomplete', 'data-1p-ignore', 'data-lpignore', 'data-bwignore'].map((name) => [name, input.getAttribute(name)])));
-        assert.deepEqual(await attrs(key), { autocomplete: 'new-password', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': '' }, 'a secret field opts out of 1Password, LastPass, Bitwarden and browser fill');
-        assert.deepEqual(await attrs(tab.locator('[data-plain]')), { autocomplete: 'current-password', 'data-1p-ignore': null, 'data-lpignore': null, 'data-bwignore': null }, 'a plain password field keeps its own');
-        assert.equal(await tab.locator('[data-override]').getAttribute('autocomplete'), 'off', "the page's own attribute wins");
-        assert.equal(await tab.locator('[data-override]').getAttribute('data-1p-ignore'), '', 'and the opt-outs stay');
+        const attrs = (locator) => locator.evaluate((input) => ({ type: input.type, masked: getComputedStyle(input).webkitTextSecurity, ...Object.fromEntries(['autocomplete', 'data-1p-ignore', 'data-lpignore', 'data-bwignore', 'data-kit-credential'].map((name) => [name, input.getAttribute(name)])) }));
+        const secret = { type: 'text', masked: 'disc', autocomplete: 'off', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': '', 'data-kit-credential': null };
+        assert.deepEqual(await attrs(key), secret, 'a secret field is a masked text field (no browser offers to save it) that opts out of 1Password, LastPass and Bitwarden, autocomplete off');
+        assert.deepEqual(await attrs(tab.locator('[data-plain]')), { type: 'password', masked: 'disc', autocomplete: 'current-password', 'data-1p-ignore': null, 'data-lpignore': null, 'data-bwignore': null, 'data-kit-credential': 'current-password' }, 'credential="current-password" is a real password field that password managers fill');
+        assert.deepEqual(await attrs(tab.locator('[data-stray]')), secret, 'a login token without `credential` is dropped: the field invites no password manager (fail closed)');
+        assert.deepEqual(await attrs(tab.locator('[data-bogus]')), secret, 'an unknown credential opts nothing in: the field renders as a secret');
+        assert.deepEqual(await attrs(tab.locator('[data-override]')), secret, "the page's own autocomplete=off stays, with the opt-outs");
         assert.equal(await tab.getByRole('button', { name: 'Show value' }).count(), 2, 'a secret field\'s toggle says value, not password');
+        assert.deepEqual(await key.evaluate((input) => ['spellcheck', 'autocapitalize', 'autocorrect'].map((name) => input.getAttribute(name))), ['false', 'off', 'off'], 'a secret field turns spellcheck, autocapitalize and autocorrect off');
+        assert.deepEqual(await tab.locator('[data-plain]').evaluate((input) => ['spellcheck', 'autocapitalize', 'autocorrect'].map((name) => input.getAttribute(name))), [null, null, null], 'a credential field leaves them to the browser');
+        await tab.getByRole('button', { name: 'Show value' }).first().click();
+        assert.deepEqual(await key.evaluate((input) => [input.type, getComputedStyle(input).webkitTextSecurity]), ['text', 'none'], 'Show value unmasks it, still a text field');
+        await tab.getByRole('button', { name: 'Show value' }).first().click();
+        assert.deepEqual(await tab.evaluate(() => window.kitAuditPasswordManagers(document)), [], 'the audit passes the page: its one password field is a re-entered current password');
         const bar = tab.locator('[data-form-actions]');
         assert.equal(await bar.getAttribute('data-state'), 'idle', 'loaded: saved');
         // A password manager filling the field fires input with the value it writes; one that leaves the loaded key is no edit.
@@ -23484,6 +23492,101 @@ test('PasswordInput secret tells password managers to leave it alone, autofill t
         assert.notEqual(await bar.getAttribute('data-state'), 'dirty', 'after the save: no longer unsaved');
         assert.ok(['saved', 'idle'].includes(await bar.getAttribute('data-state')));
         assert.deepEqual(await axeWithContrast(tab), [], 'axe, colour contrast included');
+    });
+});
+
+// ── Password managers (?password-managers, docs/password-managers.md): kit fields invite no password manager outside a credential mode; the audit ──────────
+// The gallery's fields, named and labelled as the fields 1Password grabs (an invite email, an API key, a webhook secret, a PIN, mail settings), each render
+// autocomplete off (or their own non-login token) and the three opt-outs on every text control they draw; the credential modes render their token and none.
+// auditPasswordManagerFields() passes the page, and flags exactly the fixture's marked fields, as PasswordManagerFields::html() does (composer test:password-managers).
+test('password managers: kit fields outside credential mode render autocomplete off and the 1Password, LastPass and Bitwarden opt-outs; credential modes invite them; the audit passes the page and flags the shared fixture', async () => {
+    await onPage('password-managers', async (tab) => {
+        const fields = await tab.$$eval('[data-field]', (boxes) => boxes.map((box) => ({
+            key: box.dataset.field,
+            controls: [...box.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea')].map((c) => ({ type: c.type, autocomplete: c.getAttribute('autocomplete'), ignored: ['data-1p-ignore', 'data-lpignore', 'data-bwignore'].every((name) => c.hasAttribute(name)), lp: c.getAttribute('data-lpignore'), credential: c.getAttribute('data-kit-credential') })),
+        })));
+        assert.equal(fields.length, 17, 'every gallery field is read, the unknown credential among them (it renders as a field without one)');
+        for (const { key, controls } of fields) {
+            assert.ok(controls.length > 0, `${key}: draws a text control`);
+            for (const control of controls) {
+                assert.ok(control.ignored && control.lp === 'true' && control.credential === null, `${key}: ${JSON.stringify(control)} carries data-1p-ignore, data-lpignore="true" and data-bwignore`);
+                assert.notEqual(control.type, 'password', `${key}: no password-type field`);
+                assert.ok(control.type === 'file' || (control.autocomplete && !/^(on|username|current-password|new-password|one-time-code|email)$|cc-|webauthn/.test(control.autocomplete)), `${key}: autocomplete ${control.autocomplete} is off or a non-login token`);
+            }
+        }
+        const autocomplete = Object.fromEntries(fields.map(({ key, controls }) => [key, controls[0].autocomplete]));
+        assert.deepEqual([autocomplete['invite-email'], autocomplete.name, autocomplete['smtp-user'], autocomplete['door-pin'], autocomplete['webhook-secret']], ['off', 'name', 'off', 'off', 'off'], "an email type, username, on and current-password render off; a caller's name token stays");
+        assert.equal(fields.find((f) => f.key === 'address').controls.find((c) => c.autocomplete === 'address-line1')?.ignored, true, 'the address keeps its tokens, with the opt-outs');
+        const credentials = await tab.$$eval('[data-credential]', (boxes) => boxes.map((box) => { const c = box.querySelector('input'); return [box.dataset.credential, c.type, c.getAttribute('autocomplete'), c.getAttribute('data-kit-credential'), ['data-1p-ignore', 'data-lpignore', 'data-bwignore'].some((name) => c.hasAttribute(name))]; }));
+        assert.deepEqual(credentials, [['username', 'email', 'username webauthn', 'username', false], ['current-password', 'password', 'current-password', 'current-password', false], ['new-password', 'password', 'new-password', 'new-password', false], ['one-time-code', 'text', 'one-time-code', 'one-time-code', false]], 'each credential mode renders its token, the marker and no opt-outs');
+        const audit = (selector, allow) => tab.evaluate(([s, a]) => window.kitAuditPasswordManagers(document.querySelector(s), a ? { allow: a } : undefined), [selector, allow]);
+        assert.deepEqual(await audit('[data-fields]'), [], 'the audit passes every kit field outside credential mode');
+        assert.deepEqual(await audit('[data-credentials]', ['username', 'current-password', 'new-password', 'one-time-code']), [], 'and the credential modes, on a page that allows them');
+        assert.deepEqual((await audit('[data-credentials]')).map((line) => line.match(/id="([^"]+)"/)[1]), ['login-email', 'new-password', 'otp'], 'outside a credential page only a re-entered current password passes');
+        // The shared fixture, as PasswordManagerFields::html() reads it.
+        const fixture = readFileSync(path.join(here, '../tests/fixtures/password-managers/fields.html'), 'utf8');
+        await tab.evaluate((html) => { document.querySelector('[data-fixture]').innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML; }, fixture);
+        const expected = await tab.$$eval('[data-fixture] [data-expect=flag]', (els) => els.map((el) => el.id));
+        assert.ok(expected.length > 8);
+        assert.deepEqual((await audit('[data-fixture]')).map((line) => line.match(/id="([^"]+)"/)[1]), expected, 'the audit flags exactly the fixture\'s marked fields');
+        assert.ok((await audit('[data-fixture]')).includes('<input id="user" name="handle">: autocomplete="username"'), 'each finding names the field and the reason, as the PHP audit words it');
+    });
+});
+
+// The kit's own pages, rendered: no page outside sign-in, register, reset, confirm-password, two-factor, passkeys and the password change invites a password
+// manager (a re-entered current password aside); on those pages only the credential modes do. Modals are opened, so their fields are read too.
+test('password managers: the audit passes every kit page it renders, modals open; credential pages keep their credential modes', async () => {
+    const all = ['username', 'current-password', 'new-password', 'one-time-code'];
+    const audit = (tab, allow) => tab.evaluate((a) => window.kitAuditPasswordManagers(document, a ? { allow: a } : undefined), allow);
+    const credentialFields = (tab) => tab.$$eval('input[data-kit-credential]', (inputs) => inputs.map((i) => [i.getAttribute('data-kit-credential'), i.hasAttribute('data-1p-ignore')]));
+    for (const [name, query = ''] of [['Login'], ['Register'], ['Register', '&flow=invited'], ['ResetPassword'], ['ForgotPassword'], ['ConfirmPassword'], ['TwoFactor'], ['Auth/Invitation/Show', '&state=register_required']]) {
+        await authPage(name, async ({ tab }) => {
+            assert.deepEqual(await audit(tab, all), [], `${name}${query}: only credential modes invite a password manager`);
+            const marked = await credentialFields(tab);
+            assert.ok(marked.length > 0 && marked.every(([, ignored]) => !ignored), `${name}${query}: its credential fields are marked and opt in (${JSON.stringify(marked)})`);
+        }, query);
+    }
+    const open = async (url, ready) => {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        try {
+            const tab = await context.newPage();
+            await tab.goto(url);
+            await tab.waitForSelector(ready);
+            await tab.waitForLoadState('networkidle');
+            return await audit(tab);
+        } finally {
+            await context.close();
+        }
+    };
+    for (const name of ['Workspace/Settings/Connections', 'Workspace/Sections/Index', 'Mcp/Authorize']) {
+        assert.deepEqual(await open(`${authUrl}auth.html?auth=${name}`, '#app > *'), [], `${name}: no field invites a password manager`);
+    }
+    assert.deepEqual(await open(`${authUrl}auth.html?auth=Workspace/Settings/Connections&approve`, '#app > *'), [], 'Connections with an assistant to approve: none either');
+    for (const fixture of [generalForm(), emailForm(), platformMailForm()]) {
+        await formsPage(fixture, async ({ tab }) => assert.deepEqual(await audit(tab), [], `${fixture.form}: no field invites a password manager`));
+    }
+    for (const [fixture, allow] of [[profileAccount()], [deleteAccount()], [welcomeFlow()], [passwordAccount(), all], [securityAccount(), all]]) {
+        await accountPage(fixture, async ({ tab }) => assert.deepEqual(await audit(tab, allow), [], `${fixture.start}: no field invites a password manager${allow ? ' outside its credential modes' : ''}`));
+    }
+    const store = peopleStore();
+    await peoplePage(store, peopleAt('/invitations'), async ({ tab }) => {
+        await tab.getByRole('dialog').waitFor();
+        assert.deepEqual(await audit(tab), [], 'People, Invite member (the invite email, in its modal): no field invites a password manager');
+    });
+    await peoplePage(store, peopleAt('/members/2/transfer'), async ({ tab }) => {
+        await tab.getByRole('dialog').waitFor();
+        assert.deepEqual(await audit(tab), [], 'Transfer ownership: only the re-entered current password, which a manager may fill');
+        assert.deepEqual(await credentialFields(tab), [['current-password', false]]);
+    });
+    await peoplePage(store, '/@northwind/settings/delete', async ({ tab }) => {
+        await tab.locator('#delete-confirmation').waitFor();
+        assert.deepEqual(await audit(tab), [], 'Delete workspace: only the re-entered current password');
+    });
+    await agentPage(aiKeysStore(), async ({ tab }) => {
+        await tab.getByRole('button', { name: 'Add key', exact: true }).click();
+        await tab.getByRole('dialog', { name: 'Add a key' }).waitFor();
+        assert.deepEqual(await audit(tab), [], 'Agent Integration, Add key (the API key, in its modal): no field invites a password manager');
+        assert.equal(await tab.locator('input[name=api_key]').getAttribute('type'), 'text', 'the API key is a masked text field');
     });
 });
 

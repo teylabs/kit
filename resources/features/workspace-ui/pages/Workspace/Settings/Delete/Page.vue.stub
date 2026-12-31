@@ -13,7 +13,7 @@ const removes = props.removes.length > 1 ? `${props.removes.slice(0, -1).join(',
         <Form :action="submit.url" method="delete">
             <FormCard title="Delete this workspace" :submit-label="submit.label" busy-label="Deleting…" :cancel="false" :warn-on-leave="false">
                 <Field id="delete-confirmation" name="confirmation" :label="`Type ${workspace_name} to confirm`"><Input id="delete-confirmation" name="confirmation" required autocomplete="off" /></Field>
-                <Field v-if="confirms_password" id="delete-password" name="password" label="Your password"><PasswordInput id="delete-password" name="password" required autocomplete="current-password" /></Field>
+                <Field v-if="confirms_password" id="delete-password" name="password" label="Your password"><PasswordInput id="delete-password" name="password" required credential="current-password" /></Field>
             </FormCard>
         </Form>
     </Page>

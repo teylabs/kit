@@ -166,6 +166,9 @@ function submit() {
                 name="website"
                 tabindex="-1"
                 autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
             />
         </div>
         <div ref="widget" class="sm:col-span-6" data-early-access-turnstile />

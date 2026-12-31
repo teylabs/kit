@@ -1017,6 +1017,9 @@ defineExpose({
                 tabindex="-1"
                 aria-hidden="true"
                 data-rich-text-image-picker
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
                 @change="picked"
             />
         </div>

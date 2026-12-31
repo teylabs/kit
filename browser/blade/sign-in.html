@@ -15,7 +15,7 @@
                 <form method="post" action="https://kit.test/sign-in" class="flex flex-col gap-4">
                             <input type="hidden" name="_token" value="blade-check-token" autocomplete="off">                                    <div class="grid min-w-0 content-start gap-2"  data-field-name="email" >
     <label id="email-label" for="email" class="text-sm leading-none font-medium">Email</label>
-            <input class="min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base text-foreground shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm" type="email" id="email" name="email" value="fern@" aria-invalid="true" aria-describedby="email-description email-error" required="required" autocomplete="email">
+            <input class="min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base text-foreground shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm" autocomplete="username" data-kit-credential="username" type="email" id="email" name="email" value="fern@" aria-invalid="true" aria-describedby="email-description email-error" required="required">
                 <p id="email-description" class="text-sm text-muted-foreground">We email you a link; no password.</p>
                 <p id="email-error" role="alert" class="text-sm text-destructive-text">Enter an email address like name@example.com.</p>
     </div>

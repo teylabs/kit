@@ -17,6 +17,7 @@ import Field from '@/components/Kit/Form/Field.vue';
 import { useClock, viewerLocale } from '@/components/Kit/Data/useTimezone';
 import { isTime, normalizeTime } from './dateInput';
 import { rowErrorsKey } from './repeaterState';
+import { ignoreFieldsIn } from './passwordManagers';
 import { useLocked } from './useLocked';
 
 // A time of day as a plain 24-hour `HH:MM`, typed segment by segment (arrows step each segment; the viewer's clock, `kitClock`, decides 12- or 24-hour display, else the locale). It is a wall time, never
@@ -81,7 +82,11 @@ const reset = () =>
     nextTick(() => {
         value.value = toTime(props.defaultValue);
     });
-onMounted(() => root.value?.closest('form')?.addEventListener('reset', reset));
+onMounted(() => {
+    root.value?.closest('form')?.addEventListener('reset', reset);
+    // Reka's hidden input carries the field's id and label: it invites no password manager either.
+    ignoreFieldsIn(root.value);
+});
 onBeforeUnmount(() =>
     root.value?.closest('form')?.removeEventListener('reset', reset),
 );

@@ -307,6 +307,9 @@ function over(event: DragEvent) {
             class="sr-only"
             tabindex="-1"
             data-dropzone-input
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             @change="selected"
         />
         <p v-if="!compact && filename" role="status" class="text-sm break-all">

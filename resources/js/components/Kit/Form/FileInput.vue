@@ -5,6 +5,7 @@ import { customProperties } from './inputSelect';
 import { fileSize } from './locked';
 import { useLocked } from './useLocked';
 import { useFieldAria } from './fieldAria';
+import { PASSWORD_MANAGER_IGNORE } from './passwordManagers';
 import { cn } from '@/components/Kit/utils';
 
 // A file chooser: a button that opens the browser's picker and reports the chosen file (`v-model`: File or null). `accept` filters the picker. `current` is the file the
@@ -41,7 +42,7 @@ const inputAttrs = computed(() => {
     const rest: Record<string, unknown> = { ...attrs };
     delete rest.style;
     delete rest.class;
-    return rest;
+    return { ...rest, ...PASSWORD_MANAGER_IGNORE };
 });
 const input = ref<HTMLInputElement | null>(null);
 const zoneKey = ref(0);

@@ -3,8 +3,8 @@ import FormActions from '@/components/Kit/Form/FormActions.vue';
 import PasswordInput from '@/components/Kit/Form/PasswordInput.vue';
 import { useSubmitForm } from '@/components/Kit/Form/submitForm';
 
-// ?secret-field: an API-key settings form (useSubmitForm) with a `secret` PasswordInput loaded with a saved key, a plain PasswordInput, and a secret one
-// whose page passes its own autocomplete. run.mjs checks the password-manager opt-outs, that autofill leaving the loaded value doesn't make the form
+// ?secret-field: an API-key settings form (useSubmitForm) with a `secret` PasswordInput loaded with a saved key, a `credential="current-password"` one, one
+// given a login token without `credential` (which it drops), one with an unknown credential (which opts nothing in), and a secret one whose page passes its own autocomplete. run.mjs checks the password-manager opt-outs, that autofill leaving the loaded value doesn't make the form
 // unsaved, and that a save clears the unsaved state, with the key field reset on success.
 const w = window as unknown as { kitSaved?: unknown[] };
 w.kitSaved = [];
@@ -30,7 +30,15 @@ const form = useSubmitForm(
             </label>
             <label class="grid gap-2 text-sm"
                 >Password
-                <PasswordInput name="password" autocomplete="current-password" data-plain />
+                <PasswordInput name="password" credential="current-password" data-plain />
+            </label>
+            <label class="grid gap-2 text-sm"
+                >Old password
+                <PasswordInput name="old_password" autocomplete="current-password" data-stray />
+            </label>
+            <label class="grid gap-2 text-sm"
+                >Recovery word
+                <PasswordInput name="recovery_word" :credential="'bogus' as never" data-bogus />
             </label>
             <label class="grid gap-2 text-sm"
                 >Webhook secret

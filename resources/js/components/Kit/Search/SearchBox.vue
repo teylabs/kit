@@ -184,6 +184,9 @@ defineExpose({ focus: () => input.value?.focus() });
             type="search"
             role="combobox"
             autocomplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             :aria-label="label"
             :placeholder="placeholder"
             :aria-expanded="open"

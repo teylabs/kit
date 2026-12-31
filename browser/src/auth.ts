@@ -4,6 +4,7 @@ import './app.css';
 import PasskeyOffer from '@/components/Kit/Feedback/PasskeyOffer.vue';
 import GuestShell from '@/pages/Workspace/Partials/GuestShell.vue';
 import { applyFormDefaults } from '@/components/Kit/Form/formDefaults';
+import { auditPasswordManagerFields } from '@/components/Kit/Form/passwordManagers';
 import kitLanding from '../../tests/fixtures/settings-landing/kit.json';
 import appraisalLanding from '../../tests/fixtures/settings-landing/appraisal.json';
 
@@ -149,6 +150,8 @@ if (query.has('form-defaults')) applyFormDefaults();
 // `?layout`: the host's layout callback for the auth pages as docs/public-shell.md and docs/public-site.md write it (run.mjs checks they still do). Inertia v3 gives
 // the layout the page's props, the view model's title among them, so the callback clears the GuestShell's own title and the page's h1 is the only one.
 const layout = query.has('layout') ? (name: string) => (name.startsWith('Auth/') ? [GuestShell, { title: undefined, description: undefined }] : undefined) : undefined;
+// window.kitAuditPasswordManagers: the kit's password-manager audit (docs/password-managers.md), for run.mjs to run over the rendered page.
+(window as unknown as { kitAuditPasswordManagers: typeof auditPasswordManagerFields }).kitAuditPasswordManagers = auditPasswordManagerFields;
 createInertiaApp({
     page: (window as unknown as { kitInitialPage: never }).kitInitialPage,
     layout: layout as never,

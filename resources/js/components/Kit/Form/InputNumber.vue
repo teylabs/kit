@@ -13,6 +13,7 @@ import Field from '@/components/Kit/Form/Field.vue';
 import { usePage } from '@inertiajs/vue3';
 import { useOptionalFormContext } from '@/components/Kit/Form/formContext';
 import { numberDefaults, numberFormat, type NumberOptions } from './number';
+import { autofillAttrs } from './passwordManagers';
 import { rowErrorsKey } from './repeaterState';
 import { useLocked } from './useLocked';
 // Inside a locked LockedForm the visible field is read-only through the context (the LockedForm spec): native `readonly`, the `muted` fill and the value at full contrast; the hidden canonical control stays. A caller's own `disabled` still wins.
@@ -171,7 +172,10 @@ watch(
             <input
                 :id="id"
                 ref="input"
-                v-bind="$attrs"
+                v-bind="{
+                    ...$attrs,
+                    ...autofillAttrs(undefined, $attrs.autocomplete),
+                }"
                 :value="text"
                 type="text"
                 :inputmode="kind === 'integer' ? 'numeric' : 'decimal'"

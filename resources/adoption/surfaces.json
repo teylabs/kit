@@ -5012,6 +5012,18 @@
       "reason": "form.frame's leave-page guard on its own, for a page whose unsaved state no frame sees; not a surface of its own."
     },
     {
+      "ref": "@/components/Kit:auditPasswordManagerFields",
+      "reason": "Test support: an app's browser tests run it over rendered pages to find fields that invite a password manager (docs/password-managers.md); nothing an app's pages render."
+    },
+    {
+      "ref": "@/components/Kit:autofillAttrs",
+      "reason": "The autofill attributes kit fields render (autocomplete and the 1Password, LastPass and Bitwarden opt-outs, or a credential mode's token); a helper for an app's own raw field, not something an app adopts."
+    },
+    {
+      "ref": "@/components/Kit:PASSWORD_MANAGER_IGNORE",
+      "reason": "The three password-manager opt-out attributes, for an app's own raw field; kit fields already render them (docs/password-managers.md)."
+    },
+    {
       "ref": "@/components/Kit:WidgetRow",
       "reason": "Layout primitive: one two-line row of a dashboard widget's list, rendered inside a host page."
     },

@@ -32,7 +32,7 @@ const those = computed(() => (props.owned.length === 1 ? 'that workspace' : 'tho
                 <Alert v-if="deletes.length" variant="warning" data-deleted-workspaces>
                     {{ names(deletes) }} will be deleted too, with everything in {{ deletes.length === 1 ? 'it' : 'them' }}. You're {{ deletes.length === 1 ? 'its' : 'their' }} only member.
                 </Alert>
-                <Field v-if="confirms_password" id="delete-account-password" name="password" label="Your password"><PasswordInput id="delete-account-password" name="password" required autocomplete="current-password" /></Field>
+                <Field v-if="confirms_password" id="delete-account-password" name="password" label="Your password"><PasswordInput id="delete-account-password" name="password" required credential="current-password" /></Field>
             </FormCard>
         </Form>
     </Page>

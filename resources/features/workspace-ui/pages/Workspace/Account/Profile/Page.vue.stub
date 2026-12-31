@@ -34,7 +34,7 @@ function remove() { router.delete(props.store_url, { preserveScroll: true }); }
             <Form :action="profile_url" method="put" :options="{ preserveScroll: true }" set-defaults-on-success>
                 <FormCard title="Profile" description="Your name and email address." submit-label="Save">
                     <Field id="profile-name" name="name" label="Name" :span="3"><Input id="profile-name" name="name" :model-value="name" required autocomplete="name" /></Field>
-                    <Field id="profile-email" name="email" label="Email address" :span="3" :description="email_verified ? undefined : 'This address is not confirmed yet. Follow the link we sent to confirm it.'"><Input id="profile-email" name="email" type="email" :model-value="email" required autocomplete="email" /></Field>
+                    <Field id="profile-email" name="email" label="Email address" :span="3" :description="email_verified ? undefined : 'This address is not confirmed yet. Follow the link we sent to confirm it.'"><Input id="profile-email" name="email" type="email" :model-value="email" required /></Field>
                 </FormCard>
             </Form>
             <Form v-if="!email_verified" :action="verify_url" method="post" :options="{ preserveScroll: true }">

@@ -266,6 +266,13 @@ export type { LockedState } from './Form/locked';
 export { default as Input } from './Form/Input.vue';
 export { default as PasswordInput } from './Form/PasswordInput.vue';
 export { default as PasswordRules } from './Form/PasswordRules.vue';
+// Password managers (docs/password-managers.md): the opt-outs kit fields render outside a credential mode, and the audit an app's browser tests run on its pages.
+export {
+    auditPasswordManagerFields,
+    autofillAttrs,
+    PASSWORD_MANAGER_IGNORE,
+} from './Form/passwordManagers';
+export type { Credential } from './Form/passwordManagers';
 export { default as SectionIcon } from './Layout/SectionIcon.vue';
 export { recentSettings, rememberSetting } from './Layout/settingsRecent';
 export { default as SettingsFrame } from './Layout/SettingsFrame.vue';

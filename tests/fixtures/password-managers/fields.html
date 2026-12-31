@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- The password-manager audit's shared fixture: PasswordManagerFields::html() (composer test:password-managers) and auditPasswordManagerFields() (the
+     browser job's ?password-managers) must flag exactly the fields marked data-expect="flag". Synthetic; no app's markup. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Password manager fields</title></head>
+<body>
+<form>
+    <label for="display-name">Display name</label><input id="display-name" name="display_name" data-expect="pass">
+    <label for="city">City</label><input id="city" name="city" autocomplete="address-level2" data-expect="pass">
+    <input id="search" type="search" aria-label="Search" data-expect="pass">
+    <input id="token-hidden" type="hidden" name="_token" value="x" data-expect="pass">
+    <input id="remember" type="checkbox" name="remember" data-expect="pass">
+    <input id="upload" type="file" name="api_key_file" data-expect="pass">
+    <label for="api-key">API key</label><input id="api-key" name="api_key" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-expect="pass">
+    <label for="postal">Postal code</label><input id="postal" name="postal_code" autocomplete="postal-code" data-1p-ignore data-lpignore="true" data-bwignore data-expect="pass">
+    <label for="reauth">Your password</label><input id="reauth" type="password" name="password" autocomplete="current-password" data-kit-credential="current-password" data-expect="pass">
+
+    <label for="secret">Webhook secret</label><input id="secret" type="password" name="webhook_secret" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-expect="flag">
+    <label for="invite">Email address</label><input id="invite" type="email" name="email" data-expect="flag">
+    <label for="invite-off">Invite</label><input id="invite-off" type="email" name="invitee" autocomplete="off" data-expect="flag">
+    <label for="pin">Door PIN</label><input id="pin" name="door" data-1p-ignore data-lpignore="true" data-bwignore data-expect="flag">
+    <input id="smtp" name="smtpPassword" autocomplete="off" data-1p-ignore data-expect="flag">
+    <input id="user" name="handle" autocomplete="username" data-1p-ignore data-lpignore="true" data-bwignore data-expect="flag">
+    <input id="card" name="number" autocomplete="cc-number" data-expect="flag">
+    <span id="code-label">Verification code</span><input id="verify" name="v" aria-labelledby="code-label" data-expect="flag">
+    <label>Signing token <input id="nested" name="t" data-expect="flag"></label>
+    <input id="otp" name="otp" autocomplete="one-time-code" data-kit-credential="one-time-code" data-expect="flag">
+    <textarea id="notes-key" name="private_key" data-expect="flag"></textarea>
+</form>
+</body>
+</html>

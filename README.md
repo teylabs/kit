@@ -46,6 +46,7 @@ A feature's pages render from files in the app (`resources/js/pages/...`), whose
 Recipes and guides:
 
 - [Public site](docs/public-site.md): core, shell and session-ui with the PublicShell, registration off, no workspaces, workspace pages or invitations.
+- [Password managers](docs/password-managers.md): kit fields invite no password manager outside a credential mode, and the audit (`PasswordManagerFields::scan()`, `auditPasswordManagerFields()`) an app runs in its gates.
 - [Two-factor authentication](docs/two-factor.md): Security on an auth-only host, and `kit.two_factor.required`, which holds everyone signed in until they confirm an authenticator.
 - [Deliver](docs/deliver.md): the customer link's 404 and 410 answers, the expired page, and the preview's document.
 - [Upgrading from kit 0.2.x](docs/upgrading-from-0.2.md): historical, for the 0.2 tooling.

@@ -2,6 +2,7 @@ import { createInertiaApp, router } from '@inertiajs/vue3';
 import { type SetupContext, Suspense, createApp, h, ref } from 'vue';
 import './app.css';
 import Toaster from '@/components/Kit/Feedback/Toaster.vue';
+import { auditPasswordManagerFields } from '@/components/Kit/Form/passwordManagers';
 import General from '@/pages/Workspace/Settings/General/Page.vue';
 import Email from '@/pages/Workspace/Settings/Email/Page.vue';
 import PlatformMail from '@/pages/Workspace/Settings/PlatformMail/Page.vue';
@@ -78,6 +79,8 @@ const initial = await response.json();
 // `&titled`: a host's own title callback, as Laravel's starter kit has. Inertia's head manager then always holds a title of its own, and each head update
 // removes every <title> it doesn't manage.
 const titled = new URLSearchParams(window.location.search).has('titled');
+// window.kitAuditPasswordManagers: the kit's password-manager audit (docs/password-managers.md), for run.mjs to run over the rendered page.
+(window as unknown as { kitAuditPasswordManagers: typeof auditPasswordManagerFields }).kitAuditPasswordManagers = auditPasswordManagerFields;
 createInertiaApp({
     page: initial,
     ...(titled ? { title: (title: string) => (title ? `${title} - Example Product` : 'Example Product') } : {}),

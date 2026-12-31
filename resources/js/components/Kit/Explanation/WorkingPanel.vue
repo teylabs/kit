@@ -40,6 +40,10 @@ const textarea = ref<HTMLTextAreaElement>();
             >Working text<textarea
                 ref="textarea"
                 readonly
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
                 :value="fallback"
                 class="border-input bg-background focus-visible:ring-ring mt-2 min-h-32 w-full rounded-md border p-3 focus-visible:ring-2"
             /></label
