@@ -129,8 +129,8 @@ final class PasswordManagerFields
 
                 continue;
             }
-            // A static credential, or each literal a bound one can take; a component forwarding its own `credential` prop (`:credential="credential"`) is read where it is used.
-            $credentials = isset($attributes['credential']) ? [$attributes['credential']] : (isset($attributes[':credential']) && trim($attributes[':credential']) !== 'credential' ? (preg_split('/\s+/', self::literals($attributes[':credential'])) ?: []) : []);
+            // A static credential, or each literal a bound one can take; a component forwarding a prop or computed of its own (`:credential="credential"`, `:credential="mode"`) is read where it is used.
+            $credentials = isset($attributes['credential']) ? [$attributes['credential']] : (isset($attributes[':credential']) && preg_match('/\A[A-Za-z_$][\w$]*\z/', trim($attributes[':credential'])) !== 1 ? (preg_split('/\s+/', self::literals($attributes[':credential'])) ?: []) : []);
             if (isset($attributes[':credential']) && $credentials === [''] ) {
                 $reasons[] = 'a bound credential mode outside a credential page';
             }
